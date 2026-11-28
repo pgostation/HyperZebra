@@ -121,6 +121,19 @@ final class HCExport {
 		if(hasColoredParts(cards, backgrounds)) {
 			warnings.add("Custom button and field colors are not exported yet.");
 		}
+		//HyperCard has no shared behaviors: the parts keep their own scripts only
+		int behaviorUsers = 0;
+		for(OBehavior b : stack.behaviors) behaviorUsers += b.users().size();
+		if(!stack.behaviors.isEmpty()) {
+			warnings.add(stack.behaviors.size()+" shared behavior(s) were not exported (HyperCard has none): "
+				+behaviorUsers+" object(s) lose the handlers of their behavior.");
+		}
+		//nor panel templates: the panels already inserted go out as their parts, the templates not at all
+		if(!stack.panelTemplates.isEmpty()) {
+			StringBuilder names = new StringBuilder();
+			for(OPanelTemplate t : stack.panelTemplates) names.append(names.length()==0 ? "" : ", ").append(t.name);
+			warnings.add(stack.panelTemplates.size()+" panel template(s) were not exported (HyperCard has none): "+names+".");
+		}
 
 		byte[] placeholderStack = stackBlock(stack, 0, 0, backgrounds.size(),
 			backgroundIds.get(backgrounds.get(0)), cards.size(), cardIds.get(cards.get(0)),

@@ -38,7 +38,7 @@ class Toolbox68kParts {
 	/** A movie file as the Movie Toolbox plays it: the own decoders only here (MovieData; the desktop adds ffmpeg and MIDI) */
 	MovieData movieData(java.io.File file) { return MovieData.cached(file); }
 	/** A movie's sound: a voice of the 68K mixer here, null when there is none it can play */
-	MovieSound68k movieSound(MovieData data) { return MovieSoundMixer68k.of(data); }
+	MovieSound68k movieSound(MovieData data, OStack owner) { return MovieSoundMixer68k.of(data); }
 	/** ConvertMovieToFile to a MIDI file: an OSErr (no MIDI here: cantFindHandler) */
 	int movieToMidiFile(MovieData data, java.io.File movie, java.io.File output) { return -2003; }
 
@@ -182,7 +182,10 @@ class Toolbox68kParts {
 	/** File.canExecute. */
 	boolean canExecute(java.io.File f) { return false; }
 
+	/** The parts set before the Toolbox is first used (ClassicPlayer: ClassicParts), else null: found as below */
+	static volatile Toolbox68kParts override;
 	static Toolbox68kParts find() {
+		if (override != null) return override;
 		// -Dhz.portable68k=true: the browser player's parts on a JVM too (tests of the player's 68K path)
 		if (Boolean.getBoolean("hz.portable68k")) return new Toolbox68kParts();
 		try { return (Toolbox68kParts) Class.forName("Toolbox68kDesktopParts").getDeclaredConstructor().newInstance(); }

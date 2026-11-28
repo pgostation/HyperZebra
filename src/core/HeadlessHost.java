@@ -3,6 +3,8 @@ class HeadlessHost extends Host {
 	@Override void runOnEDT(Runnable task) { task.run(); }
 	@Override void runOnEDTWhenShown(Runnable task) { task.run(); }
 	@Override void runOnEDTWhenShown(OObject part, int kind, Runnable now, Runnable latest) { now.run(); }
+	@Override void runOnEDTDeferred(OObject part, int kind, Runnable latest) { latest.run(); }
+	@Override void runDeferred() {}
 	@Override void batchOnEDT(Runnable body) { body.run(); }
 
 	@Override boolean paintToolActive() { return false; }

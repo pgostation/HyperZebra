@@ -31,6 +31,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -50,11 +51,13 @@ import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
+import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
+import javax.swing.JOptionPane;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
@@ -124,8 +127,25 @@ public class ResEdit {
  * (Return=開く、Delete=消去)はここで共通に扱う。変更はすべてResSessionの作業用
  * コピー(rsrc)に対して行い、保存(Cmd-S)で初めてスタックに書き戻される。
  */
-class ResTypeEditor extends JFrame {
+class ResTypeEditor extends JFrame implements IdeHostable {
 	private static final long serialVersionUID = 1L;
+
+	// the single-window IDE (GIde) shows this window as one of its tabs while it is up
+	@Override public void setVisible(boolean visible){
+		if(visible && GIde.showHosted(this)) return;
+		if(!visible && GIde.isHosted(this)) GIde.unhost(this);
+		super.setVisible(visible);
+	}
+	@Override public void toFront(){
+		if(GIde.showHosted(this)) return;
+		super.toFront();
+	}
+	@Override public void dispose(){
+		GIde.unhost(this);
+		super.dispose();
+	}
+	@Override public void superSetVisible(boolean visible){ super.setVisible(visible); }
+	@Override public boolean belongsTo(OStack stack){ return session!=null && session.stack==stack; }
 	ResTypeEditor editor;
 	String type;
 	OObject object;
@@ -198,7 +218,20 @@ class ResTypeEditor extends JFrame {
 			JPanel okPanel = new JPanel();
 			okPanel.setLayout(new FlowLayout());
 
+			if (type.equals("ICON")) {
+				JButton add = new JButton(object instanceof OButton button && button.style<8
+					? International.t("Add File…") : International.t("Add Image File…"));
+				add.setName("addImageFile");
+				add.addActionListener(e -> ((IconTypeEditor)this).choosePictureFile());
+				okPanel.add(add);
+				JButton link = new JButton(International.t("Link Image File…"));
+				link.setName("linkImageFile");
+				link.addActionListener(e -> ((IconTypeEditor)this).chooseLinkedPicture());
+				okPanel.add(link);
+			}
+
 			JButton jbtn = new JButton("OK");
+			jbtn.setName("assignIcon");
 			jbtn.addActionListener(new ResOkButtonListener());
 			okPanel.add(jbtn);
 			getContentPane().add(okPanel, BorderLayout.SOUTH);
@@ -373,6 +406,16 @@ class ResTypeEditor extends JFrame {
 	void clearSelected(){
 		int[] ids = selectedIds();
 		if(ids.length==0) return;
+		//an icon that buttons of the stack use: say so before it goes (the IDE's resource list can clear them too)
+		if(type.equals("ICON") || type.equals("cicn")){
+			int users = 0;
+			for(int id : ids) users += GIdeResources.iconButtons(rsrc.ownerstack, id).size();
+			if(users>0){
+				String cancel = PCARD.pc.intl.getDialogText("Cancel"), delete = International.t("Delete Only");
+				new GDialog(this, International.t("{0} button(s) use this icon. Delete it anyway?", users), null, cancel, delete, null);
+				if(!delete.equals(GDialog.clicked)) return;
+			}
+		}
 		for(int id : ids) rsrc.deleteResource(type, id);
 		selection.clear();
 		reload();
@@ -472,10 +515,25 @@ class ResTypeEditor extends JFrame {
 		public void actionPerformed(ActionEvent e) {
 			AuthoringUndo.Snapshot before = AuthoringUndo.capture();
 		try {
+			//the IDE: an icon made or changed in the working copy is the button's provisionally, until Save Stack writes the
+			//resources and then the button (browse and autosave keep the saved icon); a saved, unchanged icon is assigned now
+			if(GIde.active && type.equals("ICON") && object instanceof OButton button && editor instanceof IconTypeEditor ite
+					&& ite.linkedIcon==null && !button.media.active() && session.isDirty()){
+				int id = ite.primarySelectedId();
+				if(id!=0 && (pcard.stack.rsrc.getResource1(id, "ICON")==null || rsrc.isStaged(id, "ICON"))){
+					GIde.provisionalIcon(button, id);
+					editor.dispose();
+					return;
+				}
+				if(id!=0){ ite.assignIcon(button); editor.dispose(); return; }
+			}
 			//ボタンが参照するアイコンがスタックに無いままにならないよう、選ぶ前に保存する
 			if(session.isDirty() && !session.save()) return;
-			if(type.equals("ICON") && object!=null){
-				((OButton)object).setIcon(primarySelectedId());
+			//the button the choice started from, wherever the card is now; a deleted one gets nothing (the choice is dropped)
+			if(type.equals("ICON") && object instanceof OButton button){
+				boolean alive = !(button.parent instanceof OCardBase cb && cb.btnList!=null && !cb.btnList.contains(button));
+				if(alive) ((IconTypeEditor)editor).assignIcon(button);
+				else java.awt.Toolkit.getDefaultToolkit().beep();
 			}
 			editor.dispose();
 
@@ -499,6 +557,9 @@ class ResTypeEditor extends JFrame {
 /** 画像系(ICON/cicn/PICT/Pdat/CURS/crsr/PAT#/ppat)を格子状に一覧表示する。 */
 class IconTypeEditor extends ResTypeEditor {
 	private static final long serialVersionUID = 1L;
+	URI linkedIcon;
+	private JLabel linkedFileLabel;
+	private JButton mediaSettings;
 	//ドラッグで囲んで選ぶ矩形(contpane座標)。無いときはnull
 	Rectangle marquee;
 	private Point marqueeStart;
@@ -508,7 +569,18 @@ class IconTypeEditor extends ResTypeEditor {
 		super(pc, type, object);
 
 		if(object!=null){
-			selection.add(((OButton)object).icon);
+			loadButtonIcon();
+			linkedFileLabel = new JLabel();
+			linkedFileLabel.setBorder(javax.swing.BorderFactory.createEmptyBorder(8, 10, 8, 10));
+			JPanel header = new JPanel(new BorderLayout());
+			header.add(linkedFileLabel);
+			if (supportsMedia()) {
+				mediaSettings = new JButton(International.t("GIF / MP4…"));
+				mediaSettings.setName("iconMediaSettings");
+				mediaSettings.addActionListener(e -> openMedia(null));
+				header.add(mediaSettings, BorderLayout.EAST);
+			}
+			getContentPane().add(header, BorderLayout.NORTH);
 		}
 
 		contpane.setLayout(new FlowLayout(FlowLayout.LEFT));
@@ -533,6 +605,106 @@ class IconTypeEditor extends ResTypeEditor {
 		//前面に来ないことがあった。setVisible()を先に呼んでからtoFront()する。
 		setVisible(true);
 		toFront();
+	}
+
+	private boolean supportsMedia() {
+		return type.equals("ICON") && object instanceof OButton button && button.style<8;
+	}
+
+	private void loadButtonIcon() {
+		OButton button = (OButton)object;
+		selection.clear();
+		linkedIcon = null;
+		if (supportsMedia() && button.media.active()) return;
+		linkedIcon = button.iconURI;
+		if (linkedIcon == null) selection.add(button.icon);
+	}
+
+	void refreshButtonIcon() {
+		loadButtonIcon();
+		showSelection();
+	}
+
+	void assignIcon(OButton button) {
+		int id = primarySelectedId();
+		boolean replaceMedia = supportsMedia() && button.media.active();
+		if (replaceMedia && linkedIcon == null && id == 0) return;
+		if (replaceMedia) button.media = ButtonMedia.NONE;
+		if (linkedIcon != null) button.setIconURI(linkedIcon);
+		else button.setIcon(id);
+		if (replaceMedia) AnimationDesktop.changed(pcard.stack);
+	}
+
+	private void openMedia(File file) {
+		if (supportsMedia()) ButtonMediaDialog.open(this, (OButton)object, file);
+	}
+
+	private boolean chooseAnimatedIcon(File file) {
+		if (!supportsMedia() || ButtonMediaDialog.isVideo(file) == null) return false;
+		openMedia(file);
+		return true;
+	}
+
+	/** Import into the working copy, then select it. OK commits it before assigning the button. */
+	void choosePictureFile() {
+		JFileChooser chooser = pictureChooser(supportsMedia() ? "Add File…" : "Add Image File…", supportsMedia());
+		if (PCARD.showFileChooser(chooser, this, false, false) != JFileChooser.APPROVE_OPTION) return;
+		File file = chooser.getSelectedFile();
+		if (chooseAnimatedIcon(file)) return;
+		int id = addPictureFile(file);
+		if (id == Integer.MIN_VALUE) return;
+		reload();
+		selectIds(new int[]{id});
+		scrollToIndex(indexOf(id));
+	}
+
+	private JFileChooser pictureChooser(String title, boolean includeVideo) {
+		JFileChooser chooser = new JFileChooser();
+		chooser.setDialogTitle(International.t(title));
+		File directory = GMenuBrowse.stackChooserDirectory(pcard.stack.file);
+		if (directory != null) chooser.setCurrentDirectory(directory);
+		ArrayList<String> extensions = new ArrayList<>(List.of("png", "jpg", "jpeg", "gif", "bmp", "wbmp", "tif", "tiff", "pbm", "pgm", "ppm", "pnm", "pict", "pct", "pic"));
+		if (includeVideo) extensions.addAll(List.of("mp4", "m4v"));
+		chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter(
+			includeVideo ? International.t("Image and Video Files") : International.t("Image Files"), extensions.toArray(String[]::new)));
+		return chooser;
+	}
+
+	void chooseLinkedPicture() {
+		JTextField path = new JTextField(MediaFiles.displayPath(linkedIcon), 32);
+		JButton browse = new JButton(International.t("Browse…"));
+		browse.addActionListener(e -> {
+			JFileChooser chooser = pictureChooser("Link Image File…", false);
+			try {
+				if (!path.getText().trim().isEmpty()) chooser.setSelectedFile(MediaFiles.localFile(pcard.stack, MediaFiles.reference(path.getText())));
+				if (PCARD.showFileChooser(chooser, this, false, false) == JFileChooser.APPROVE_OPTION)
+					path.setText(MediaFiles.displayPath(MediaFiles.reference(pcard.stack, chooser.getSelectedFile())));
+			} catch (IOException ex) { showFileError(path.getText()); }
+		});
+		JPanel entry = new JPanel(new BorderLayout(6, 0));
+		entry.add(path, BorderLayout.CENTER); entry.add(browse, BorderLayout.EAST);
+		JPanel panel = new JPanel(new BorderLayout(0, 8));
+		panel.add(new JLabel(International.t("File path:")), BorderLayout.NORTH);
+		panel.add(entry, BorderLayout.CENTER);
+		panel.add(new JLabel(International.t("Relative paths start in the folder containing the stack.")), BorderLayout.SOUTH);
+		while (JOptionPane.showConfirmDialog(this, panel, International.t("Link Image File…"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
+			try { selectLinkedPicture(path.getText()); return; }
+			catch (IOException | RuntimeException e) { showFileError(path.getText()); }
+		}
+	}
+
+	/** Stage a reference, with no resource/file copy and no button mutation until OK. */
+	void selectLinkedPicture(String path) throws IOException {
+		URI reference = MediaFiles.reference(path);
+		MediaFiles.readPicture(MediaFiles.localFile(pcard.stack, reference));
+		linkedIcon = reference;
+		selection.clear();
+		showSelection();
+	}
+
+	private void showFileError(String path) {
+		String text = ResSession.dialogText("Can't open the file '%1'.");
+		JOptionPane.showMessageDialog(this, text.replace("%1", path), International.t("Link Image File…"), JOptionPane.ERROR_MESSAGE);
 	}
 
 	//矢印キーで選択を隣へ移す(Shiftで範囲を広げる)
@@ -647,6 +819,22 @@ class IconTypeEditor extends ResTypeEditor {
 
 	@Override
 	void showSelection(){
+		if (!selection.isEmpty()) linkedIcon = null;
+		boolean hasMedia = supportsMedia() && ((OButton)object).media.active();
+		if (mediaSettings != null) mediaSettings.setVisible(hasMedia);
+		if (linkedFileLabel != null) {
+			String path = null;
+			String label = International.t("Choose a resource, import an image, or link a file.");
+			if (linkedIcon != null) {
+				path = MediaFiles.displayPath(linkedIcon);
+				label = International.t("Linked file: {0}", path);
+			} else if (hasMedia && selection.isEmpty()) {
+				path = ButtonMediaDialog.mediaPath(pcard.stack, ((OButton)object).media);
+				label = International.t("Media file:") + " " + path;
+			}
+			linkedFileLabel.setText(label);
+			linkedFileLabel.setToolTipText(path);
+		}
 		int primary = primarySelectedId();
 		for(int i=0; i<contpane.getComponentCount(); i++){
 			IconButton b = buttonAt(i);
@@ -1009,6 +1197,20 @@ class IconTypeEditor extends ResTypeEditor {
 	 * writes them back into that file. Returns the new ID, or Integer.MIN_VALUE after showing the "can't open" dialog.
 	 */
 	int addPictureFile(File file){
+		// Imported button icons use PNG, including when dropped here: the WASM player cannot
+		// decode JPEG/GIF/TIFF resource files. The launcher's standalone picture editor keeps its path.
+		if (type.equals("ICON") && pcard.stack.file != null) {
+			try {
+				Matcher match = Pattern.compile("([0-9]{1,5})([^0-9])").matcher(file.getName());
+				int base = match.find() ? Integer.parseInt(match.group(1)) : 1000;
+				if (base > 32767) base = (base + 1000000) % 10000;
+				return MediaImport.addIcon(rsrc, file, base);
+			} catch (IOException | RuntimeException e) {
+				String text = PCARD.pc.intl.getDialogText("Can't open the file '%1'.");
+				new GDialog(editor, text.replace("%1", file.getPath()), null, "OK", null, null);
+				return Integer.MIN_VALUE;
+			}
+		}
 		String path = file.toString();
 		String ext = "";
 		BufferedImage bi = null;
@@ -1084,6 +1286,11 @@ class IconTypeEditor extends ResTypeEditor {
 					@SuppressWarnings("unchecked")
 					List<File> fileList =
 						(List<File>) (transfer.getTransferData(DataFlavor.javaFileListFlavor));
+
+					if (fileList.size() == 1 && chooseAnimatedIcon(fileList.get(0))) {
+						e.dropComplete(true);
+						return;
+					}
 
 					selection.clear();
 

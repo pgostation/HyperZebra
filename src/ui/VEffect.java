@@ -45,12 +45,16 @@ public class VEffect {
 	 *  ロック開始時の画面のまま。ほかの変更が EDT でツリーに入る直前(PCARD.runOnEDT)、視覚効果・flash が古い画面を
 	 *  使うときにだけ絵を取る(captureBeforeChange)。アニメーションの1コマごとのカード全体の描画を省く */
 	static volatile boolean lazyLock = false;
+	/** -Dhz.unlock.later=false: every unlock waits for the EDT */
+	static final boolean UNLOCK_LATER = !"false".equals(System.getProperty("hz.unlock.later"));
 
 	/** lock screen を絵なしで始める。部品はロック開始時のままなので、ロック前のコマはロック中に描かれても同じ絵になる。
 	 *  描画を待たない(毎コマ lock screen するゲームでは、そのコマの描画の分だけスクリプトが止まっていた) */
 	static void lockLazily() {
+		awaitUnlocks();
 		oldoff = null;
 		lazyLock = PCARDFrame.pc!=null && PCARDFrame.pc.mainPane!=null;
+		if(lazyLock) CardRepaintManager.startLazyDirty();
 		HZ.lockedScreen = true;
 	}
 
@@ -164,14 +168,15 @@ public class VEffect {
 
 	//効果のコマはカードウインドウへ直接描く。Windowsではカードほどの大きさのウインドウはDirect3Dで描かれ、
 	//直接描いた絵はJava2Dの画面更新スレッドが100msごとにしか画面へ出さない(効果が毎秒10コマ程度でカクつく)。
-	//1コマごとに同期して画面へ出し、コマは毎秒120程度に間引く(同じ絵を何千回も描いてパイプラインを詰まらせない)。
-	private static final long FRAME_NANOS = 1_000_000_000L/120;
+	//1コマごとに同期して画面へ出し、コマは毎秒120程度(それより速い画面ではそのリフレッシュレート、DisplayRate)に間引く
+	//(同じ絵を何千回も描いてパイプラインを詰まらせない)。
+	private static long frameNanos(){ return Math.min(1_000_000_000L/120, DisplayRate.periodNanos()); }
 	private static long lastFrame;
 
 	/** 1コマを画面へ出して次のコマの時刻まで待ち、今の時刻(ms)を返す */
 	private static long nextFrame(){
 		Toolkit.getDefaultToolkit().sync();
-		long due = lastFrame+FRAME_NANOS;
+		long due = lastFrame+frameNanos();
 		for(long t=System.nanoTime(); t<due; t=System.nanoTime()){
 			if(due-t>2_000_000L){
 				try{ Thread.sleep(1); }catch(InterruptedException e){ Thread.currentThread().interrupt(); break; }
@@ -184,12 +189,14 @@ public class VEffect {
 
 	/** 予約された複数の視覚効果を順に再生する(visual effect A / visual effect B / go …)。
 	 *  途中の効果はその画像(黒/白/灰/反転/カード)で止め、次の効果はそこから始める。空なら効果なしで表示を確定する */
-	public static void playEffects(java.util.List<int[]> effects) {
+	public static void playEffects(java.util.List<CardVisualEffect> effects) {
 		if(effects==null || effects.isEmpty()){ visualEffect(0, 0, 3, true); return; }
 		for(int i=0; i<effects.size(); i++){
-			int[] e = effects.get(i);
-			if(e[0]==0 && e.length>3 && e[3]!=0) holdPlain(e[2]); //written plain/cut: its speed's time passes
-			visualEffect(e[0], e[1], e[2], i==effects.size()-1);
+            CardVisualEffect stage=effects.get(i);
+            boolean finish=i==effects.size()-1;
+            if (stage.timedCut()) holdPlain(stage.speed());
+            if (stage.pixel()!=null) SwingLiveTransition.playFrozen(HZ.stack(),stage,finish);
+            else visualEffect(stage.effect(),stage.target(),stage.speed(),finish);
 		}
 	}
 
@@ -205,8 +212,54 @@ public class VEffect {
 		visualEffect(effect, 0, ms, true, area);
 	}
 
+	/** Unlocks of lazy locks posted to the EDT that have not run yet (unlockLater) */
+	private static int unlocksPending;
+	private static final Object unlockGate = new Object();
+
+	/** Waits for the unlocks on their way (each frame's lock waits for the last frame's, so frames never overlap on the EDT) */
+	static void awaitUnlocks() {
+		if(SwingUtilities.isEventDispatchThread()) return;
+		synchronized(unlockGate){
+			while(unlocksPending>0){
+				try{ unlockGate.wait(100); }catch(InterruptedException e){ Thread.currentThread().interrupt(); return; }
+			}
+		}
+	}
+
+	/**
+	 * unlock screen without an effect after a lock without a picture, from a script: the screen is unlocked now and the parts'
+	 * deferred updates go to the EDT as one task that the script does not wait for (it computes the next frame while the EDT
+	 * applies and paints this one); then what changed is repainted (CardRepaintManager.lazyDirty). The next lock, and whoever
+	 * reads a part's component (PCARD.runDeferred), waits for that task first; anything else on the EDT comes after it.
+	 */
+	private static void unlockLater() {
+		Runnable[] tasks = PCARD.takeDeferredForUnlock();
+		Rectangle changed = CardRepaintManager.takeLazyDirty();
+		lazyLock = false;
+		oldoff = null;
+		HZ.lockedScreen = false;
+		synchronized(unlockGate){ unlocksPending++; }
+		SwingUtilities.invokeLater(() -> {
+			try{
+				CardWindow68k.cardCopied();
+				if(tasks!=null) for(Runnable r : tasks) r.run();
+				if(PCARDFrame.pc==null || PCARDFrame.pc.mainPane==null) return;
+				PCARDFrame.pc.mainPane.revalidate();
+				if(changed==null) PCARDFrame.pc.mainPane.repaint();
+				else if(!changed.isEmpty()) PCARDFrame.pc.mainPane.repaint(changed);
+			}finally{
+				synchronized(unlockGate){ unlocksPending--; unlockGate.notifyAll(); }
+			}
+		});
+	}
+
 	private static void visualEffect(int effect, int toEffect, long ms, boolean finish, Rectangle area) {
 		if(PCARDFrame.pc==null || PCARDFrame.pc.mainPane==null) return;
+		if(!SwingUtilities.isEventDispatchThread() && effect==0 && finish && area==null && lazyLock && oldoff==null && HZ.lockedScreen &&
+				!ReplayRecorder.recordingTransition() && UNLOCK_LATER){
+			unlockLater();
+			return;
+		}
 		if(!SwingUtilities.isEventDispatchThread()){
 			//効果なしの解除では古い画面の絵は要らない: runOnEDT の「変更前に絵を取る」を通さない
 			PCARD.runOnEDTUnlocking(() -> visualEffect(effect, toEffect, ms, finish, area));
@@ -216,8 +269,12 @@ public class VEffect {
 		//the card goes back into the window (unlock screen, go): what a 68K external drew over it is not in the new picture -
 		//the effect starts from the screen with it (UxMaruPeke: "unlock screen with dissolve" erases its ○×)
 		if(finish) CardWindow68k.cardCopied();
+		//a lock without a picture that nothing changed in its tree: the unlock repaints what changed (CardRepaintManager.lazyDirty)
+		boolean lazily = effect==0 && finish && lazyLock && oldoff==null;
 		lazyLock = false;
-		PCARD.runDeferred();
+		CardRepaintManager.unlockingLazily = lazily;
+		try{ PCARD.runDeferred(); }finally{ CardRepaintManager.unlockingLazily = false; }
+		Rectangle changed = lazily ? CardRepaintManager.takeLazyDirty() : null;
 		int width=PCARDFrame.pc.mainPane.getWidth();
 		int height=PCARDFrame.pc.mainPane.getHeight();
 		if(width<=0 || height<=0){
@@ -277,7 +334,9 @@ public class VEffect {
 			
 			long start = new Date().getTime();
 			Rectangle r = area==null ? null : area.intersection(new Rectangle(0, 0, width, height));
-			if(r==null || (r.width==width && r.height==height)) playFrames(effect, (Graphics2D)paneg, oldoff, off, start, start+ms);
+			if(ReplayRecorder.recordingTransition() && (r==null || !r.isEmpty()))
+				playRecordedFrames(effect, (Graphics2D)paneg, oldoff, off, r, start, start+ms);
+			else if(r==null || (r.width==width && r.height==height)) playFrames(effect, (Graphics2D)paneg, oldoff, off, start, start+ms);
 			else if(!r.isEmpty()){
 				//the effect's geometry is the rectangle's: play it on copies of that part (dissolve indexes whole rows)
 				Graphics2D g = (Graphics2D)paneg.create(r.x, r.y, r.width, r.height);
@@ -310,7 +369,9 @@ public class VEffect {
 		PCARDFrame.pc.mainPane.revalidate();
 		if(effect==0){
 			//効果なし(カード移動・unlock screen): 部品はこの時点で完成しているので、次の描画(1フレーム以内)で
-			//まとめて出す。go を繰り返すループでカードごとに全体を同期描画しない
+			//まとめて出す。go を繰り返すループでカードごとに全体を同期描画しない。
+			//絵なしのロックで部品の変更だけだったなら、変わったところだけ(毎コマ lock screen するゲーム)
+			if(changed!=null){ if(!changed.isEmpty()) PCARDFrame.pc.mainPane.repaint(changed); return; }
 			PCARDFrame.pc.mainPane.repaint();
 			return;
 		}
@@ -354,7 +415,7 @@ public class VEffect {
 
 	/** -Dhz.effects.fastest=true (the test runs): every effect plays at very fast, whatever speed the script asked for */
 	private static final boolean FASTEST = Boolean.getBoolean("hz.effects.fastest");
-	private static int playSpeed(int speed){ return FASTEST && speed>=1 && speed<=5 ? 1 : speed; }
+	static int playSpeed(int speed){ return FASTEST && speed>=1 && speed<=5 ? 1 : speed; }
 
 	static long effectDuration(int speed){ return HzEffects.duration(speed); }
 
@@ -367,6 +428,30 @@ public class VEffect {
 			try{ Thread.sleep(5); }catch(InterruptedException e){ Thread.currentThread().interrupt(); break; }
 		}
 	}
+
+	/** Give the recorder exactly the frame that the classic effect presents, including area effects. */
+	private static void playRecordedFrames(int effect, Graphics2D screen, BufferedImage from, BufferedImage to, Rectangle area,
+			long start, long end) {
+		int width=to.getWidth(), height=to.getHeight();
+		BufferedImage surface=new BufferedImage(width,height,BufferedImage.TYPE_INT_BGR);
+		Graphics2D initial=surface.createGraphics();
+		try {
+			if(from==null) paintCurrentPanel(initial);
+			else initial.drawImage(from,0,0,null);
+		} finally { initial.dispose(); }
+		Rectangle r=area==null?new Rectangle(0,0,width,height):area;
+		Graphics2D frame=surface.createGraphics();
+		try {
+			frame.clip(r);
+			frame.translate(r.x,r.y);
+			BufferedImage oldPart=from==null?null:part(from,r), newPart=part(to,r);
+			drawFrames(effect,frame,oldPart,newPart,start,end,()->{
+				screen.drawImage(surface,0,0,null);
+				ReplayRecorder.transitionFrame(surface);
+			});
+		} finally { frame.dispose(); }
+	}
+
 
 	/** Draws the frames of an effect from the picture oldoff (null: what is already on paneg) to off on paneg between
 	 *  the times start and end (ms). The card window and the effect preview (GVisualEffectWindow) both use it.
@@ -652,7 +737,7 @@ public class VEffect {
 		}
 
 		else if(effect>=FADE && effect<=PAGE_TURN_RIGHT && oldoff!=null) {
-			playModernEffect(effect, paneg, oldoff, off, start, end);
+			playModernEffect(effect, paneg, oldoff, off, start, end, show);
 		}
 	}
 
@@ -827,16 +912,21 @@ public class VEffect {
 	private interface EffectFrame { void draw(double t); }
 
 	/** start から end まで、進み t(0..1)ごとに1コマ描く */
-	private static void animate(long start, long end, EffectFrame frame){
+	private static void animate(long start, long end, Runnable show, EffectFrame frame){
 		long now = start;
 		while(now<end){
 			frame.draw(Math.min(1.0, (double)(now-start)/(end-start)));
-			now = nextFrame();
+			now = present(show);
 		}
 	}
 
 	/** 古い画面 from から新しい画面 to へ、追加の効果で移る。コマはオフスクリーン(frame)で作ってから一度に画面へ出す */
 	static void playModernEffect(int effect, Graphics2D screen, BufferedImage from, BufferedImage to, long start, long end){
+		playModernEffect(effect,screen,from,to,start,end,null);
+	}
+
+	private static void playModernEffect(int effect, Graphics2D screen, BufferedImage from, BufferedImage to, long start, long end,
+			Runnable show){
 		int width = to.getWidth(), height = to.getHeight();
 		int[] a = intPixels(from), b = intPixels(to);
 		BufferedImage frame = new BufferedImage(width, height, BufferedImage.TYPE_INT_BGR);
@@ -844,7 +934,7 @@ public class VEffect {
 		int big = Math.max(width, height);
 		switch(effect){
 		case FADE: //cross dissolve(to black/white なら dip to black/white)
-			animate(start, end, t -> {
+			animate(start, end, show, t -> {
 				mix(a, b, f, t);
 				screen.drawImage(frame, 0, 0, null);
 			});
@@ -852,7 +942,7 @@ public class VEffect {
 		case MOSAIC: //古い画面がモザイクに崩れ、新しい画面がモザイクから戻る
 			int maxBlock = Math.max(4, big/16);
 			int[] mixed = new int[f.length];
-			animate(start, end, t -> {
+			animate(start, end, show, t -> {
 				int block = 1 + (int)Math.round((maxBlock-1)*(1-Math.abs(2*t-1)));
 				mix(a, b, mixed, smoothstep(0.42, 0.58, t));
 				pixelate(mixed, f, width, height, block);
@@ -863,7 +953,7 @@ public class VEffect {
 			double maxRadius = Math.max(3, big/28.0);
 			BufferedImage mixedImage = new BufferedImage(width, height, BufferedImage.TYPE_INT_BGR);
 			int[] mp = ((DataBufferInt)mixedImage.getRaster().getDataBuffer()).getData();
-			animate(start, end, t -> {
+			animate(start, end, show, t -> {
 				mix(a, b, mp, smoothstep(0.3, 0.7, t));
 				blur(mixedImage, frame, maxRadius*Math.sin(Math.PI*t));
 				screen.drawImage(frame, 0, 0, null);
@@ -877,7 +967,7 @@ public class VEffect {
 			java.util.Random random = new java.util.Random(0x5EED);
 			for(int i=order.length-1; i>0; i--){ int j = random.nextInt(i+1); int k = order[i]; order[i] = order[j]; order[j] = k; }
 			int[] shown = {0};
-			animate(start, end, t -> {
+			animate(start, end, show, t -> {
 				int count = (int)(order.length*t);
 				for(; shown[0]<count; shown[0]++){
 					int x = order[shown[0]]%columns*size, y = order[shown[0]]/columns*size;
@@ -895,7 +985,7 @@ public class VEffect {
 			Graphics2D fg = frame.createGraphics();
 			fg.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 			fg.setPaint(new TexturePaint(to, new Rectangle2D.Double(0, 0, width, height)));
-			animate(start, end, t -> {
+			animate(start, end, show, t -> {
 				System.arraycopy(a, 0, f, 0, f.length); //毎コマ古い画面から: 縁の半透明が重なって濃くならない
 				java.awt.Shape clip;
 				if(effect==RADIAL_WIPE) clip = new Arc2D.Double(cx-radius, cy-radius, 2*radius, 2*radius, 90, -360*t, Arc2D.PIE);
@@ -916,7 +1006,7 @@ public class VEffect {
 		case CROSS_ZOOM: { //古い画面へ寄りながらぶれ、寄った新しい画面から引いて戻る
 			BufferedImage zoomed = new BufferedImage(width, height, BufferedImage.TYPE_INT_BGR);
 			double maxRadius2 = Math.max(3, big/32.0);
-			animate(start, end, t -> {
+			animate(start, end, show, t -> {
 				Graphics2D g = zoomed.createGraphics();
 				try{
 					g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
@@ -935,7 +1025,7 @@ public class VEffect {
 		case PAGE_TURN_LEFT:
 		case PAGE_TURN_RIGHT: { //紙をめくる: 右下(page turn right なら左下)の角から紙が円筒状に巻き上がり、裏を見せて反対へ去る
 			boolean toLeft = effect==PAGE_TURN_LEFT;
-			animate(start, end, t -> {
+			animate(start, end, show, t -> {
 				pageTurn(a, b, f, width, height, smoothstep(0, 1, t), toLeft);
 				screen.drawImage(frame, 0, 0, null);
 			});
@@ -960,42 +1050,14 @@ public class VEffect {
 		return ((DataBufferInt)copy.getRaster().getDataBuffer()).getData();
 	}
 
-	/** out = a*(1-t) + b*t(各色8ビット) */
 	static void mix(int[] a, int[] b, int[] out, double t){
-		int k = (int)Math.round(t*256), j = 256-k;
-		if(k<=0){ System.arraycopy(a, 0, out, 0, out.length); return; }
-		if(k>=256){ System.arraycopy(b, 0, out, 0, out.length); return; }
-		for(int i=0; i<out.length; i++){
-			int p = a[i], q = b[i];
-			out[i] = (((p&0xFF00FF)*j + (q&0xFF00FF)*k)>>>8 & 0xFF00FF) | (((p&0xFF00)*j + (q&0xFF00)*k)>>>8 & 0xFF00);
-		}
-	}
+        HzModernEffects.mix(a,b,out,t);
+    }
 
-	/** 明るさを factor(0..1)倍にする */
-	private static int shade(int p, double factor){
-		int k = (int)(factor*256);
-		if(k>=256) return p;
-		return ((p&0xFF00FF)*k>>>8 & 0xFF00FF) | ((p&0xFF00)*k>>>8 & 0xFF00);
-	}
+    static void pixelate(int[] src, int[] out, int width, int height, int block){
+        HzModernEffects.pixelate(src,out,width,height,block);
+    }
 
-	/** block 四方のモザイク。升目は画面の中央に揃える */
-	static void pixelate(int[] src, int[] out, int width, int height, int block){
-		if(block<=1){ System.arraycopy(src, 0, out, 0, out.length); return; }
-		int ox = -((block - width%block)%block)/2, oy = -((block - height%block)%block)/2;
-		for(int by=oy; by<height; by+=block){
-			int y0 = Math.max(0, by), y1 = Math.min(height, by+block);
-			for(int bx=ox; bx<width; bx+=block){
-				int x0 = Math.max(0, bx), x1 = Math.min(width, bx+block);
-				long r=0, g=0, bl=0;
-				for(int y=y0; y<y1; y++) for(int x=x0, i=y*width+x0; x<x1; x++, i++){
-					int p = src[i]; r += p>>16&0xFF; g += p>>8&0xFF; bl += p&0xFF;
-				}
-				int n = (y1-y0)*(x1-x0);
-				int avg = (int)(r/n)<<16 | (int)(g/n)<<8 | (int)(bl/n);
-				for(int y=y0; y<y1; y++) java.util.Arrays.fill(out, y*width+x0, y*width+x1, avg);
-			}
-		}
-	}
 
 	/** src を半径 radius でぼかして out へ。縮めた絵に箱型ぼかしを2回かけて拡大する(ガウスぼかしに近く、半径によらず速い) */
 	static void blur(BufferedImage src, BufferedImage out, double radius){
@@ -1013,8 +1075,8 @@ public class VEffect {
 			int[] p = ((DataBufferInt)small.getRaster().getDataBuffer()).getData();
 			int[] tmp = new int[p.length];
 			int r = Math.max(1, (int)Math.round(radius/factor/1.6));
-			boxBlur(p, tmp, sw, sh, r);
-			boxBlur(p, tmp, sw, sh, r);
+			HzModernEffects.boxBlur(p, tmp, sw, sh, r);
+			HzModernEffects.boxBlur(p, tmp, sw, sh, r);
 			g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 			g.drawImage(small, 0, 0, width, height, null);
 		}finally{
@@ -1022,29 +1084,6 @@ public class VEffect {
 		}
 	}
 
-	/** 半径 r の箱型ぼかし(横、縦の順)。結果は p に戻る。端は端の画素を延ばす */
-	private static void boxBlur(int[] p, int[] tmp, int w, int h, int r){
-		blurLine(p, tmp, w, h, r, 1, w);
-		blurLine(tmp, p, h, w, r, w, 1);
-	}
-
-	/** lines 本の線(長さ length、画素の間隔 step、線の間隔 lineStep)をそれぞれぼかす */
-	private static void blurLine(int[] src, int[] out, int length, int lines, int r, int step, int lineStep){
-		int div = 2*r+1;
-		for(int line=0; line<lines; line++){
-			int base = line*lineStep;
-			int sr=0, sg=0, sb=0;
-			for(int i=-r; i<=r; i++){
-				int q = src[base + Math.max(0, Math.min(length-1, i))*step];
-				sr += q>>16&0xFF; sg += q>>8&0xFF; sb += q&0xFF;
-			}
-			for(int i=0; i<length; i++){
-				out[base+i*step] = (sr/div)<<16 | (sg/div)<<8 | sb/div;
-				int qo = src[base + Math.max(0, i-r)*step], qi = src[base + Math.min(length-1, i+r+1)*step];
-				sr += (qi>>16&0xFF) - (qo>>16&0xFF); sg += (qi>>8&0xFF) - (qo>>8&0xFF); sb += (qi&0xFF) - (qo&0xFF);
-			}
-		}
-	}
 
 	/** image を中央を中心に scale 倍して描く */
 	private static void drawZoomed(Graphics2D g, BufferedImage image, double scale, int width, int height){
@@ -1052,64 +1091,9 @@ public class VEffect {
 		g.drawImage(image, (int)Math.round((width-w)/2), (int)Math.round((height-h)/2), (int)Math.round(w), (int)Math.round(h), null);
 	}
 
-	/** 紙をめくる1コマ。折り目は少し傾いた直線で、その先の紙は半径 r の円筒に巻き付き、巻き切った分は裏返って
-	 *  折り目の手前に重なる。progress 0 で古い画面、1 で新しい画面だけになる */
 	static void pageTurn(int[] old, int[] neu, int[] out, int width, int height, double progress, boolean toLeft){
-		//n: 動かない側から、めくれる縁への向き(右下の角から始まるよう少し下へ傾ける)
-		double nx = toLeft ? 1 : -1, ny = 0.3, len = Math.hypot(nx, ny);
-		nx /= len; ny /= len;
-		double sMin = Math.min(0, width*nx) + Math.min(0, height*ny), sMax = Math.max(0, width*nx) + Math.max(0, height*ny);
-		double r = Math.max(8, Math.min(width, height)/7.0);
-		double shadowWidth = r*0.9;
-		double c = sMax + (sMin - r - shadowWidth - sMax)*progress; //折り目の位置(最後は影も画面の外へ)
-		for(int y=0; y<height; y++){
-			int row = y*width;
-			for(int x=0; x<width; x++){
-				double s = x*nx + y*ny;
-				int i = row+x;
-				if(s > c+r){ //巻き上がった紙の外: 新しい画面と紙の影
-					double d = s-(c+r);
-					out[i] = d>=shadowWidth ? neu[i] : shade(neu[i], 0.6+0.4*d/shadowWidth);
-					continue;
-				}
-				//手前(高い)層から: 平らに重なった裏面 → 円筒の裏側 → 円筒の表側
-				int pixel = -1;
-				if(s < c){
-					double s0 = 2*c + Math.PI*r - s;
-					int q = sample(old, width, height, x + (s0-s)*nx, y + (s0-s)*ny);
-					if(q!=-1) pixel = paperBack(q, 0.97);
-				}
-				else{
-					double angle = Math.asin(Math.min(1, (s-c)/r));
-					double s0 = c + (Math.PI-angle)*r;
-					int q = sample(old, width, height, x + (s0-s)*nx, y + (s0-s)*ny);
-					if(q!=-1) pixel = paperBack(q, 0.72+0.25*Math.cos(angle));
-					else{
-						s0 = c + angle*r;
-						q = sample(old, width, height, x + (s0-s)*nx, y + (s0-s)*ny);
-						if(q!=-1) pixel = shade(q, 0.55+0.45*Math.cos(angle));
-					}
-				}
-				if(pixel!=-1) out[i] = pixel;
-				else if(s < c) out[i] = old[i]; //まだめくれていない紙
-				else out[i] = shade(neu[i], 0.6); //巻きの下
-			}
-		}
-	}
-
-	/** 画像の (x, y) に最も近い画素。外なら -1 */
-	private static int sample(int[] image, int width, int height, double x, double y){
-		int xi = (int)Math.floor(x+0.5), yi = (int)Math.floor(y+0.5);
-		if(xi<0 || yi<0 || xi>=width || yi>=height) return -1;
-		return image[yi*width+xi] & 0xFFFFFF;
-	}
-
-	/** 紙の裏: 表の絵がうっすら透けた白い紙を light の明るさで */
-	private static int paperBack(int p, double light){
-		int q = ((p&0xFF00FF)*51>>>8 & 0xFF00FF) | ((p&0xFF00)*51>>>8 & 0xFF00); //表の20%
-		q += 0xCCCCCC; //紙の白80%
-		return shade(q, light);
-	}
+        HzModernEffects.pageTurn(old,neu,out,width,height,progress,toLeft);
+    }
 
 	private final static int getDissolveOffY(int i){
 		switch(i){

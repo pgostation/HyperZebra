@@ -18,7 +18,8 @@ import javax.swing.SwingUtilities;
 class ResSession {
 	private static final IdentityHashMap<OStack,ResSession> sessions = new IdentityHashMap<OStack,ResSession>();
 
-	final OStack stack;
+	/** The stack edited: the one read again when a stack left for a window of its own comes back ({@link #unpark}) */
+	OStack stack;
 	final Rsrc work;
 	final File stagingDir;
 	final ArrayList<Window> windows = new ArrayList<Window>();
@@ -64,6 +65,64 @@ class ResSession {
 
 	boolean isDirty(){ return work.dirty; }
 
+	/** Keeps a parked session alive while its windows (the IDE's resource tab) go: the stack it edits is not on show. */
+	private javax.swing.JWindow parkHold;
+
+	/**
+	 * The stack is left for a window of its own (StackParking): its session, working copy and unsaved changes stay, set
+	 * aside from the stack object, which is dropped (the stack is read again when it comes back). Null: no session.
+	 */
+	static ResSession park(OStack stack){
+		ResSession s;
+		synchronized(ResSession.class){ s = sessions.remove(stack); }
+		if(s==null || s.ended) return null;
+		Runnable hold = () -> { s.parkHold = new javax.swing.JWindow(); s.attach(s.parkHold); };
+		if(java.awt.GraphicsEnvironment.isHeadless()) return s; //no windows to close it meanwhile
+		if(SwingUtilities.isEventDispatchThread()) hold.run();
+		else try{ SwingUtilities.invokeAndWait(hold); }catch(Exception e){ e.printStackTrace(); }
+		return s;
+	}
+
+	/** The parked stack is back ({@code stack} is it, read again from the same files): the session edits it again. */
+	void unpark(OStack stack){
+		if(ended) return;
+		this.stack = stack;
+		work.ownerstack = stack;
+		if(stack.rsrc==null) stack.rsrc = new Rsrc(stack);
+		synchronized(ResSession.class){ sessions.put(stack, this); }
+		releaseParkHoldIfHeld();
+	}
+
+	/** The hold goes once another window keeps the session (the IDE's resource tab opened again, a resource window): a
+	 *  session with unsaved changes and no window keeps it until the stack closes or a window comes. */
+	void releaseParkHoldIfHeld(){
+		if(parkHold!=null && (windows.size()>1 || !isDirty())) releaseParkHold();
+	}
+
+	/** A parked session that does not come back (its stack closed, or stayed on show after all): the session goes on as
+	 *  its windows say, without the hold. */
+	void releaseParkHold(){
+		javax.swing.JWindow h = parkHold;
+		parkHold = null;
+		if(h==null) return;
+		Runnable r = () -> { h.dispose(); detach(h); };
+		if(SwingUtilities.isEventDispatchThread()) r.run(); else SwingUtilities.invokeLater(r);
+	}
+
+	/** The stack left stayed on show (the other could not be opened): the session is its again. */
+	void cancelPark(OStack stack){
+		synchronized(ResSession.class){ sessions.put(stack, this); }
+		releaseParkHold();
+	}
+
+	/** A parked stack closes from its window without coming back: Don't Save. */
+	void dropParked(){
+		work.dirty = false;
+		releaseParkHold();
+		Runnable close = () -> { for(Window w : new ArrayList<Window>(windows)) w.dispose(); };
+		if(SwingUtilities.isEventDispatchThread()) close.run(); else SwingUtilities.invokeLater(close);
+	}
+
 	String stackName(){
 		String name = stack.getTitleName();
 		return name.isEmpty() ? text("Untitled") : name;
@@ -73,6 +132,7 @@ class ResSession {
 	void attach(Window w){
 		if(windows.contains(w)) return;
 		windows.add(w);
+		if(w!=parkHold && parkHold!=null && stack!=null && stack.curCard!=null && find(stack)==this) SwingUtilities.invokeLater(this::releaseParkHoldIfHeld);
 		w.addWindowListener(new WindowAdapter(){
 			@Override public void windowClosed(WindowEvent e){ detach(w); }
 		});
@@ -182,6 +242,7 @@ class ResSession {
 			}
 			s.work.dirty = false;
 		}
+		s.releaseParkHold();
 		Runnable close = () -> { for(Window w : new ArrayList<Window>(s.windows)) w.dispose(); };
 		if(SwingUtilities.isEventDispatchThread()) close.run();
 		else SwingUtilities.invokeLater(close);

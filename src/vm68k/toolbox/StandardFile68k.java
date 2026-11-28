@@ -1021,7 +1021,7 @@ class StandardFile68k {
 	private void drawHeader(Session s){
 		int[] hr=s.headerRect;if(hr==null)return;
 		try{
-			Graphics2D g=tb.quickDraw.windowSurface(s.window);if(g==null)return;
+			Graphics2D g=surface(s);if(g==null)return;
 			try{
 				int w=hr[3]-hr[1],h=hr[2]-hr[0];
 				g.setPaint(new java.awt.GradientPaint(hr[1],hr[0],HEADER_TOP,hr[1],hr[0]+h,HEADER_BOTTOM));g.fillRect(hr[1],hr[0],w,h);
@@ -1045,7 +1045,7 @@ class StandardFile68k {
 				// the pop-up arrow that switches the column
 				int mx=listRight-HEADER_MENU_WIDTH,ay=hr[0]+h/2-2;g.setColor(HEADER_LINE);g.drawLine(mx,hr[0]+3,mx,hr[2]-4);
 				g.setColor(HEADER_TEXT);g.fillPolygon(new int[]{mx+4,mx+12,mx+8},new int[]{ay,ay,ay+5},3);
-			}finally{g.dispose();}
+			}finally{g.dispose();tb.quickDraw.flushSurfaces();}
 		}catch(M68kCpuException e){}
 	}
 
@@ -1061,7 +1061,7 @@ class StandardFile68k {
 		if(f!=null&&!f.equals(s.previewFile)){s.previewFile=f;s.previewImage=null;s.previewText=null;loadPreview(s,f);}
 		if(f==null){s.previewFile=null;s.previewImage=null;s.previewText=null;}
 		try{
-			Graphics2D g=tb.quickDraw.windowSurface(s.window);if(g==null)return;
+			Graphics2D g=surface(s);if(g==null)return;
 			try{
 				int w=r[3]-r[1],h=r[2]-r[0];
 				g.setColor(PREVIEW_BACK);g.fillRect(r[1],r[0],w,h);g.setColor(PREVIEW_EDGE);g.drawRect(r[1],r[0],w-1,h-1);
@@ -1092,7 +1092,7 @@ class StandardFile68k {
 					g.setFont(small);g.setColor(Color.BLACK);int left=r[1]+8;
 					for(String line:s.previewText){if(y+sm.getHeight()>r[2]-6)break;String t=line;while(t.length()>1&&sm.stringWidth(t)>w-16)t=t.substring(0,t.length()-2)+"…";Fonts68k.drawString(g,sm,t,left,y+sm.getAscent());y+=sm.getHeight();}
 				}
-			}finally{g.dispose();}
+			}finally{g.dispose();tb.quickDraw.flushSurfaces();}
 		}catch(M68kCpuException e){}
 	}
 	/** Loads what the pane shows for a file: a picture for image types, the first lines for text files. */
@@ -1100,8 +1100,8 @@ class StandardFile68k {
 		if(!f.isFile()||f.length()>PREVIEW_IMAGE_BYTES)return;
 		int type=tb.files.fileManager.shownType(f);String n=f.getName().toLowerCase(java.util.Locale.ROOT);
 		try{
-			if(type==0x50494354||n.endsWith(".pict")||n.endsWith(".pct"))s.previewImage=PictureFile.loadPICT(f.getPath());
-			else if(type==0x4a504547||type==0x47494666||type==0x504e4766||n.endsWith(".jpg")||n.endsWith(".jpeg")||n.endsWith(".gif")||n.endsWith(".png")||n.endsWith(".bmp"))s.previewImage=javax.imageio.ImageIO.read(f);
+			if(type==0x50494354||n.endsWith(".pict")||n.endsWith(".pct"))s.previewImage=UiHost.get().previewPicture68k(f,true);
+			else if(type==0x4a504547||type==0x47494666||type==0x504e4766||n.endsWith(".jpg")||n.endsWith(".jpeg")||n.endsWith(".gif")||n.endsWith(".png")||n.endsWith(".bmp"))s.previewImage=UiHost.get().previewPicture68k(f,false);
 			else if(type==0x54455854||(type==0&&(n.endsWith(".txt")||n.endsWith(".text")||n.endsWith(".html")||n.endsWith(".htm")||n.endsWith(".c")||n.endsWith(".h")||n.endsWith(".p")||n.endsWith(".r")))){
 				byte[] bytes=new byte[(int)Math.min(PREVIEW_TEXT_BYTES,f.length())];
 				try(java.io.FileInputStream in=new java.io.FileInputStream(f)){int got=0;while(got<bytes.length){int k=in.read(bytes,got,bytes.length-got);if(k<0)break;got+=k;}if(got<bytes.length)bytes=Arrays.copyOf(bytes,got);}
@@ -1140,7 +1140,7 @@ class StandardFile68k {
 	private void drawDiskName(Session s){
 		DialogManager68k.Item item=tb.dialogs.item(s.window,s.diskItem);if(item==null)return;
 		try{
-			Graphics2D g=tb.quickDraw.windowSurface(s.window);if(g==null)return;
+			Graphics2D g=surface(s);if(g==null)return;
 			try{
 				int[] r=item.rect;int w=r[3]-r[1],h=r[2]-r[0];
 				g.setColor(windowBackground(s));g.fillRect(r[1],r[0],w,h);
@@ -1152,14 +1152,17 @@ class StandardFile68k {
 				g.setColor(Color.BLACK);Fonts68k.drawString(g,fm,text,r[1]+20,r[0]+(h-fm.getHeight())/2+fm.getAscent());
 				if(arrow){ // an up arrow says the strip is a button
 					int ax=r[3]-11,ay=r[0]+h/2;g.setColor(POPUP_ARROW);g.fillPolygon(new int[]{ax-4,ax,ax+4},new int[]{ay+1,ay-4,ay+1},3);g.fillRect(ax-1,ay+1,3,3);}
-			}finally{g.dispose();}
+			}finally{g.dispose();tb.quickDraw.flushSurfaces();}
 		}catch(M68kCpuException e){}
 	}
 	/** The folder pop-up button: a bevelled pop-up with a folder icon, the current folder's name and a menu arrow, in {@link Session#popupRect}. */
+	/** Java2D over the dialog window: its own buffer, or where the host cannot lay Java2D over the VM's memory (the browser's
+	 *  players) a staged copy written back when the drawing is done (flushSurfaces after it) */
+	private Graphics2D surface(Session s) throws M68kCpuException {return tb.quickDraw.imageSurface(s.window,null);}
 	private void drawFolderPopup(Session s){
 		if(s.popupRect==null)return;
 		try{
-			Graphics2D g=tb.quickDraw.windowSurface(s.window);if(g==null)return;
+			Graphics2D g=surface(s);if(g==null)return;
 			try{
 				int[] r=s.popupRect;int w=r[3]-r[1],h=r[2]-r[0];
 				g.setColor(windowBackground(s));g.fillRect(r[1],r[0],w,h);
@@ -1176,7 +1179,7 @@ class StandardFile68k {
 				int textWidth=w-44;while(name.length()>1&&fm.stringWidth(name)>textWidth)name=name.substring(0,name.length()-2)+"…";
 				ListManager68k.paintIcon(g,tb.files.fileManager.volumeRoot(s.directory)?ListManager68k.ICON_DISK:ListManager68k.ICON_FOLDER,r[1]+6,r[0]+(h-12)/2);
 				g.setColor(ink!=null?ink:Color.BLACK);Fonts68k.drawString(g,fm,name,r[1]+24,r[0]+(h-fm.getHeight())/2+fm.getAscent());
-			}finally{g.dispose();}
+			}finally{g.dispose();tb.quickDraw.flushSurfaces();}
 		}catch(M68kCpuException e){}
 	}
 	/** The dialog's content colour, behind the pop-up and the disk name. */

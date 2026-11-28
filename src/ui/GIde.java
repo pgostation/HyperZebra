@@ -1,0 +1,2336 @@
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.Frame;
+import java.awt.GraphicsEnvironment;
+import java.awt.Insets;
+import java.awt.LayoutManager;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.event.ActionEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.event.WindowEvent;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.prefs.Preferences;
+
+import javax.swing.AbstractButton;
+import javax.swing.BorderFactory;
+import javax.swing.ButtonGroup;
+import javax.swing.DefaultListCellRenderer;
+import javax.swing.DefaultListModel;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComponent;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JMenuBar;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JSeparator;
+import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
+import javax.swing.JTextField;
+import javax.swing.JToggleButton;
+import javax.swing.JTree;
+import javax.swing.ListSelectionModel;
+import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.DefaultTreeCellRenderer;
+import javax.swing.tree.DefaultTreeModel;
+import javax.swing.tree.TreePath;
+import javax.swing.tree.TreeSelectionModel;
+
+/**
+ * The single-window IDE (SINGLE-WINDOW-IDE-SPEC-ja.md). A stack opens in the classic card window with the browse tool; when
+ * the user chooses another tool (tool palette, Tool menu, Cmd-Tab), the same window - PCARD.pc itself, so the card keeps its
+ * keyboard, menus, dialogs and focus rules - is laid out as the IDE: the stack's cards and parts on the left, the card (and
+ * the script and resource editors as tabs) in the middle, the inspector or the paint colours and layers on the right and the
+ * message box below. "Browse" at the top puts the classic layout back (the browse tool chosen) and "Return to Editing" (Tool
+ * menu) brings the IDE back as it was left.
+ *
+ * Only the user's own choices switch: a script's choose … tool, a card change that chooses the tool again and doMenu from a
+ * script change the tool on the card and leave the layout alone. Scripts see the card window as it is in browse: its rect,
+ * its origin and the bounds a script sets go to the classic window's place ({@link #redirectBounds}), not to the IDE's frame.
+ */
+final class GIde {
+	private GIde() {}
+
+	/** The card window is laid out as the IDE now. */
+	static volatile boolean active;
+	/** Set while a user's menu choice (Tool menu) runs its choose … tool on the script thread: that change is the user's. */
+	static volatile boolean userToolRequest;
+	/** The user's choice of an editing tool shows the IDE. -Dhz.ide=false keeps the classic floating windows (the tests of the
+	 *  classic info window, palettes and tool palette run that way: test.sh). */
+	static boolean enabled = !"false".equals(System.getProperty("hz.ide"));
+	/** Tests: the IDE's place and pane sizes are not read from or written to the user's preferences. */
+	static boolean usePrefs = true;
+
+	private static Preferences prefs() {
+		return usePrefs ? Preferences.userRoot().node("HyperZebra/IDE") : null;
+	}
+
+	// ------------------------------------------------------------------ the classic window as it was left
+
+	private static Container classicContent;
+	private static Rectangle classicBounds;
+	/** Where the card was in the classic window, relative to the frame, and the frame's size beyond the card. */
+	private static int cardDx, cardDy, chromeW, chromeH;
+	/** The tool to choose again with Return to Editing (the last editing tool the IDE had). */
+	private static String lastEditTool;
+	private static boolean settingOwnBounds;
+
+	/** The classic window's frame bounds while the IDE is shown (what a script reads and sets); else the frame's own. */
+	static Rectangle scriptFrameBounds(java.awt.Window frame) {
+		if(active && frame==PCARD.pc && classicBounds!=null) return new Rectangle(classicBounds);
+		return frame.getBounds();
+	}
+
+	/** The card window's rect as scripts see it while the IDE is shown (the classic window's card area), else null. */
+	static Rectangle classicCardRect() {
+		if(!active || classicBounds==null) return null;
+		return new Rectangle(classicBounds.x+cardDx, classicBounds.y+cardDy,
+			Math.max(1, classicBounds.width-chromeW), Math.max(1, classicBounds.height-chromeH));
+	}
+
+	/** The classic window's content origin (windowOrigin) while the IDE is shown, else null. */
+	static java.awt.Point classicOrigin() {
+		if(!active || classicBounds==null) return null;
+		Insets in = PCARD.pc.getInsets();
+		return new java.awt.Point(classicBounds.x+in.left, classicBounds.y+PCARD.pc.chromeTop());
+	}
+
+	/** The classic window's resizable (the stack's): the IDE's window can always be resized, the classic one gets it back. */
+	private static boolean classicResizable;
+	private static Dimension classicMinimum;
+
+	/** PCARD.setResizable: while the IDE is shown, a script's or the stack's choice is the classic window's (true: taken). */
+	static boolean redirectResizable(java.awt.Window frame, boolean resizable) {
+		if(!active || settingOwnBounds || frame!=PCARD.pc) return false;
+		classicResizable = resizable;
+		return true;
+	}
+
+	/** PCARDFrame.setBounds: while the IDE is shown, a script's or the stack's move of the card window moves the classic
+	 *  window it comes back to (true: taken). The IDE's own layout passes. */
+	/** The classic window's bounds when a move or resize of {@code frame} would be redirected to it now, else null. */
+	static Rectangle redirectedBounds(java.awt.Window frame) {
+		if(!active || settingOwnBounds || frame!=PCARD.pc || classicBounds==null) return null;
+		return new Rectangle(classicBounds);
+	}
+
+	static boolean redirectBounds(java.awt.Window frame, int x, int y, int w, int h) {
+		if(!active || settingOwnBounds || frame!=PCARD.pc || classicBounds==null) return false;
+		classicBounds = new Rectangle(x, y, w, h);
+		return true;
+	}
+
+	// ------------------------------------------------------------------ switching
+
+	/**
+	 * The end of every tool change (TBButtonListener.ChangeTool, on the event thread). {@code user}: the user chose it (the
+	 * tool palette, the Tool menu, a shortcut, the IDE's own strip); a script's choose and a card change pass false.
+	 */
+	static void toolChanged(String tool, boolean user) {
+		PCARD pc = PCARD.pc;
+		if(pc==null) return;
+		boolean browse = TBButtonListener.isBrowseTool(tool);
+		if(!browse && !"DummyPaint".equals(tool) && (pc.tool!=null || AuthTool.tool!=null)) lastEditTool = currentToolName();
+		if(user && !browse && !active && enabled && pc.stack!=null && pc.stack.curCard!=null && pc.isVisible() && !GraphicsEnvironment.isHeadless()) enter();
+		else if(user && browse && active) leaveLayout();
+		else if(active) refreshMode();
+	}
+
+	private static volatile long userToolUntil;
+
+	/**
+	 * A user's choice of a tool that goes through a script (the Tool menu's doMenu, Cmd-Tab: choose … tool runs on the
+	 * script thread, where it looks like a script's): the next tool change within a few seconds is the user's.
+	 */
+	static void expectUserTool() { userToolUntil = System.currentTimeMillis()+3000; }
+
+	/** Whether the tool change ending now is the user's ({@code direct}: chosen on the event thread by the user). */
+	static boolean takeUserTool(boolean direct) {
+		boolean expected = userToolRequest || System.currentTimeMillis()<userToolUntil;
+		userToolUntil = 0;
+		return direct || expected;
+	}
+
+	/** Something a script does needs the classic window (the title bar made again): the IDE's layout goes, the tool stays. */
+	static void leaveForScript() {
+		if(active && SwingUtilities.isEventDispatchThread()) leaveLayout();
+	}
+
+	/** The Message menu item while the IDE is shown: the message line below opens or closes. */
+	static boolean toggleMessage() {
+		if(!active) return false;
+		Runnable r = () -> showMessage(!messageShown);
+		if(SwingUtilities.isEventDispatchThread()) r.run(); else SwingUtilities.invokeLater(r);
+		return true;
+	}
+
+	/** The English name of the tool in use ("Brush", "Button"…), or "Browse". */
+	static String currentToolName() {
+		PCARD pc = PCARD.pc;
+		if(AuthTool.tool instanceof ButtonTool) return "Button";
+		if(AuthTool.tool instanceof FieldTool) return "Field";
+		if(AuthTool.tool instanceof ShapeTool) return "Shape";
+		if(pc!=null && pc.tool!=null){
+			String n = pc.tool.getClass().getSimpleName();
+			switch(n){
+				case "SelectTool": return "Select";
+				case "LassoTool": return "Lasso";
+				case "SmartSelectTool": return "MagicWand";
+				case "PencilTool": return "Pencil";
+				case "BrushTool": return "Brush";
+				case "EraserTool": return "Eraser";
+				case "LineTool": return "Line";
+				case "SprayTool": return "SprayCan";
+				case "RectTool": return "Rect";
+				case "RoundRectTool": return "RoundRect";
+				case "PaintBucketTool": return "PaintBucket";
+				case "OvalTool": return "Oval";
+				case "CurveTool": return "Curve";
+				case "TypeTool": return "Type";
+				case "RegPolyTool": return "RegPoly";
+				case "PolyTool": return "Poly";
+				case "SmudgeTool": return "Smudge";
+				case "StampTool": return "Stamp";
+				case "EyedropperTool": return "Eyedropper";
+				default: return "Pencil";
+			}
+		}
+		return "Browse";
+	}
+
+	static boolean paintMode() {
+		return PCARD.pc!=null && PCARD.pc.tool!=null && AuthTool.tool==null;
+	}
+
+	/** The user chooses a tool (the IDE's strip, Return to Editing): as from the tool palette. */
+	private static void chooseTool(String english, ActionEvent ae) {
+		if(PCARD.pc==null || PCARD.pc.stack==null) return;
+		//an image tab is chosen: a paint tool is that editor's (its own tool buttons), a part tool goes back to the card
+		Hosted image = shownImage();
+		if(image!=null){
+			TBButton own = findToolButton(image.content, english);
+			if(own!=null){ own.doClick(); ((IdeHostable)image.frame).hostedShown(); return; }
+			tabs.setSelectedIndex(0);
+		}
+		if(!TTalk.idle) return; //a handler is running: as the menus
+		int level = StackProtection.effectiveUserLevel();
+		if(level < StackProtection.levelForTool(english.toLowerCase(java.util.Locale.ROOT))) { java.awt.Toolkit.getDefaultToolkit().beep(); return; }
+		TBButtonListener.ChangeTool(PCARD.pc.intl.getToolText(english), ae);
+	}
+
+	/** Tool > Return to Editing: the IDE as it was left, with the tool it had. */
+	static void returnToEditing() {
+		Runnable r = () -> {
+			if(active) { PCARD.pc.toFront(); return; }
+			chooseTool(lastEditTool!=null ? lastEditTool : "Button", null);
+		};
+		if(SwingUtilities.isEventDispatchThread()) r.run(); else SwingUtilities.invokeLater(r);
+	}
+
+	/** Whether Return to Editing has an IDE to come back to (the menu item is always there; it starts with the button tool). */
+	static boolean canReturn() { return lastEditTool!=null; }
+
+	/** The IDE's "Browse": the browse tool, and the classic window. */
+	private static void browse() {
+		if(!active) return;
+		if(PCARD.pc.tool!=null || AuthTool.tool!=null) TBButtonListener.ChangeTool(PCARD.pc.intl.getToolText("Browse"), null);
+		if(active) leaveLayout(); //the browse tool was chosen already (a script's choose): the layout still changes
+	}
+
+	/** A stack the user opens (launcher, Finder, drop) starts in browse: the IDE is left first. */
+	static void beforeUserOpen() {
+		if(active && SwingUtilities.isEventDispatchThread()) browse();
+	}
+
+	/** The last stack closed (TBButtonListener.resetForNoStack): the classic layout comes back without being shown. */
+	static void stackClosed() {
+		if(active) leaveLayout();
+		dropResources();
+		pendingIcons.keySet().removeIf(b -> !(b.parent instanceof OCardBase) || ((OCardBase)b.parent).stack==null || ((OCardBase)b.parent).stack.curCard==null);
+	}
+
+	// ------------------------------------------------------------------ the IDE's components
+
+	private static JPanel root;
+	private static javax.swing.JComboBox<String> stackBox;
+	/** The keys of the stacks in stackBox after the one on show (TTalk.windowStacks), in its order. */
+	private static final ArrayList<String> stackKeys = new ArrayList<String>();
+	private static String shownStackList;
+	private static OStack shownStack;
+	private static JLabel stackLabel, statusLabel;
+	private static JPanel toolStrip;
+	private static final ArrayList<AbstractButton> toolButtons = new ArrayList<AbstractButton>();
+	private static JSplitPane outerSplit, innerSplit, leftSplit, centerSplit;
+	/** The strip below the tabs where a window that can be docked (the timeline) sits short, the card still in view. */
+	private static JPanel dock;
+	private static Hosted docked;
+	/** The timeline was last put in the strip (it opens there again). */
+	private static boolean preferDocked;
+	private static JTabbedPane tabs;
+	private static JPanel cardTab, canvasHost, canvasBars, rightPane, inspectorHolder, paintPane, layerHolder;
+	private static IdePaintSwatches paintSwatches;
+	private static JScrollPane canvasScroll;
+	private static JLabel cardLabel, targetLabel;
+	private static JToggleButton bgToggle, paintBgToggle;
+	/** The message line below is shown (the Message menu item, Cmd-M, opens and closes it). */
+	private static boolean messageShown;
+	private static JButton toolOptions;
+	private static JList<Integer> cardList;
+	private static DefaultListModel<Integer> cardModel;
+	private static JTree partTree;
+	private static DefaultTreeModel partModel;
+	private static JPanel messagePanel;
+	private static JTextField messageField;
+	private static JLabel messageOut;
+	private static Timer watcher;
+	private static boolean adjusting;
+	private static boolean paintShown;
+	private static boolean paintLeftFolded;
+
+	private static String menu(String english){ return PCARD.pc.intl.getText(english); }
+
+	private static void build() {
+		root = new JPanel(new BorderLayout());
+		root.setName("ideRoot");
+
+		// top: the stack, Browse, the tools, Save
+		JPanel top = new JPanel(new BorderLayout(8, 0));
+		top.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(0xC8C8C8)),
+			BorderFactory.createEmptyBorder(3, 8, 3, 8)));
+		stackLabel = new JLabel();
+		stackLabel.setFont(stackLabel.getFont().deriveFont(Font.BOLD));
+		stackBox = new javax.swing.JComboBox<String>();
+		stackBox.setName("ideStacks");
+		stackBox.setFocusable(false);
+		stackBox.setToolTipText(International.t("The stacks that are open: choose one to edit it here"));
+		stackBox.addActionListener(e -> switchStack());
+		JPanel west = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+		west.add(stackLabel);
+		west.add(stackBox);
+		top.add(west, BorderLayout.WEST);
+		JPanel middle = new JPanel();
+		middle.setLayout(new javax.swing.BoxLayout(middle, javax.swing.BoxLayout.X_AXIS));
+		JButton browse = new JButton(International.t("Browse"));
+		browse.setName("ideBrowse");
+		browse.setIcon(ClassicToolArt.icon("Browse", false)); //the browse tool's hand, as on the tool palette
+		browse.setToolTipText(International.t("Try the stack in the card window (the browse tool)"));
+		browse.setFocusable(false);
+		browse.addActionListener(e -> browse());
+		middle.add(browse);
+		middle.add(javax.swing.Box.createHorizontalStrut(6));
+		middle.add(separator());
+		toolStrip = new JPanel();
+		toolStrip.setName("ideToolStrip");
+		toolStrip.setLayout(new javax.swing.BoxLayout(toolStrip, javax.swing.BoxLayout.X_AXIS));
+		ButtonGroup group = new ButtonGroup();
+		TBButtonListener listener = new TBButtonListener(){
+			@Override public void actionPerformed(ActionEvent ae){
+				String name = ((JComponent)ae.getSource()).getName();
+				chooseTool(name, ae);
+			}
+		};
+		//five tools: Browse (above), Button, Field, Shape and Paint; the chosen one's sub-tools follow them
+		for(String tool : new String[]{"Button","Field","Shape"}) toolStrip.add(toolButton(tool, group, listener));
+		paintButton = new JToggleButton(ClassicToolArt.icon("Brush", false));
+		paintButton.setSelectedIcon(ClassicToolArt.icon("Brush", true));
+		paintButton.setRolloverEnabled(true);
+		paintButton.setContentAreaFilled(false);
+		paintButton.setBorderPainted(false);
+		paintButton.setName("Paint");
+		paintButton.setToolTipText(PCARD.pc.intl.getToolText("Paint"));
+		paintButton.setFocusable(false);
+		paintButton.setMargin(new java.awt.Insets(0, 0, 0, 0));
+		Dimension size = new Dimension(GToolBar.BUTTON_SIZE, GToolBar.BUTTON_SIZE);
+		paintButton.setPreferredSize(size); paintButton.setMinimumSize(size); paintButton.setMaximumSize(size);
+		paintButton.addActionListener(e -> chooseTool(lastPaintTool, null));
+		group.add(paintButton);
+		toolStrip.add(paintButton);
+		toolStrip.add(separator());
+		subTools = new JPanel(new CardLayout());
+		subTools.setName("ideSubTools");
+		JPanel paintTools = subStrip();
+		ButtonGroup paintGroup = new ButtonGroup();
+		for(String tool : new String[]{"Select","Lasso","MagicWand","Pencil","Brush","Eraser","Line","SprayCan",
+			"Rect","RoundRect","PaintBucket","Oval","Curve","Type","RegPoly","Poly","Smudge","Stamp","Eyedropper"})
+			paintTools.add(toolButton(tool, paintGroup, listener));
+		subTools.add(paintTools, "Paint");
+		//the parts' sub-tools: the arrow (pick, move, resize) and the kinds a drag on the card draws
+		subTools.add(partSubTools("Button", new int[]{0,1,2,3,4,5,6,7,8,9,10},
+			new String[]{"Standard","Transparent","Opaque","Rectangle","Shadow","RoundRect","Default","Oval","Popup","CheckBox","Radio"}), "Button");
+		subTools.add(partSubTools("Field", new int[]{1,2,3,4,5,6,7},
+			new String[]{"Transparent","Opaque","Rectangle","Shadow","Scroll","Table","Outline view"}), "Field");
+		String[] kinds = ShapeEditor.kinds();
+		int[] kindIndex = new int[kinds.length];
+		for(int i=0; i<kinds.length; i++) kindIndex[i] = i;
+		subTools.add(partSubTools("Shape", kindIndex, kinds), "Shape");
+		toolStrip.add(subTools);
+		middle.add(toolStrip);
+		middle.add(javax.swing.Box.createHorizontalGlue());
+		top.add(middle, BorderLayout.CENTER);
+		JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+		statusLabel = new JLabel();
+		statusLabel.setForeground(new Color(0x2E7D32));
+		right.add(statusLabel);
+		JButton save = new JButton(International.t("Save Stack"));
+		save.setName("ideSave");
+		save.setToolTipText(International.t("Write the stack, its scripts and its resources to disk"));
+		save.setFocusable(false);
+		save.addActionListener(e -> saveStack(false));
+		right.add(save);
+		top.add(right, BorderLayout.EAST);
+		root.add(top, BorderLayout.NORTH);
+
+		// left: cards, and the parts of the card shown
+		cardModel = new DefaultListModel<Integer>();
+		cardList = new JList<Integer>(cardModel);
+		cardList.setName("ideCards");
+		cardList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+		cardList.setCellRenderer(new DefaultListCellRenderer(){
+			private static final long serialVersionUID = 1L;
+			@Override public Component getListCellRendererComponent(JList<?> l, Object value, int index, boolean sel, boolean focus){
+				super.getListCellRendererComponent(l, cardText(index, (Integer)value), index, sel, focus);
+				return this;
+			}
+		});
+		cardList.addListSelectionListener(e -> {
+			if(adjusting || e.getValueIsAdjusting()) return;
+			Integer id = cardList.getSelectedValue();
+			OStack st = PCARD.pc.stack;
+			if(id==null || st==null || st.curCard==null || st.curCard.id==id) return;
+			try{ TTalk.doScriptforMenu("go to card id "+id); }catch(xTalkException ex){}
+		});
+		partModel = new DefaultTreeModel(new DefaultMutableTreeNode());
+		partTree = new JTree(partModel);
+		partTree.setName("ideParts");
+		partTree.setRootVisible(false);
+		partTree.setShowsRootHandles(true);
+		partTree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
+		partTree.setCellRenderer(new DefaultTreeCellRenderer(){
+			private static final long serialVersionUID = 1L;
+			@Override public Component getTreeCellRendererComponent(JTree tree, Object value, boolean sel, boolean expanded, boolean leaf, int row, boolean focus){
+				Object u = value instanceof DefaultMutableTreeNode ? ((DefaultMutableTreeNode)value).getUserObject() : null;
+				String text = u instanceof OObject ? PartNavigator.label(new PartNavigator.Row((OObject)u, !(u instanceof OButton || u instanceof OField || u instanceof OShape)))
+					: String.valueOf(u);
+				OPanel panel = u instanceof OObject && !(u instanceof OCardBase) ? ((OObject)u).panel() : null;
+				if(panel!=null) text += "   ["+International.t("panel {0}", panel.name==null || panel.name.isEmpty() ? "id "+panel.id : "“"+panel.name+"”")+"]";
+				super.getTreeCellRendererComponent(tree, text, sel, expanded, leaf, row, focus);
+				setIcon(null);
+				if(u instanceof OObject && !sel && !((OObject)u).isShown() && (u instanceof OButton || u instanceof OField || u instanceof OShape)) setForeground(Color.GRAY);
+				if(u instanceof OCardBase) setFont(tree.getFont().deriveFont(Font.BOLD)); else setFont(tree.getFont());
+				return this;
+			}
+		});
+		partTree.addTreeSelectionListener(e -> {
+			if(adjusting) return;
+			Object u = selectedTreeObject();
+			if(u instanceof OObject) pickFromTree((OObject)u);
+		});
+		partTree.addMouseListener(new MouseAdapter(){
+			@Override public void mouseClicked(MouseEvent e){
+				if(e.getClickCount()!=2) return;
+				Object u = selectedTreeObject();
+				if(u instanceof OObject && StackProtection.effectiveUserLevel()>=5) ScriptEditor.openScriptEditor(PCARD.pc, (OObject)u);
+			}
+		});
+		JScrollPane cardsPane = new JScrollPane(cardList);
+		cardsPane.setBorder(null);
+		JScrollPane partsPane = new JScrollPane(partTree);
+		partsPane.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(0xD8D8D8)));
+		leftSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, cardsPane, partsPane);
+		leftSplit.setResizeWeight(0.35);
+		leftSplit.setBorder(null);
+
+		// centre: the card (and the editors' tabs)
+		canvasHost = new JPanel(new CanvasLayout());
+		canvasHost.setName("ideCanvas");
+		canvasHost.setBackground(new Color(0x9A9A9A));
+		canvasHost.putClientProperty(IdeTheme.DARK_BACKGROUND, new Color(0x16, 0x17, 0x1A)); //round the card in dark mode
+		canvasScroll = new JScrollPane(canvasHost);
+		canvasScroll.setBorder(null);
+		canvasScroll.getVerticalScrollBar().setUnitIncrement(16);
+		canvasScroll.getHorizontalScrollBar().setUnitIncrement(16);
+		canvasScroll.getViewport().addComponentListener(new java.awt.event.ComponentAdapter(){
+			@Override public void componentResized(java.awt.event.ComponentEvent e){ refit(); }
+		});
+		canvasBars = new JPanel(new CardLayout());
+		canvasBars.add(cardBar(), "card");
+		canvasBars.add(paintBar(), "paint");
+		cardTab = new JPanel(new BorderLayout());
+		cardTab.add(canvasBars, BorderLayout.NORTH);
+		cardTab.add(canvasScroll, BorderLayout.CENTER);
+		tabs = new JTabbedPane();
+		tabs.setName("ideTabs");
+		tabs.addTab(International.t("Card"), cardTab);
+		tabs.addChangeListener(e -> tabSelected());
+		//with the card alone there is no tab strip: it comes when a script, an image or the resources open
+		tabs.addContainerListener(new java.awt.event.ContainerAdapter(){
+			@Override public void componentAdded(java.awt.event.ContainerEvent e){ SwingUtilities.invokeLater(GIde::updateTabStrip); }
+			@Override public void componentRemoved(java.awt.event.ContainerEvent e){ SwingUtilities.invokeLater(GIde::updateTabStrip); }
+		});
+		updateTabStrip();
+
+		// right: the inspector, or the paint colours and layers
+		inspectorHolder = new JPanel(new BorderLayout());
+		inspectorHolder.setName("ideInspector");
+		JScrollPane inspectorScroll = new JScrollPane(inspectorHolder);
+		inspectorScroll.setBorder(null);
+		inspectorScroll.getVerticalScrollBar().setUnitIncrement(16);
+		inspectorScroll.setHorizontalScrollBarPolicy(javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+		layerHolder = new JPanel(new BorderLayout());
+		paintPane = new PaintPane();
+		//the colours, pattern, fill and transparency as tabs with the chosen one's palette open, above the layers:
+		//they are what painting picks from most (the tool palette's five buttons open them only as pop-ups)
+		JPanel paintTop = new JPanel(new BorderLayout());
+		paintSwatches = new IdePaintSwatches();
+		paintSwatches.setName("idePaintSwatches");
+		paintTop.add(paintSwatches, BorderLayout.CENTER);
+		paintPane.add(paintTop, BorderLayout.NORTH);
+		paintPane.add(layerHolder, BorderLayout.CENTER);
+		rightPane = new JPanel(new CardLayout());
+		rightPane.add(inspectorScroll, "inspector");
+		//a short window: the pane scrolls (the layers keep room of their own) instead of the layers going under the palettes
+		JScrollPane paintScroll = new JScrollPane(paintPane, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+		paintScroll.setBorder(null);
+		paintScroll.getVerticalScrollBar().setUnitIncrement(16);
+		rightPane.add(paintScroll, "paint");
+		rightPane.setMinimumSize(new Dimension(0, 0));
+
+		dock = new JPanel(new BorderLayout());
+		dock.setName("ideDock");
+		dock.setMinimumSize(new Dimension(0, 0));
+		dock.setVisible(false);
+		centerSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tabs, dock);
+		centerSplit.setBorder(null);
+		centerSplit.setResizeWeight(1);
+		innerSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, centerSplit, rightPane);
+		innerSplit.setResizeWeight(1);
+		innerSplit.setName("ideInnerSplit");
+		innerSplit.setBorder(null);
+		innerSplit.setOneTouchExpandable(true);
+		outerSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, leftSplit, innerSplit);
+		outerSplit.setBorder(null);
+		outerSplit.setOneTouchExpandable(true);
+		leftSplit.setMinimumSize(new Dimension(0, 0));
+		root.add(outerSplit, BorderLayout.CENTER);
+
+		// bottom: the message line, only while it is shown (Message in the menus)
+		JPanel bottom = new JPanel(new BorderLayout());
+		messagePanel = new JPanel(new BorderLayout(6, 0));
+		messagePanel.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(0xC8C8C8)),
+			BorderFactory.createEmptyBorder(3, 8, 4, 8)));
+		messageField = new JTextField();
+		messageField.setName("ideMessage");
+		messageField.addActionListener(e -> runMessage());
+		messageOut = new JLabel(" ");
+		messageOut.setForeground(new Color(0x555555));
+		messageOut.setPreferredSize(new Dimension(260, messageOut.getPreferredSize().height));
+		messagePanel.add(new JLabel(PCARD.pc.intl.getText("Message")+":"), BorderLayout.WEST);
+		messagePanel.add(messageField, BorderLayout.CENTER);
+		messagePanel.add(messageOut, BorderLayout.EAST);
+		messagePanel.setVisible(false);
+		bottom.add(messagePanel, BorderLayout.CENTER);
+		root.add(bottom, BorderLayout.SOUTH);
+		if(GMsg.area!=null) GMsg.area.getDocument().addDocumentListener(new javax.swing.event.DocumentListener(){
+			public void insertUpdate(javax.swing.event.DocumentEvent e){ mirrorMessage(); }
+			public void removeUpdate(javax.swing.event.DocumentEvent e){ mirrorMessage(); }
+			public void changedUpdate(javax.swing.event.DocumentEvent e){}
+		});
+
+		watcher = new Timer(300, e -> tick());
+	}
+
+	private static boolean stripHidden;
+
+	private static void updateTabStrip() {
+		boolean hide = tabs.getTabCount()<=1;
+		if(hide==stripHidden) return;
+		stripHidden = hide;
+		if(hide) tabs.setUI(new javax.swing.plaf.basic.BasicTabbedPaneUI(){
+			@Override protected int calculateTabAreaHeight(int placement, int runCount, int maxTabHeight){ return 0; }
+			@Override protected void paintTabArea(java.awt.Graphics g, int placement, int selected){}
+			@Override protected Insets getContentBorderInsets(int placement){ return new Insets(0, 0, 0, 0); }
+			@Override protected void paintContentBorder(java.awt.Graphics g, int placement, int selected){}
+		});
+		else tabs.updateUI();
+		for(int i=0; i<tabs.getTabCount(); i++){ Component h = tabs.getTabComponentAt(i); if(h!=null) h.setVisible(!hide); }
+		tabs.revalidate();
+		tabs.repaint();
+	}
+
+	private static TBButton toolButton(String tool, ButtonGroup group, TBButtonListener listener) {
+		TBButton b = new TBButton(PCARD.pc.intl.getToolText(tool), 0, 0);
+		Dimension size = new Dimension(GToolBar.BUTTON_SIZE, GToolBar.BUTTON_SIZE);
+		b.setPreferredSize(size); b.setMinimumSize(size); b.setMaximumSize(size);
+		group.add(b);
+		b.addActionListener(listener);
+		b.addMouseListener(listener); //double-click / right-click: the tool's options, as on the palette
+		toolButtons.add(b);
+		return b;
+	}
+
+	private static JPanel subStrip() {
+		JPanel p = new JPanel();
+		p.setLayout(new javax.swing.BoxLayout(p, javax.swing.BoxLayout.X_AXIS));
+		return p;
+	}
+
+	/** The paint tool the Paint tool goes back to (the last one used). */
+	private static String lastPaintTool = "Pencil";
+	/** The paint tool Paint chooses (the IDE's and the browse-time palette's). */
+	static String lastPaintTool() { return lastPaintTool; }
+	private static JToggleButton paintButton;
+	private static JPanel subTools;
+	/** Each part tool's sub-tool buttons: index 0 is the arrow, then one per kind (its client property "kind"). */
+	private static final HashMap<String,ArrayList<JToggleButton>> partKinds = new HashMap<String,ArrayList<JToggleButton>>();
+
+	/**
+	 * A part tool's sub-tools: the arrow (choose, move and resize parts, as the tool always did) and one button per kind.
+	 * With a kind chosen, a drag on the card draws a new part of that kind (a click draws nothing); the arrow comes back after.
+	 */
+	private static JPanel partSubTools(String tool, int[] kinds, String[] names) {
+		JPanel p = subStrip();
+		ButtonGroup group = new ButtonGroup();
+		ArrayList<JToggleButton> list = new ArrayList<JToggleButton>();
+		for(int i=-1; i<kinds.length; i++){
+			final int kind = i<0 ? -1 : kinds[i];
+			String key = i<0 ? "select" : tool.equals("Shape") ? names[i] : tool+kind;
+			JToggleButton b = new JToggleButton(new IdeSubToolIcon(key, false));
+			b.setSelectedIcon(new IdeSubToolIcon(key, true));
+			b.setRolloverEnabled(true);
+			b.setContentAreaFilled(false);
+			b.setBorderPainted(false);
+			b.setName(tool+":"+(i<0 ? "select" : tool.equals("Shape") ? names[i] : String.valueOf(kind)));
+			b.putClientProperty("kind", kind);
+			String tip;
+			if(i<0) tip = International.t("Choose, move and resize parts");
+			else if(tool.equals("Shape")) tip = International.t("Draw: {0}", ShapeEditor.kindName(names[i]));
+			else tip = International.t("Draw: {0}", PCARD.pc.intl.getDialogText(names[i]));
+			b.setToolTipText(tip);
+			b.setFocusable(false);
+			b.setMargin(new java.awt.Insets(0, 0, 0, 0));
+			Dimension size = new Dimension(GToolBar.BUTTON_SIZE, GToolBar.BUTTON_SIZE);
+			b.setPreferredSize(size); b.setMinimumSize(size); b.setMaximumSize(size);
+			final String shapeKind = tool.equals("Shape") && i>=0 ? names[i] : null;
+			b.addActionListener(e -> chooseSubTool(tool, kind, shapeKind));
+			group.add(b);
+			list.add(b);
+			p.add(b);
+		}
+		partKinds.put(tool, list);
+		return p;
+	}
+
+	private static void chooseSubTool(String tool, int kind, String shapeKind) {
+		if(!tool.equals(currentToolName())) chooseTool(tool, null);
+		if(!tool.equals(currentToolName())) { refreshSubTools(); return; } //(not allowed at this user level, a handler running)
+		ButtonGUI.drawStyle = tool.equals("Button") ? kind : -1;
+		FieldGUI.drawStyle = tool.equals("Field") ? kind : -1;
+		ShapeEditor.drawing = tool.equals("Shape") && kind>=0;
+		if(shapeKind!=null) ShapeEditor.currentKind = shapeKind;
+		refreshSubTools();
+	}
+
+	/** A part was drawn with a sub-tool: the arrow is chosen again (ButtonGUI, FieldGUI, ShapeTool call it). */
+	static void subToolUsed() {
+		if(active) refreshSubTools();
+	}
+
+	/** The tool changed: a kind chosen for another tool is let go (a drag with the new tool picks and moves again). */
+	private static void resetDrawing(String tool) {
+		if(!tool.equals("Button")) ButtonGUI.drawStyle = -1;
+		if(!tool.equals("Field")) FieldGUI.drawStyle = -1;
+		if(!tool.equals("Shape")) ShapeEditor.drawing = false;
+	}
+
+	private static String shownTool;
+
+	private static void refreshSubTools() {
+		if(subTools==null) return;
+		String now = currentToolName();
+		if(!now.equals(shownTool)){ resetDrawing(now); shownTool = now; }
+		boolean paint = paintMode();
+		if(paint) lastPaintTool = now;
+		if(paintButton.isSelected()!=paint) paintButton.setSelected(paint);
+		String card = paint ? "Paint" : partKinds.containsKey(now) ? now : null;
+		subTools.setVisible(card!=null);
+		if(card!=null) ((CardLayout)subTools.getLayout()).show(subTools, card);
+		ArrayList<JToggleButton> list = partKinds.get(now);
+		if(list!=null){
+			int kind = now.equals("Button") ? ButtonGUI.drawStyle : now.equals("Field") ? FieldGUI.drawStyle : -1;
+			for(JToggleButton b : list){
+				boolean on;
+				if(now.equals("Shape")){
+					String name = b.getName().substring("Shape:".length());
+					on = ShapeEditor.drawing ? name.equals(ShapeEditor.currentKind) : name.equals("select");
+				}
+				else on = ((Integer)b.getClientProperty("kind"))==kind;
+				if(b.isSelected()!=on) b.setSelected(on);
+			}
+		}
+	}
+
+	/** The paint pane: as tall as the view when there is room, its palettes and at least LAYERS_MIN of layers when not (it scrolls). */
+	private static final class PaintPane extends JPanel implements javax.swing.Scrollable {
+		private static final long serialVersionUID = 1L;
+		static final int LAYERS_MIN = 260;
+		PaintPane() { super(new BorderLayout()); }
+		@Override public Dimension getPreferredSize() {
+			Dimension d = super.getPreferredSize();
+			Component top = ((BorderLayout)getLayout()).getLayoutComponent(BorderLayout.NORTH);
+			if(top!=null) d.height = Math.max(d.height, top.getPreferredSize().height + LAYERS_MIN);
+			return d;
+		}
+		@Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+		@Override public int getScrollableUnitIncrement(Rectangle r, int o, int d) { return 16; }
+		@Override public int getScrollableBlockIncrement(Rectangle r, int o, int d) { return Math.max(16, r.height-32); }
+		@Override public boolean getScrollableTracksViewportWidth() { return true; }
+		@Override public boolean getScrollableTracksViewportHeight() {
+			return getParent() instanceof javax.swing.JViewport && getParent().getHeight() >= getPreferredSize().height;
+		}
+	}
+
+	private static JComponent separator() {
+		JSeparator s = new JSeparator(SwingConstants.VERTICAL);
+		Dimension d = new Dimension(9, GToolBar.BUTTON_SIZE);
+		s.setPreferredSize(d); s.setMaximumSize(d);
+		return s;
+	}
+
+
+	private static JButton smallButton(String text, String menuCommand) {
+		JButton b = new JButton(text);
+		b.setMargin(new Insets(1, 4, 1, 4));
+		b.setFocusable(false);
+		b.addActionListener(e -> doMenu(menuCommand));
+		return b;
+	}
+
+	/** A menu command as the user's choice from the menu bar (the stack's doMenu handler gets it first). */
+	private static void doMenu(String english) {
+		if(!TTalk.idle || PCARD.pc.stack==null || PCARD.pc.stack.curCard==null) return;
+		TTalk.CallMessage("doMenu", new String[]{menu(english), ""}, PCARD.pc.stack.curCard);
+	}
+
+	/** A two-way setting of the bars above the card (a check box: its state shows, unlike an Aqua toggle button). */
+	private static JCheckBox barCheck(String text) {
+		JCheckBox b = new JCheckBox(text);
+		b.setFocusable(false);
+		b.setOpaque(false);
+		return b;
+	}
+
+	private static JPanel cardBar() {
+		JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+		JButton prev = new JButton("◀");
+		prev.setToolTipText(PCARD.pc.intl.getText("Prev"));
+		prev.setFocusable(false);
+		prev.addActionListener(e -> go("go prev"));
+		JButton next = new JButton("▶");
+		next.setToolTipText(PCARD.pc.intl.getText("Next"));
+		next.setFocusable(false);
+		next.addActionListener(e -> go("go next"));
+		bar.add(prev);
+		bar.add(next);
+		bar.add(separator());
+		bgToggle = barCheck(PCARD.pc.intl.getText("Background"));
+		bgToggle.setName("ideBackground");
+		bgToggle.setToolTipText(International.t("Edit the shared background (every card of the background shows the change)"));
+		bgToggle.addActionListener(e -> { bgToggle.setSelected(HZ.editBackground); doMenu("Background"); });
+		bar.add(bgToggle);
+		bar.add(fitToggle("ideFit"));
+		bar.add(separator());
+		pendingLabel = new JLabel();
+		pendingLabel.setName("idePendingIcons");
+		pendingLabel.setForeground(new Color(0xB26A00));
+		pendingLabel.setVisible(false);
+		bar.add(pendingLabel);
+		//the card's number and name after the buttons: a long name does not move them
+		cardLabel = new JLabel();
+		cardLabel.setName("ideCardLabel");
+		return withLabel(bar, cardLabel);
+	}
+
+	/** The buttons at their size, the label in the room that is left (shortened with … when the tab is narrow, the whole
+	 *  text as its tooltip): a FlowLayout put a label that did not fit on a second row the bar never shows. */
+	private static JPanel withLabel(JPanel buttons, JLabel label) {
+		JPanel bar = new JPanel(new BorderLayout(4, 0));
+		bar.add(buttons, BorderLayout.WEST);
+		bar.add(label, BorderLayout.CENTER);
+		label.setMinimumSize(new Dimension(0, 0));
+		label.addPropertyChangeListener("text", e -> label.setToolTipText(label.getText()==null || label.getText().isEmpty() ? null : label.getText()));
+		return bar;
+	}
+
+	private static JPanel paintBar() {
+		JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+		JButton prev = new JButton("◀");
+		prev.setFocusable(false);
+		prev.addActionListener(e -> go("go prev"));
+		JButton next = new JButton("▶");
+		next.setFocusable(false);
+		next.addActionListener(e -> go("go next"));
+		bar.add(prev);
+		bar.add(next);
+		bar.add(separator());
+		paintBgToggle = barCheck(PCARD.pc.intl.getText("Background"));
+		JToggleButton bg = paintBgToggle;
+		bg.setToolTipText(International.t("Edit the shared background (every card of the background shows the change)"));
+		bg.addActionListener(e -> { bg.setSelected(HZ.editBackground); doMenu("Background"); });
+		bar.add(bg);
+		toolOptions = new JButton(International.t("Tool Options…"));
+		toolOptions.setName("ideToolOptions");
+		toolOptions.setFocusable(false);
+		toolOptions.addActionListener(e -> {
+			String tool = currentToolName();
+			if(GToolOptions.hasOptions(tool)) GToolOptions.show(toolOptions, tool);
+		});
+		bar.add(toolOptions);
+		bar.add(fitToggle("ideFitPaint"));
+		//the zoom as a pop-up (25%…3200%, a percent can be typed too): FatBits alone only knew 100% and 800%
+		zoomBox = new javax.swing.JComboBox<String>(ZOOM_CHOICES);
+		zoomBox.setName("ideZoom");
+		zoomBox.setEditable(true);
+		zoomBox.setFocusable(false);
+		zoomBox.setToolTipText(PCARD.pc.intl.getText("Zoom"));
+		zoomBox.setPrototypeDisplayValue("3200%  ");
+		zoomBox.addActionListener(e -> {
+			if(zoomBoxSetting) return;
+			Object v = zoomBox.getSelectedItem();
+			if(v==null) return;
+			try{
+				int pct = Math.round(Float.parseFloat(v.toString().trim().replace("%", "").trim()));
+				if(pct>0) GMenuPaint.doMenu("Zoom "+pct+"%");
+			}catch(NumberFormatException ex){}
+			refreshPaintBar();
+		});
+		bar.add(zoomBox);
+		bar.add(separator());
+		targetLabel = new JLabel();
+		targetLabel.setName("idePaintTarget");
+		return withLabel(bar, targetLabel);
+	}
+
+	// ------------------------------------------------------------------ Fit: the whole card in the card tab
+
+	/** Whole Card: on at first (a card bigger than the tab at the usual zoom is shown whole), the user's choice is kept. */
+	private static boolean fit = true;
+	private static final ArrayList<JToggleButton> fitToggles = new ArrayList<JToggleButton>();
+	private static Timer fitTimer;
+
+	private static JToggleButton fitToggle(String name) {
+		JToggleButton b = barCheck(International.t("Whole Card"));
+		b.setName(name);
+		b.setSelected(fit);
+		b.setToolTipText(International.t("Show the whole card in the tab (only while editing; Browse shows it at its size)"));
+		b.addActionListener(e -> setFit(b.isSelected()));
+		fitToggles.add(b);
+		return b;
+	}
+
+	static void setFit(boolean on) {
+		fit = on;
+		Preferences p = prefs();
+		if(p!=null) p.putBoolean("fit", on);
+		for(JToggleButton b : fitToggles) b.setSelected(on);
+		applyFit();
+	}
+
+	/** The percent that shows the whole card in the tab: 5% steps, never more than the usual zoom, at least 25%. */
+	private static int fitPercent() {
+		OStack st = PCARD.pc.stack;
+		if(st==null || st.width<=0 || st.height<=0) return 0;
+		int natural = PCARD.usualScalePercent();
+		Dimension view = canvasScroll.getViewport().getExtentSize();
+		int w = view.width-2*CanvasLayout.MARGIN, h = view.height-2*CanvasLayout.MARGIN;
+		if(w<=0 || h<=0) return 0;
+		int p = (int)Math.floor(Math.min(w*100.0/st.width, h*100.0/st.height)/5)*5;
+		p = Math.max(25, Math.min(natural, p));
+		return p==natural ? 0 : p;
+	}
+
+	/** Shows the card at the Fit percent (or the usual zoom again): the card's views are made again at the new size. */
+	private static void applyFit() {
+		if(!active) return;
+		int want = fit ? fitPercent() : 0;
+		if(want==PCARD.ideScalePercent) return;
+		setScale(want);
+	}
+
+	private static void setScale(int percent) {
+		PCARD pc = PCARD.pc;
+		OObject selected = inspectorTarget();
+		PCARD.ideScalePercent = percent;
+		if(pc.stack!=null && pc.stack.curCard!=null) OCard.reloadCurrentCard();
+		//the selection frame goes with the rebuilt views: select the part again
+		if((selected instanceof OButton || selected instanceof OField) && selected.objectType.equals(PartToolSwitch.toolKind())){
+			OObject again = findAgain(selected);
+			if(again!=null) PartToolSwitch.select(again);
+		}
+		canvasHost.revalidate();
+		pc.validate(); //laid out at once: the card's size is the new one right after
+		canvasHost.repaint();
+		pc.mainPane.repaint();
+	}
+
+	/** The part with the same id on the rebuilt card. */
+	private static OObject findAgain(OObject o) {
+		OStack st = PCARD.pc.stack;
+		if(st==null || st.curCard==null) return null;
+		for(OCardBase layer : new OCardBase[]{st.curCard, st.curCard.bg}){
+			if(layer==null) continue;
+			for(OObject p : layer.stacking()) if(p.id==o.id && p.objectType.equals(o.objectType) && (o.parent instanceof OCard)==(layer instanceof OCard)) return p;
+		}
+		return null;
+	}
+
+	/** The tab changed size (a pane opened or closed, the window resized): Fit fits again, a moment later. */
+	private static void refit() {
+		if(!fit || !active) return;
+		if(fitTimer==null){ fitTimer = new Timer(200, e -> applyFit()); fitTimer.setRepeats(false); }
+		fitTimer.restart();
+	}
+
+	/** The list of open stacks: the one edited first, then the stacks in windows of their own (front to back). */
+	private static void refreshStacks() {
+		OStack st = PCARD.pc.stack;
+		java.util.List<String[]> others = TTalk.windowStackEntries();
+		StringBuilder sig = new StringBuilder(st==null ? "" : st.getTitleName());
+		for(String[] o : others) sig.append('\u0001').append(o[0]).append('\u0002').append(o[1]);
+		if(sig.toString().equals(shownStackList)) return;
+		shownStackList = sig.toString();
+		adjusting = true;
+		try{
+			stackBox.removeAllItems();
+			stackKeys.clear();
+			stackBox.addItem(st==null ? "" : st.getTitleName());
+			for(String[] o : others){ stackKeys.add(o[0]); stackBox.addItem(o[1]); }
+			stackBox.setSelectedIndex(0);
+			stackBox.setVisible(!others.isEmpty());
+		}finally{ adjusting = false; }
+	}
+
+	/** Another open stack chosen: it comes into this window (as a click on its window would) and the IDE edits it. */
+	private static void switchStack() {
+		if(adjusting) return;
+		int i = stackBox.getSelectedIndex();
+		if(i<=0 || i-1>=stackKeys.size()) return;
+		String key = stackKeys.get(i-1);
+		String tool = lastEditTool;
+		adjusting = true;
+		try{ stackBox.setSelectedIndex(0); }finally{ adjusting = false; }
+		TTalk.resumeWindowStack(key);
+		//once it is there: the editing tool again (opening a stack chooses the browse tool)
+		TTalk.runOnScriptThread(() -> SwingUtilities.invokeLater(() -> {
+			if(active && PCARD.pc.tool==null && AuthTool.tool==null && tool!=null) chooseTool(tool, null);
+		}));
+	}
+
+	/** The stack on show changed (another one chosen, a script's go to stack): what belonged to the old one goes. */
+	private static void stackChanged() {
+		OStack st = PCARD.pc.stack;
+		if(st==shownStack) return;
+		shownStack = st;
+		if(resources!=null && resources.stack()!=st) dropResources();
+		for(Hosted h : new ArrayList<Hosted>(hosted)) if(!((IdeHostable)h.frame).belongsTo(st)){ giveBack(h); hosted.remove(h); remembered.add(h); }
+		for(Hosted r : new ArrayList<Hosted>(remembered)) if(((IdeHostable)r.frame).belongsTo(st) && find(r.frame)==null){ remembered.remove(r); host(r.frame); }
+		lastInspected = null;
+		if(fit) refit();
+	}
+
+	// ------------------------------------------------------------------ a stack left for a window of its own
+
+	/** What the IDE had of a stack left for a window of its own (StackParking): it is its again when it comes back. */
+	static final class Parked {
+		OStack stack;
+		final java.util.LinkedHashMap<String,Integer> icons = new java.util.LinkedHashMap<String,Integer>();
+		String selectedPart;
+		boolean resources, resourcesInFront;
+	}
+
+	/** The resource tab to open again for the stack that came back (stackChanged), and the part to select again (tick). */
+	private static Parked reopenResources;
+	private static OObject reselect;
+
+	/** The stack on show is left for a window of its own: its provisional icons, the part selected and whether its resource
+	 *  list was open are noted (by key: the stack is read again when it comes back). Any thread. */
+	static Parked park(OStack st) {
+		Parked p = new Parked();
+		Runnable r = () -> {
+			for(java.util.Iterator<java.util.Map.Entry<OButton,Integer>> it = pendingIcons.entrySet().iterator(); it.hasNext();){
+				java.util.Map.Entry<OButton,Integer> e = it.next();
+				OButton b = e.getKey();
+				if(b.parent instanceof OCardBase && ((OCardBase)b.parent).stack==st){ p.icons.put(ScriptHistory.keyOf(b), e.getValue()); it.remove(); }
+			}
+			if(active && PCARD.pc.stack==st){
+				OObject sel = inspectorTarget();
+				if(sel instanceof OButton || sel instanceof OField) p.selectedPart = ScriptHistory.keyOf(sel);
+			}
+			if(resources!=null && resources.stack()==st){
+				p.resources = true;
+				p.resourcesInFront = tabs.getSelectedComponent()==resources;
+			}
+			if(root!=null) updatePending();
+		};
+		if(SwingUtilities.isEventDispatchThread()) r.run();
+		else try{ SwingUtilities.invokeAndWait(r); }catch(Exception e){ e.printStackTrace(); }
+		return p.icons.isEmpty() && p.selectedPart==null && !p.resources ? null : p;
+	}
+
+	/** The parked stack is back on show ({@code st}, read again): what the IDE had of it is its again. */
+	static void unpark(OStack st, Parked p) {
+		if(p==null || st==null) return;
+		Runnable r = () -> {
+			for(java.util.Map.Entry<String,Integer> e : p.icons.entrySet()){
+				OObject b = ScriptHistory.find(st, e.getKey());
+				if(b instanceof OButton) pendingIcons.put((OButton)b, e.getValue());
+			}
+			if(!p.icons.isEmpty()){
+				if(root!=null) updatePending();
+				if(active && st.curCard!=null) OCard.reloadCurrentCard(); //the provisional icons show again
+			}
+			reselect = p.selectedPart==null ? null : ScriptHistory.find(st, p.selectedPart);
+			if(p.resources){ p.stack = st; reopenResources = p; }
+		};
+		if(SwingUtilities.isEventDispatchThread()) r.run(); else SwingUtilities.invokeLater(r);
+	}
+
+	/** The part selected when its stack was left, selected again once its tool is back (the stack list chooses it after). */
+	private static void reselectPart() {
+		Parked res = reopenResources;
+		if(res!=null){
+			reopenResources = null;
+			if(res.stack==PCARD.pc.stack && (resources==null || resources.stack()!=res.stack)){
+				Component front = tabs.getSelectedComponent();
+				showResources(null);
+				if(!res.resourcesInFront && front!=null && tabs.indexOfComponent(front)>=0) tabs.setSelectedComponent(front);
+			}
+		}
+		OObject part = reselect;
+		if(part==null) return;
+		OStack st = PCARD.pc.stack;
+		if(!(part.parent instanceof OCardBase) || ((OCardBase)part.parent).stack!=st){ reselect = null; return; }
+		if(!(AuthTool.tool instanceof ButtonTool) && !(AuthTool.tool instanceof FieldTool)) return;
+		reselect = null;
+		if(!part.objectType.equals(PartToolSwitch.toolKind())) return;
+		if(part.parent!=st.curCard && part.parent!=st.curCard.bg) return;
+		PartToolSwitch.select(part);
+	}
+
+	// ------------------------------------------------------------------ closing with unsaved work
+
+	/** For the tests: the answer to the close question (0 Save, 1 Don't Save, 2 Cancel); null asks. */
+	static volatile java.util.function.IntSupplier closeAnswerForTest;
+
+	/**
+	 * The stack is closing (Close Stack, the window's close box) while the IDE edits it: what is not saved yet - script
+	 * drafts, image editors, resource changes, provisional icons - is listed in one question, Save / Don't Save / Cancel.
+	 * Save writes them into the stack (the stack itself is then written by the close), Don't Save drops them (so the
+	 * editors do not ask again), Cancel keeps the stack open. Any thread; true when the close goes on.
+	 */
+	static boolean confirmStackClose() {
+		if(!active || GraphicsEnvironment.isHeadless() && closeAnswerForTest==null) return true;
+		final boolean[] go = { true };
+		Runnable ask = () -> {
+			ArrayList<String> items = unsavedItems();
+			if(items.isEmpty()) return;
+			int answer;
+			if(closeAnswerForTest!=null) answer = closeAnswerForTest.getAsInt();
+			else{
+				StringBuilder m = new StringBuilder(International.t("These changes in the stack are not saved yet:"));
+				for(String item : items) m.append("\n  • ").append(item);
+				String save = International.t("Save"), dont = International.t("Don't Save"), cancel = International.t("Cancel");
+				answer = javax.swing.JOptionPane.showOptionDialog(PCARD.pc, m.toString(), International.t("Close Stack"),
+					javax.swing.JOptionPane.DEFAULT_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE, null, new Object[]{save, dont, cancel}, save);
+			}
+			if(answer==0) go[0] = saveDrafts();
+			else if(answer==1) discardDrafts();
+			else go[0] = false;
+		};
+		if(SwingUtilities.isEventDispatchThread()) ask.run();
+		else try{ SwingUtilities.invokeAndWait(ask); }catch(Exception e){ e.printStackTrace(); }
+		return go[0];
+	}
+
+	/** What is not saved yet, one line each. */
+	static ArrayList<String> unsavedItems() {
+		ArrayList<String> items = new ArrayList<String>();
+		OStack st = PCARD.pc.stack;
+		if(st==null) return items;
+		ScriptEditor editor = st.scriptEditor;
+		if(editor!=null){
+			int n = editor.unsavedCount();
+			if(n>0) items.add(International.t("Scripts: {0}", n));
+		}
+		int images = 0;
+		for(Hosted h : allHosted()) if(h.frame instanceof IconEditor && ((IconEditor)h.frame).belongsTo(st) && ((IconEditor)h.frame).hasDraft()) images++;
+		if(images>0) items.add(International.t("Pictures being edited: {0}", images));
+		ResSession session = ResSession.find(st);
+		if(session!=null && session.isDirty()) items.add(International.t("Resources"));
+		int icons = 0;
+		for(OButton b : pendingIcons.keySet()) if(b.parent instanceof OCardBase && ((OCardBase)b.parent).stack==st) icons++;
+		if(icons>0) items.add(International.t("{0} icon(s) assigned when the stack is saved", icons));
+		return items;
+	}
+
+	private static ArrayList<Hosted> allHosted() {
+		ArrayList<Hosted> all = new ArrayList<Hosted>(hosted);
+		all.addAll(remembered);
+		return all;
+	}
+
+	/** Save in the close question: drafts into the stack; false when something could not be saved (the close stops). */
+	private static boolean saveDrafts() {
+		PCARD pc = PCARD.pc;
+		OStack st = pc.stack;
+		for(Hosted h : allHosted()) if(((IdeHostable)h.frame).belongsTo(st)) ((IdeHostable)h.frame).applyDraft(); //another stack's (parked) stay its
+		PaintTool.owner = pc;
+		ScriptEditor editor = st.scriptEditor;
+		if(editor!=null && editor.hasUnsaved()) editor.saveAll();
+		if(editor!=null && editor.hasUnsaved()) return false;
+		ResSession session = ResSession.find(st);
+		if(session!=null && session.isDirty() && !session.save()) return false;
+		applyPendingIcons(st);
+		return true;
+	}
+
+	/** Don't Save in the close question: the drafts are dropped and the editors will not ask about them again. */
+	private static void discardDrafts() {
+		OStack st = PCARD.pc.stack;
+		ScriptEditor editor = st.scriptEditor;
+		if(editor!=null) editor.dropUnsaved();
+		for(Hosted h : allHosted()) if(h.frame instanceof IconEditor && ((IconEditor)h.frame).belongsTo(st)) ((IconEditor)h.frame).dropDraft();
+		ResSession session = ResSession.find(st);
+		if(session!=null) session.discard();
+		pendingIcons.keySet().removeIf(b -> b.parent instanceof OCardBase && ((OCardBase)b.parent).stack==st);
+		updatePending();
+	}
+
+	private static void go(String script) {
+		if(!TTalk.idle) return;
+		try{ TTalk.doScriptforMenu(script); }catch(xTalkException ex){}
+	}
+
+	/** The card pane in the middle of the card tab at its size (scrolled when bigger than the tab). */
+	private static final class CanvasLayout implements LayoutManager {
+		static final int MARGIN = 16;
+		private Dimension cardSize() {
+			PCARD pc = PCARD.pc;
+			if(pc!=null && pc.stack!=null && pc.stack.width>0) return new Dimension(PCARD.toPhysical(pc.stack.width), PCARD.toPhysical(pc.stack.height));
+			return pc!=null && pc.mainPane!=null ? pc.mainPane.getSize() : new Dimension(512, 342);
+		}
+		public void addLayoutComponent(String name, Component comp){}
+		public void removeLayoutComponent(Component comp){}
+		public Dimension preferredLayoutSize(Container parent){ Dimension d = cardSize(); return new Dimension(d.width+2*MARGIN, d.height+2*MARGIN); }
+		public Dimension minimumLayoutSize(Container parent){ return preferredLayoutSize(parent); }
+		public void layoutContainer(Container parent){
+			Dimension d = cardSize();
+			int x = Math.max(MARGIN, (parent.getWidth()-d.width)/2), y = Math.max(MARGIN, (parent.getHeight()-d.height)/2);
+			for(Component c : parent.getComponents()) c.setBounds(x, y, d.width, d.height);
+		}
+	}
+
+	// ------------------------------------------------------------------ entering and leaving
+
+	private static void enter() {
+		PCARD pc = PCARD.pc;
+		if(active || pc.mainPane==null) return;
+		if(root==null) build();
+		java.awt.Rectangle card = WindowUI.cardWindowRect();
+		classicBounds = pc.getBounds();
+		cardDx = card.x-classicBounds.x; cardDy = card.y-classicBounds.y;
+		chromeW = classicBounds.width-card.width; chromeH = classicBounds.height-card.height;
+		classicContent = pc.getContentPane();
+		classicContent.remove(pc.mainPane);
+		canvasHost.add(pc.mainPane);
+		pc.setContentPane(root);
+		active = true;
+		IdeTheme.attach(pc.getRootPane(), root); //dark when the system is
+		IdeScale.attach(root); //the IDE's text at the size chosen in Tool > IDE Size
+		if(pc.toolbar!=null) pc.toolbar.holdForIde();
+		GLayerPalette.deactivate();
+		if(GMsg.msg!=null && GMsg.msg.isVisible()){ GMsg.msg.setVisible(false); showMessage(true); }
+		hideStackPalettes();
+		settingOwnBounds = true;
+		try{
+			//the IDE's window is resized as the user likes (a stack's card window is often fixed in size)
+			classicResizable = pc.isResizable();
+			classicMinimum = pc.isMinimumSizeSet() ? pc.getMinimumSize() : null;
+			pc.setResizable(true);
+			pc.setMinimumSize(new Dimension(640, 420));
+			pc.setBounds(ideBounds());
+		}finally{ settingOwnBounds = false; }
+		//the right pane matches the tool before the pane widths are applied: Return to Editing straight into painting must
+		//not make refreshMode take the paint widths (part tree folded) for the card editing ones
+		showPaintPane(paintMode());
+		restoreDividers();
+		pc.validate();
+		hostOpenEditors();
+		refreshAll();
+		SwingUtilities.invokeLater(GIde::measureToolStrip); //the floating palette comes there next time
+		if(fit) SwingUtilities.invokeLater(GIde::applyFit);
+		if(!pendingIcons.isEmpty() && pc.stack.curCard!=null) OCard.reloadCurrentCard(); //the provisional icons show again
+		watcher.start();
+		pc.mainPane.repaint();
+		pc.toFront();
+		pc.requestFocusInWindow();
+	}
+
+	/** The classic layout back (the tool is left as it is: Browse put it to browse first). */
+	private static void leaveLayout() {
+		PCARD pc = PCARD.pc;
+		if(!active) return;
+		watcher.stop();
+		IdeTheme.detach(pc.getRootPane()); //the editors go back to their windows light, the classic window is light
+		IdeScale.detach(); //and at their own sizes
+		saveLayout();
+		showPaintPane(false);
+		rememberShownTab();
+		if(tabs.getSelectedIndex()!=0) tabs.setSelectedIndex(0);
+		pc.showMenuBar(null);
+		unhostAll();
+		clearInspector();
+		if(AuthDialog.authDialog!=null){ AuthDialog.authDialog.dispose(); AuthDialog.authDialog = null; }
+		//the classic window shows the card at its usual zoom and with the icons the stack has (no provisional ones)
+		boolean rebuild = PCARD.ideScalePercent!=0 || !pendingIcons.isEmpty();
+		PCARD.ideScalePercent = 0;
+		active = false;
+		if(rebuild && pc.stack!=null && pc.stack.curCard!=null) OCard.reloadCurrentCard();
+		active = true;
+		canvasHost.remove(pc.mainPane);
+		classicContent.add(pc.mainPane, BorderLayout.CENTER);
+		pc.setContentPane(classicContent);
+		active = false;
+		pc.setMinimumSize(classicMinimum);
+		pc.setResizable(classicResizable);
+		pc.setBounds(classicBounds);
+		pc.validate();
+		pc.mainPane.revalidate();
+		pc.mainPane.repaint();
+		if(messageShown && GMsg.msg!=null && pc.stack!=null && pc.stack.curCard!=null) GMsg.msg.setVisible(true);
+		showStackPalettes();
+		if(pc.toolbar!=null) pc.toolbar.releaseFromIde();
+		GMenu.updateAuthoringMenus();
+	}
+
+	/** The stack's palettes (palette command windows) that were shown when the IDE came: they are for browsing, and they
+	 *  would float over the IDE's panes. They show again when the IDE is left. */
+	private static final ArrayList<java.awt.Window> hiddenPalettes = new ArrayList<java.awt.Window>();
+
+	private static void hideStackPalettes() {
+		hiddenPalettes.clear();
+		for(java.awt.Window w : java.awt.Window.getWindows()){
+			if(w instanceof GPictWindow && w.isVisible() && ((GPictWindow)w).isPaletteWindow()){ hiddenPalettes.add(w); w.setVisible(false); }
+		}
+	}
+
+	private static void showStackPalettes() {
+		for(java.awt.Window w : hiddenPalettes) if(w.isDisplayable() && !w.isVisible()) w.setVisible(true);
+		hiddenPalettes.clear();
+	}
+
+	private static Rectangle ideBounds() {
+		Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+		Preferences p = prefs();
+		if(p!=null){
+			String s = p.get("bounds", null);
+			if(s!=null){
+				try{
+					String[] v = s.split(",");
+					Rectangle r = new Rectangle(Integer.parseInt(v[0]), Integer.parseInt(v[1]), Integer.parseInt(v[2]), Integer.parseInt(v[3]));
+					if(r.width>=400 && r.height>=300 && usable.intersects(r)) return r.intersection(usable);
+				}catch(RuntimeException ignored){}
+			}
+		}
+		int w = Math.min(usable.width, Math.max(1000, PCARD.toPhysical(PCARD.pc.stack.width)+560));
+		int h = Math.min(usable.height, Math.max(700, PCARD.toPhysical(PCARD.pc.stack.height)+240));
+		return new Rectangle(usable.x+(usable.width-w)/2, usable.y+(usable.height-h)/2, w, h);
+	}
+
+	/** Where the IDE's Button tool was in its window (frame coordinates), measured when the IDE was last shown. */
+	private static Point toolStripAt;
+
+	private static void measureToolStrip() {
+		if(toolButtons.isEmpty() || !toolButtons.get(0).isShowing()) return;
+		toolStripAt = SwingUtilities.convertPoint(toolButtons.get(0), 0, 0, PCARD.pc);
+		Preferences p = prefs();
+		if(p!=null) p.put("toolStrip", toolStripAt.x+","+toolStripAt.y);
+	}
+
+	/**
+	 * Where the floating tool palette goes when it is shown: its Button tool where the IDE's Button tool would be, so that
+	 * choosing an editing tool brings the IDE's strip in at about the same place. Kept off the card window when there is
+	 * room above it, and on the screen.
+	 */
+	static Point toolPaletteTopLeft(int width, int height) {
+		PCARD pc = PCARD.pc;
+		Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+		Point at = toolStripAt;
+		if(at==null){
+			Preferences p = prefs();
+			String s = p!=null ? p.get("toolStrip", null) : null;
+			if(s!=null){
+				try{ String[] v = s.split(","); at = new Point(Integer.parseInt(v[0]), Integer.parseInt(v[1])); }catch(RuntimeException ignored){}
+			}
+		}
+		if(at==null) at = new Point(330, 32); //about where it comes: the stack's name, the stack list and Browse before it
+		Rectangle ide = pc.stack!=null ? ideBounds() : pc.getBounds();
+		int x = ide.x+at.x-GToolBar.BUTTON_TOOL_X, y = ide.y+at.y-GToolBar.BUTTONS_Y;
+		Rectangle card = pc.getBounds();
+		if(card.intersects(new Rectangle(x, y, width, height)) && card.y-height-4>=usable.y) y = card.y-height-4;
+		x = Math.max(usable.x, Math.min(x, usable.x+usable.width-width));
+		y = Math.max(usable.y, Math.min(y, usable.y+usable.height-height));
+		return new Point(x, y);
+	}
+
+	private static int leftWidth = 240, rightWidth = 300, paintLeftWidth = 170, paintRightWidth = 250;
+
+	private static void restoreDividers() {
+		Preferences p = prefs();
+		if(p!=null){
+			leftWidth = p.getInt("left", leftWidth); rightWidth = p.getInt("inspector", rightWidth);
+			paintLeftWidth = p.getInt("paintLeft", paintLeftWidth); paintRightWidth = p.getInt("paintRight", paintRightWidth);
+			if(fit!=p.getBoolean("fit", fit)){ fit = !fit; for(JToggleButton b : fitToggles) b.setSelected(fit); }
+			showMessage(messageShown || p.getBoolean("message", false));
+		}
+		applyDividers();
+	}
+
+	private static void applyDividers() {
+		if(!sidePanesShown) return;
+		boolean paint = paintMode();
+		int w = PCARD.pc.getWidth();
+		int left = paint ? paintLeftWidth : leftWidth, right = paint ? paintRightWidth : rightWidth;
+		// a narrow window folds the side panes so that the card keeps its room
+		int card = PCARD.toPhysical(PCARD.pc.stack!=null ? PCARD.pc.stack.width : 512);
+		if(w-left-right < Math.min(card, 480)) left = 0;
+		if(w-left-right < Math.min(card, 360)) right = 0;
+		outerSplit.setDividerLocation(left);
+		//the inner split gets its width first: it gives every change of its width to its left part (resize weight 1), so
+		//a location set while it still had the whole width (side panes shown again after a script tab) moved the divider
+		//left by the left pane's width once laid out, and the inspector came back twice as wide
+		if(outerSplit.getWidth()>0) outerSplit.validate();
+		innerSplit.setDividerLocation(Math.max(0, w-left-right-outerSplit.getDividerSize()*2));
+	}
+
+	/** The card's panes (cards and parts on the left, the inspector or the paint colours on the right) are shown only with
+	 *  the card tab: a script, an image or the resources get the whole width. */
+	private static boolean sidePanesShown = true;
+	private static int dividerSize = -1;
+
+	private static void setSidePanes(boolean show) {
+		if(show==sidePanesShown) return;
+		if(dividerSize<0) dividerSize = outerSplit.getDividerSize();
+		if(!show){
+			rememberDividers();
+			sidePanesShown = false;
+			leftSplit.setVisible(false);
+			rightPane.setVisible(false);
+			outerSplit.setDividerSize(0);
+			innerSplit.setDividerSize(0);
+		}
+		else{
+			sidePanesShown = true;
+			leftSplit.setVisible(true);
+			rightPane.setVisible(true);
+			outerSplit.setDividerSize(dividerSize);
+			innerSplit.setDividerSize(dividerSize);
+			applyDividers();
+		}
+		root.revalidate();
+		root.repaint();
+	}
+
+	private static void rememberDividers() {
+		if(!sidePanesShown) return;
+		int left = outerSplit.getDividerLocation();
+		int right = Math.max(0, outerSplit.getWidth()-outerSplit.getDividerSize()-left-innerSplit.getDividerLocation()-innerSplit.getDividerSize());
+		if(paintShown){ paintLeftWidth = left; paintRightWidth = right; }
+		else{ leftWidth = left; rightWidth = right; }
+	}
+
+	/** Tool > IDE Size changed from {@code old} to {@code now} percent: the side panes grow with the text, the inspector's
+	 *  form is built again at the new size. */
+	static void sizeChanged(int old, int now) {
+		double r = now/(double)old;
+		if(active && sidePanesShown){
+			//the widths the user dragged to, unless a pane is folded now (a window too narrow for them): the folded 0 is not one
+			int keepLeft = paintShown ? paintLeftWidth : leftWidth, keepRight = paintShown ? paintRightWidth : rightWidth;
+			rememberDividers();
+			if(paintShown){ if(paintLeftWidth<=0) paintLeftWidth = keepLeft; if(paintRightWidth<=0) paintRightWidth = keepRight; }
+			else{ if(leftWidth<=0) leftWidth = keepLeft; if(rightWidth<=0) rightWidth = keepRight; }
+		}
+		leftWidth = (int)Math.round(leftWidth*r); rightWidth = (int)Math.round(rightWidth*r);
+		paintLeftWidth = (int)Math.round(paintLeftWidth*r); paintRightWidth = (int)Math.round(paintRightWidth*r);
+		if(!active) return;
+		applyDividers();
+		if(inspectorShows()){
+			OObject o = lastInspected;
+			clearInspector();
+			if(o!=null && !paintShown) AuthDialog.openAuthDialog(PCARD.pc, o.objectType, o);
+			lastInspected = o;
+		}
+		root.revalidate();
+		root.repaint();
+	}
+
+	private static void saveLayout() {
+		rememberDividers();
+		measureToolStrip();
+		Preferences p = prefs();
+		if(p==null) return;
+		Rectangle b = PCARD.pc.getBounds();
+		p.put("bounds", b.x+","+b.y+","+b.width+","+b.height);
+		p.putInt("left", leftWidth); p.putInt("inspector", rightWidth);
+		p.putInt("paintLeft", paintLeftWidth); p.putInt("paintRight", paintRightWidth);
+		p.putBoolean("message", messageShown);
+	}
+
+	// ------------------------------------------------------------------ keeping it up to date
+
+	private static void refreshAll() {
+		if(resources!=null && resources.stack()!=PCARD.pc.stack) dropResources();
+		refreshMode();
+		refreshCards(true);
+		refreshParts(true);
+	}
+
+	/** The tool or the edited layer changed: the strip, the bar above the card and the right pane follow. */
+	private static void refreshMode() {
+		if(!active) return;
+		PCARD pc = PCARD.pc;
+		String now = currentToolName();
+		for(AbstractButton b : toolButtons){
+			boolean on = b.getName().equalsIgnoreCase(now);
+			if(b.isSelected()!=on) b.setSelected(on);
+		}
+		refreshSubTools();
+		boolean paint = paintMode();
+		if(paint!=paintShown){
+			rememberDividers();
+			showPaintPane(paint);
+			if(paint && !paintLeftFolded){ paintLeftFolded = true; } //the first paint view starts with the part tree folded
+			applyDividers();
+		}
+		((CardLayout)canvasBars.getLayout()).show(canvasBars, paint ? "paint" : "card");
+		if(paint) refreshPaintBar();
+		stackLabel.setText(pc.stack!=null ? pc.stack.getTitleName() : "");
+		bgToggle.setSelected(HZ.editBackground);
+		paintBgToggle.setSelected(HZ.editBackground);
+		updatePending();
+		updateCardLabel();
+	}
+
+	private static void showPaintPane(boolean paint) {
+		PCARD pc = PCARD.pc;
+		if(paint==paintShown) return;
+		paintShown = paint;
+		if(paint){
+			paintSwatches.build(); //(the fill and transparency pages read the choices as they are now)
+			JComponent layers = GLayerPalette.hostInIde();
+			if(layers!=null){ layerHolder.removeAll(); layerHolder.add(layers, BorderLayout.CENTER); }
+		}
+		else{
+			layerHolder.removeAll();
+			GLayerPalette.unhostFromIde();
+		}
+		((CardLayout)rightPane.getLayout()).show(rightPane, paint ? "paint" : "inspector");
+		rightPane.revalidate();
+		rightPane.repaint();
+	}
+	/** Shows one of the paint pane's tabs (IdePaintSwatches.FORE…TRANSPARENCY) when the IDE paints; false when it does not. */
+	static boolean showPaintTab(int tab) {
+		if(!active || !paintShown || paintSwatches==null) return false;
+		paintSwatches.showTab(tab);
+		return true;
+	}
+
+	private static void refreshPaintBar() {
+		PCARD pc = PCARD.pc;
+		OStack st = pc.stack;
+		if(st==null || st.curCard==null) return;
+		boolean bg = HZ.editBackground;
+		OCardBase group = bg ? st.curCard.bg : st.curCard;
+		String name = group.name==null || group.name.trim().isEmpty() ? "id "+group.id : "“"+group.name.trim()+"”";
+		String scope = bg ? International.t("Shared background {0}", name) : International.t("Card {0}", name);
+		//the base pictures' names are the Paint menu's ("Card Paint"): translated as there; a layer's own name stays as it is
+		String layer = pc.mainImg==null ? (bg ? "Background Paint" : "Card Paint") : PaintLayers.nameOf(pc, pc.activeLayer());
+		if(layer.equals("Card Paint") || layer.equals("Background Paint")) layer = pc.intl.getText(layer);
+		targetLabel.setText(scope+"  ›  "+layer);
+		targetLabel.setToolTipText(bg ? International.t("Every card of this background shares what is painted here") : targetLabel.getText());
+		toolOptions.setEnabled(GToolOptions.hasOptions(currentToolName()));
+		showZoom();
+	}
+
+	private static final String[] ZOOM_CHOICES = {"25%", "50%", "100%", "200%", "300%", "400%", "800%", "1600%", "3200%"};
+	private static javax.swing.JComboBox<String> zoomBox;
+	private static boolean zoomBoxSetting;
+
+	/** The paint zoom changed (menu, keys, pencil, the zoom): the pop-up shows the percent now in use. */
+	public static void zoomChanged() {
+		if(active && zoomBox!=null) showZoom();
+	}
+
+	private static void showZoom() {
+		if(zoomBox==null) return;
+		String now = Math.round(PCARD.pc.bit*100)+"%";
+		if(now.equals(zoomBox.getSelectedItem())) return;
+		zoomBoxSetting = true;
+		try{ zoomBox.setSelectedItem(now); } finally { zoomBoxSetting = false; }
+	}
+
+	private static void updateCardLabel() {
+		OStack st = PCARD.pc.stack;
+		if(st==null || st.curCard==null || cardLabel==null) return;
+		int index = st.cardIdList.indexOf(st.curCard.id);
+		String name = st.curCard.name==null || st.curCard.name.trim().isEmpty() ? "" : "  “"+st.curCard.name.trim()+"”";
+		cardLabel.setText(International.t("Card {0} of {1}", index+1, st.cardIdList.size())+name+(HZ.editBackground ? "  ("+PCARD.pc.intl.getText("Background")+")" : ""));
+	}
+
+	private static Object shownCards; private static int shownCardCount = -1, shownCardId;
+	private static final HashMap<Integer,OCard> cardsById = new HashMap<Integer,OCard>();
+
+	private static void refreshCards(boolean force) {
+		OStack st = PCARD.pc.stack;
+		if(st==null || st.curCard==null) return;
+		if(force || shownCards!=st || shownCardCount!=st.cardIdList.size()){
+			shownCards = st; shownCardCount = st.cardIdList.size();
+			cardsById.clear();
+			for(OCard c : st.cdCacheList) if(c.stack==st) cardsById.put(c.id, c);
+			adjusting = true;
+			try{
+				cardModel.clear();
+				ArrayList<Integer> ids = new ArrayList<Integer>(st.cardIdList);
+				for(Integer id : ids) cardModel.addElement(id);
+			}finally{ adjusting = false; }
+		}
+		if(force || shownCardId!=st.curCard.id){
+			shownCardId = st.curCard.id;
+			int at = st.cardIdList.indexOf(st.curCard.id);
+			adjusting = true;
+			try{ if(at>=0){ cardList.setSelectedIndex(at); cardList.ensureIndexIsVisible(at); } }finally{ adjusting = false; }
+			updateCardLabel();
+		}
+	}
+
+	private static String cardText(int index, Integer id) {
+		OCard c = cardsById.get(id);
+		String name = c==null || c.name==null ? "" : c.name.trim();
+		String bg = c!=null && c.bg!=null && c.bg.name!=null && !c.bg.name.trim().isEmpty() ? "  ["+c.bg.name.trim()+"]" : "";
+		return (index+1)+"  "+(name.isEmpty() ? "id "+id : name)+bg;
+	}
+
+	private static long shownParts = Long.MIN_VALUE;
+
+	/** A cheap fingerprint of the parts shown: the tree is made again only when it changes. */
+	private static long partsSignature() {
+		OStack st = PCARD.pc.stack;
+		if(st==null || st.curCard==null) return 0;
+		long h = System.identityHashCode(st)*31L+st.curCard.id;
+		for(OCardBase layer : new OCardBase[]{st.curCard, st.curCard.bg}){
+			if(layer==null) continue;
+			h = h*31+layer.id;
+			for(OObject o : layer.stacking()){
+				h = h*31+o.id;
+				h = h*31+(o.name==null ? 0 : o.name.hashCode());
+				h = h*31+(o.isShown() ? 1 : 2);
+				h = h*31+o.panelId;
+			}
+		}
+		return h;
+	}
+
+	private static void refreshParts(boolean force) {
+		OStack st = PCARD.pc.stack;
+		if(st==null || st.curCard==null) return;
+		long sig = partsSignature();
+		if(force || sig!=shownParts){
+			shownParts = sig;
+			DefaultMutableTreeNode top = new DefaultMutableTreeNode();
+			for(OCardBase layer : new OCardBase[]{st.curCard, st.curCard.bg}){
+				if(layer==null) continue;
+				DefaultMutableTreeNode node = new DefaultMutableTreeNode(layer);
+				ArrayList<OObject> order = layer.stacking();
+				for(int i=order.size()-1; i>=0; i--) node.add(new DefaultMutableTreeNode(order.get(i)));
+				top.add(node);
+			}
+			adjusting = true;
+			try{
+				partModel.setRoot(top);
+				for(int i=0; i<partTree.getRowCount(); i++) partTree.expandRow(i);
+			}finally{ adjusting = false; }
+		}
+		selectInTree(inspectorTarget());
+	}
+
+	private static void selectInTree(OObject o) {
+		Object now = selectedTreeObject();
+		if(now==o) return;
+		DefaultMutableTreeNode top = (DefaultMutableTreeNode)partModel.getRoot();
+		java.util.Enumeration<javax.swing.tree.TreeNode> e = top.depthFirstEnumeration();
+		adjusting = true;
+		try{
+			partTree.clearSelection();
+			while(e.hasMoreElements()){
+				DefaultMutableTreeNode n = (DefaultMutableTreeNode)e.nextElement();
+				if(n.getUserObject()==o && o!=null){
+					TreePath path = new TreePath(n.getPath());
+					partTree.setSelectionPath(path);
+					partTree.scrollPathToVisible(path);
+					break;
+				}
+			}
+		}finally{ adjusting = false; }
+	}
+
+	private static Object selectedTreeObject() {
+		TreePath p = partTree.getSelectionPath();
+		return p==null ? null : ((DefaultMutableTreeNode)p.getLastPathComponent()).getUserObject();
+	}
+
+	/** A row of the part tree chosen: the part is selected with its tool (a hidden or covered part too), the card or the
+	 *  background shows in the inspector. */
+	private static void pickFromTree(OObject o) {
+		PCARD pc = PCARD.pc;
+		OStack st = pc.stack;
+		if(st==null || st.curCard==null) return;
+		boolean part = o instanceof OButton || o instanceof OField || o instanceof OShape;
+		if(part){
+			if(o.parent==st.curCard.bg && !HZ.editBackground && !(o instanceof OShape)) { /* background parts can be selected from the card as the tools allow */ }
+			String kind = PartToolSwitch.toolKind();
+			if(kind==null || !kind.equals(o.objectType)) chooseTool(PartToolSwitch.toolName(o), null);
+			if(o instanceof OShape) ShapeTool.select((OShape)o); else PartToolSwitch.select(o);
+			pc.mainPane.repaint();
+		}
+		lastInspected = o;
+		if(!paintShown) AuthDialog.openAuthDialog(pc, o.objectType, o);
+	}
+
+	private static OObject lastInspected;
+
+	/** What the inspector shows: the part selected on the card, else the card (or the background being edited). */
+	private static OObject inspectorTarget() {
+		PCARD pc = PCARD.pc;
+		OStack st = pc.stack;
+		if(st==null || st.curCard==null) return null;
+		OObject sel = null;
+		if(AuthTool.tool instanceof ButtonTool) sel = ButtonGUI.gui.tgtOBtn;
+		else if(AuthTool.tool instanceof FieldTool) sel = FieldGUI.gui.tgtOFld;
+		else if(AuthTool.tool instanceof ShapeTool) sel = ShapeEditor.selected;
+		if(sel!=null && (sel.parent==st.curCard || sel.parent==st.curCard.bg)) return sel;
+		return HZ.editBackground ? st.curCard.bg : st.curCard;
+	}
+
+	private static void tick() {
+		if(!active) return;
+		PCARD pc = PCARD.pc;
+		if(pc.stack==null || pc.stack.curCard==null) return;
+		stackChanged();
+		reselectPart();
+		refreshStacks();
+		refreshCards(false);
+		refreshParts(false);
+		refreshMode();
+		if(paintShown && paintSwatches!=null) paintSwatches.refreshIfChanged();
+		java.awt.Dimension want = new CanvasLayout().cardSize();
+		if(!pc.mainPane.getSize().equals(want) || pc.mainPane.getParent()!=canvasHost){
+			if(pc.mainPane.getParent()!=canvasHost) canvasHost.add(pc.mainPane);
+			canvasHost.revalidate();
+		}
+		if(!paintShown && !GUI.mouseDown){
+			OObject o = inspectorTarget();
+			if(o!=null && o!=lastInspected && StackProtection.effectiveUserLevel()>=4){
+				lastInspected = o;
+				AuthDialog.openAuthDialog(pc, o.objectType, o);
+			}
+		}
+	}
+
+	// ------------------------------------------------------------------ the inspector (the info windows' settings)
+
+	/** The info window builds its settings into the inspector instead of its own window while the IDE edits parts. */
+	static boolean hostsInspector() { return active && !paintShown; }
+	static boolean inspectorShows() { return active && inspectorHolder!=null && inspectorHolder.getComponentCount()>0; }
+
+	/** The width the info window's form is built at for the inspector (at 100%; it grows with Tool > IDE Size). */
+	static final int INSPECTOR_WIDTH = 270;
+
+	static int inspectorWidth() { return IdeScale.px(INSPECTOR_WIDTH); }
+
+	static void showInspector(JComponent body) {
+		//the form was built with the fonts at the IDE's size (AuthDialog.openAuthDialog): kept as they are, put back at 100%
+		if(IdeScale.isBuilding()) IdeScale.adopt(body); else IdeScale.apply(body);
+		narrow(body);
+		inspectorHolder.removeAll();
+		JPanel wrap = new JPanel(new BorderLayout());
+		wrap.add(body, BorderLayout.NORTH);
+		inspectorHolder.add(wrap, BorderLayout.CENTER);
+		inspectorHolder.revalidate();
+		inspectorHolder.repaint();
+	}
+
+	/** The info window's rows of check boxes two to a row become one to a row, and the form's height follows. */
+	private static void narrow(JComponent body) {
+		int total = 0;
+		java.awt.FlowLayout flow = body.getLayout() instanceof java.awt.FlowLayout ? (java.awt.FlowLayout)body.getLayout() : null;
+		int vgap = flow!=null ? flow.getVgap() : 5;
+		for(Component c : body.getComponents()){
+			if(c instanceof JPanel && ((JPanel)c).getLayout() instanceof java.awt.GridLayout){
+				JPanel p = (JPanel)c;
+				java.awt.GridLayout g = (java.awt.GridLayout)p.getLayout();
+				boolean checks = p.getComponentCount()>0;
+				for(Component k : p.getComponents()) if(!(k instanceof javax.swing.JCheckBox) && !(k instanceof JLabel && ((JLabel)k).getText().isEmpty())) checks = false;
+				if(checks && g.getColumns()==2){
+					g.setColumns(1);
+					g.setRows(0);
+					int h = 0, shown = 0;
+					for(Component k : p.getComponents()) if(!(k instanceof JLabel)){ h += k.getPreferredSize().height+g.getVgap(); shown++; }
+					for(Component k : p.getComponents()) if(k instanceof JLabel) p.remove(k); //the filler of an odd count
+					p.setPreferredSize(new Dimension(inspectorWidth(), Math.max(h, 1)));
+				}
+			}
+			total += c.getPreferredSize().height+vgap;
+		}
+		body.setPreferredSize(new Dimension(inspectorWidth()+2*(flow!=null ? flow.getHgap() : 5), total+vgap));
+	}
+
+	static void clearInspector() {
+		if(inspectorHolder==null) return;
+		inspectorHolder.removeAll();
+		inspectorHolder.revalidate();
+		inspectorHolder.repaint();
+		lastInspected = null;
+	}
+
+	// ------------------------------------------------------------------ the message box below
+
+	private static void showMessage(boolean on) { showMessage(on, true); }
+
+	private static void showMessage(boolean on, boolean focus) {
+		messageShown = on;
+		messagePanel.setVisible(on);
+		messagePanel.getParent().revalidate();
+		if(on && focus) SwingUtilities.invokeLater(() -> messageField.requestFocusInWindow());
+	}
+
+	/** GMsg is about to be shown (put into msg, show msg, the user's Message): while the IDE is shown its message line
+	 *  opens instead of the floating window (true: taken). {@code focus}: the user asked, typing goes there. */
+	static boolean showMessageLine(boolean focus) {
+		if(!active || messagePanel==null) return false;
+		Runnable r = () -> { if(active && !messageShown) showMessage(true, focus); };
+		if(SwingUtilities.isEventDispatchThread()) r.run(); else SwingUtilities.invokeLater(r);
+		return true;
+	}
+
+	/** Go > Find… while the IDE is shown: {@code text} in the message line with the insertion point at {@code caret}. */
+	static boolean showFindLine(String text, int caret) {
+		if(!active || messagePanel==null) return false;
+		Runnable r = () -> {
+			if(!active) return;
+			showMessage(true, false);
+			messageField.setText(text);
+			messageField.requestFocusInWindow();
+			messageField.setCaretPosition(Math.max(0, Math.min(caret, text.length())));
+		};
+		if(SwingUtilities.isEventDispatchThread()) r.run(); else SwingUtilities.invokeLater(r);
+		return true;
+	}
+
+	private static void runMessage() {
+		String line = messageField.getText();
+		if(line.trim().isEmpty()) return;
+		if(GMsg.msg!=null) GMsg.msg.setText(line);
+		try{ TTalk.messageBoxLine(line, null); }catch(xTalkException e){ messageOut.setText(e.getMessage()); }
+		messageField.selectAll();
+	}
+
+	private static void mirrorMessage() {
+		if(!active || messageOut==null || GMsg.msg==null) return;
+		SwingUtilities.invokeLater(() -> {
+			String s = GMsg.msg.getText();
+			if(s.equals(messageField.getText())) return;
+			messageOut.setText(s.isEmpty() ? " " : "→ "+s.replace('\r', ' ').replace('\n', ' '));
+			messageOut.setToolTipText(s);
+		});
+	}
+
+	// ------------------------------------------------------------------ editors hosted as tabs
+
+	/** A window of HyperZebra's own (the script editor, the resource editor's windows) shown as a tab of the IDE: its
+	 *  content and menu bar are lent to the tab and come back to the window when the IDE is left. */
+	private static final class Hosted {
+		final java.awt.Window frame;
+		Container content;
+		JMenuBar bar;
+		JComponent tab;
+		java.beans.PropertyChangeListener titleListener;
+		/** A window with tabs of its own (the script editor: one per object): each of them is a tab of the IDE, and the
+		 *  window's content moves to the one chosen. Its own tab strip is hidden meanwhile. */
+		JTabbedPane inner;
+		final ArrayList<JPanel> proxies = new ArrayList<JPanel>();
+		javax.swing.event.ChangeListener innerChange;
+		java.awt.event.ContainerListener innerContainer;
+		java.beans.PropertyChangeListener innerTitles;
+		/** The window was asked to show while its tab for the object is not made yet: the tab is chosen when it comes. */
+		boolean bringForward;
+		Hosted(java.awt.Window frame){ this.frame = frame; }
+		boolean owns(Component c){ return c!=null && (c==tab || proxies.contains(c)); }
+	}
+	private static final ArrayList<Hosted> hosted = new ArrayList<Hosted>();
+	/** Hosted windows the IDE gave back when it was left: they become tabs again with Return to Editing. */
+	private static final ArrayList<Hosted> remembered = new ArrayList<Hosted>();
+
+	private static Hosted find(java.awt.Window f) {
+		for(Hosted h : hosted) if(h.frame==f) return h;
+		return null;
+	}
+
+	static boolean isHosted(java.awt.Window f) { return find(f)!=null; }
+
+	/** A window that was a tab when the IDE was left for browsing (it becomes a tab again with Return to Editing). */
+	static boolean isRemembered(java.awt.Window f) {
+		for(Hosted r : remembered) if(r.frame==f) return true;
+		return false;
+	}
+
+	/**
+	 * A hostable window is being shown (its setVisible(true) or toFront): while the IDE is up it becomes (or stays) a tab and
+	 * that tab is chosen; true when it was taken. Outside the IDE the window shows as before.
+	 */
+	static boolean showHosted(java.awt.Window f) {
+		if(!active || f==null || GraphicsEnvironment.isHeadless()) return false;
+		if(!SwingUtilities.isEventDispatchThread()){
+			SwingUtilities.invokeLater(() -> { if(!showHosted(f)) f.setVisible(true); });
+			return true;
+		}
+		Hosted h = find(f);
+		if(h==null) h = host(f);
+		if(h==null) return false;
+		selectHosted(h);
+		((IdeHostable)f).hostedShown();
+		return true;
+	}
+
+	private static void selectHosted(Hosted h) {
+		if(docked==h) return; //in the strip: already in view
+		if(h.inner!=null){
+			//the editor's tab for the object may be new: the IDE's tabs follow it first (else the card tab stays in front)
+			h.bringForward = true;
+			syncProxies(h);
+			int i = h.inner.getSelectedIndex();
+			if(i>=0 && i<h.proxies.size()){ tabs.setSelectedComponent(h.proxies.get(i)); h.bringForward = false; }
+			return;
+		}
+		tabs.setSelectedComponent(h.tab);
+	}
+
+	private static Hosted host(java.awt.Window f) {
+		if(!(f instanceof javax.swing.RootPaneContainer) || ((javax.swing.RootPaneContainer)f).getContentPane()==null) return null;
+		javax.swing.RootPaneContainer rpc = (javax.swing.RootPaneContainer)f;
+		Hosted h = new Hosted(f);
+		h.content = rpc.getContentPane();
+		rpc.setContentPane(new JPanel());
+		h.bar = rpc.getRootPane().getJMenuBar(); //the window keeps it as its bar (code looks its items up there); the IDE only shows it
+		JPanel tab = new JPanel(new BorderLayout());
+		tab.add(h.content, BorderLayout.CENTER);
+		//the window's own keys (Return opens, Delete clears… on its root pane) work in the tab
+		javax.swing.JRootPane rp = rpc.getRootPane();
+		for(int cond : new int[]{JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT, JComponent.WHEN_IN_FOCUSED_WINDOW}){
+			javax.swing.InputMap im = rp.getInputMap(cond);
+			javax.swing.KeyStroke[] keys = im==null ? null : im.allKeys();
+			if(keys!=null) for(javax.swing.KeyStroke k : keys) tab.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(k, im.get(k));
+		}
+		tab.getActionMap().setParent(rp.getActionMap());
+		//a window that lays its content out from its own size (the icon editor) gets the tab's size
+		tab.addComponentListener(new java.awt.event.ComponentAdapter(){
+			@Override public void componentResized(java.awt.event.ComponentEvent e){
+				if(tab.isShowing() && tab.getWidth()>0 && tab.getHeight()>0 && f instanceof PCARDFrame) f.setSize(tab.getWidth(), tab.getHeight());
+			}
+		});
+		h.tab = tab;
+		hosted.add(h);
+		remembered.remove(h);
+		forgetRemembered(f);
+		hideFrame(f);
+		JTabbedPane inner = ((IdeHostable)f).innerTabs();
+		if(inner!=null){
+			h.inner = inner;
+			inner.setUI(new javax.swing.plaf.basic.BasicTabbedPaneUI(){
+				@Override protected int calculateTabAreaHeight(int placement, int runCount, int maxTabHeight){ return 0; }
+				@Override protected void paintTabArea(java.awt.Graphics g, int placement, int selected){}
+				@Override protected Insets getContentBorderInsets(int placement){ return new Insets(0, 0, 0, 0); }
+			});
+			h.innerChange = e -> SwingUtilities.invokeLater(() -> syncProxies(h));
+			h.innerContainer = new java.awt.event.ContainerAdapter(){
+				@Override public void componentAdded(java.awt.event.ContainerEvent e){ SwingUtilities.invokeLater(() -> syncProxies(h)); }
+				@Override public void componentRemoved(java.awt.event.ContainerEvent e){ SwingUtilities.invokeLater(() -> syncProxies(h)); }
+			};
+			h.innerTitles = e -> SwingUtilities.invokeLater(() -> syncProxies(h));
+			inner.addChangeListener(h.innerChange);
+			inner.addContainerListener(h.innerContainer);
+			inner.addPropertyChangeListener("indexForTitle", h.innerTitles);
+			syncProxies(h);
+		}
+		else if(((IdeHostable)f).dockable() && preferDocked){
+			dockIt(h);
+		}
+		else{
+			tabs.addTab(tabTitle(f), tab);
+			int at = tabs.indexOfComponent(tab);
+			tabs.setTabComponentAt(at, closableTab(h));
+			h.titleListener = e -> { int i = tabs.indexOfComponent(h.tab); if(i>=0){ tabs.setTitleAt(i, tabTitle(f)); tabs.setTabComponentAt(i, closableTab(h)); } };
+			f.addPropertyChangeListener("title", h.titleListener);
+		}
+		tabs.revalidate();
+		return h;
+	}
+
+	private static boolean syncing;
+
+	/** One IDE tab per tab of the window (same titles, same order), the window's content in the one its own selection is. */
+	private static void syncProxies(Hosted h) {
+		if(syncing || h.inner==null || !hosted.contains(h)) return;
+		syncing = true;
+		try{
+			int n = h.inner.getTabCount();
+			int anchor = -1;
+			if(!h.proxies.isEmpty()) anchor = tabs.indexOfComponent(h.proxies.get(0));
+			while(h.proxies.size()>n){
+				JPanel gone = h.proxies.remove(h.proxies.size()-1);
+				int i = tabs.indexOfComponent(gone);
+				if(i>=0) tabs.removeTabAt(i);
+			}
+			while(h.proxies.size()<n){
+				JPanel proxy = new JPanel(new BorderLayout());
+				int at = anchor<0 ? tabs.getTabCount() : anchor+h.proxies.size();
+				h.proxies.add(proxy);
+				tabs.insertTab("", null, proxy, null, Math.min(at, tabs.getTabCount()));
+			}
+			for(int i=0; i<n; i++){
+				Component header = h.inner.getTabComponentAt(i);
+				if(header!=null && header.isVisible()) header.setVisible(false); //its own tab strip is hidden: so are the headers
+				JPanel proxy = h.proxies.get(i);
+				int at = tabs.indexOfComponent(proxy);
+				String title = h.inner.getTitleAt(i);
+				if(!title.equals(tabs.getTitleAt(at)) || tabs.getTabComponentAt(at)==null){
+					tabs.setTitleAt(at, title);
+					tabs.setTabComponentAt(at, proxyTab(h, proxy, title));
+				}
+			}
+			int sel = h.inner.getSelectedIndex();
+			if(sel>=0 && sel<n){
+				JPanel proxy = h.proxies.get(sel);
+				if(h.tab.getParent()!=proxy){ proxy.add(h.tab, BorderLayout.CENTER); proxy.revalidate(); proxy.repaint(); }
+				Component now = tabs.getSelectedComponent();
+				if((h.owns(now) || h.bringForward) && now!=proxy) tabs.setSelectedComponent(proxy);
+				h.bringForward = false;
+			}
+		}finally{ syncing = false; }
+	}
+
+	private static JComponent proxyTab(Hosted h, JPanel proxy, String title) {
+		JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+		p.setOpaque(false);
+		p.add(new JLabel(title.length()>40 ? title.substring(0, 39)+"…" : title));
+		JButton close = new JButton("×");
+		close.setMargin(new Insets(0, 3, 0, 3));
+		close.setBorderPainted(false);
+		close.setContentAreaFilled(false);
+		close.setFocusable(false);
+		close.setToolTipText(PCARD.pc.intl.getText("Close"));
+		close.addActionListener(e -> {
+			int i = h.proxies.indexOf(proxy);
+			if(i>=0 && i<h.inner.getTabCount()) ((IdeHostable)h.frame).closeInnerTab(h.inner.getComponentAt(i));
+		});
+		p.add(close);
+		p.addMouseListener(new MouseAdapter(){
+			@Override public void mousePressed(MouseEvent e){ int i = tabs.indexOfComponent(proxy); if(i>=0) tabs.setSelectedIndex(i); }
+		});
+		return p;
+	}
+
+	private static void forgetRemembered(java.awt.Window f) {
+		remembered.removeIf(r -> r.frame==f);
+	}
+
+	private static void hideFrame(java.awt.Window f) {
+		if(f instanceof IdeHostable) ((IdeHostable)f).superSetVisible(false);
+		else f.setVisible(false);
+	}
+
+	private static String tabTitle(java.awt.Window f) {
+		String own = f instanceof IdeHostable ? ((IdeHostable)f).tabTitle() : null;
+		String t = own!=null ? own : f instanceof java.awt.Frame ? ((java.awt.Frame)f).getTitle() : f instanceof java.awt.Dialog ? ((java.awt.Dialog)f).getTitle() : null;
+		String title = t==null ? "" : t;
+		return title.length()>40 ? title.substring(0, 39)+"…" : title;
+	}
+
+	private static JComponent closableTab(Hosted h) {
+		JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+		p.setOpaque(false);
+		p.add(new JLabel(tabTitle(h.frame)));
+		JButton close = new JButton("×");
+		close.setMargin(new Insets(0, 3, 0, 3));
+		close.setBorderPainted(false);
+		close.setContentAreaFilled(false);
+		close.setFocusable(false);
+		close.setToolTipText(PCARD.pc.intl.getText("Close"));
+		close.addActionListener(e -> closeTab(h));
+		if(((IdeHostable)h.frame).dockable()){
+			JButton down = new JButton("⤓");
+			down.setName("ideDockIt");
+			down.setMargin(new Insets(0, 3, 0, 3));
+			down.setBorderPainted(false);
+			down.setContentAreaFilled(false);
+			down.setFocusable(false);
+			down.setToolTipText(International.t("Put it in the strip below the card"));
+			down.addActionListener(e -> { preferDocked = true; dockIt(h); });
+			p.add(down);
+		}
+		p.add(close);
+		p.addMouseListener(new MouseAdapter(){
+			@Override public void mousePressed(MouseEvent e){ int i = tabs.indexOfComponent(h.tab); if(i>=0) tabs.setSelectedIndex(i); }
+		});
+		return p;
+	}
+
+	/** The window goes from its tab into the strip below the tabs (short; the card tab stays in view above it). */
+	private static void dockIt(Hosted h) {
+		if(docked!=null && docked!=h) undockIt(docked);
+		int i = tabs.indexOfComponent(h.tab);
+		if(i>=0){ if(tabs.getSelectedIndex()==i) tabs.setSelectedIndex(0); tabs.removeTabAt(i); }
+		if(h.titleListener!=null){ h.frame.removePropertyChangeListener("title", h.titleListener); h.titleListener = null; }
+		docked = h;
+		dock.removeAll();
+		JPanel head = new JPanel(new BorderLayout());
+		head.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 1, 0, new Color(0xC8C8C8)),
+			BorderFactory.createEmptyBorder(1, 8, 1, 4)));
+		head.add(new JLabel(tabTitle(h.frame)), BorderLayout.WEST);
+		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 0));
+		JButton up = new JButton("⤒");
+		up.setName("ideUndock");
+		up.setMargin(new Insets(0, 4, 0, 4));
+		up.setFocusable(false);
+		up.setToolTipText(International.t("Make it a tab with the whole width and height"));
+		up.addActionListener(e -> { preferDocked = false; undockIt(h); });
+		JButton close = new JButton("×");
+		close.setMargin(new Insets(0, 4, 0, 4));
+		close.setFocusable(false);
+		close.setToolTipText(PCARD.pc.intl.getText("Close"));
+		close.addActionListener(e -> closeTab(h));
+		buttons.add(up);
+		buttons.add(close);
+		head.add(buttons, BorderLayout.EAST);
+		dock.add(head, BorderLayout.NORTH);
+		dock.add(h.tab, BorderLayout.CENTER);
+		dock.setVisible(true);
+		centerSplit.setDividerLocation(Math.max(120, centerSplit.getHeight()-260));
+		dock.revalidate();
+		dock.repaint();
+	}
+
+	/** Out of the strip, back into a tab of its own (chosen). */
+	private static void undockIt(Hosted h) {
+		if(docked!=h) return;
+		docked = null;
+		dock.remove(h.tab);
+		dock.removeAll();
+		dock.setVisible(false);
+		tabs.addTab(tabTitle(h.frame), h.tab);
+		int at = tabs.indexOfComponent(h.tab);
+		tabs.setTabComponentAt(at, closableTab(h));
+		h.titleListener = e -> { int i = tabs.indexOfComponent(h.tab); if(i>=0){ tabs.setTitleAt(i, tabTitle(h.frame)); tabs.setTabComponentAt(i, closableTab(h)); } };
+		h.frame.addPropertyChangeListener("title", h.titleListener);
+		tabs.setSelectedComponent(h.tab);
+		centerSplit.revalidate();
+	}
+
+	/** The tab's close box: the window's own close (its Save / Don't Save / Cancel). */
+	private static void closeTab(Hosted h) {
+		h.frame.dispatchEvent(new WindowEvent(h.frame, WindowEvent.WINDOW_CLOSING));
+	}
+
+	/** The window is closed or disposed: its tab goes, and the content goes back to it. */
+	static void unhost(java.awt.Window f) {
+		Hosted h = find(f);
+		forgetRemembered(f);
+		if(h==null) return;
+		giveBack(h);
+		hosted.remove(h);
+	}
+
+	private static void giveBack(Hosted h) {
+		IdeTheme.givenBack(h.frame, h.content); //its window shows it light again, or dark when it follows the appearance too
+		IdeScale.release(h.content);
+		if(docked==h){ docked = null; dock.removeAll(); dock.setVisible(false); centerSplit.revalidate(); }
+		if(h.owns(tabs.getSelectedComponent())) tabs.setSelectedIndex(0);
+		int i = tabs.indexOfComponent(h.tab);
+		if(i>=0) tabs.removeTabAt(i);
+		for(JPanel proxy : h.proxies){ int at = tabs.indexOfComponent(proxy); if(at>=0) tabs.removeTabAt(at); }
+		h.proxies.clear();
+		if(h.inner!=null){
+			h.inner.removeChangeListener(h.innerChange);
+			h.inner.removeContainerListener(h.innerContainer);
+			h.inner.removePropertyChangeListener("indexForTitle", h.innerTitles);
+			for(int k=0; k<h.inner.getTabCount(); k++){ Component header = h.inner.getTabComponentAt(k); if(header!=null) header.setVisible(true); }
+			h.inner.updateUI(); //its own tab strip again
+			h.inner = null;
+		}
+		if(h.tab.getParent()!=null) h.tab.getParent().remove(h.tab);
+		h.tab.remove(h.content);
+		if(h.titleListener!=null) h.frame.removePropertyChangeListener("title", h.titleListener);
+		if(PCARD.pc!=null && PCARD.pc.lentMenuBar()==h.bar) PCARD.pc.showMenuBar(null);
+		javax.swing.RootPaneContainer rpc = (javax.swing.RootPaneContainer)h.frame;
+		rpc.setContentPane(h.content);
+		if(h.bar!=null) rpc.getRootPane().setJMenuBar(h.bar);
+	}
+
+	private static void unhostAll() {
+		for(Hosted h : new ArrayList<Hosted>(hosted)){
+			giveBack(h);
+			remembered.add(h);
+		}
+		hosted.clear();
+	}
+
+	/** Entering: the stack's script editor and resource windows that are open (or were tabs when the IDE was left) become tabs. */
+	private static void hostOpenEditors() {
+		OStack st = PCARD.pc.stack;
+		ArrayList<java.awt.Window> frames = new ArrayList<java.awt.Window>();
+		for(Hosted r : remembered) frames.add(r.frame); //a closed or disposed one left the list (unhost)
+		for(java.awt.Window f : java.awt.Window.getWindows()) if(f instanceof IdeHostable && f.isVisible() && !frames.contains(f) && ((IdeHostable)f).belongsTo(st)) frames.add(f);
+		//another stack's (left for a window of its own) stay remembered: they are its tabs again when it comes back
+		remembered.removeIf(r -> ((IdeHostable)r.frame).belongsTo(st));
+		for(java.awt.Window f : frames) if(((IdeHostable)f).belongsTo(st)) host(f);
+		if(tabs.getSelectedIndex()!=0) tabs.setSelectedIndex(0);
+		//Return to Editing: the tab that was in front when the IDE was left (a script, an image, the resources) is again
+		java.awt.Window front = shownTabFrame; boolean res = shownTabResources;
+		shownTabFrame = null; shownTabResources = false;
+		Hosted h = front==null ? null : find(front);
+		if(h!=null) selectHosted(h);
+		else if(res && resources!=null && tabs.indexOfComponent(resources)>=0) tabs.setSelectedComponent(resources);
+	}
+
+	/** The window whose tab was in front when the IDE was left (null: the card tab), or the resources were. */
+	private static java.awt.Window shownTabFrame;
+	private static boolean shownTabResources;
+
+	private static void rememberShownTab() {
+		Component c = tabs.getSelectedComponent();
+		shownTabFrame = null;
+		shownTabResources = c!=null && c==resources;
+		for(Hosted h : hosted) if(h.owns(c) && h!=docked) shownTabFrame = h.frame;
+	}
+
+	private static void tabSelected() {
+		if(!active) return;
+		Component c = tabs.getSelectedComponent();
+		setSidePanes(c==cardTab);
+		if(c!=null && c==resources) resources.refresh();
+		Hosted shown = null;
+		for(Hosted h : hosted) if(h.owns(c)) shown = h;
+		if(shown!=null && shown.inner!=null && !syncing){
+			//an object's tab of the script editor: the editor shows that object
+			int i = shown.proxies.indexOf(c);
+			if(i>=0 && i<shown.inner.getTabCount() && shown.inner.getSelectedIndex()!=i) shown.inner.setSelectedIndex(i);
+			if(i>=0 && shown.tab.getParent()!=c){ ((JPanel)c).add(shown.tab, BorderLayout.CENTER); ((JPanel)c).revalidate(); }
+		}
+		PCARD.pc.showMenuBar(shown!=null ? shown.bar : null);
+		//an editor with its own tool palette: the strip's tools would be a second set (showing the card's tool, not its own)
+		toolStrip.setVisible(shown==null || !((IdeHostable)shown.frame).ownTools());
+		//the paint target is the tab's: an icon editor's picture, or the card (never by a window's activation)
+		if(shown!=null) ((IdeHostable)shown.frame).hostedShown();
+		else PaintTool.owner = PCARD.pc;
+	}
+
+	/** The room an editor made while the IDE is shown gets (its tab's size), or null outside the IDE. */
+	static Dimension tabRoom() {
+		if(!active || tabs==null || !tabs.isShowing()) return null;
+		Rectangle r = tabs.getBounds();
+		Insets in = tabs.getInsets();
+		return new Dimension(r.width-in.left-in.right, r.height-in.top-in.bottom-30); //less a tab strip (it comes with the tab)
+	}
+
+	/** The hosted image editor whose tab is chosen, or null. */
+	private static Hosted shownImage() {
+		if(!active || tabs==null) return null;
+		Component c = tabs.getSelectedComponent();
+		for(Hosted h : hosted) if(h.owns(c) && h.frame instanceof PCARDFrame) return h;
+		return null;
+	}
+
+	private static TBButton findToolButton(Container c, String english) {
+		for(Component k : c.getComponents()){
+			if(k instanceof TBButton && english.equalsIgnoreCase(k.getName())) return (TBButton)k;
+			if(k instanceof Container){ TBButton b = findToolButton((Container)k, english); if(b!=null) return b; }
+		}
+		return null;
+	}
+
+	// ------------------------------------------------------------------ the resource list tab
+
+	private static GIdeResources resources;
+
+	/**
+	 * Resource…, Icon… and Sound… while the IDE is shown: the IDE's resource list (all types, or {@code type}) in a tab of
+	 * its own; false when it is not shown (the IDE is not up, or the user level keeps the resources closed).
+	 */
+	static boolean showResources(String type) {
+		if(!active || PCARD.pc.stack==null) return false;
+		if(!SwingUtilities.isEventDispatchThread()){ SwingUtilities.invokeLater(() -> showResources(type)); return true; }
+		if(StackProtection.effectiveUserLevel()<4) return false;
+		if(resources!=null && resources.stack()!=PCARD.pc.stack) dropResources();
+		if(resources==null){
+			resources = new GIdeResources(PCARD.pc.stack);
+			tabs.addTab(International.t("Resources"), resources);
+			JPanel tab = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+			tab.setOpaque(false);
+			tab.add(new JLabel(International.t("Resources")));
+			JButton close = new JButton("×");
+			close.setMargin(new Insets(0, 3, 0, 3));
+			close.setBorderPainted(false);
+			close.setContentAreaFilled(false);
+			close.setFocusable(false);
+			close.addActionListener(e -> dropResources());
+			tab.add(close);
+			tab.addMouseListener(new MouseAdapter(){
+				@Override public void mousePressed(MouseEvent e){ if(resources!=null) tabs.setSelectedComponent(resources); }
+			});
+			tabs.setTabComponentAt(tabs.indexOfComponent(resources), tab);
+		}
+		resources.showType(type);
+		tabs.setSelectedComponent(resources);
+		return true;
+	}
+
+	private static void dropResources() {
+		if(resources==null) return;
+		int i = tabs.indexOfComponent(resources);
+		if(i>=0) tabs.removeTabAt(i);
+		resources.release();
+		resources = null;
+	}
+
+	// ------------------------------------------------------------------ provisional icons
+
+	/** Icons chosen for buttons that the stack does not have yet (made or changed in the resources' working copy): they
+	 *  become the buttons' icons when Save Stack has written the resources. */
+	private static final java.util.LinkedHashMap<OButton,Integer> pendingIcons = new java.util.LinkedHashMap<OButton,Integer>();
+	private static JLabel pendingLabel;
+
+	/** The picture of a button's provisional icon while the IDE is shown (from the resources' working copy), else null. */
+	static java.awt.image.BufferedImage provisionalImage(OButton button) {
+		if(!active || pendingIcons.isEmpty()) return null;
+		Integer id = pendingIcons.get(button);
+		if(id==null || !(button.parent instanceof OCardBase)) return null;
+		ResSession session = ResSession.find(((OCardBase)button.parent).stack);
+		if(session==null) return null;
+		try{ return session.work.getImage(id, "ICON"); }catch(RuntimeException e){ return null; }
+	}
+
+	static void provisionalIcon(OButton button, int id) {
+		pendingIcons.put(button, id);
+		if(button.btn!=null) UiHost.get().iconOnView(button, button.icon, false); //the IDE's card shows it at once
+		updatePending();
+		status(International.t("The icon is assigned when the stack is saved"));
+	}
+
+	/** The provisional icon of a button, or null. */
+	static Integer provisionalIconOf(OButton button) { return pendingIcons.get(button); }
+
+	private static void updatePending() {
+		if(pendingLabel==null) return;
+		OStack st = PCARD.pc.stack;
+		int n = 0;
+		for(OButton b : pendingIcons.keySet()) if(b.parent instanceof OCardBase && ((OCardBase)b.parent).stack==st) n++;
+		pendingLabel.setText(n==0 ? "" : International.t("{0} icon(s) assigned when the stack is saved", n));
+		pendingLabel.setVisible(n>0);
+	}
+
+	/** After the resources are saved: the provisional icons become the buttons' (a deleted button's is dropped). */
+	private static void applyPendingIcons(OStack st) {
+		if(pendingIcons.isEmpty()) return;
+		AuthoringUndo.Snapshot before = AuthoringUndo.capture();
+		try{
+			for(java.util.Iterator<java.util.Map.Entry<OButton,Integer>> it = pendingIcons.entrySet().iterator(); it.hasNext(); ){
+				java.util.Map.Entry<OButton,Integer> e = it.next();
+				OButton b = e.getKey();
+				if(!(b.parent instanceof OCardBase) || ((OCardBase)b.parent).stack!=st) continue;
+				it.remove();
+				OCardBase owner = (OCardBase)b.parent;
+				if(owner.btnList!=null && !owner.btnList.contains(b)) continue;
+				if(st.rsrc.getResource1(e.getValue(), "ICON")==null) continue;
+				b.setIcon(e.getValue());
+			}
+		}finally{ AuthoringUndo.commit(before); }
+		updatePending();
+	}
+
+	// ------------------------------------------------------------------ Save
+
+	/** Save Stack (and Save and Browse): the paint pictures, the script drafts and the resource changes, then the stack. */
+	private static void saveStack(boolean thenBrowse) {
+		PCARD pc = PCARD.pc;
+		OStack st = pc.stack;
+		if(st==null) return;
+		if(pc.tool!=null && pc.mainImg!=null){ PaintTool.toCdPict(); PaintTool.saveCdPicturesLater(); }
+		for(Hosted h : new ArrayList<Hosted>(hosted)) ((IdeHostable)h.frame).applyDraft();
+		for(Hosted h : new ArrayList<Hosted>(remembered)) ((IdeHostable)h.frame).applyDraft();
+		PaintTool.owner = pc;
+		ScriptEditor editor = st.scriptEditor;
+		if(editor!=null && editor.hasUnsaved()) editor.saveAll();
+		if(editor!=null && editor.hasUnsaved()){ status(International.t("Some scripts were not saved")); return; }
+		ResSession session = ResSession.find(st);
+		if(session!=null && session.isDirty() && !session.save()){ status(International.t("The resources were not saved")); return; }
+		applyPendingIcons(st);
+		st.changed = true;
+		OStack.userEdit();
+		if(!StackSaving.ensureSaved(st, StackSaving.Purpose.SAVE)){ status(International.t("Not Saved")); return; }
+		status(International.t("Saved"));
+		if(thenBrowse) browse();
+	}
+
+	private static Timer statusTimer;
+	private static void status(String text) {
+		statusLabel.setText(text);
+		if(statusTimer!=null) statusTimer.stop();
+		statusTimer = new Timer(4000, e -> statusLabel.setText(""));
+		statusTimer.setRepeats(false);
+		statusTimer.start();
+	}
+}
+
+/** A HyperZebra window that the IDE can show as one of its tabs (GIde.showHosted). */
+interface IdeHostable {
+	/** The window's own setVisible, past the IDE's hook. */
+	void superSetVisible(boolean visible);
+	/** Whether it edits this stack (an editor of another stack stays a window). */
+	boolean belongsTo(OStack stack);
+	/** Save Stack: what is being edited goes where the save takes it from (an image into the resources' working copy). */
+	default void applyDraft() {}
+	/** Its tab was chosen. */
+	default void hostedShown() {}
+	/** The window's own tabs, each shown as a tab of the IDE (null: the window is one tab). */
+	default javax.swing.JTabbedPane innerTabs() { return null; }
+	/** One of those tabs' close box. */
+	default void closeInnerTab(java.awt.Component tab) {}
+	/** It can sit in the short strip below the tabs, the card still in view (the timeline). */
+	default boolean dockable() { return false; }
+	/** The title of its tab (null: the window's title). */
+	default String tabTitle() { return null; }
+	/** It has a tool palette of its own (the icon editor): the IDE's tool strip is hidden while its tab is in front. */
+	default boolean ownTools() { return false; }
+}

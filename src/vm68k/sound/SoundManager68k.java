@@ -68,7 +68,7 @@ class SoundManager68k {
 			if(channel==0){channel=memory.allocate(CHANNEL_SIZE,2);memory.fill(channel,CHANNEL_SIZE,0);memory.writeWord(channel+30,128);}
 			else{memory.fill(channel,12,0);memory.fill(channel+16,14,0);memory.fill(channel+32,4,0);} // all but userInfo and qLength
 			memory.writeLong(channel+8,callback);
-			channels.put(channel,new ChannelState(channel,synth,init,callback));memory.writeLong(channelPointer,channel);
+			channels.put(channel,new ChannelState(channel,synth,init,callback,movieSoundOwner()));memory.writeLong(channelPointer,channel);
 			if(SND_TRACE)System.err.println("[snd] SndNewChannel $"+Integer.toHexString(channel)+" synth "+synth+" init $"+Integer.toHexString(init)+" callBack $"+Integer.toHexString(callback));
 		}catch(M68kCpuException exhausted){memory.writeLong(channelPointer,0);result=NOT_ENOUGH_BUFFER_SPACE;}
 		writeResult(cpu,result);return true;
@@ -287,8 +287,13 @@ class SoundManager68k {
 	/** The channel's synthesizer, created by the first note command whatever synthesizer the channel was opened with
 	 *  (Sound Manager 3 plays freqDurationCmds on sampled channels too). */
 	private SoundSynth68k synth(ChannelState state){
-		if(state.synthesizer==null){state.synthesizer=new SoundSynth68k(state.amplitude,state.volume);if(state.paused)state.synthesizer.pause(true);}
+		if(state.synthesizer==null){state.synthesizer=new SoundSynth68k(state.amplitude,state.volume,state.movieOwner);if(state.paused)state.synthesizer.pause(true);}
 		return state.synthesizer;
+	}
+
+	private OStack movieSoundOwner(){
+		Toolbox68k toolbox=macApi.application();
+		return toolbox==null?null:toolbox.movieSoundOwner;
 	}
 	/** freqCmd/freqDurationCmd param2: a MIDI note value (0-127) in the low byte; a whole Fixed 16.16 note (integer part below
 	 *  128) as Sound Manager 3 allows. Anything else in the upper bytes is ignored (HyperCard's play sends $FF0000nn). */
@@ -403,7 +408,7 @@ class SoundManager68k {
 	private int playCommands(ChannelState state,int handle,byte[] sound,boolean async) throws M68kCpuException {
 		int format=u16(sound,0),commandOffset,count;boolean temporary=state==null;
 		if(format==1){commandOffset=4+u16(sound,2)*6+2;count=u16(sound,commandOffset-2);}else{commandOffset=6;count=u16(sound,4);}
-		if(temporary)state=new ChannelState(0,1,0,0);
+		if(temporary)state=new ChannelState(0,1,0,0,movieSoundOwner());
 		int data=memory.readLong(handle),result=NO_ERR;
 		for(int i=0;i<count;i++){int o=commandOffset+i*8,raw=u16(sound,o),kind=raw&0x3fff,param1=(short)u16(sound,o+2),param2=(int)u32(sound,o+4);
 			if((kind==BUFFER_CMD||kind==SOUND_CMD)&&(raw&0x8000)!=0)param2=data+param2;
@@ -604,7 +609,9 @@ class SoundManager68k {
 	private SoundMixer68k.Voice voiceFor(ChannelState state,AudioInputStream stream){
 		double multiplier=state!=null&&state.rate!=0x10000&&state.rate>0?(state.rate&0xffffffffL)/65536.0:1; // rateCmd: the sound plays faster or slower
 		final SoundMixer68k.Voice voice=SoundMixer68k.get().decode(stream,multiplier);
-		if(voice==null||state==null)return voice;
+		if(voice==null)return null;
+		voice.replayOwner=state==null?movieSoundOwner():state.movieOwner;
+		if(state==null)return voice;
 		synchronized(state.voices){state.voices.removeIf(old->old.ended);state.voices.add(voice);}applyVolume(state,voice);
 		final ChannelState owner=state;voice.onEnd(new Runnable(){@Override public void run(){synchronized(owner.voices){owner.voices.remove(voice);}drainLater(owner);}});
 		if(shortBuffer(voice))voice.onNearEnd(()->drainLater(owner)); // a callBackCmd queued behind it may run now (heldFor)
@@ -986,7 +993,7 @@ class SoundManager68k {
 		DoubleBufferPlayer player=new DoubleBufferPlayer(state,new int[]{buffer0,buffer1},doubleBack,new AudioFormat((float)rate,sampleSize,numChannels,signed,!littleEndian));
 		state.doubleBuffer=player;if(SND_TRACE)System.err.println("[snd] SndPlayDoubleBuffer $"+Integer.toHexString(channel)+" "+rate+" Hz "+sampleSize+"-bit "+numChannels+" ch compression "+compression+" doubleBack $"+Integer.toHexString(doubleBack)+" buffers $"+Integer.toHexString(buffer0)+" $"+Integer.toHexString(buffer1));
 		for(int i=0;i<2;i++)player.copyIfReady(i); // the caller filled both buffers before starting
-		if(UiHost.get().soundOn()&&SoundMixer68k.driven)player.startDriven(); // the browser player: a voice of its mixer
+		if(UiHost.get().soundOn()&&(SoundMixer68k.driven||state.movieOwner!=null))player.startMixed();
 		else if(UiHost.get().soundOn()){Thread t=new Thread(player,"68K double buffer");t.setDaemon(true);Platform.get().start(t);}
 		else player.finished=true;
 		return NO_ERR;
@@ -1062,13 +1069,14 @@ class SoundManager68k {
 		}
 		void pause(boolean on){paused=on;SoundMixer68k.Voice v=voice;if(v!=null)v.paused=on;SourceDataLine l=line;if(l==null)return;if(on)l.stop();else l.start();}
 
-		// ---- the browser player (SoundMixer68k.driven): no thread and no line; the stream is a voice the player's mixing pulls from
+		// The browser player and QuickTime service use a voice of the shared mixer.
 		private volatile SoundMixer68k.Voice voice;
 		/** The buffer being played, the frame of it the mixer is at, and its samples as 16-bit (null: none taken yet) */
 		private int playing,offset;private short[] chunkLeft,chunkRight;private boolean chunkLast,lastPlayed;private long lastRequest;
-		void startDriven(){
+		void startMixed(){
 			short[] l=new short[2048],r=new short[2048];
 			SoundMixer68k.Voice v=new SoundMixer68k.Voice(l,r,format.getSampleRate(),1,this::fill);
+			v.replayOwner=state.movieOwner;
 			applyVolume(state,v);v.paused=paused;voice=v;
 			v.onEnd(()->{finished=true;if(state.doubleBuffer==this)state.doubleBuffer=null;if(!state.pending.isEmpty())drainLater(state);});
 			SoundMixer68k.get().start(v);
@@ -1188,6 +1196,7 @@ class SoundManager68k {
 		volatile boolean waiting;volatile int waitToken;boolean draining;
 		/** callBacks of drained callBackCmds that have not run yet: the queue waits for them (see {@link SoundManager68k#drain}). */
 		int callBacksDue;
-		ChannelState(int channel,int synth,int init,int callback){this.channel=channel;this.synth=synth;this.init=init;this.callback=callback;}
+		final OStack movieOwner;
+		ChannelState(int channel,int synth,int init,int callback,OStack movieOwner){this.channel=channel;this.synth=synth;this.init=init;this.callback=callback;this.movieOwner=movieOwner;}
 	}
 }

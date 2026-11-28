@@ -20,7 +20,16 @@ final class HzImage {
 	int version, drawnVersion;
 	/** The pixels changed and the Gfx's copy takes them in place (pictures redrawn many times a second, as what 68K externals
 	 *  draw over the card: a new copy each time made the browser run out of canvases). */
-	void repainted() { version++; }
+	void repainted() { version++; regionsVersion = -1; }
+	/** The pixels changed in these regions only ({x, y, w, h} each, regionCount of them) since the version before: a Gfx whose
+	 *  copy is that version takes just them (the browser: a game's star or bullet layer, the size of the screen with a few
+	 *  dozen dots that move, was copied whole to its canvas every frame) */
+	void repainted(int[] regions, int regionCount) { version++; this.regions = regions; this.regionCount = regionCount; regionsVersion = version; }
+	int[] regions;
+	int regionCount, regionsVersion = -1;
+	/** The pixels are kept as the browser's canvas keeps them (R, G, B, A bytes: the int 0xAABBGGRR), not ARGB: made so for a
+	 *  Gfx whose {@link Gfx#canvasOrder} is true (the classic player's screen), which copies them without swapping red and blue */
+	boolean canvasOrder;
 	/** Whether any pixel is not fully opaque. */
 	boolean hasTransparency() { for (int c : argb) if ((c >>> 24) != 0xFF) return true; return false; }
 }

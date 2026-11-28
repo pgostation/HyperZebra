@@ -5,6 +5,12 @@
  * Found by name, as {@link Host} is, so a build of the core alone never pulls in the desktop.
  */
 class UiHost {
+	ButtonVideo openButtonVideo(OStack stack,ButtonMedia media) throws java.io.IOException { throw new java.io.IOException("MP4 playback is unavailable in this host"); }
+	TimelineAudio openTimelineAudio(OStack stack,Timeline.Audio audio) throws java.io.IOException { throw new java.io.IOException("Timeline audio output is unavailable."); }
+	/** A timeline's mixed sound (ShowMix: a whole 16-bit PCM WAV in memory) on the output's own clock. */
+	TimelineAudio openTimelineWave(OStack stack,TimelineAudio.Wave wave) throws java.io.IOException { throw new java.io.IOException("Timeline audio output is unavailable."); }
+	byte[] linkedAnimation(OStack stack,String uri) throws java.io.IOException { throw new java.io.IOException("Linked GIF must be embedded for this player"); }
+	void animationChanged(OStack stack) { repaintCardPane(); }
 	private static volatile UiHost current;
 
 	static UiHost get() {
@@ -111,6 +117,14 @@ class UiHost {
 	boolean cardWindowUndecorated() { return false; }
 	/** The script editor keeps unsaved scripts of the stack being left (Cancel): the stack stays. */
 	boolean scriptsKeptOnLeave(OStack s) { return false; }
+	/** The stack is left for a window of its own: what is being edited in it is set aside, not asked about (StackParking). */
+	void parkStackEditing(OStack s) {}
+	/** The stack left stayed on show after all: what was set aside is its again. */
+	void cancelParkStackEditing(OStack s) {}
+	/** A stack left for a window of its own is back on show (read again): what was set aside is its again. */
+	void unparkStackEditing(OStack s) {}
+	/** A stack in a window of its own is gone (closed, or every window closed: key null). */
+	void forgetParkedStack(String windowKey) {}
 	/** The stack being left is saved (or the user let it go unsaved); false: the stack stays. The headless core does
 	 *  not write stacks. */
 	boolean savedBeforeLeave(OStack s) { return true; }
@@ -128,16 +142,16 @@ class UiHost {
 	String talkImage(String function, String[] params) throws xTalkException { throw new xTalkException("Images are not available here: {0}", function); }
 
 	// ---- shapes (S10): their geometry is the desktop's (java.awt.geom); the core has the rectangle ----
-	float svgFilterPadding(SvgFilter f) { return 0; }
-	/** Whether a shape's filter does anything (the core reads none: readSvgFilter) */
-	boolean svgFilterActive(SvgFilter f) { return false; }
+	float svgFilterPadding(SvgFilter f) { return f == null ? 0 : f.padding(); }
+	/** Whether a shape has filter primitives to draw. */
+	boolean svgFilterActive(SvgFilter f) { return f != null && !f.primitives.isEmpty(); }
 	/** The picture through the filter (SvgFilter.apply) */
-	java.awt.image.BufferedImage applySvgFilter(SvgFilter f, java.awt.image.BufferedImage source) { return source; }
+	java.awt.image.BufferedImage applySvgFilter(SvgFilter f, java.awt.image.BufferedImage source) { return f == null ? source : f.apply(source); }
 	/** SvgFilter.writeXML */
-	void writeSvgFilter(SvgFilter f, XmlOut w) throws XmlException {}
-	String svgFilterText(SvgFilter f) { return ""; }
-	SvgFilter svgFilterFromText(String text) throws xTalkException { return null; }
-	SvgFilter readSvgFilter(XmlIn r) throws XmlException { return null; }
+	void writeSvgFilter(SvgFilter f, XmlOut w) throws XmlException { f.writeXML(w); }
+	String svgFilterText(SvgFilter f) { return f == null ? "" : f.toSvg(); }
+	SvgFilter svgFilterFromText(String text) throws xTalkException { return SvgFilter.fromSvgText(text); }
+	SvgFilter readSvgFilter(XmlIn r) throws XmlException { return SvgFilter.readXML(r); }
 	/** Whether the bytes are a picture (ImageIO reads them): the headless core knows PNG and JPEG by their first bytes. */
 	boolean readableImage(byte[] data) throws java.io.IOException {
 		if (data.length >= 8 && (data[0] & 0xFF) == 0x89 && data[1] == 'P' && data[2] == 'N' && data[3] == 'G') return true;
@@ -187,6 +201,11 @@ class UiHost {
 	// ---- files (S10) ----
 	/** A script may read or write the file (access: READ, WRITE, READ_WRITE): on the desktop the Sandbox asks. */
 	boolean allowScriptFile(java.io.File f, String access) { return true; }
+	boolean scriptFileWriteAllowedWithoutAsking(java.io.File f) { return true; }
+	/** Authorizes reopening an existing script file for writing or reports why it cannot be written. */
+	void prepareScriptFileWrite(java.io.File f) throws xTalkException {
+		throw new xTalkException("Could not save \"{0}\".\nCheck the file's lock and write permissions.", f.getName());
+	}
 
 	// ---- the rest of the desktop's pieces (S10 part 3) ----
 	TSound newSound() { return null; }
@@ -195,6 +214,8 @@ class UiHost {
 	String soundLastError() { return ""; }
 	void focusCardPane() {}
 	void repaintCardPane() {}
+	/** Publish one frozen integer pixel frame; the renderer scales and places it. */
+	void presentPixels(PixelOverlay frame) { HeadlessProps.set("screenoverlay", ""); PixelOverlay.current = frame; repaintCardPane(); }
 	boolean hasCardPane() { return false; }
 	void setClipboardText(String text) { HeadlessProps.set("clipboard", text); }
 	/** ask file's save dialog: the path chosen (as scripts see it), null for Cancel. */
@@ -251,6 +272,50 @@ class UiHost {
 	/** Whether the stack's _stack.xml carries the key its pictures are sealed with (the desktop: only when the XML itself is
 	 *  sealed, StackProtection.sealsXml). The browser player keeps it as the export gave it (the XML unsealed, the key in it). */
 	boolean writesContentKey(OStack s) { return true; }
+	/** encrypt / decrypt (TalkBinary.crypt): the desktop's javax.crypto (TalkCrypt); none here */
+	String crypt(boolean encrypt, String data, String cipherName, String secret, boolean password) throws java.security.GeneralSecurityException {
+		throw new java.security.GeneralSecurityException("encrypt and decrypt are not available here");
+	}
+	/** The picture in image file data (TalkBinary.image): PNG, JPEG, BMP or PICT here; the desktop reads what ImageIO reads too */
+	java.awt.image.BufferedImage decodeImage(byte[] b) {
+		HzImage p = PlayerUiHost.decodeImageData(b);
+		if (p == null || p.width <= 0 || p.height <= 0) return null;
+		java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(p.width, p.height, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+		img.setRGB(0, 0, p.width, p.height, p.argb, 0, p.width);
+		return img;
+	}
+	/** OShape.setImagePixels: the picture as PNG bytes */
+	byte[] encodePng(java.awt.image.BufferedImage img) {
+		HzImage p = new HzImage(img.getWidth(), img.getHeight());
+		img.getRGB(0, 0, p.width, p.height, p.argb, 0, p.width);
+		return HzPng.encode(p);
+	}
+	/** An OpenXTalk scrollbar's bar starts (on) or stops telling its button that the user moved it (OButton.scrolled) */
+	void listenScrollbar(OButton self, javax.swing.JScrollBar bar, boolean on) {}
+	/** An OpenXTalk scrollbar's numbers onto its bar (OButton.syncScrollbar; the desktop's JScrollBar, on the event thread) */
+	void scrollbarValues(OButton self, javax.swing.JScrollBar bar, int value, int thumb, int start, int end, int line, int page) {}
+	/** the screenRects / the workingScreenRects: one "left,top,right,bottom" a line (the working ones without menu bar and dock) */
+	String screenRects(boolean working) { String v = HeadlessProps.get("screenrect"); return v != null ? v : "0,0,640,480"; }
+	/** The characters of a text as the user sees them (grapheme clusters: the desktop's BreakIterator): here a character with
+	 *  the combining marks, variation selectors and zero-width joins that follow it */
+	java.util.List<String> characters(String text) {
+		java.util.List<String> out = new java.util.ArrayList<String>();
+		int n = text.length();
+		for (int i = 0; i < n; ) {
+			int from = i;
+			i += Character.charCount(text.codePointAt(i));
+			while (i < n) {
+				int c = text.codePointAt(i), t = Character.getType(c);
+				boolean joined = t == Character.NON_SPACING_MARK || t == Character.ENCLOSING_MARK || t == Character.COMBINING_SPACING_MARK
+					|| (c >= 0xFE00 && c <= 0xFE0F) || (c >= 0xE0100 && c <= 0xE01EF) || (c >= 0x1F3FB && c <= 0x1F3FF) || c == 0x200D
+					|| text.codePointBefore(i) == 0x200D;
+				if (!joined) break;
+				i += Character.charCount(c);
+			}
+			out.add(text.substring(from, i));
+		}
+		return out;
+	}
 	/** A shape's texture (OShape.texturePng: PNG bytes) as a picture; null when it is not one */
 	java.awt.image.BufferedImage shapeTexture(byte[] png) {
 		HzImage p = PngDecoder.decode(png);
@@ -309,6 +374,8 @@ class UiHost {
 	boolean soundOn() { return true; }
 	/** Xcmd68k.hasSessions */
 	boolean xcmd68kHasSessions() { return false; }
+	/** The message watcher is on the screen: every message must go through ReceiveMessage to be listed (TalkWasmLoops' inlined calls) */
+	boolean messageWatcherShown() { return false; }
 	/** xcmd68kHasSessions without a lock (Xcmd68k.hasSessionsHint), for compiled HyperTalk */
 	boolean xcmd68kHasSessionsHint() { return xcmd68kHasSessions(); }
 	/** Xcmd68k.hasWindowSessions */
@@ -355,6 +422,8 @@ class UiHost {
 	java.io.File stackBundleFolderAround(java.io.File a0) { java.io.File f = a0 == null ? null : a0.getAbsoluteFile(); if (f == null) return null; String n = f.getName(); if (n.equals("_stack.xml") || n.equals("toc.xml")) f = f.getParentFile(); return f == null ? null : f.getParentFile(); }
 	/** ScriptWeb.fetch */
 	java.lang.String scriptWebFetch(java.lang.String a0) throws xTalkException { throw new xTalkException("Cannot open URL: {0}", a0); }
+	/** What runs start task's work (ScriptTasks): none in the headless core */
+	ScriptTasks.Backend scriptTaskBackend() { return null; }
 	/** ScriptWeb.store */
 	void scriptWebStore(java.lang.String a0, java.lang.String a1, boolean a2) throws xTalkException { throw new xTalkException("Cannot open URL: {0}", a0); }
 	/** Speech.programName */
@@ -385,6 +454,12 @@ class UiHost {
 	boolean gUIMouseUpCancelled() { return false; }
 	/** GUI.forgetClicks */
 	void gUIForgetClicks() {}
+	/** Copies the colours AddColor has drawn in the card window. */
+	HzImage snapshotAddColor(OStack stack) {
+		HzImage layer=HzAddColor.layer(stack);
+		return layer==null?null:new HzImage(layer.width,layer.height,layer.argb.clone());
+	}
+	boolean supportsLiveCardTransition(OStack stack) { return false; }
 	/** VEffect.setOldOff */
 	void vEffectSetOldOff() {}
 	/** VEffect.lockLazily */
@@ -393,6 +468,7 @@ class UiHost {
 	void vEffectVisualEffect(int a0, int a1, int a2) {}
 	/** VEffect.visualEffect */
 	void vEffectVisualEffect(int a0, int a1, int a2, boolean a3) {}
+    void pixelTransition(CardVisualEffect stage,boolean finish) {}
 	/** VEffect.holdPlain */
 	void vEffectHoldPlain(int a0) {}
 	/** Sandbox.allowOther */
@@ -437,6 +513,10 @@ class UiHost {
 	void gMenuBrowseRemoveCardDataForBgPart(OObject a0) {}
 	/** GMenuBrowse.selectedPart */
 	OObject gMenuBrowseSelectedPart() { return null; }
+	/** An edit of the card or background made by a script command as one step of the authoring Undo (the desktop's AuthoringUndo;
+	 *  the player has no Undo of edits) */
+	interface AuthoringEdit<T> { T run() throws xTalkException; }
+	<T> T authoringEdit(AuthoringEdit<T> edit) throws xTalkException { return edit.run(); }
 	/** FinderInfo68k.markNewTextFile */
 	void finderInfo68kMarkNewTextFile(java.io.File a0) {}
 	/** CardWindow68k.partCopied */
@@ -805,10 +885,21 @@ class UiHost {
 		if(self.kind.equals("text"))return x>=0&&y>=0&&x<self.width&&y<self.height;
 		java.awt.Shape shape=self.geometry();
 		boolean filled=self.fillColor!=null||self.texturePng!=null||self.gradientStart!=null&&self.gradientEnd!=null;
-		if(filled&&shape.contains(x,y))return true;
 		float line=self.strokeColor!=null&&self.strokeWidth>0?self.strokeWidth:0;
 		for(OShape.Outline o:self.outlines)if(o.color!=null&&o.width>0)line=Math.max(line,o.width*2);
-		return line>0&&new java.awt.BasicStroke(Math.max(6,line),java.awt.BasicStroke.CAP_ROUND,java.awt.BasicStroke.JOIN_ROUND).createStrokedShape(shape).contains(x,y);
+		float width=Math.max(6,line);
+		//nowhere near it (the pointer over a card of many shapes: Swing asks each one as the cursor is updated)
+		java.awt.geom.Rectangle2D b=shape.getBounds2D();double reach=line>0?width/2+1:0;
+		if(x<b.getMinX()-reach||y<b.getMinY()-reach||x>b.getMaxX()+reach||y>b.getMaxY()+reach)return false;
+		if(filled&&shape.contains(x,y))return true;
+		if(line<=0)return false;
+		//the stroked outline is kept while the geometry is the same object (a path's parse) or the same rectangle-like size
+		Object key=shape instanceof java.awt.geom.RectangularShape r?self.kind+"/"+r.getWidth()+"/"+r.getHeight()+"/"+self.roundRadius:shape;
+		if(self.hitStroke==null||self.hitKey!=key&&!key.equals(self.hitKey)||self.hitWidth!=width){
+			self.hitStroke=new java.awt.BasicStroke(width,java.awt.BasicStroke.CAP_ROUND,java.awt.BasicStroke.JOIN_ROUND).createStrokedShape(shape);
+			self.hitKey=key;self.hitWidth=width;
+		}
+		return self.hitStroke.contains(x,y);
 	}
 	/** OShape.convertTextToBezier */
 	void convertTextToBezier(OShape self) {}
@@ -816,6 +907,17 @@ class UiHost {
 	void fitText(OShape self) { if(!self.kind.equals("text"))return; java.awt.Dimension d=shapeTextSize(self); self.setSize(d.width,d.height); }
 	/** OShape.build */
 	void build(OShape self) {}
+	/** A temporary shape (OShape.temporary: the Box2D extension's spawned parts) joined or left the card: its view (the model's
+	 *  lists are already changed). The desktop does it on the event thread later; the player draws from the model. */
+	void temporaryShapeView(OShape shape, boolean added) {}
+	/** An animated picture's bytes (GIF) as FrameAnimation's (HZA1): the desktop converts a GIF; here only HZA1 is read */
+	byte[] animatedPicture(byte[] bytes) throws java.io.IOException {
+		if (bytes != null && bytes.length >= 4 && (bytes[0] & 255) == 0x48 && bytes[1] == 0x5A && bytes[2] == 0x41 && bytes[3] == 0x31) return bytes;
+		throw new java.io.IOException("Animated GIF pictures are read on the desktop only");
+	}
+	/** Whether each key of a KStealKeyX-style list is held now ("^al^ar a": "100"…): the Box2D extension's keyboard. The page's
+	 *  keys in the player (HzKStealKeyX), the desktop's in TXcmd; none held here. */
+	String heldKeys(String keys) { return HzKStealKeyX.answer(keys); }
 	/** OShape.num */
 	String num(double v) { if (Math.abs(v - HzMath.rint(v)) < 1e-9) return Long.toString(Math.round(v)); return String.format(java.util.Locale.ROOT, "%.4f", v).replaceAll("0+$", ""); }
 	/** OShape.setSize: lines */
@@ -934,6 +1036,21 @@ class UiHost {
 	String watcherBarLoc(String inProperty, OObject obj, OObject target, MemoryData memData, String prpty) throws xTalkException { return null; }
 	/** TTalk.ReceiveMessage: lines */
 	void showInMessageWatcher(TTalk self, String message, String[] params, OObject object, OObject target, MemoryData memData, Result result, boolean isFunc, boolean isDynamic, boolean isBgroot, int usingCnt) throws xTalkException {}
+	/** TTalk.ReceiveMessage: a handler of a message sent from outside any handler ran (ret 1: it passed the message on) */
+	void handlerRan(int serial, String message, OObject object, OObject target, boolean isFunc, int ret) {}
+	/** A behavior's handler ran for {@code self} (me): the definition is the code, self the stop of the path */
+	void handlerRanInBehavior(int serial, String message, OBehavior def, OObject self, OObject target, boolean isFunc, int ret) {}
+	/** TTalk.receiveFrom, while a stack recording keeps a debug trace (TTalk.traceMessages): a message or function call starts
+	 *  its path at object */
+	void traceSend(String message, String[] params, boolean isFunc, OObject object, OObject target) {}
+	/** TTalk.receiveFrom: that message has gone along its whole path */
+	void traceSendEnd() {}
+	/** TTalk.ReceiveMessage: the message reached object (handler: its script has a handler for it, which runs now) */
+	void traceVisit(OObject object, boolean handler) {}
+	/** TTalk.ReceiveMessage: the handler that traceVisit announced ended (ret 1 passed the message on, below 0 an error) */
+	void traceHandlerEnd(int ret) {}
+	/** TTalk.handleScriptError: a script error, as its dialog shows it */
+	void traceError(String text, String statement, OObject object, int line) {}
 	/** TUtil.partRedrawnByExternal */
 	boolean partRedrawnByExternal(OObject part) { return false; }
 	/** OField.rebuildComponent */
@@ -987,6 +1104,15 @@ class UiHost {
 	int cardMousePresses() { return 0; }
 	/** An external polled the input (Button, GetMouse, an event call): the host takes what came and shows the screen when due. */
 	void externalPoll() {}
+	/** PCARD.openFromFinder: documents a 68K program's Apple event hands HyperZebra to open (the desktop's; nothing in a player) */
+	void openFromFinder68k(String requester, java.util.List<java.io.File> files) {}
+	/** A picture file shown in Standard File's preview pane (pict: a PICT file, else JPEG/GIF/PNG/BMP); null: none (the desktop
+	 *  decodes them; the player shows the text previews only) */
+	java.awt.image.BufferedImage previewPicture68k(java.io.File f, boolean pict) throws java.io.IOException { return null; }
+	/** Whether a host file is a program of the host's own (GLauncher.isHostProgram: its icon is the host's); never in a player */
+	boolean isHostProgram68k(java.io.File f) { return false; }
+	/** The icon members of a host program (IconServices68k.hostIconMembers) */
+	java.util.Map<Integer, byte[]> hostProgramIcon68k(java.io.File f) { return new java.util.HashMap<Integer, byte[]>(); }
 	/** A colour chosen in the host's own dialog for a 68K external's Color Picker (VmHost.pickColor): 0xRRGGBB, -1 when cancelled */
 	int pickColor(String prompt, int rgb) { return -1; }
 	/** A 68K external's pop-up menu (PopUpMenuSelect) in the host's own list: the item chosen (1-based), 0 for none. The text

@@ -118,6 +118,7 @@ public class TSound {
 			voice = new SoundMixer68k.Voice(note[0], note[1], decoded.sourceRate, pitch);
 		}
 		if(vol != 100) voice.gainLeft = voice.gainRight = Math.max(0f, vol/100f);
+		voice.replayOwner = stack;
 		enqueue(voice, soundRsrc);
 				return true;
     }

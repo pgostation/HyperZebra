@@ -19,14 +19,18 @@ class ScriptDebugger {
 
 	/** 実行中のハンドラ1つ分の情報 */
 	static class Frame {
+		/** me */
 		final OObject object;
+		/** whose script runs: object, or the behavior definition it runs (OBehavior) */
+		final OObject code;
 		final String message;
 		final MemoryData memData;
 		final boolean isFunction;
 		volatile int line = -1;
 
-		Frame(OObject object, String message, MemoryData memData, boolean isFunction){
+		Frame(OObject object, OObject code, String message, MemoryData memData, boolean isFunction){
 			this.object = object;
+			this.code = code==null ? object : code;
 			this.message = message;
 			this.memData = memData;
 			this.isFunction = isFunction;
@@ -35,6 +39,7 @@ class ScriptDebugger {
 		String title(){
 			String name = (isFunction ? "function " : "") + message;
 			if(object==null) return name;
+			if(code!=object && code!=null) return name + " — " + code.getShortName() + " (" + object.getShortName() + ")";
 			return name + " — " + object.getShortName();
 		}
 	}
@@ -58,7 +63,12 @@ class ScriptDebugger {
 	//---------------------------------------------------------------- 呼び出しスタック
 
 	static Frame pushFrame(OObject object, String message, MemoryData memData, boolean isFunction){
-		Frame frame = new Frame(object, message, memData, isFunction);
+		return pushFrame(object, object, message, memData, isFunction);
+	}
+
+	/** A handler of {@code code}'s script (a behavior's) running with {@code object} as me */
+	static Frame pushFrame(OObject object, OObject code, String message, MemoryData memData, boolean isFunction){
+		Frame frame = new Frame(object, code, message, memData, isFunction);
 		synchronized(frames){
 			frames.add(frame);
 			frameCount = frames.size();
@@ -223,7 +233,12 @@ class ScriptDebugger {
 	throws xTalkException
 	{
 		if(TTalk.stop) throw new xTalkException("user abort.");
-		if(object==null || scriptList!=object.scriptList) return;
+		//the object's own script or its behavior's (shown and stopped in the definition's script)
+		if(object==null) return;
+		if(scriptList!=object.scriptList){
+			object = TTalk.scriptOwner(object, scriptList);
+			if(object==null) return;
+		}
 		active = true;
 
 		Frame frame = currentFrame();

@@ -50,6 +50,10 @@ public class OButton extends OObject implements Cloneable {
 	MyCheck chkbox = null;
 	MyRadio radio = null;
 	MyPopup popup = null;
+	//OpenXTalk scrollbar (style==11): the bar and its numbers (startValue, endValue, thumbSize, lineInc, pageInc, thumbPosition)
+	javax.swing.JScrollBar scrollbar = null;
+	int sbStart=0, sbEnd=65535, sbThumb=8192, sbLine=512, sbPage=4096, sbValue=0;
+	boolean sbAdjusting=false;
 	//popup(style==8)がshowName==trueのとき、ボタン全体の矩形のうち左側に
 	//titleWidthの幅で名前を表示するためのラベル(MyPopup.setBounds参照)。
 	JLabel popupNameLabel = null;
@@ -67,9 +71,17 @@ public class OButton extends OObject implements Cloneable {
 	boolean hilite=false;//作成時のみ参照
 	int icon=0;
 	URI iconURI;
+	ButtonMedia media = ButtonMedia.NONE;
 	//number (カードの情報から求める)
 	Boolean sharedHilite=false;
 	Boolean showName=true;
+	/** OpenXTalk label: the caption shown in place of the name (empty: the name is shown) */
+	String label="";
+	public void setLabel(String in){
+		label = in==null ? "" : in;
+		if(!HZ.lockedScreen) Host.get().repaintLogicalRect(left, top, width, height);
+		if(parent instanceof OCardBase) ((OCardBase)parent).changed = true;
+	}
 	int style=0;//0標準 1透明 2不透明 3長方形 4シャドウ 5丸みのある長方形 6省略時設定 7楕円 8ポップアップ 9チェックボックス 10ラジオ
 	int textAlign=1;//0左 1中 2右
 	String textFont="";
@@ -157,6 +169,7 @@ public class OButton extends OObject implements Cloneable {
 		if(popup!=null) return popup;
 		if(radio!=null) return radio;
 		if(chkbox!=null) return chkbox;
+		if(scrollbar!=null) return scrollbar;
 		return null;
 	}
 	
@@ -277,6 +290,8 @@ public class OButton extends OObject implements Cloneable {
 	}*/
 	
 	public void setTopLeft(int h, int v) {
+		OCard animationCard=AnimationSession.displayedCard(this);
+		if(animationCard!=null)animationCard.stack.animations.resetPose(this,animationCard,true,false);
 		final int oldLeft=left;
 		final int oldTop=top;
 		if(h==oldLeft && v==oldTop) StackSpeed.unchanged(); //HyperCard draws nothing for it (speed limit)
@@ -373,7 +388,7 @@ public class OButton extends OObject implements Cloneable {
 		catch(CloneNotSupportedException e){ return this; }
 		view.cardView = cd;
 		view.viewOf = viewOf!=null ? viewOf : this;
-		view.btn = null; view.chkbox = null; view.radio = null; view.popup = null;
+		view.btn = null; view.chkbox = null; view.radio = null; view.popup = null; view.scrollbar = null;
 		OBgButtonData data = view.cardHiliteData(false);
 		view.hilite = data!=null && data.check_hilite;
 		view.check_hilite = view.hilite;
@@ -574,7 +589,8 @@ public class OButton extends OObject implements Cloneable {
 	            int eventType = reader.next();
 	            if (eventType == XmlIn.START_ELEMENT) {
 	            	String elm = reader.getLocalName().intern();
-	            	if(elm.equals("id")){ this.id = Integer.valueOf(reader.getElementText()); }
+				if(elm.equals("effects")){ effects=VisualEffects.readXML(reader); }
+				else if(elm.equals("id")){ this.id = Integer.valueOf(reader.getElementText()); }
 	            	else if(elm.equals("visible")){ this.setVisible(XMLRead.bool(reader));reader.next(); }
 	            	else if(elm.equals("reserved5")){ this.reserved5 = reader.getElementText(); }
 	            	else if(elm.equals("reserved4")){ this.reserved4 = reader.getElementText(); }
@@ -651,8 +667,10 @@ public class OButton extends OObject implements Cloneable {
 						if(0==tmpstr.compareTo("popup")) this.style=8;
 						if(0==tmpstr.compareTo("checkbox")) this.style=9;
 						if(0==tmpstr.compareTo("radio")) this.style=10;
+						if(0==tmpstr.compareTo("scrollbar")) this.style=11;
 	            	}
 	            	else if(elm.equals("showName")){ this.showName = XMLRead.bool(reader);reader.next(); }
+	            	else if(elm.equals("label")){ this.label = reader.getElementText(); }
 	            	else if(elm.equals("highlight")){ this.hilite = XMLRead.bool(reader);reader.next(); }
 	            	else if(elm.equals("autoHighlight")){ this.autoHilite = XMLRead.bool(reader);reader.next(); }
 	            	else if(elm.equals("sharedHighlight")){ this.sharedHilite = XMLRead.bool(reader);reader.next(); }
@@ -676,6 +694,7 @@ public class OButton extends OObject implements Cloneable {
 	            	}
 	            	else if(elm.equals("textSize")){ this.textSize = Integer.valueOf(reader.getElementText()); }
 	            	else if(elm.equals("icon")){ this.icon = Integer.valueOf(reader.getElementText()); }
+				else if(elm.equals("buttonMedia")){ this.media = ButtonMedia.read(reader); }
 	            	else if(elm.equals("iconURI")){
 	            		//空要素(<iconURI/>: 通常のIDアイコンかアイコンなし)は null のままにする。
 	            		//以前は空の URI を作っていたため、まだ表示していないカードのボタンの the icon が
@@ -728,7 +747,9 @@ public class OButton extends OObject implements Cloneable {
 	            		name = reader.getElementText();
 	            	}
 				else if(elm.equals("panel")){ panelId = XMLRead.panelId(reader.getElementText()); }
+				else if(elm.equals("behavior")){ behaviorId = XMLRead.panelId(reader.getElementText()); }
 	            	else if(elm.equals("osaScript")) osaScript = UiHost.get().readOsaScript(reader);
+	            	else if(elm.equals("userProps")) readUserProps(reader);
 	            	else if(elm.equals("script"))
 	            	{
 	            		String scrStr = reader.getElementText();
@@ -779,6 +800,7 @@ public class OButton extends OObject implements Cloneable {
         writer.writeEndElement();
         writer.writeCharacters("\n\t\t\t");
 
+        effects.writeXML(writer,"effects");
         writer.writeStartElement("visible");
         writer.writeCharacters(" ");
         writer.writeEmptyElement(Boolean.toString(getVisible())+" ");
@@ -832,6 +854,7 @@ public class OButton extends OObject implements Cloneable {
         case 8: writer.writeCharacters("popup");break;
         case 9: writer.writeCharacters("checkbox");break;
         case 10: writer.writeCharacters("radio");break;
+        case 11: writer.writeCharacters("scrollbar");break;
         }
         writer.writeEndElement();
         writer.writeCharacters("\n\t\t\t");
@@ -842,6 +865,12 @@ public class OButton extends OObject implements Cloneable {
         writer.writeCharacters(" ");
         writer.writeEndElement();
         writer.writeCharacters("\n\t\t\t");
+        if(label!=null && !label.isEmpty()){
+            writer.writeStartElement("label");
+            writer.writeCharacters(label);
+            writer.writeEndElement();
+            writer.writeCharacters("\n\t\t\t");
+        }
 
         writer.writeStartElement("highlight");
         writer.writeCharacters(" ");
@@ -920,6 +949,7 @@ public class OButton extends OObject implements Cloneable {
 	        writer.writeCharacters("\n\t\t\t");
         }
 
+        media.write(writer);
         writer.writeStartElement("textAlign");
         switch(textAlign){
         case 0: writer.writeCharacters("left");break;
@@ -1112,7 +1142,14 @@ public class OButton extends OObject implements Cloneable {
 			writer.writeEndElement();
 			writer.writeCharacters("\n\t\t\t");
 		}
+		if(behaviorId!=0){
+			writer.writeStartElement("behavior");
+			writer.writeCharacters(Integer.toString(behaviorId));
+			writer.writeEndElement();
+			writer.writeCharacters("\n\t\t\t");
+		}
         
+        writeUserProps(writer);
         writer.writeStartElement("script");
         for(int i=0; i<scriptList.size(); i++){
         	writer.writeCharacters(scriptList.get(i));
@@ -1287,6 +1324,42 @@ public class OButton extends OObject implements Cloneable {
 			radio.addMouseMotionListener(card.stack.GUI_radio);
 			radio.addActionListener(card.stack.GUI_radio);
 		}
+		else if(scrollbar!=null) {
+			UiHost.get().listenScrollbar(this, scrollbar, true);
+		}
+	}
+
+	/** The desktop's listener on the bar (an AWT AdjustmentListener SwingUiHost.listenScrollbar makes, calling scrolled) */
+	Object sbListener;
+	/** The user moves the bar: the message OpenXTalk sends the scrollbar (scrollbarDrag pPos, scrollbarLineInc, …).
+	 *  kind: "line+", "line-", "page+", "page-" or anything else for a drag */
+	void scrolled(int value, String kind){
+		if(sbAdjusting) return;
+		sbValue = value;
+		String message, param = "";
+		switch(kind){
+			case "line+": message = "scrollbarLineInc"; break;
+			case "line-": message = "scrollbarLineDec"; break;
+			case "page+": message = "scrollbarPageInc"; break;
+			case "page-": message = "scrollbarPageDec"; break;
+			default: message = "scrollbarDrag"; param = Integer.toString(sbValue);
+		}
+		TTalk.CallMessage(message, param, this, false, false);
+	}
+
+	/** Puts the numbers on the bar (after a script changed one of them). */
+	void syncScrollbar(){
+		final javax.swing.JScrollBar bar = scrollbar;
+		if(bar==null) return;
+		final int start=sbStart, end=Math.max(sbEnd, sbStart+1), line=Math.max(1, sbLine), page=Math.max(1, sbPage);
+		final int thumb=Math.max(1, Math.min(sbThumb, end-start));
+		final int value=Math.max(start, Math.min(sbValue, end-thumb));
+		Host.get().runOnEDT(() -> {
+			sbAdjusting = true;
+			try{
+				UiHost.get().scrollbarValues(this, bar, value, thumb, start, end, line, page); //(the desktop's JScrollBar)
+			}finally{ sbAdjusting = false; }
+		});
 	}
     
     void removeListener(){
@@ -1309,6 +1382,9 @@ public class OButton extends OObject implements Cloneable {
 			radio.removeMouseListener(card.stack.GUI_radio);
 			radio.removeMouseMotionListener(card.stack.GUI_radio);
 			radio.removeActionListener(card.stack.GUI_radio);
+		}
+		else if(scrollbar!=null) {
+			UiHost.get().listenScrollbar(this, scrollbar, false);
 		}
 	}
     
@@ -1535,6 +1611,10 @@ class MyButton extends JButton {
 	@Override
 	public void paint(Graphics g){
 		if(HZ.lockedScreen && !HZ.capturingEffect) return;
+		if(btnData!=null&&btnData.media.active()&&btnData.style<8){
+			if(paintsOnCurrentCard())GifButtonPainter.paint(this,g);
+			return;
+		}
 		if(btnData!=null) btnData.findMissingIcon();
 		super.paint(g);
 		if(dimsDisabled() && paintsOnCurrentCard()) dimDisabled(g);
@@ -1684,6 +1764,9 @@ class MyButton extends JButton {
 		Rectangle physical = Host.get().toPhysical(x, y, width, height);
 		super.setBounds(physical.x, physical.y, physical.width, physical.height);
 	}
+	void presentationLocation(int logicalX,int logicalY){
+		super.setBounds(Host.get().toPhysical(logicalX),Host.get().toPhysical(logicalY),getWidth(),getHeight());
+	}
 
     void setAutoHilite(boolean b){
     	autoHilite = b;
@@ -1706,7 +1789,7 @@ class MyButton extends JButton {
 		if(HZ.editBackground && btnData.parent.objectType.equals("card")) return;
 		if(HZ.stack().curCard == null || btnData.card!=HZ.stack().curCard && btnData.card!=HZ.stack().curCard.bg) return;
 
-		if(btnData.showName && HZ.stack().createdByVersion.charAt(0)=='2'){
+		if(btnData.showName && HZ.stack().createdByVersion.startsWith("2")){
 			//HyperCard 2.x系から変換されたスタックは、元のMac OSとのフォントメトリクスの
 			//違いでボタン名が収まらなくなることがあるため、ボタンの幅に収まらない場合は
 			//少しフォントサイズを小さくして描画する（btnData.textSize自体は変更しない。

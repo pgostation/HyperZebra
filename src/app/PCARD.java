@@ -48,6 +48,61 @@ class PCARDFrame extends JFrame {
 		if(h==0 && !GMenu.isMacOSX()) h = mb.getPreferredSize().height;
 		return h;
 	}
+	/** The card's own menu bar while the IDE shows another window's bar (a script editor tab) in its place: the menus
+	 *  are still changed through getJMenuBar() and come back with {@link #showMenuBar}(null). */
+	private javax.swing.JMenuBar ownMenuBar;
+	@Override public javax.swing.JMenuBar getJMenuBar(){
+		if(ownMenuBar==null) return super.getJMenuBar();
+		//macOS: Aqua makes a bar the screen menu bar only when the frame's getJMenuBar() is that bar. Answering the card's
+		//bar there too left the lent bar drawn inside the window and the card's menus (its Cmd-W) in the screen menu bar.
+		if(askedByAquaMenuBar()) return super.getJMenuBar();
+		return ownMenuBar;
+	}
+	private static boolean askedByAquaMenuBar(){
+		//past this method and every getJMenuBar frame (PCARD has a forwarding one of its own: PCARDFrame is not public)
+		return StackWalker.getInstance().walk(s -> s.skip(1).dropWhile(f -> f.getMethodName().equals("getJMenuBar")).findFirst()
+			.map(f -> f.getClassName().startsWith("com.apple.laf.")).orElse(false));
+	}
+	/** The bar shown in the card's bar's place (GIde), or null. */
+	javax.swing.JMenuBar lentMenuBar(){ return ownMenuBar!=null ? getRootPane().getJMenuBar() : null; }
+	/** Shows {@code other} as this window's menu bar (a tab of the IDE), or the card's own again with null. */
+	void showMenuBar(javax.swing.JMenuBar other){
+		if(other==null){
+			if(ownMenuBar==null) return;
+			javax.swing.JMenuBar own = ownMenuBar;
+			ownMenuBar = null;
+			getRootPane().setJMenuBar(own);
+		}
+		else{
+			if(ownMenuBar==null) ownMenuBar = getRootPane().getJMenuBar();
+			getRootPane().setJMenuBar(other);
+		}
+		getRootPane().revalidate();
+		getRootPane().repaint();
+	}
+	/** While the IDE is shown, the stack's resizable is the classic window's: the IDE's window stays resizable (GIde). */
+	@Override public void setResizable(boolean resizable){
+		if(GIde.redirectResizable(this, resizable)) return;
+		super.setResizable(resizable);
+	}
+	/** While the IDE is shown, a script's (or the stack's) move of the card window moves the classic window (GIde). */
+	@Override public void setBounds(int x, int y, int width, int height){
+		if(GIde.redirectBounds(this, x, y, width, height)) return;
+		super.setBounds(x, y, width, height);
+	}
+	/** setLocation/setSize end in setBounds with the frame's own size/place, which while the IDE is shown are the IDE's:
+	 *  the classic window keeps its other half (a stack brought back moved the classic window to the IDE's size). */
+	@Override public void setLocation(int x, int y){
+		java.awt.Rectangle classic = GIde.redirectedBounds(this);
+		if(classic!=null){ GIde.redirectBounds(this, x, y, classic.width, classic.height); return; }
+		super.setLocation(x, y);
+	}
+	@Override public void setSize(int width, int height){
+		java.awt.Rectangle classic = GIde.redirectedBounds(this);
+		if(classic!=null){ GIde.redirectBounds(this, classic.x, classic.y, width, height); return; }
+		super.setSize(width, height);
+	}
+
 	/** Everything above the card in the window: the title bar (insets) and the in-frame menu bar. */
 	int chromeTop(){ return getInsets().top+menuBarHeight(); }
 	/** The frame's left and right borders: 0 on the Mac, but a Windows frame has (partly invisible) borders of 8 pixels on
@@ -174,10 +229,12 @@ class PCARDFrame extends JFrame {
     }
 
     public void setNewBounds(){
-    	Rectangle r = pc.getBounds();
+    	Rectangle r = GIde.scriptFrameBounds(pc);
     	if(pc.toolbar==null || pc.toolbar.tb==null) return;
-    	int w = PCARD.toPhysical(pc.stack.windowWidth());
-    	int h = PCARD.toPhysical(pc.stack.windowHeight());
+    	//the classic window's size at the stack's own zoom: while the IDE is shown the card there has the IDE's Fit zoom, and a
+    	//stack brought back from the IDE's stack list came back to a classic window at that zoom (95% of a 200% stack)
+    	int w = PCARD.usualPhysical(pc.stack.windowWidth());
+    	int h = PCARD.usualPhysical(pc.stack.windowHeight());
     	pc.setBounds(r.x, r.y, w+pc.toolbar.getTWidth()+pc.chromeWidth(), h+pc.toolbar.getTHeight()+pc.chromeTop()+pc.chromeBottom());
     	//the card pane's place follows the scroll of the card window (CardViewLayout); a full-size window shows it from 0,0
     	if(pc.mainPane!=null && pc.mainPane.getParent()!=null) pc.mainPane.getParent().revalidate();
@@ -437,7 +494,14 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 	private static double zoomFit = Double.MAX_VALUE;
 	static double scale(){ return scalePercent()/100.0; }
 	/** The magnification in percent (100, 125, 200...). */
-	static int scalePercent(){ return DisplayZoom.percent(stackZoomChoice(), zoomFit); }
+	static int scalePercent(){ int ide = ideScalePercent; return ide>0 ? ide : usualScalePercent(); }
+	/** The zoom of the classic card window (the stack's or the settings' choice), whatever the IDE shows the card at. */
+	static int usualScalePercent(){ return DisplayZoom.percent(stackZoomChoice(), zoomFit); }
+	/** A logical length in the classic card window's pixels (its usual zoom, not the IDE's Fit). */
+	static int usualPhysical(int logical){ return DisplayZoom.scale(logical, usualScalePercent()); }
+	/** The IDE's "Fit" (GIde): the card shown at this percent while the IDE edits it (0: the usual zoom). Every conversion
+	 *  between card and window pixels goes through scalePercent, so pointer, painting and parts agree with it. */
+	static volatile int ideScalePercent;
 	/** The zoom the open stack is shown at: its own (Individual Stack Settings, StackSettings) or the settings' choice. */
 	static int stackZoomChoice(){ Integer own = StackSettings.zoom; return own!=null && ZOOM_OVERRIDE==null ? own : zoomChoice; }
 	/** Whether the stack is shown at a whole magnification (pixel-perfect, nearest neighbour). */
@@ -490,9 +554,9 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 			if(pc==null || pc.stack==null || pc.stack.curCard==null || !pc.isVisible() || pc.toolbar==null || pc.toolbar.tb==null) return;
 			updateZoomFitsScreen(pc.stack.width, pc.stack.height);
 			if(pc.mainPane.getWidth()==toPhysical(pc.stack.width) && pc.mainPane.getHeight()==toPhysical(pc.stack.height)) return; //already shown at this scale
-			Rectangle old = pc.getBounds();
+			Rectangle old = GIde.scriptFrameBounds(pc);
 			pc.stack.setNewBounds();
-			Rectangle r = pc.getBounds();
+			Rectangle r = GIde.scriptFrameBounds(pc);
 			Rectangle usable = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
 			int x = old.x+old.width/2-r.width/2, y = old.y+old.height/2-r.height/2;
 			x = Math.max(usable.x, Math.min(x, usable.x+usable.width-r.width));
@@ -619,6 +683,21 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		talkJit = on;
 		TalkJit.setEnabled(on);
 		prefs.putBoolean("talkJit", on);
+	}
+	/**
+	 * While a part tool (button, field, shape) is chosen, a plain click on a part of another kind chooses that part's tool and
+	 * selects the part with the same click (PartToolSwitch). On at first; it can be turned off in Settings.
+	 */
+	static boolean autoPartTool = prefs.getBoolean("autoPartTool", true);
+	static void setAutoPartTool(boolean on){
+		autoPartTool = on;
+		prefs.putBoolean("autoPartTool", on);
+	}
+	/** The part list on the left of the info window is shown (it can be folded away). */
+	static boolean infoPartList = prefs.getBoolean("infoPartList", true);
+	static void setInfoPartList(boolean on){
+		infoPartList = on;
+		prefs.putBoolean("infoPartList", on);
 	}
 	//68K VMで起動したアプリが見る画面の色数(8=256色, 16, 32=フルカラー)。
 	//次に起動するアプリから反映される。デフォルトはフルカラー。
@@ -778,6 +857,28 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		runOnEDT(now);
 	}
 
+	/** Host.runOnEDTDeferred: a script thread queues the update (merged per part and kind) whether or not the screen is
+	 *  locked; the EDT, a batch or a window-less run do it at once. MC Tester put 32k into a hidden field and read it back
+	 *  1000 times: two EDT hops and a 32k JTextArea layout each, for a component nobody sees. */
+	static void runOnEDTDeferred(OObject part, int kind, Runnable latest){
+		if(!SwingUtilities.isEventDispatchThread() && pc!=null && pc.mainPane!=null &&
+				!(edtBatch!=null && edtBatchThread==Thread.currentThread())){
+			synchronized(deferredEDT){
+				if((part.queuedEdt & kind)!=0) return;
+				part.queuedEdt |= kind;
+				deferredEDT.add(() -> {
+					synchronized(deferredEDT){ part.queuedEdt &= ~kind; }
+					latest.run();
+				});
+			}
+			return;
+		}
+		runOnEDT(latest);
+	}
+
+	/** The queued component updates, taken to run elsewhere (VEffect's unlock of a lazy lock), or null */
+	static Runnable[] takeDeferredForUnlock(){ return takeDeferred(); }
+
 	private static Runnable[] takeDeferred(){
 		synchronized(deferredEDT){
 			if(deferredEDT.isEmpty()) return null;
@@ -790,6 +891,7 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 	/** Runs the queued component updates now (on the EDT, or from any thread through runOnEDT). */
 	static void runDeferred(){
 		if(!SwingUtilities.isEventDispatchThread()){
+			VEffect.awaitUnlocks(); //an unlock's updates still on their way to the EDT
 			synchronized(deferredEDT){ if(deferredEDT.isEmpty()) return; }
 			runOnEDT(() -> {});
 			return;
@@ -907,7 +1009,8 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		} catch (Exception e) {
 			
 		}
-		if(args.length==0) GLauncher.showEarly();
+		final boolean portable = PortableProgram.active()!=null || System.getProperty("hz.portable")!=null;
+		if(args.length==0 && !portable) GLauncher.showEarly();
 
     	pc.addWindowListener(new WindowAdapter() {
 			public void windowClosing(WindowEvent e) {
@@ -942,12 +1045,13 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		//Homeスタックは起動時に表示しない(ランチャーがその役)が、共通スクリプト(start using)としては従来通り読み込む。
 		//「Home」メニューや go home は従来どおりHomeスタックへ移動する。
 		//配布用Support Files/home.hzbをユーザー領域へ展開し、sampleHomeAppからはリソースだけを抽出する。
-		HomeStack.ensure();
-		HomeGuard.startUp();
-		startUsingHome();
+		if(!portable) HomeStack.ensure(); //ポータブル化したプログラムのHDにHomeは展開しない
+		if(!portable) HomeGuard.startUp();
+		if(!portable) startUsingHome();
     	
     	String path = null;
-    	if(args.length>0) {
+    	if(portable) path = PortableProgram.startUp(); //失敗したらそこで理由を出して終了する
+    	else if(args.length>0) {
     		path = args[0];
     	}
     	
@@ -962,8 +1066,9 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
     	//起動引数が68K Macアプリならそのアプリを先に起動する(スタックは開かない): ランチャーを作る間(約0.4秒)にVMが走り出す
     	boolean launched68k = path!=null && OStack.launch68kApplication(path);
     	StartupTrace.mark("before launcher");
+    	if(portable && !launched68k) PortableProgram.fail(PortableProgram.active(), International.t("The program could not be started.")+"\n"+path);
     	GLauncher.install();
-    	GLauncher.showLauncher(path==null);
+    	if(!portable) GLauncher.showLauncher(path==null);
     	//ゲームコントローラ: 割り当てたキー/マウスとして前面のスタックや68Kアプリに届く(-Dhz.gamepad=false で切る)
     	GamepadHost.start();
     	if(launched68k){
@@ -1094,6 +1199,8 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		//that was not there at openStack): the stack is closing already; closing it again recursed until "too much recursion".
 		//A force quit sends none, and goes ahead even when an earlier close was left unfinished (its thread stuck)
 		if(closingStack && !forced) return;
+		//the IDE: what is not saved yet is asked about once (Save / Don't Save / Cancel) before the close messages
+		if(!forced && !GIde.confirmStackClose()) return;
 		if(forced) TTalk.stop = false; //the aborted handlers are over: the stack coming back (another window) runs its messages
 		//other stacks open in windows of their own: this one closes and the frontmost of them comes back into the card
 		//window (as close card window); the launcher comes back only with the last stack
@@ -1118,6 +1225,27 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		}
 	}
 	private static boolean closingStack = false;
+
+	/** A stack in a window of its own with unsaved edits closes (its close box, the launcher's dock): it comes back into the
+	 *  card window first, so that its close asks about them (Save / Don't Save / Cancel) as for the stack on show. */
+	static void closeWindowStack(String key) {
+		TTalk.runOnScriptThread(() -> { if(TTalk.resumeWindowStackNow(key)) closeStackHere(false); });
+	}
+
+	/**
+	 * Quitting: the stacks in windows of their own with unsaved edits come back and close one by one, each asking about its
+	 * edits (script thread). False when one was kept open (Cancel): the quit stops.
+	 */
+	static boolean closeParkedStacksForQuit() {
+		for(int guard=0; guard<32; guard++){
+			String key = StackParking.firstUnsaved();
+			if(key==null) return true;
+			if(!TTalk.resumeWindowStackNow(key)) return false;
+			if(!GIde.confirmStackClose()) return false;
+			if(!TTalk.closeToOtherWindow()) return false; //Cancel in the scripts' question: the stack stays
+		}
+		return StackParking.firstUnsaved()==null;
+	}
 
 	/** The sounds a closed stack started: play on every soundChannel, movies of the Movie XCMD, speech. */
 	static void stopStackSounds() {
@@ -1414,6 +1542,7 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		List<String> installedFonts = new java.util.ArrayList<String>(), installedExtensions = new java.util.ArrayList<String>();
 		List<File> installedSchemes = new java.util.ArrayList<File>();
 		for(File dropped: fileList){
+			if(PortableProgram.isPortable(dropped)){ GLauncher.openPortable(dropped); continue; } // runs as a HyperZebra of its own
 			dropped = MacApp68k.programOf(dropped); // a Mac OS 9 package ("X.app" folder) stands for the program inside
 			if(DiskImages.openFromUser(dropped)) continue; // a disk image is mounted for Mac programs (a .smi is a program too: not launched)
 			if(InstalledFonts68k.isFontFile(dropped)){
@@ -1472,6 +1601,7 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 			//スタックは "open stack … in a new window" として開く: 表示中のスタックは閉じずに自分のウインドウ(GStackWindow)に残り、
 			//複数のスタックを同時に開いておける(HyperCard 2.x の「新規ウインドウで開く」)。goToStack が保存を済ませる
 			if(pc.stack==null) HZ.setStack(new OStack(pc));
+			GIde.beforeUserOpen(); //a stack the user opens starts in browse, in the classic window
 			for(int i=0; i<others.size(); i++){
 				pc.stack.openStackFile(others.get(i).toString(), false, true);
 			}
@@ -1577,6 +1707,7 @@ class PCARDWindowListener implements WindowListener
 	public void windowDeactivated(WindowEvent arg0) {
 		//離したキーは別のウインドウへ行くので、押されていたキーとピークをここで終える
 		GUI.cardDeactivated();
+		if(GToolBar.keepsPalettes(arg0.getOppositeWindow())) return; //the message box (or a palette) came in front
 		if(owner!=null && owner.toolbar!=null){
 			owner.toolbar.deactivate();
 		}
@@ -1608,7 +1739,7 @@ class Pidle extends Thread {
 		if(pc==null) return false;
 		if(pc.isActive()) return true;
 		java.awt.Window w = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
-		if(w==null || w instanceof ScriptEditor || w instanceof java.awt.Frame) return false;
+		if(w==null || w instanceof ScriptEditor || w instanceof ReplayWindow || w instanceof java.awt.Frame) return false;
 		//an external's window without an owner of its own: Swing gives it the hidden shared owner frame, not null
 		boolean ownerless = w.getOwner()==null || !w.getOwner().isShowing();
 		return w==GMsg.msg || w.getOwner()==pc || ownerless && w instanceof javax.swing.JDialog && !((javax.swing.JDialog)w).isModal();

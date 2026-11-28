@@ -31,6 +31,57 @@ import javax.swing.border.LineBorder;
 
 
 class AuthTool {
+	/** Where the pointer is on the card pane, in its (window pixel) coordinates: the card may be in the classic window or
+	 *  in the IDE's card tab (GIde), so it is measured from the pane itself. */
+	static java.awt.Point pointerOnCard(java.awt.PointerInfo pointerInfo){
+		java.awt.Point p = pointerInfo.getLocation();
+		javax.swing.SwingUtilities.convertPointFromScreen(p, PCARD.pc.mainPane);
+		return p;
+	}
+
+	private static java.awt.event.AWTEventListener lostReleaseWatch;
+	private static final int BUTTONS = InputEvent.BUTTON1_DOWN_MASK | InputEvent.BUTTON2_DOWN_MASK | InputEvent.BUTTON3_DOWN_MASK;
+
+	/**
+	 * The button and field tools move the part they hold with the pointer (MouseInfo) until a release reaches them. A release
+	 * can be lost: the press began on a component the tool change took away (the shape tool's canvas, PartToolSwitch) or on
+	 * one replaced or disabled under it, and then the part went on following a pointer with no button down. A MOUSE_MOVED
+	 * comes only while no button is down, so one seen while a tool still holds a press ends that press as its release would.
+	 */
+	/** Where (screen) the held press's pointer last was: at the press, then at each drag with the button down. */
+	private static volatile java.awt.Point heldPointer;
+
+	static void holdPointer(java.awt.Point onScreen) { heldPointer = new java.awt.Point(onScreen); }
+
+	/** The held pointer on the card pane (as pointerOnCard measures it): it moves only with drag events, never on its own. */
+	static java.awt.Point heldPointerOnCard() {
+		java.awt.Point p = heldPointer != null ? new java.awt.Point(heldPointer) : MouseInfo.getPointerInfo().getLocation();
+		javax.swing.SwingUtilities.convertPointFromScreen(p, PCARD.pc.mainPane);
+		return p;
+	}
+
+	static void watchLostRelease() {
+		if (lostReleaseWatch != null) return;
+		lostReleaseWatch = event -> {
+			if (event.getID() == MouseEvent.MOUSE_DRAGGED && event instanceof MouseEvent d && (d.getModifiersEx() & InputEvent.BUTTON1_DOWN_MASK) != 0
+				&& (ButtonGUI.gui.isMouseDown || FieldGUI.gui.isMouseDown)) { heldPointer = d.getLocationOnScreen(); return; }
+			if (event.getID() != MouseEvent.MOUSE_MOVED || !(event instanceof MouseEvent m) || (m.getModifiersEx() & BUTTONS) != 0) return;
+			if (!ButtonGUI.gui.isMouseDown && !FieldGUI.gui.isMouseDown) return;
+			if (!(m.getSource() instanceof Component from)) return;
+			javax.swing.SwingUtilities.invokeLater(() -> {
+				if (ButtonGUI.gui.isMouseDown) ButtonGUI.gui.mouseReleased(releaseFrom(from, m, ButtonGUI.gui.target));
+				if (FieldGUI.gui.isMouseDown) FieldGUI.gui.mouseReleased(releaseFrom(from, m, FieldGUI.gui.target));
+			});
+		};
+		java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(lostReleaseWatch, java.awt.AWTEvent.MOUSE_MOTION_EVENT_MASK);
+	}
+
+	/** A plain single release at a moved event's place, on the held part (or the card pane). */
+	private static MouseEvent releaseFrom(Component from, MouseEvent moved, Component target) {
+		Component to = target != null ? target : PCARD.pc.mainPane;
+		java.awt.Point p = javax.swing.SwingUtilities.convertPoint(from, moved.getPoint(), to);
+		return new MouseEvent(to, MouseEvent.MOUSE_RELEASED, moved.getWhen(), moved.getModifiersEx() & ~BUTTONS, p.x, p.y, 1, false, MouseEvent.BUTTON1);
+	}
 	static authtoolInterface tool;
 
 	//static boolean editBackground;はPaintToolのものを流用する
@@ -89,6 +140,10 @@ class ButtonGUI implements MouseListener, MouseMotionListener
 	Component target;
 	OButton tgtOBtn;
 	boolean newButton;
+	/** The IDE's button sub-tool: the style a drag on the card draws (OButton.style), or -1 (pick and move parts). */
+	static int drawStyle = -1;
+	/** This press draws a new button with a plain drag (a drawing sub-tool), not a Command-drag. */
+	private boolean drawnBySubTool;
 	MyButtonDropListener droplistener = new MyButtonDropListener();
 	boolean isMouseDown;
 	AuthoringUndo.Snapshot dragBefore;
@@ -203,22 +258,27 @@ class ButtonGUI implements MouseListener, MouseMotionListener
 			if(GUI.isPeekClick(e)) return;
 			GUI.endPeek();
 		}
+		//the setting "part tools follow the click": a field or shape in front here takes its own tool (PartToolSwitch)
+		if(PartToolSwitch.redirect(e)) return;
 		dragBefore = AuthoringUndo.capture();
 
     	//dragThread側と全く同じ(MouseInfoベースの)方法でmainPane基準のマウス座標を
     	//求める。計測方法が食い違っていると、選択しただけ(ドラッグなし)でも
     	//dragThreadの最初の1回でボタン/フィールドが数ピクセルずれてしまう。
     	PointerInfo pointerInfo = MouseInfo.getPointerInfo();
-    	int x = pointerInfo.getLocation().x-PCARDFrame.pc.mainPane.getX()-PCARDFrame.pc.getLocationOnScreen().x;
-    	int y = pointerInfo.getLocation().y-PCARDFrame.pc.mainPane.getY()-PCARDFrame.pc.getLocationOnScreen().y-PCARDFrame.pc.getInsets().top+PCARDFrame.pc.getJMenuBar().getHeight();
+    	AuthTool.holdPointer(pointerInfo.getLocation());
+    	java.awt.Point onCard = AuthTool.pointerOnCard(pointerInfo);
+    	int x = onCard.x;
+    	int y = onCard.y;
 
     	if(target != null){
     		target.repaint();
     	}
 
     	newButton = false;
-    	if((e.getModifiersEx()&InputEvent.META_DOWN_MASK)>0 ||
-    			(e.getModifiersEx()&InputEvent.CTRL_DOWN_MASK)>0){ //新規透明ボタン
+    	boolean commandDrag = (e.getModifiersEx()&InputEvent.META_DOWN_MASK)>0 || (e.getModifiersEx()&InputEvent.CTRL_DOWN_MASK)>0;
+    	drawnBySubTool = !commandDrag && drawStyle>=0 && e.getSource()==PCARDFrame.pc.mainPane && (e.getModifiersEx()&InputEvent.ALT_DOWN_MASK)==0;
+    	if(commandDrag || drawnBySubTool){ //新規透明ボタン(IDEのサブツールなら、その種類のボタンを描く)
     		OCardBase cdbase = PCARDFrame.pc.stack.curCard;
 			if(HZ.editBackground){
 				cdbase = PCARDFrame.pc.stack.curCard.bg;
@@ -283,6 +343,7 @@ class ButtonGUI implements MouseListener, MouseMotionListener
 					obtn.setHilite(obtn2.getHilite());
 				}
 				obtn.icon = obtn2.icon;
+				obtn.media = obtn2.media;
 				obtn.left = obtn2.left;
 				obtn.top = obtn2.top;
 				obtn.width = obtn2.width;
@@ -353,6 +414,7 @@ class ButtonGUI implements MouseListener, MouseMotionListener
     	lasty = y;
 
 		isMouseDown = true;
+		AuthTool.watchLostRelease();
 
     	if(target!=null){
 		//ドラッグ更新と確定をEDT上で順番に処理し、確定後の座標更新を防ぐ
@@ -407,6 +469,24 @@ class ButtonGUI implements MouseListener, MouseMotionListener
 					if(!sizeChange) ((OCardBase)obtn.parent).movePanelPeers(obtn, obtn.left-oldLeft, obtn.top-oldTop);
             	}
             	
+            	if(newButton && drawnBySubTool && obtn.width<4 && obtn.height<4){
+            		//a click with a drawing sub-tool, not a drag: nothing is drawn (the click lets go of the chosen part)
+            		((OCardBase)obtn.parent).partsList.remove(obtn);
+            		((OCardBase)obtn.parent).btnList.remove(obtn);
+            		PCARDFrame.pc.mainPane.remove(target);
+            		PCARDFrame.pc.mainPane.repaint();
+            		newButton = false; drawnBySubTool = false;
+            		target = null; tgtOBtn = null;
+            		return;
+            	}
+            	if(newButton && drawStyle>=0){
+            		//the IDE's sub-tool: the kind chosen there, named as Objects > New Button names one (a transparent one stays nameless, as a Command-drag makes it)
+            		obtn.style = drawStyle;
+            		if(drawStyle!=1) obtn.setName(PCARDFrame.pc.intl.getDialogText("New Button"));
+            		drawStyle = -1;
+            		drawnBySubTool = false;
+            		GIde.subToolUsed();
+            	}
             	if(newButton){
         			OCard.reloadCurrentCard();
 
@@ -446,9 +526,11 @@ class ButtonGUI implements MouseListener, MouseMotionListener
 		@Override
 		public void run(){
 			if(isMouseDown){
-		        PointerInfo pointerInfo = MouseInfo.getPointerInfo();
-		        int x = pointerInfo.getLocation().x-PCARDFrame.pc.mainPane.getX()-PCARDFrame.pc.getLocationOnScreen().x;
-		        int y = pointerInfo.getLocation().y-PCARDFrame.pc.mainPane.getY()-PCARDFrame.pc.getLocationOnScreen().y-PCARDFrame.pc.getInsets().top+PCARDFrame.pc.getJMenuBar().getHeight();
+		        //where the pointer was dragged to (not MouseInfo: after a release that never reached the tool the pointer moves
+		        //with no button down, and the part must not follow it)
+		        java.awt.Point onCard = AuthTool.heldPointerOnCard();
+		        int x = onCard.x;
+		        int y = onCard.y;
 
 		    	if(target != null){
 			    	Rectangle newr = target.getBounds();
@@ -836,6 +918,9 @@ class FieldGUI implements MouseListener, MouseMotionListener
 	Component target;
 	OField tgtOFld;
 	boolean newField;
+	/** The IDE's field sub-tool: the style a drag on the card draws (OField.style; 6 table, 7 outline view), or -1 (pick and move parts). */
+	static int drawStyle = -1;
+	private boolean drawnBySubTool;
 	MyFieldDropListener droplistener = new MyFieldDropListener();
 	boolean isMouseDown;
 	AuthoringUndo.Snapshot dragBefore;
@@ -902,6 +987,8 @@ class FieldGUI implements MouseListener, MouseMotionListener
 	{
 		MyTextArea textArea = new MyTextArea(fld.getText());
 		textArea.fldData = fld;
+		//The scroll pane supplied the frame before the field tool replaced it.
+		textArea.setBorder(new LineBorder(Color.BLACK));
 		textArea.setBounds(fld.left, fld.top, fld.width, fld.height);
 		textArea.setVisible(fld.isShown());
 		return textArea;
@@ -951,22 +1038,27 @@ class FieldGUI implements MouseListener, MouseMotionListener
 			if(GUI.isPeekClick(e)) return;
 			GUI.endPeek();
 		}
+		//the setting "part tools follow the click": a field or shape in front here takes its own tool (PartToolSwitch)
+		if(PartToolSwitch.redirect(e)) return;
 		dragBefore = AuthoringUndo.capture();
 
     	//dragThread側と全く同じ(MouseInfoベースの)方法でmainPane基準のマウス座標を
     	//求める。計測方法が食い違っていると、選択しただけ(ドラッグなし)でも
     	//dragThreadの最初の1回でボタン/フィールドが数ピクセルずれてしまう。
     	PointerInfo pointerInfo = MouseInfo.getPointerInfo();
-    	int x = pointerInfo.getLocation().x-PCARD.pc.mainPane.getX()-PCARD.pc.getLocationOnScreen().x;
-    	int y = pointerInfo.getLocation().y-PCARD.pc.mainPane.getY()-PCARD.pc.getLocationOnScreen().y-PCARD.pc.getInsets().top+PCARD.pc.getJMenuBar().getHeight();
+    	AuthTool.holdPointer(pointerInfo.getLocation());
+    	java.awt.Point onCard = AuthTool.pointerOnCard(pointerInfo);
+    	int x = onCard.x;
+    	int y = onCard.y;
 
     	if(target != null){
     		target.repaint();
     	}
 
     	newField = false;
-    	if((e.getModifiersEx()&InputEvent.META_DOWN_MASK)>0 ||
-    			(e.getModifiersEx()&InputEvent.CTRL_DOWN_MASK)>0){ //新規フィールド
+    	boolean commandDrag = (e.getModifiersEx()&InputEvent.META_DOWN_MASK)>0 || (e.getModifiersEx()&InputEvent.CTRL_DOWN_MASK)>0;
+    	drawnBySubTool = !commandDrag && drawStyle>=0 && e.getSource()==PCARD.pc.mainPane && (e.getModifiersEx()&InputEvent.ALT_DOWN_MASK)==0;
+    	if(commandDrag || drawnBySubTool){ //新規フィールド(IDEのサブツールなら、その種類のフィールドを描く)
     		OCardBase cdbase = PCARD.pc.stack.curCard;
 			if(HZ.editBackground){
 				cdbase = PCARD.pc.stack.curCard.bg;
@@ -1099,6 +1191,7 @@ class FieldGUI implements MouseListener, MouseMotionListener
     	lasty = y;
 
 		isMouseDown = true;
+		AuthTool.watchLostRelease();
 
     	if(target!=null){
 		//ドラッグ更新と確定をEDT上で順番に処理し、確定後の座標更新を防ぐ
@@ -1148,6 +1241,25 @@ class FieldGUI implements MouseListener, MouseMotionListener
 					if(!sizeChange) ((OCardBase)ofld.parent).movePanelPeers(ofld, ofld.left-oldLeft, ofld.top-oldTop);
             	}
             	
+            	if(newField && drawnBySubTool && ofld.width<4 && ofld.height<4){
+            		//a click with a drawing sub-tool, not a drag: nothing is drawn
+            		((OCardBase)ofld.parent).partsList.remove(ofld);
+            		((OCardBase)ofld.parent).fldList.remove(ofld);
+            		PCARD.pc.mainPane.remove(target);
+            		PCARD.pc.mainPane.repaint();
+            		newField = false; drawnBySubTool = false;
+            		target = null; tgtOFld = null;
+            		return;
+            	}
+            	if(newField && drawStyle>=0){
+            		//6 and 7: a table and an outline view (a rectangle field with tableStyle / outlineStyle), as Field Info's last two styles
+            		ofld.style = drawStyle>=6 ? 3 : drawStyle;
+            		ofld.tableStyle = drawStyle==6;
+            		ofld.outlineStyle = drawStyle==7;
+            		drawStyle = -1;
+            		drawnBySubTool = false;
+            		GIde.subToolUsed();
+            	}
             	if(newField){
         			OCard.reloadCurrentCard();
 
@@ -1182,9 +1294,11 @@ class FieldGUI implements MouseListener, MouseMotionListener
 	{
 		public void run(){
 			if(isMouseDown){
-		        PointerInfo pointerInfo = MouseInfo.getPointerInfo();
-		        int x = pointerInfo.getLocation().x-PCARD.pc.mainPane.getX()-PCARD.pc.getLocationOnScreen().x;
-		        int y = pointerInfo.getLocation().y-PCARD.pc.mainPane.getY()-PCARD.pc.getLocationOnScreen().y-PCARD.pc.getInsets().top+PCARD.pc.getJMenuBar().getHeight();
+		        //where the pointer was dragged to (not MouseInfo: after a release that never reached the tool the pointer moves
+		        //with no button down, and the part must not follow it)
+		        java.awt.Point onCard = AuthTool.heldPointerOnCard();
+		        int x = onCard.x;
+		        int y = onCard.y;
 
 		    	if(target != null){
 			    	Rectangle newr = target.getBounds();

@@ -1,5 +1,4 @@
 import java.nio.charset.StandardCharsets;
-import java.text.BreakIterator;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -490,8 +489,8 @@ final class PpcTextension {
 	/** A paragraph broken into lines no wider than {@code width} in the current port's font (at line-break opportunities, else anywhere). */
 	private List<byte[]> wrap(String para,int width) throws M68kException {
 		List<byte[]> lines=new ArrayList<byte[]>();if(para.isEmpty()){lines.add(new byte[0]);return lines;}
-		BreakIterator it=BreakIterator.getLineInstance();it.setText(para);int start=0,last=0;
-		for(int b=it.next();b!=BreakIterator.DONE;b=it.next()){
+		CarbonHost.Breaks it=CarbonHost.IMPL.breaks(CarbonHost.LINE,null,para);int start=0,last=0;
+		for(int b=it.next();b!=CarbonHost.DONE;b=it.next()){
 			if(width(para.substring(start,b).stripTrailing())<=width){last=b;continue;}
 			if(last>start){lines.add(bytes(para.substring(start,last).stripTrailing()));start=last;}
 			while(width(para.substring(start,b).stripTrailing())>width){int n=start+1;while(n<b&&width(para.substring(start,n+1))<=width)n++;lines.add(bytes(para.substring(start,n)));start=n;}
@@ -571,8 +570,8 @@ final class PpcTextension {
 			if(p<n&&rtf[p]==' ')p++;
 			i=p;
 			switch(word){
-				case "mac":cs=java.nio.charset.Charset.forName("x-MacRoman");break;
-				case "ansicpg":if(param!=null&&param==10000)cs=java.nio.charset.Charset.forName("x-MacRoman");else if(param!=null){try{cs=java.nio.charset.Charset.forName("windows-"+param);}catch(RuntimeException ignored){}}break;
+				case "mac":cs=Platform.get().charset("MacRoman");break;
+				case "ansicpg":if(param!=null&&param==10000)cs=Platform.get().charset("MacRoman");else if(param!=null){try{cs=java.nio.charset.Charset.forName("windows-"+param);}catch(RuntimeException ignored){}}break;
 				case "uc":if(param!=null)uc=param;break;
 				case "u":if(param!=null&&!skip){out.append((char)(param<0?param+65536:param));pendingSkip=uc;}break;
 				case "par":case "line":case "row":if(!skip)out.append('\r');break;

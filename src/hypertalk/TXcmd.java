@@ -201,46 +201,7 @@ public class TXcmd {
 			result.ret = 0;
 		}
 		else if(0==message.compareToIgnoreCase("KStealKeyX")){
-			GUI.noteKeyPoll();
-			String ret = "";
-			for(int i=0; i<params[0].length(); i++){
-				char c = params[0].charAt(i);
-				if(c=='^' && i+2<params[0].length()){
-					String key = params[0].substring(i,i+3);
-					i+=2;
-					if(key.equals("^au")) ret += (GUI.key[0]>1)?"1":"0";
-					if(key.equals("^ad")) ret += (GUI.key[1]>1)?"1":"0";
-					if(key.equals("^al")) ret += (GUI.key[2]>1)?"1":"0";
-					if(key.equals("^ar")) ret += (GUI.key[3]>1)?"1":"0";
-					if(key.equals("^re")) ret += (GUI.key[10]>1)?"1":"0";
-					if(key.equals("^sh")) ret += (GUI.key[11]>1)?"1":"0";
-					if(key.equals("^sf")) ret += (GUI.key[11]>1)?"1":"0";
-					if(key.equals("^op")) ret += (GUI.key[12]>1)?"1":"0";
-					if(key.equals("^ct")) ret += (GUI.key[13]>1)?"1":"0";
-					if(key.equals("^cm")) ret += (GUI.key[14]>1)?"1":"0";
-					if(key.equals("^ca")) ret += (GUI.key[15]>1)?"1":"0";
-					if(key.equals("^de")) ret += (GUI.key[20]>1)?"1":"0";
-					if(key.equals("^dl")) ret += (GUI.key[21]>1)?"1":"0";
-					if(key.equals("^es")) ret += (GUI.key[22]>1)?"1":"0";
-					if(key.equals("^t0")) ret += (GUI.key[100]>1)?"1":"0";
-					if(key.equals("^t1")) ret += (GUI.key[101]>1)?"1":"0";
-					if(key.equals("^t2")) ret += (GUI.key[102]>1)?"1":"0";
-					if(key.equals("^t3")) ret += (GUI.key[103]>1)?"1":"0";
-					if(key.equals("^t4")) ret += (GUI.key[104]>1)?"1":"0";
-					if(key.equals("^t5")) ret += (GUI.key[105]>1)?"1":"0";
-					if(key.equals("^t6")) ret += (GUI.key[106]>1)?"1":"0";
-					if(key.equals("^t7")) ret += (GUI.key[107]>1)?"1":"0";
-					if(key.equals("^t8")) ret += (GUI.key[108]>1)?"1":"0";
-					if(key.equals("^t9")) ret += (GUI.key[109]>1)?"1":"0";
-				}else{
-					if(c>=32 && c < 128) {
-						int keyCode = Character.isLowerCase(c) ? Character.toUpperCase(c) : c;
-						ret += (GUI.key[keyCode]>1)?"1":"0";
-					}
-				}
-			}
-			 
-			result.theResult = ret;
+			result.theResult = kStealKeyX(params.length>0 ? params[0] : "");
 			result.ret = 0;
 		}
 		else if(0==message.compareToIgnoreCase("FontExists")){
@@ -445,11 +406,56 @@ public class TXcmd {
 		}
 		return null;
 	}
+	/** KStealKeyX(keys): "1" or "0" for each key the list names, whether it is held now (GUI.key) */
+	static String kStealKeyX(String keys){
+		GUI.noteKeyPoll();
+		String[] params = {keys==null ? "" : keys};
+		StringBuilder ret = new StringBuilder(64);
+		for(int i=0; i<params[0].length(); i++){
+			char c = params[0].charAt(i);
+			if(c=='^' && i+2<params[0].length()){
+				String key = params[0].substring(i,i+3);
+				i+=2;
+				if(key.equals("^au")) ret.append((GUI.key[0]>1)?'1':'0');
+				if(key.equals("^ad")) ret.append((GUI.key[1]>1)?'1':'0');
+				if(key.equals("^al")) ret.append((GUI.key[2]>1)?'1':'0');
+				if(key.equals("^ar")) ret.append((GUI.key[3]>1)?'1':'0');
+				if(key.equals("^re")) ret.append((GUI.key[10]>1)?'1':'0');
+				if(key.equals("^sh")) ret.append((GUI.key[11]>1)?'1':'0');
+				if(key.equals("^sf")) ret.append((GUI.key[11]>1)?'1':'0');
+				if(key.equals("^op")) ret.append((GUI.key[12]>1)?'1':'0');
+				if(key.equals("^ct")) ret.append((GUI.key[13]>1)?'1':'0');
+				if(key.equals("^cm")) ret.append((GUI.key[14]>1)?'1':'0');
+				if(key.equals("^ca")) ret.append((GUI.key[15]>1)?'1':'0');
+				if(key.equals("^de")) ret.append((GUI.key[20]>1)?'1':'0');
+				if(key.equals("^dl")) ret.append((GUI.key[21]>1)?'1':'0');
+				if(key.equals("^es")) ret.append((GUI.key[22]>1)?'1':'0');
+				if(key.equals("^t0")) ret.append((GUI.key[100]>1)?'1':'0');
+				if(key.equals("^t1")) ret.append((GUI.key[101]>1)?'1':'0');
+				if(key.equals("^t2")) ret.append((GUI.key[102]>1)?'1':'0');
+				if(key.equals("^t3")) ret.append((GUI.key[103]>1)?'1':'0');
+				if(key.equals("^t4")) ret.append((GUI.key[104]>1)?'1':'0');
+				if(key.equals("^t5")) ret.append((GUI.key[105]>1)?'1':'0');
+				if(key.equals("^t6")) ret.append((GUI.key[106]>1)?'1':'0');
+				if(key.equals("^t7")) ret.append((GUI.key[107]>1)?'1':'0');
+				if(key.equals("^t8")) ret.append((GUI.key[108]>1)?'1':'0');
+				if(key.equals("^t9")) ret.append((GUI.key[109]>1)?'1':'0');
+			}else{
+				if(c>=32 && c < 128) {
+					int keyCode = Character.isLowerCase(c) ? Character.toUpperCase(c) : c;
+					ret.append((GUI.key[keyCode]>1)?'1':'0');
+				}
+			}
+		}
+		 
+		return ret.toString();
+	}
+
 	//AddColor
 	static class AddColor{
 		static void remove(){
 			PCARD.pc.stack.addColorHeapBytes = 0;
-			PCARD.pc.stack.addColor = null;
+			PCARD.pc.stack.updateAddColor(null);
 			if(PCARD.pc.mainPane!=null) PCARD.pc.mainPane.repaint();
 		}
 		
@@ -460,7 +466,7 @@ public class TXcmd {
 			BufferedImage bi = colorCardImage(PCARD.pc.stack.curCard);
 			int number = effectNumber(effect);
 			if(number!=0) VEffect.setOldOff();
-			PCARD.pc.stack.addColor = bi; //a new picture: the card's black stays on top of all of it (colorPict "o" does not carry over)
+			PCARD.pc.stack.updateAddColor(bi); //a new picture: the card's black stays on top of all of it (colorPict "o" does not carry over)
 			playEffect(number, time, null);
 		}
 
@@ -670,7 +676,7 @@ public class TXcmd {
 			fillBevelled(g, area, color, bevel);
 			g.dispose();
 			addToMainPane();
-			PCARD.pc.stack.addColor = bi;
+			PCARD.pc.stack.updateAddColor(bi);
 			if(PCARD.pc.mainPane!=null) PCARD.pc.mainPane.repaint();
 		}
 
@@ -715,7 +721,7 @@ public class TXcmd {
 				//card picture's title showed through an opaque PICT drawn over them; "o" only keeps the picture's white (composite)
 			}
 			
-			PCARD.pc.stack.addColor = bi;
+			PCARD.pc.stack.updateAddColor(bi);
 			playEffect(number, time, area);
 		}
 		
@@ -795,7 +801,7 @@ public class TXcmd {
 					int ax = column[xx];
 					if(ax<0 || ax>=addWidth) continue;
 					int a = offPixels[offRow+xx];
-					int b = addPixels!=null ? addPixels[addRow+ax] : add.getRaster().getDataBuffer().getElem(0, addRow+ax);
+					int b = addPixels!=null ? addPixels[addRow+ax] : add.getRGB(ax,ay);
 					if((b>>>24)==0) continue; //絵の無いところは部品がそのまま見える
 					if((a>>>24)==0) a = 0xFFFFFFFF; //まだ描かれていない(透明)画素は白と同じ
 					if(a==0xFFFFFFFF) offPixels[offRow+xx] = b;

@@ -1,5 +1,15 @@
 /** The desktop's {@link UiHost}: each method runs the desktop code that moved out of the core (see moves.txt). */
 final class SwingUiHost extends UiHost {
+	@Override ButtonVideo openButtonVideo(OStack stack,ButtonMedia media) throws java.io.IOException { return new DesktopButtonVideo(stack,media); }
+	@Override TimelineAudio openTimelineAudio(OStack stack,Timeline.Audio audio) throws java.io.IOException { return new DesktopTimelineAudio(stack,audio); }
+	@Override TimelineAudio openTimelineWave(OStack stack,TimelineAudio.Wave wave) throws java.io.IOException { return new DesktopTimelineAudio(stack,wave); }
+	@Override byte[] linkedAnimation(OStack stack,String uri) throws java.io.IOException {
+		try { return GifImport.convert(MediaFiles.localFile(stack,new java.net.URI(uri))); }
+		catch(java.net.URISyntaxException e){throw new java.io.IOException(e);}
+	}
+	@Override void animationChanged(OStack stack) { AnimationDesktop.changed(stack); }
+	//the web player's loop modules (pixel loops: TalkWasmLoops) as JVM code here too
+	static { TalkWasmJvm.install(); WasmVm.install(); BuiltInExtensions.installAll(); }
 	// ---- dialogs: the GDialog the commands showed (it waits for the click) ----
 	@Override String answer(OStack stack, String text, String b1, String b2, String b3) {
 		new GDialog(PCARD.pc, new StackTranslation.Dialog(stack), text, null, b1, b2, b3);
@@ -113,6 +123,10 @@ final class SwingUiHost extends UiHost {
 	@Override java.awt.Point cardWindowLocation() { return PCARD.pc.isShowing() ? PCARD.pc.getLocation() : null; }
 	@Override boolean cardWindowUndecorated() { return PCARD.pc.isUndecorated(); }
 	@Override boolean scriptsKeptOnLeave(OStack s) { return !ScriptEditor.stackLeaving(s); }
+	@Override void parkStackEditing(OStack s) { StackParking.park(s); }
+	@Override void cancelParkStackEditing(OStack s) { StackParking.cancel(s); }
+	@Override void unparkStackEditing(OStack s) { StackParking.unpark(s); }
+	@Override void forgetParkedStack(String windowKey) { if(windowKey==null) StackParking.forgetAll(); else StackParking.forget(windowKey); }
 	@Override boolean savedBeforeLeave(OStack s) { return StackSaving.ensureSaved(s, StackSaving.Purpose.LEAVE); }
 
 	// ---- pictures and fonts (S10) ----
@@ -166,7 +180,73 @@ final class SwingUiHost extends UiHost {
 	@Override void setSoundOn(boolean on) { TSound.use = on; }
 
 	// ---- files (S10) ----
-	@Override boolean allowScriptFile(java.io.File f, String access) { return Sandbox.allowFile(f, Sandbox.Access.valueOf(access), Sandbox.scriptRequester()); }
+	@Override boolean allowScriptFile(java.io.File f, String access) {
+		return ("READ".equals(access)||!DiskImages.isMountedReadOnly(f))&&Sandbox.allowFile(f, Sandbox.Access.valueOf(access), Sandbox.scriptRequester());
+	}
+	@Override boolean scriptFileWriteAllowedWithoutAsking(java.io.File f) {
+		return !DiskImages.isMountedReadOnly(f)&&Sandbox.allowedWithoutAsking(f, Sandbox.Level.WRITE, Sandbox.scriptRequester());
+	}
+	@Override void prepareScriptFileWrite(java.io.File f) throws xTalkException {
+		if(!f.isFile()) throw new xTalkException("No such file: {0}", f.getPath());
+		if(DiskImages.isMountedReadOnly(f)){
+			throw new xTalkException("Could not save \"{0}\".\nThe disk image is mounted read-only.\nUse Extract Disk Image to Folder…,\nthen open the stack from the extracted folder.", f.getName());
+		}
+		if(HostFileAttributes68k.mayBecomeWritable(f)){
+			if(!allowScriptFile(f, "WRITE")){
+				throw new xTalkException("Could not save \"{0}\".\nWrite access was not granted.\nCheck Files and Access in Individual Stack Settings,\nthen restart HyperZebra and allow write access when asked.", f.getName());
+			}
+			if(HostFileAttributes68k.makeWritable(f)) return;
+		}
+		super.prepareScriptFileWrite(f);
+	}
+	@Override String crypt(boolean encrypt, String data, String cipherName, String secret, boolean password) throws java.security.GeneralSecurityException { return TalkCrypt.crypt(encrypt, data, cipherName, secret, password); }
+	@Override java.awt.image.BufferedImage decodeImage(byte[] b) { return TalkCrypt.image(b); }
+	@Override byte[] encodePng(java.awt.image.BufferedImage img) {
+		java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+		try { javax.imageio.ImageIO.write(img, "png", png); } catch (java.io.IOException e) { return super.encodePng(img); }
+		return png.toByteArray();
+	}
+	@Override void listenScrollbar(OButton self, javax.swing.JScrollBar bar, boolean on) {
+		if (!(self.sbListener instanceof java.awt.event.AdjustmentListener)) self.sbListener = (java.awt.event.AdjustmentListener) e -> {
+			String kind;
+			switch (e.getAdjustmentType()) {
+				case java.awt.event.AdjustmentEvent.UNIT_INCREMENT: kind = "line+"; break;
+				case java.awt.event.AdjustmentEvent.UNIT_DECREMENT: kind = "line-"; break;
+				case java.awt.event.AdjustmentEvent.BLOCK_INCREMENT: kind = "page+"; break;
+				case java.awt.event.AdjustmentEvent.BLOCK_DECREMENT: kind = "page-"; break;
+				default: kind = "drag";
+			}
+			self.scrolled(e.getValue(), kind);
+		};
+		java.awt.event.AdjustmentListener l = (java.awt.event.AdjustmentListener) self.sbListener;
+		bar.removeAdjustmentListener(l);
+		if (on) bar.addAdjustmentListener(l);
+	}
+	@Override void scrollbarValues(OButton self, javax.swing.JScrollBar bar, int value, int thumb, int start, int end, int line, int page) {
+		bar.setValues(value, thumb, start, end);
+		bar.setUnitIncrement(line);
+		bar.setBlockIncrement(page);
+	}
+	@Override String screenRects(boolean working) {
+		StringBuilder rects = new StringBuilder();
+		for (java.awt.GraphicsDevice d : java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()) {
+			java.awt.Rectangle b = d.getDefaultConfiguration().getBounds();
+			if (working) {
+				java.awt.Insets in = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(d.getDefaultConfiguration());
+				b = new java.awt.Rectangle(b.x + in.left, b.y + in.top, b.width - in.left - in.right, b.height - in.top - in.bottom);
+			}
+			if (rects.length() > 0) rects.append('\n');
+			rects.append(b.x).append(',').append(b.y).append(',').append(b.x + b.width).append(',').append(b.y + b.height);
+		}
+		return rects.toString();
+	}
+	@Override java.util.List<String> characters(String text) {
+		java.util.List<String> out = new java.util.ArrayList<String>();
+		java.text.BreakIterator it = java.text.BreakIterator.getCharacterInstance();
+		it.setText(text);
+		for (int from = it.first(), to = it.next(); to != java.text.BreakIterator.DONE; from = to, to = it.next()) out.add(text.substring(from, to));
+		return out;
+	}
 
 	// ---- the rest of the desktop's pieces (S10 part 3) ----
 	@Override TSound newSound() { return new TSound(); }
@@ -175,6 +255,7 @@ final class SwingUiHost extends UiHost {
 	@Override String soundLastError() { return TTalk.sound().lastError; }
 	@Override void focusCardPane() { if(PCARD.pc.mainPane!=null) PCARD.pc.mainPane.requestFocusInWindow(); }
 	@Override void repaintCardPane() { if(PCARD.pc!=null && PCARD.pc.mainPane!=null) PCARD.pc.mainPane.repaint(); }
+	@Override void presentPixels(PixelOverlay frame) { TalkImage.presentPixels(frame); }
 	@Override boolean hasCardPane() { return PCARD.pc!=null && PCARD.pc.mainPane!=null; }
 	@Override void setClipboardText(String value) {
 		try{
@@ -312,9 +393,10 @@ final class SwingUiHost extends UiHost {
 	@Override void shapeViewVisible(OShape s) { s.view.setVisible(s.isShown()); }
 	@Override void shapeViewFaded(OShape s, boolean visibleBefore) {
 		if(visibleBefore!=(s.opacity<1)||!s.view.fadeOnly())s.view.cache=null;
+		s.view.dropPicture();
 		s.view.repaint();
 	}
-	@Override void shapeViewUpdated(OShape s) { s.view.cache=null; s.moveView(); s.view.repaint(); }
+	@Override void shapeViewUpdated(OShape s) { s.view.cache=null; s.view.dropPicture(); s.moveView(); s.view.repaint(); }
 	@Override void clearButtonGroups() { for(int i=0;i<PartViews.btnGroup.length; i++) PartViews.btnGroup[i] = null; }
 
 	// ---- desktop classes' static methods (rewrites/facade.py, facades.txt) ----
@@ -348,6 +430,7 @@ final class SwingUiHost extends UiHost {
 	@Override java.io.File stackBundlePackedOf(java.io.File a0) { return StackBundle.packedOf(a0); }
 	@Override boolean stackBundleIsPacked(java.io.File a0) { return StackBundle.isPacked(a0); }
 	@Override java.io.File stackBundleFolderAround(java.io.File a0) { return StackBundle.folderAround(a0); }
+	@Override ScriptTasks.Backend scriptTaskBackend() { return ScriptWeb.TASKS; }
 	@Override java.lang.String scriptWebFetch(java.lang.String a0) throws xTalkException { return ScriptWeb.fetch(a0); }
 	@Override void scriptWebStore(java.lang.String a0, java.lang.String a1, boolean a2) throws xTalkException { ScriptWeb.store(a0, a1, a2); }
 	@Override java.lang.String speechProgramName() { return Speech.programName(); }
@@ -368,6 +451,7 @@ final class SwingUiHost extends UiHost {
 	@Override void vEffectLockLazily() { VEffect.lockLazily(); }
 	@Override void vEffectVisualEffect(int a0, int a1, int a2) { VEffect.visualEffect(a0, a1, a2); }
 	@Override void vEffectVisualEffect(int a0, int a1, int a2, boolean a3) { VEffect.visualEffect(a0, a1, a2, a3); }
+    @Override void pixelTransition(CardVisualEffect stage,boolean finish) { SwingLiveTransition.playFrozen(HZ.stack(),stage,finish); }
 	@Override void vEffectHoldPlain(int a0) { VEffect.holdPlain(a0); }
 	@Override boolean sandboxAllowOther(java.lang.String a0, java.lang.String a1, java.lang.String a2) { return Sandbox.allowOther(a0, a1, a2); }
 	@Override java.lang.String sandboxScriptRequester() { return Sandbox.scriptRequester(); }
@@ -390,6 +474,11 @@ final class SwingUiHost extends UiHost {
 	@Override boolean gMenuBrowseCreateNewStack(java.io.File a0, int a1, int a2, OBackground a3) { return GMenuBrowse.createNewStack(a0, a1, a2, a3); }
 	@Override void gMenuBrowseRemoveCardDataForBgPart(OObject a0) { GMenuBrowse.removeCardDataForBgPart(a0); }
 	@Override OObject gMenuBrowseSelectedPart() { return GMenuBrowse.selectedPart(); }
+	@Override <T> T authoringEdit(AuthoringEdit<T> edit) throws xTalkException {
+		AuthoringUndo.Snapshot before = AuthoringUndo.capture();
+		try { return edit.run(); }
+		finally { AuthoringUndo.commit(before); }
+	}
 	@Override void finderInfo68kMarkNewTextFile(java.io.File a0) { FinderInfo68k.markNewTextFile(a0); }
 	@Override void cardWindow68kPartCopied(int a0, int a1, int a2, int a3) { CardWindow68k.partCopied(a0, a1, a2, a3); }
 	@Override void cardWindow68kPartMoved(OObject a0, int a1, int a2, int a3, int a4) { CardWindow68k.partMoved(a0, a1, a2, a3, a4); }
@@ -472,6 +561,17 @@ final class SwingUiHost extends UiHost {
 	@Override boolean closesStackWithoutHome() { return true; }
 	@Override void emptyCardWindow(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { CardUI.emptyCardWindow(self, stringList, typeAry, object, target, memData, result, str); }
 	@Override void endPaintBeforeGo(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { CardUI.endPaintBeforeGo(self, stringList, typeAry, object, target, memData, result, str); }
+    @Override HzImage snapshotAddColor(OStack stack) {
+        java.awt.image.BufferedImage image=stack.addColor;
+        if (image==null) return super.snapshotAddColor(stack);
+        int w=image.getWidth(), h=image.getHeight();
+        return new HzImage(w,h,image.getRGB(0,0,w,h,null,0,w));
+    }
+	@Override boolean supportsLiveCardTransition(OStack stack) {
+        return CardWindow68k.overlay==null && CardWindow68k.held==null
+            && TalkImage.screenFilter==null && TalkImage.screenOverlay==null && PixelOverlay.of(stack)==null
+            && !Host.get().paintToolActive() && !Host.get().authToolActive();
+    }
 	@Override void freezeForCardChange(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { CardUI.freezeForCardChange(self, stringList, typeAry, object, target, memData, result, str); }
 	@Override void dropLeftCardPicture(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, OCard cd) throws xTalkException { CardUI.dropLeftCardPicture(self, stringList, typeAry, object, target, memData, result, str, cd); }
 	@Override void dropSelectedRange(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { CardUI.dropSelectedRange(self, stringList, typeAry, object, target, memData, result, str); }
@@ -565,6 +665,26 @@ final class SwingUiHost extends UiHost {
 	@Override void convertTextToBezier(OShape self) { ShapesUI.convertTextToBezier(self); }
 	@Override void fitText(OShape self) { ShapesUI.fitText(self); }
 	@Override void build(OShape self) { PartViews.build(self); }
+	@Override void temporaryShapeView(OShape shape, boolean added) {
+		Runnable r = () -> {
+			if (added) {
+				if (HZ.stack() != null && HZ.stack().curCard != null && (shape.parent == HZ.stack().curCard || shape.parent == HZ.stack().curCard.bg)) {
+					PartViews.build(shape);
+					// The card is already built. Put the new top-layer shape above its picture and parts.
+					if (shape.view != null && shape.view.getParent() != null) shape.view.getParent().setComponentZOrder(shape.view, 0);
+				}
+			}
+			else if (shape.view != null && shape.view.getParent() != null) shape.view.getParent().remove(shape.view);
+			if (PCARD.pc != null && PCARD.pc.mainPane != null) PCARD.pc.mainPane.repaint();
+		};
+		if (javax.swing.SwingUtilities.isEventDispatchThread()) r.run(); else javax.swing.SwingUtilities.invokeLater(r);
+	}
+	@Override String heldKeys(String keys) { return TXcmd.kStealKeyX(keys); }
+	@Override byte[] animatedPicture(byte[] bytes) throws java.io.IOException {
+		if (bytes != null && bytes.length >= 4 && bytes[0] == 'H' && bytes[1] == 'Z' && bytes[2] == 'A' && bytes[3] == '1') return bytes;
+		java.io.File f = java.io.File.createTempFile("hz-sprite", ".gif");
+		try { java.nio.file.Files.write(f.toPath(), bytes); return GifImport.convert(f); } finally { f.delete(); }
+	}
 	@Override String num(double v) { return ShapesUI.num(v); }
 	@Override void scalePath(OShape self, int w,int h) { ShapesUI.scalePath(self, w, h); }
 	@Override void outlineAsPath(OShape self, String value, String k) throws xTalkException { ShapesUI.outlineAsPath(self, value, k); }
@@ -623,7 +743,15 @@ final class SwingUiHost extends UiHost {
 	@Override Result pictureCommand(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException { return WindowUI.pictureCommand(message, params, target, memData, isFunc, result); }
 	@Override Result paletteCommand(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException { return WindowUI.paletteCommand(message, params, target, memData, isFunc, result); }
 	@Override String watcherBarLoc(String inProperty, OObject obj, OObject target, MemoryData memData, String prpty) throws xTalkException { return EditorsUI.watcherBarLoc(inProperty, obj, target, memData, prpty); }
+	@Override boolean messageWatcherShown() { return MessageWatcher.watcherWindow!=null && MessageWatcher.watcherWindow.isOpen(); }
+	@Override void handlerRan(int serial, String message, OObject object, OObject target, boolean isFunc, int ret) { MessagePathTrace.handlerRan(serial, message, object, target, isFunc, ret); }
+	@Override void handlerRanInBehavior(int serial, String message, OBehavior def, OObject self, OObject target, boolean isFunc, int ret) { MessagePathTrace.handlerRan(serial, message, def, self, target, isFunc, ret); }
 	@Override void showInMessageWatcher(TTalk self, String message, String[] params, OObject object, OObject target, MemoryData memData, Result result, boolean isFunc, boolean isDynamic, boolean isBgroot, int usingCnt) throws xTalkException { EditorsUI.showInMessageWatcher(self, message, params, object, target, memData, result, isFunc, isDynamic, isBgroot, usingCnt); }
+	@Override void traceSend(String message, String[] params, boolean isFunc, OObject object, OObject target) { ReplayTrace.send(message, params, isFunc, object, target); }
+	@Override void traceSendEnd() { ReplayTrace.sendEnd(); }
+	@Override void traceVisit(OObject object, boolean handler) { ReplayTrace.visit(object, handler); }
+	@Override void traceHandlerEnd(int ret) { ReplayTrace.handlerEnd(ret); }
+	@Override void traceError(String text, String statement, OObject object, int line) { ReplayTrace.error(text, statement, object, line); }
 	@Override boolean partRedrawnByExternal(OObject part) { return XWindowsUI.partRedrawnByExternal(part); }
 	@Override void rebuildComponent(OField self) { PartViews.rebuildComponent(self); }
 	@Override void showFont(OField self, java.awt.Font font) { PartViews.showFont(self, font); }
@@ -684,4 +812,8 @@ final class SwingUiHost extends UiHost {
 		for (PaintLayer l : (java.util.List<PaintLayer>) layers) if (l.image != null) { w = Math.max(w, l.image.getWidth()); h = Math.max(h, l.image.getHeight()); }
 		return PaintLayers.flatten(pict, (java.util.List<PaintLayer>) layers, w, h);
 	}
+	@Override void openFromFinder68k(String requester, java.util.List<java.io.File> files) { PCARD.openFromFinder(requester, files); }
+	@Override java.awt.image.BufferedImage previewPicture68k(java.io.File f, boolean pict) throws java.io.IOException { return pict ? PictureFile.loadPICT(f.getPath()) : javax.imageio.ImageIO.read(f); }
+	@Override boolean isHostProgram68k(java.io.File f) { return GLauncher.isHostProgram(f); }
+	@Override java.util.Map<Integer, byte[]> hostProgramIcon68k(java.io.File f) { return IconServices68k.hostIconMembers(f); }
 }

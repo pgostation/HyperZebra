@@ -137,6 +137,12 @@ public class Rsrc {
 		return new File(stagingDir, "ext_"+Integer.toHexString(parent.hashCode())+"_"+f.getName());
 	}
 
+	/** A working copy's resource whose file was edited or made in the staging folder (not what the stack has). */
+	boolean isStaged(int id, String type){
+		rsrcClass r = rsrcIdMap.get(type+id);
+		return stagingDir!=null && r!=null && stagedFile(r.filename).exists();
+	}
+
 	//このスタック自身のリソースの実ファイルパス。作業用コピーでは、編集済みの
 	//ファイルが一時フォルダにあればそちらを優先し、なければスタックのファイル。
 	private String ownPath(rsrcClass r){
@@ -158,6 +164,22 @@ public class Rsrc {
 	Rsrc workingCopy(File stagingDir){
 		Rsrc work = new Rsrc(ownerstack);
 		work.stagingDir = stagingDir;
+		copyRegistrations(work);
+		work.xcmdNameMap = new LinkedHashMap<String,xcmdClass>();
+		for(Map.Entry<String,xcmdClass> e : xcmdNameMap.entrySet()) work.xcmdNameMap.put(e.getKey(), e.getValue().copy());
+		work.addcolorList = addcolorList;
+		work.plteList = plteList;
+		return work;
+	}
+
+    /** Snapshot the media table for a separate, read-only render stack. */
+    Rsrc renderCopy(OStack owner) {
+        Rsrc copy=new Rsrc(owner);
+        copyRegistrations(copy);
+        return copy;
+    }
+
+    private void copyRegistrations(Rsrc work) {
 		for(rsrcClass r : rsrcIdMap.values()){
 			work.rsrcIdMap.put(r.type+r.id, work.copyOf(r));
 		}
@@ -167,12 +189,7 @@ public class Rsrc {
 			//名前表からしか辿れない(IDが重複して上書きされた)登録も残しておく
 			work.rsrcNameMap.put(e.getKey(), copy!=null && copy.filename.equals(r.filename) ? copy : work.copyOf(r));
 		}
-		work.xcmdNameMap = new LinkedHashMap<String,xcmdClass>();
-		for(Map.Entry<String,xcmdClass> e : xcmdNameMap.entrySet()) work.xcmdNameMap.put(e.getKey(), e.getValue().copy());
-		work.addcolorList = addcolorList;
-		work.plteList = plteList;
-		return work;
-	}
+    }
 
 	private rsrcClass copyOf(rsrcClass r){
 		rsrcClass copy = new rsrcClass(r.id, r.type, r.name, r.filename,
@@ -181,11 +198,40 @@ public class Rsrc {
 		return copy;
 	}
 
-	//作業用コピーの内容をこの(本物の)Rsrcとスタックのフォルダへ書き戻す。
-	//消えた登録のファイルはゴミ箱へ、一時フォルダのファイルはスタックのフォルダへ移り、
-	//登録情報はコピーの内容に置き換わる。
+	/** Tests: a file about to be written by commit (its target) - throwing makes that write fail, as a full disk would. */
+	static volatile java.util.function.Consumer<File> commitWriteHook;
+
+	/** One staged file and where commit puts it. */
+	private record Move(File staged, File target){}
+
+	/**
+	 * Writes the working copy back to this (the real) Rsrc and the stack's folder, all or nothing: first every edited file
+	 * is moved in (the file it replaces copied aside), and only when all of them are in do the registrations change and the
+	 * files of removed registrations go to the trash. When a write fails the files written so far go back to the staging
+	 * folder and the replaced ones are restored: the stack keeps its resources and the working copy keeps the edits, so the
+	 * save can be tried again. 作業用コピーの内容をこの(本物の)Rsrcとスタックのフォルダへ書き戻す。
+	 */
 	void commit(Rsrc work) throws IOException {
 		File dir = ownDirectory();
+		ArrayList<Move> moves = new ArrayList<Move>();
+		if(work.stagingDir!=null && work.stagingDir.isDirectory()){
+			ArrayList<String> names = new ArrayList<String>();
+			for(rsrcClass r : work.rsrcIdMap.values()) names.add(r.filename);
+			if(work.externalsEdited) for(xcmdClass x : work.xcmdNameMap.values()) names.add(x.filename);
+			java.util.HashSet<String> seen = new java.util.HashSet<String>();
+			for(String name : names){
+				if(name==null || !seen.add(name)) continue;
+				File staged = work.stagedFile(name);
+				if(!staged.exists()) continue;
+				File target;
+				if(isExternalFile(name)) target = new File(name); //スタックの外のファイルはそのファイル自身へ書き戻す
+				else if(dir!=null) target = new File(dir, name);
+				else continue;
+				moves.add(new Move(staged, target));
+			}
+		}
+		writeAllOrNothing(moves, work.stagingDir);
+		//ここから先はファイルの書き込みに失敗しても登録との食い違いは起きない
 		//消えた(または別のファイル名になった)登録の古いファイルをゴミ箱へ
 		for(rsrcClass old : new ArrayList<rsrcClass>(rsrcIdMap.values())){
 			rsrcClass now = work.rsrcIdMap.get(old.type+old.id);
@@ -194,19 +240,6 @@ public class Rsrc {
 			File oldFile = new File(dir, old.filename);
 			//同じファイルを別の登録(IDだけ変えたもの等)がまだ使っていればそのまま
 			if(oldFile.exists() && !work.isFileUsed(old.filename)) UiHost.get().appPathsMoveResourceToTrash(oldFile);
-		}
-		//編集済みのファイルをスタックのフォルダへ(スタックの外のファイルはそのファイル自身へ書き戻す)
-		if(work.stagingDir!=null && work.stagingDir.isDirectory()){
-			for(rsrcClass r : work.rsrcIdMap.values()){
-				File staged = work.stagedFile(r.filename);
-				if(!staged.exists()) continue;
-				File target;
-				if(isExternalFile(r.filename)) target = new File(r.filename);
-				else if(dir!=null) target = new File(dir, r.filename);
-				else continue;
-				java.nio.file.Files.move(staged.toPath(), target.toPath(),
-					java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-			}
 		}
 		//登録情報を置き換える
 		rsrcIdMap.clear();
@@ -225,24 +258,54 @@ public class Rsrc {
 		clearDisplayImageCache();
 	}
 
-	//XCMD/XFCNの登録を作業用コピーの内容にする(消えたもののファイルはゴミ箱へ、編集分はスタックのフォルダへ)
+	/** Moves each staged file to its target; on a failure undoes the moves made and throws. */
+	private static void writeAllOrNothing(ArrayList<Move> moves, File stagingDir) throws IOException {
+		if(moves.isEmpty()) return;
+		File backups = new File(stagingDir, ".commit-backup");
+		ArrayList<Move> done = new ArrayList<Move>();
+		ArrayList<File> saved = new ArrayList<File>(); //the replaced file's copy, or null when there was none
+		try{
+			backups.mkdirs();
+			for(int i=0; i<moves.size(); i++){
+				Move m = moves.get(i);
+				java.util.function.Consumer<File> hook = commitWriteHook;
+				if(hook!=null){
+					try{ hook.accept(m.target()); }catch(RuntimeException e){ throw new IOException(e.getMessage(), e); }
+				}
+				File copy = null;
+				if(m.target().exists()){
+					copy = new File(backups, i+"_"+m.target().getName());
+					java.nio.file.Files.copy(m.target().toPath(), copy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				}
+				java.nio.file.Files.move(m.staged().toPath(), m.target().toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				done.add(m);
+				saved.add(copy);
+			}
+		}catch(IOException e){
+			for(int i=done.size()-1; i>=0; i--){
+				Move m = done.get(i);
+				try{
+					java.nio.file.Files.move(m.target().toPath(), m.staged().toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+					File copy = saved.get(i);
+					if(copy!=null) java.nio.file.Files.move(copy.toPath(), m.target().toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				}catch(IOException undo){
+					e.addSuppressed(undo);
+				}
+			}
+			throw e;
+		}finally{
+			File[] left = backups.listFiles();
+			if(left!=null) for(File f : left) f.delete();
+			backups.delete();
+		}
+	}
+
+	//XCMD/XFCNの登録を作業用コピーの内容にする(消えたもののファイルはゴミ箱へ。編集分はcommitが移し終えている)
 	private void commitExternals(Rsrc work, File dir) throws IOException {
 		for(xcmdClass old : new ArrayList<xcmdClass>(xcmdNameMap.values())){
 			if(dir==null || isExternalFile(old.filename) || work.isFileUsed(old.filename)) continue;
 			File oldFile = new File(dir, old.filename);
 			if(oldFile.exists()) UiHost.get().appPathsMoveResourceToTrash(oldFile);
-		}
-		if(work.stagingDir!=null && work.stagingDir.isDirectory()){
-			for(xcmdClass x : work.xcmdNameMap.values()){
-				File staged = work.stagedFile(x.filename);
-				if(!staged.exists()) continue;
-				File target;
-				if(isExternalFile(x.filename)) target = new File(x.filename);
-				else if(dir!=null) target = new File(dir, x.filename);
-				else continue;
-				java.nio.file.Files.move(staged.toPath(), target.toPath(),
-					java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-			}
 		}
 		LinkedHashMap<String,xcmdClass> map = new LinkedHashMap<String,xcmdClass>();
 		for(Map.Entry<String,xcmdClass> e : work.xcmdNameMap.entrySet()) map.put(e.getKey(), e.getValue().copy());

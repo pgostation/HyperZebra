@@ -5,18 +5,21 @@ import java.util.List;
 
 public class HyperZebra{
 
-	public static void main(final String[] args) throws Exception {
+	public static void main(String[] args) throws Exception {
 		StartupTrace.mark("main");
 		if(relaunchWithCorrectWorkingDirectoryIfNeeded(args)){
 			return;//子プロセス側で本体が動くので、ここでは何もしない
 		}
+		//ポータブル化したプログラム(--portable <フォルダ>): そのフォルダのHyperZebra HDで起動し、そのプログラムだけを動かす
+		args = PortableProgram.takeArguments(args);
 
 		//GMenuやPCARDのクラスの初期化はAWTを起動して時間がかかるので、StartupWorkを始めるまでは触らない
 		boolean mac = System.getProperty("os.name","").startsWith("Mac");
 		if(mac){
 			//Property
+			PortableProgram portable = PortableProgram.active();
 			System.setProperty("com.apple.mrj.application.apple.menu.about.name",
-					"HyperZebra");//about box
+					portable!=null ? portable.name() : "HyperZebra");//about box
 
 			System.setProperty("apple.laf.useScreenMenuBar", "true");
 			System.setProperty("com.apple.macos.useScreenMenuBar", "true");
@@ -30,6 +33,8 @@ public class HyperZebra{
 		//jpackageのアプリはバンドルのアイコンで出る。要るのはjava -jarと、再起動した子プロセス
 		if(mac && (System.getProperty("jpackage.app-path")==null || System.getenv("HYPERZEBRA_RELAUNCHED")!=null)) setDockIcon();
 
+		IdeTheme.install(); //HyperZebra's own windows follow the system's dark or light appearance
+		ScriptEditor.loadTextSize(); //the script text at the size the user chose last (Navigate > Text Size)
 		PCARD.main(args);
     }
 

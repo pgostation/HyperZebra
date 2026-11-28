@@ -1064,7 +1064,9 @@ final class HostQuickDraw68k {
 			case 0:{cpu.a[7]+=8;Font f=currentFont(); // IsOutline(numer, denom: Point): two Points (Word 5.1's stack was 4 bytes off after it)
 				// false for an installed strike of the size (the Font Manager draws the bitmap): A Smaller GIF J measured Osaka 12
 				// with OutlineMetrics, counted its Japanese text in bytes and summed the unwritten tail entries into its line breaks
-				tb.writeBoolean(cpu.a[7],!(f instanceof BitmapFont68k)||((BitmapFont68k)f).drawnFromOutlines());return true;}
+				// The same for the host font standing in for Osaka when no Osaka suitcase is installed: KanjiTalk has Osaka 12 as a
+				// strike. Gif•gIf•giF 1.5.3J measured its Japanese dialog with OutlineMetrics otherwise and sized it 1149x829.
+				tb.writeBoolean(cpu.a[7],!(f instanceof BitmapFont68k)&&!Fonts68k.japaneseStrikeStandIn(f)||f instanceof BitmapFont68k&&((BitmapFont68k)f).drawnFromOutlines());return true;}
 			case 1:case 0xa:cpu.a[7]+=2;return true;                        // SetOutlinePreferred, SetPreserveGlyph(Boolean)
 			case 9:case 0xb:tb.writeBoolean(cpu.a[7],true);return true;     // GetOutlinePreferred, GetPreserveGlyph
 			case 8:return outlineMetrics(cpu);

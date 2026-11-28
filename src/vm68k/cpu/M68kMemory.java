@@ -500,12 +500,15 @@ final class M68kMemory {
 	/** Forgets that the device bytes at {@code address} were written: called once a window adopted them, so a later write
 	 *  elsewhere in the same 32-row tile (another window's texture just below) cannot make the stale bytes look new again. */
 	void forgetDeviceWrites(int address,int length){
-		long[] bits=deviceBits;if(bits==null)return;int from=Math.max(address,deviceStart)-deviceStart,to=Math.min(address+length,deviceEnd)-deviceStart;
+		long[] bits=deviceBits;if(bits==null)return;deviceForgets++;int from=Math.max(address,deviceStart)-deviceStart,to=Math.min(address+length,deviceEnd)-deviceStart;
 		for(int o=from;o<to;o++)bits[o>>>6]&=~(1L<<(o&63));
 	}
 	/** Forgets every device write so far (the INIT icons drawn at startup are nobody's window content): the tile serials stay, only
 	 *  bytes written from now on count as the program's screen drawing. */
-	void forgetAllDeviceWrites(){long[] bits=deviceBits;if(bits!=null)Arrays.fill(bits,0L);}
+	void forgetAllDeviceWrites(){long[] bits=deviceBits;if(bits!=null)Arrays.fill(bits,0L);deviceForgets++;}
+	/** Counts the forgetting of device writes: the bits changed without a write (a host showing only the written bytes looks again) */
+	private volatile int deviceForgets;
+	int deviceForgets(){return deviceForgets;}
 	/** First byte of the 32-byte device tile column holding {@code address} in its row (the address itself outside the device). */
 	int tileStart(int address){if(deviceBits==null||address<deviceStart||address>=deviceEnd)return address;return address-((address-deviceStart)%deviceRowBytes&31);}
 	long tileSerialAt(int address){

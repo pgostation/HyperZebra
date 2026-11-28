@@ -3,7 +3,7 @@
 HyperZebra is an environment for HyperCard stacks and classic Mac
 applications, written in Java for macOS, Windows, and Linux.
 
-The source version in this repository is **3.0.3**.
+The source version in this repository is **3.0.4**.
 
 - **HyperCard stacks**: import a stack, browse and edit its cards, and run its
   HyperTalk scripts and XCMD/XFCN externals. HyperZebra keeps HyperCard’s ease
@@ -60,8 +60,8 @@ complete rewrite, developed entirely by AI coding agents.
 - Exchange text and pictures with the host through the clipboard.
 - Open Disk Copy, HFS, HFS Plus, MFS, and ISO disk images, and keep resource
   forks through MacBinary, BinHex, and AppleDouble (`._` files). StuffIt,
-  Compact Pro, and LHA archives are expanded by classic expander applications
-  running inside HyperZebra.
+  Compact Pro, and LHA archives are expanded by HyperZebra's bundled archive
+  expanders.
 - Add extensions, control panels, and fonts to a virtual System Folder.
 - Play supported QuickTime movies, MACE sounds, and MP3 audio with the built-in
   decoders. An installed FFmpeg can handle additional media conversions.
@@ -130,7 +130,8 @@ From the repository root in PowerShell:
 ```
 
 Both scripts generate `build/HyperZebra.jar` and include the UI translation
-catalogs from `lang/*.po` in the jar. The application version is defined by
+catalogs from `lang/*.po` and the prebuilt Box2D module
+`native/box2d/box2d.wasm` in the jar. The application version is defined by
 `longVersion` in `src/core/HZ.java`.
 
 ### Running a source build
@@ -145,7 +146,7 @@ To use the new jar with a complete set of matching runtime files:
    on macOS/Linux or `run.bat` on Windows.
 
 The jar build does not create a complete distribution. This repository omits
-runtime resources (`resource/`), Home stack data, extractor applications,
+runtime resources (`resource/`), Home stack data, the archive expanders (`Expanders/`),
 samples, tests, release packaging tools, and the optional macOS Swift
 translation helper. Use a release package for the complete runtime layout.
 
@@ -156,7 +157,7 @@ beside the runtime jar. These files are supplied by the release package, not
 by this source build. If the optional script compiler is not included, it can
 be downloaded from the export dialog. Its URL and SHA-256 come from the player's
 `compiler.properties`; downloads are published under tags such as
-`web-compiler-3.0.3` and checked before installation. The prebuilt player can
+`web-compiler-3.0.4` and checked before installation. The prebuilt player can
 be used without installing the compiler.
 
 Tesseract OCR runs as a separate program. On macOS, HyperZebra can download
@@ -182,6 +183,7 @@ on Windows, and `$XDG_STATE_HOME/HyperZebra` (default
 | [`src/ui/`](src/ui/) | Desktop views, Swing host implementations, and web-export integration. |
 | [`src/ffm/`](src/ffm/) | Optional platform helpers requiring JDK 22 or later. |
 | [`lang/`](lang/) | UI translation catalogs included in the jar. |
+| [`native/box2d/`](native/box2d/) | Prebuilt Box2D 3.1.0 WebAssembly module for the Box2D extension, and its license. |
 | `build.sh`, `build.ps1` | Build scripts for macOS/Linux and Windows. |
 | `tools/jdk.ps1` | JDK discovery and command helpers used by the Windows build. |
 

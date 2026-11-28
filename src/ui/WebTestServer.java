@@ -15,7 +15,7 @@ import com.sun.net.httpserver.HttpServer;
 /**
  * A throw-away web server for trying a folder made by "Export for Web…": it serves one folder on this computer only
  * (127.0.0.1, a free port), read-only, until stop() or the end of the application. http://localhost:<port>/ is a secure
- * context, so the player's service worker (sw.js) and WebAssembly work there.
+ * context, and the server sends the cross-origin isolation headers the players need (COOP, COEP), so no service worker is needed.
  */
 final class WebTestServer {
 	private static final Map<String, String> TYPES = Map.ofEntries(
@@ -58,6 +58,10 @@ final class WebTestServer {
 			String name = f.getName();
 			String type = TYPES.getOrDefault(name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT), "application/octet-stream");
 			ex.getResponseHeaders().set("Cache-Control", "no-store"); // always the files just exported
+			// cross-origin isolation (SharedArrayBuffer) from the server itself: the page need not wait for sw.js and reload
+			// (a browser that runs no service worker for this address runs it too)
+			ex.getResponseHeaders().set("Cross-Origin-Opener-Policy", "same-origin");
+			ex.getResponseHeaders().set("Cross-Origin-Embedder-Policy", "require-corp");
 			send(ex, 200, type, Files.readAllBytes(f.toPath()), m.equals("HEAD"));
 		} catch (RuntimeException e) {
 			send(ex, 500, "text/plain", "Error".getBytes(StandardCharsets.UTF_8), true);

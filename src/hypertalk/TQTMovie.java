@@ -88,6 +88,7 @@ public class TQTMovie {
 		StreamingSound audioStream; // an MP3, decoded while it plays (a Clip would hold the whole song)
 		Sequencer musicSequencer;
 		Synthesizer musicSynthesizer;
+		ReplayMediaAudio.Track recordingSound;
 		int volume=256;
 		String logPrefix;
 		Timer idleTimer;
@@ -145,12 +146,13 @@ public class TQTMovie {
 			return handle;
 		}
 		if(name==null || name.isEmpty()) name=movieFile.getName();
+		OStack owner=HZ.stack();
 		System.out.println(logPrefix+": opening "+movieFile.getAbsolutePath()+" loop="+loop);
 
 		if(QuickTimeService.wanted()){
 			// The installed QuickTime plays the movie itself (real codecs, Sound Manager, music synthesizer); ffmpeg only when it cannot open the file.
 			QuickTimeService service=QuickTimeService.get();
-			QuickTimeService.GuestMovie guest=service==null?null:service.open(movieFile,loop,!automaticIdle);
+			QuickTimeService.GuestMovie guest=service==null?null:service.open(movieFile,loop,!automaticIdle,owner);
 			if(guest!=null)return openGuest(guest,handle,name,x,y,loop,automaticIdle,logPrefix,style,visible);
 			System.out.println(logPrefix+": the installed QuickTime could not open the movie; converting with ffmpeg instead");
 		}
@@ -205,6 +207,18 @@ public class TQTMovie {
 				System.err.println(logPrefix+": MIDI start failed: "+e.getClass().getName()+": "+e.getMessage());
 			}
 		}
+
+		if(pb.audioClip!=null) {
+			Clip clip=pb.audioClip;
+			pb.recordingSound=new ReplayMediaAudio.Track(owner,asset::audioStream,clip::getMicrosecondPosition,clip.getMicrosecondLength(),gain->ReplayMediaAudio.clipGain(clip,gain));
+		}else if(pb.audioStream!=null) {
+			StreamingSound stream=pb.audioStream;
+			pb.recordingSound=new ReplayMediaAudio.Track(owner,asset::audioStream,stream::getMicrosecondPosition,stream.getMicrosecondLength(),gain->stream.setLevel((int)Math.round(gain*256)));
+		}else if(pb.musicSequencer!=null) {
+			Sequencer sequencer=pb.musicSequencer;
+			pb.recordingSound=new ReplayMediaAudio.Track(owner,ReplayMediaAudio.music(asset.musicSequence),sequencer::getMicrosecondPosition,sequencer.getMicrosecondLength(),gain->applyMusicVolume(pb,(int)Math.round(gain*256)));
+		}
+		if(!automaticIdle) startRecordingSound(pb);
 
 		if(!asset.hasVideo() && !asset.hasAudio() && asset.musicSequence==null){
 			System.out.println("QTMovie: \""+name+"\"は現在のところ再生に対応していない形式です"
@@ -317,7 +331,7 @@ public class TQTMovie {
 		if(startImmediately)sequencer.start();
 		pb.musicSequencer=sequencer;
 		pb.musicSynthesizer=synth;
-		applyMusicVolume(pb);
+		applyMusicVolume(pb,pb.volume);
 		System.out.println(logPrefix+": MIDI prepared, running="+sequencer.isRunning()+
 			" tickLength="+sequencer.getTickLength()+" microsecondLength="+sequencer.getMicrosecondLength());
 	}
@@ -326,11 +340,12 @@ public class TQTMovie {
 		Playback pb=active.get(handle);if(pb==null){System.err.println("Movie XCMD: Play ignored for unknown handle="+handle);return;}
 		pb.finished=false;pb.playing=true;pb.startTime=System.currentTimeMillis()-pb.positionMs;pb.positionMs=0;
 		if(pb.guest!=null){pb.guest.play();if(pb.idleTimer!=null)pb.idleTimer.start();System.out.println(pb.logPrefix+": Play handle="+handle+" (QuickTime service)");return;}
-		if(pb.audioClip!=null){if(pb.audioClip.getMicrosecondPosition()>=pb.audioClip.getMicrosecondLength())pb.audioClip.setMicrosecondPosition(0);
+		if(pb.audioClip!=null){if(pb.audioClip.getMicrosecondPosition()>=pb.audioClip.getMicrosecondLength()){stopRecordingSound(pb);pb.audioClip.setMicrosecondPosition(0);}
 			if(pb.loop)pb.audioClip.loop(Clip.LOOP_CONTINUOUSLY);else pb.audioClip.start();}
-		if(pb.audioStream!=null){if(pb.audioStream.getMicrosecondPosition()>=pb.audioStream.getMicrosecondLength())pb.audioStream.setMicrosecondPosition(0);
+		if(pb.audioStream!=null){if(pb.audioStream.getMicrosecondPosition()>=pb.audioStream.getMicrosecondLength()){stopRecordingSound(pb);pb.audioStream.setMicrosecondPosition(0);}
 			pb.audioStream.setLoop(pb.loop);pb.audioStream.start();}
-		if(pb.musicSequencer!=null){if(pb.musicSequencer.getTickPosition()>=pb.musicSequencer.getTickLength())pb.musicSequencer.setTickPosition(0);pb.musicSequencer.start();}
+		if(pb.musicSequencer!=null){if(pb.musicSequencer.getTickPosition()>=pb.musicSequencer.getTickLength()){stopRecordingSound(pb);pb.musicSequencer.setTickPosition(0);}pb.musicSequencer.start();}
+		startRecordingSound(pb);
 		if(pb.idleTimer!=null)pb.idleTimer.start();
 		System.out.println(pb.logPrefix+": Play handle="+handle+" midiRunning="+
 			(pb.musicSequencer!=null&&pb.musicSequencer.isRunning()));
@@ -344,6 +359,7 @@ public class TQTMovie {
 			final BufferedImage f=pb.guest.frame();if(f!=null&&pb.window!=null){pb.window.label.bi=f;pb.window.label.repaint();}
 			System.out.println(pb.logPrefix+": currTime="+time+" handle="+handle+" (QuickTime service)");return;}
 		long ms=position*1000L/timeScale(pb);
+		stopRecordingSound(pb);
 		if(pb.audioClip!=null){pb.audioClip.stop();pb.audioClip.setMicrosecondPosition(Math.min(ms*1000L,pb.audioClip.getMicrosecondLength()));}
 		if(pb.audioStream!=null){pb.audioStream.stop();pb.audioStream.setMicrosecondPosition(ms*1000L);}
 		if(pb.musicSequencer!=null){pb.musicSequencer.stop();pb.musicSequencer.setMicrosecondPosition(Math.min(ms*1000L,pb.musicSequencer.getMicrosecondLength()));}
@@ -357,6 +373,7 @@ public class TQTMovie {
 	static void pause(String handle) {
 		Playback pb=active.get(handle);if(pb==null)return;
 		if(pb.guest!=null){pb.guest.stop();pb.playing=false;if(pb.idleTimer!=null)pb.idleTimer.stop();return;}
+		stopRecordingSound(pb);
 		if(pb.playing){pb.positionMs=Math.max(0,Math.min(System.currentTimeMillis()-pb.startTime,durationMillis(pb)));}
 		pb.playing=false;
 		if(pb.audioClip!=null)pb.audioClip.stop();
@@ -436,6 +453,7 @@ public class TQTMovie {
 		if(pb.musicSequencer!=null)pb.musicSequencer.setLoopCount(loop?Sequencer.LOOP_CONTINUOUSLY:0);
 		if(pb.audioClip!=null&&pb.playing){if(loop)pb.audioClip.loop(Clip.LOOP_CONTINUOUSLY);else{pb.audioClip.loop(0);pb.audioClip.start();}}
 		if(pb.audioStream!=null)pb.audioStream.setLoop(loop);
+		updateRecordingSound(pb);
 	}
 
 	/** The movie windows of the scripts (Movie XCMD / open movie) in the order they were opened: movie 1, movie 2 … */
@@ -462,8 +480,26 @@ public class TQTMovie {
 		Playback pb=active.get(handle);if(pb==null){System.err.println("Movie XCMD: volume ignored for unknown handle="+handle);return;}
 		pb.volume=Math.max(0,Math.min(256,volume));
 		if(pb.guest!=null){pb.guest.setVolume(pb.volume);return;}
-		applyMusicVolume(pb);
+		updateRecordingSound(pb);
+		applyMusicVolume(pb,pb.recordingSound==null?pb.volume:(int)Math.round(pb.recordingSound.liveGain(pb.volume)));
 		System.out.println(pb.logPrefix+": volume="+pb.volume+" midiVolume="+midiVolume(pb.volume));
+	}
+
+	private static double recordingGain(Playback pb) {
+		return pb.musicSynthesizer==null?1:pb.volume/256.0;
+	}
+
+	private static void startRecordingSound(Playback pb) {
+		if(pb.recordingSound!=null && (pb.audioStream==null || pb.audioStream.isRunning()))
+			pb.recordingSound.start(pb.loop,recordingGain(pb));
+	}
+
+	private static void stopRecordingSound(Playback pb) {
+		if(pb.recordingSound!=null) pb.recordingSound.stop();
+	}
+
+	private static void updateRecordingSound(Playback pb) {
+		if(pb.recordingSound!=null) pb.recordingSound.update(pb.loop,recordingGain(pb));
 	}
 
 	private static String describeSequence(Sequence sequence) {
@@ -479,9 +515,9 @@ public class TQTMovie {
 
 	static int midiVolume(int volume) {return Math.max(0,Math.min(127,(volume*127+128)/256));}
 
-	private static void applyMusicVolume(Playback pb) {
+	private static void applyMusicVolume(Playback pb,int level) {
 		if(pb.musicSynthesizer==null)return;
-		int value=midiVolume(pb.volume);
+		int value=midiVolume(level);
 		for(javax.sound.midi.MidiChannel channel:pb.musicSynthesizer.getChannels())
 			if(channel!=null)channel.controlChange(7,value);
 	}
@@ -552,6 +588,7 @@ public class TQTMovie {
 		if(pb==null) {System.err.println("Movie playback: dispose ignored for unknown handle="+handle);return;}
 		System.out.println(pb.logPrefix+": disposing handle="+handle+" midiPosition="+
 			(pb.musicSequencer==null?"none":pb.musicSequencer.getTickPosition()));
+		if(pb.recordingSound!=null) pb.recordingSound.close();
 		if(pb.guest!=null)pb.guest.dispose();
 		if(pb.audioClip!=null){
 			pb.audioClip.stop();

@@ -2,15 +2,17 @@ import java.io.File;
 
 /**
  * The PowerPC side as the 68K VM reaches it (P4): Mixed Mode descriptors, fat code resources, the runtimes for programs and
- * externals. The desktop's Ppc68kDesktop (found by name) answers with PpcRuntime/PpcCpu; a VM without it (the browser
+ * externals. The desktop's Ppc68kRuntime (found by name; the classic player sets it, use) answers with PpcRuntime/PpcCpu; a VM without it (the browser
  * player's 68K one) has no PowerPC: no runtime is ever made, so the calls on one are never reached.
  */
 class Ppc68k {
-	private static final Ppc68k IMPL = find();
+	private static volatile Ppc68k IMPL = find();
+	/** The classic player's PowerPC (ClassicPlayer.setUp: Ppc68kRuntime, named in its code so the browser's build has it) */
+	static void use(Ppc68k impl) { IMPL = impl; }
 	private static Ppc68k find() {
 		// -Dhz.portable68k=true: the browser player's parts on a JVM too (tests of the player's 68K path)
 		if (Boolean.getBoolean("hz.portable68k")) return new Ppc68k();
-		try { return (Ppc68k) Class.forName("Ppc68kDesktop").getDeclaredConstructor().newInstance(); }
+		try { return (Ppc68k) Class.forName("Ppc68kRuntime").getDeclaredConstructor().newInstance(); }
 		catch (ReflectiveOperationException | RuntimeException | LinkageError e) { return new Ppc68k(); }
 	}
 	boolean doTrace() { return false; }

@@ -1,15 +1,6 @@
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * Original pixel silhouettes. Core palette glyphs are from HyperCard 2.2's
- * NFNT 32268: 66–70, 72–79, 81, 83, 87 and 90. Cursor glyphs use 92, 94,
- * 110, 114 and 115; the pointing cursor is CURS 128, including its mask/hotspot.
- * Smudge and Eyedropper use Photoshop 3.0.4 CURS 1016/1017, including hotspots.
- * Other additional tools retain their existing resource/tb_*.png silhouettes.
- * # = ink, o = masked paper, . = transparent (enclosed glyph interiors are tinted).
- * These grids are the unmodified source for the existing Scale2x+ scaler.
- */
 final class ClassicToolBitmaps {
     private static final Map<String, Sprite> SPRITES = new HashMap<>();
     static {

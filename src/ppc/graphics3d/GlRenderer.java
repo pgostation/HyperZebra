@@ -13,6 +13,9 @@ import java.util.Map;
  * Pure Java, no guest memory: the bridge decodes arguments and pixel data. Window coordinates are OpenGL's (origin at the
  * bottom left, pixel centres at x + 0.5, y + 0.5); {@link #color} is stored top row first, so row {@code height - 1 - y}
  * holds window row y. Texture images are stored as given, first row = t 0.
+ * <p>
+ * With a graphics card ({@link Gpu3d#current}: the browser's WebGL) everything up to the window's primitives stays here and
+ * the pixels are the card's (the section at the end): {@link #colorBuffer} reads them back.
  */
 final class GlRenderer {
 	// ---- the enumerants this class interprets (gl.h)
@@ -58,6 +61,7 @@ final class GlRenderer {
 		w=Math.max(1,w);h=Math.max(1,h);
 		if(w==width&&h==height)return;
 		width=w;height=h;color=new int[w*h];depth=new float[w*h];Arrays.fill(depth,1);stencil=new byte[w*h];
+		gpuDrawn=false; // (the card's buffers are made again at the new size, cleared as these: gpuUse)
 	}
 
 	// ================================================================== state
@@ -92,7 +96,10 @@ final class GlRenderer {
 			for(int i=1;i<n;i++){w=Math.max(1,w>>1);h=Math.max(1,h>>1);if(levels[i]==null||widths[i]!=w||heights[i]!=h)break;maxLevel=i;}
 			return true;
 		}
+		/** Counts the changes of the levels (the graphics card's copy is made again: Gpu3d) */
+		int version;
 		void setLevel(int level,int w,int h,int[] argb){
+			version++;
 			if(level>=levels.length){levels=Arrays.copyOf(levels,level+1);widths=Arrays.copyOf(widths,level+1);heights=Arrays.copyOf(heights,level+1);}
 			levels[level]=argb;widths[level]=w;heights[level]=h;
 		}
@@ -437,7 +444,7 @@ final class GlRenderer {
 		if(name>=nextTextureName)nextTextureName=name+1;
 	}
 	int[] genTextures(int n){int[] r=new int[n];for(int i=0;i<n;i++){while(textures.containsKey(nextTextureName))nextTextureName++;r[i]=nextTextureName;textures.put(nextTextureName,new Texture(nextTextureName));nextTextureName++;}return r;}
-	void deleteTextures(int[] names){for(int n:names){if(n==0)continue;textures.remove(n);for(Unit u:s.units){if(u.binding2D==n)u.binding2D=0;if(u.binding1D==n)u.binding1D=0;}}}
+	void deleteTextures(int[] names){for(int n:names){if(n==0)continue;Texture gone=textures.remove(n);if(gone!=null&&gpu!=null)gpu.forget(gone);for(Unit u:s.units){if(u.binding2D==n)u.binding2D=0;if(u.binding1D==n)u.binding1D=0;}}}
 	boolean isTexture(int name){return name!=0&&textures.containsKey(name);}
 	void texParameter(int pname,float[] p){
 		Texture t=boundTexture();
@@ -461,16 +468,19 @@ final class GlRenderer {
 		Texture t=boundTexture();if(level>=t.levels.length||t.levels[level]==null){error(INVALID_OPERATION);return;}
 		int tw=t.widths[level],th=t.heights[level];int[] d=t.levels[level];
 		for(int j=0;j<h;j++){int ty=y+j;if(ty<0||ty>=th)continue;for(int i=0;i<w;i++){int tx=x+i;if(tx<0||tx>=tw)continue;d[ty*tw+tx]=argb[j*w+i];}}
+		t.version++;
 		if(level==0&&t.generateMipmap)t.buildMipmaps();
 	}
 	/** Reads a rectangle of the colour buffer in window coordinates, bottom row first (glReadPixels, glCopyTexImage). */
 	int[] readColor(int x,int y,int w,int h){
+		if(gpu!=null&&gpuTarget!=0)return w<=0||h<=0?new int[0]:gpu.readColor(gpuTarget,x,y,w,h,false);
 		int[] r=new int[Math.max(0,w*h)];
 		for(int j=0;j<h;j++){int wy=y+j;if(wy<0||wy>=height)continue;int row=(height-1-wy)*width;
 			for(int i=0;i<w;i++){int wx=x+i;if(wx>=0&&wx<width)r[j*w+i]=color[row+wx];}}
 		return r;
 	}
 	float[] readDepth(int x,int y,int w,int h){
+		if(gpu!=null&&gpuTarget!=0)return w<=0||h<=0?new float[0]:gpu.readDepthOf(gpuTarget,x,y,w,h);
 		float[] r=new float[Math.max(0,w*h)];
 		for(int j=0;j<h;j++){int wy=y+j;if(wy<0||wy>=height)continue;int row=(height-1-wy)*width;
 			for(int i=0;i<w;i++){int wx=x+i;if(wx>=0&&wx<width)r[j*w+i]=depth[row+wx];}}
@@ -784,6 +794,7 @@ final class GlRenderer {
 		float x0=a[WX],y0=a[WY],x1=b[WX],y1=b[WY],x2=c[WX],y2=c[WY];
 		float area=(x1-x0)*(y2-y0)-(x2-x0)*(y1-y0);
 		if(area==0||Float.isNaN(area))return;
+		if(gpu!=null){gpuTriangle(a,b,c,ci,zOffset);return;}
 		float inv=1/area;px0=x0;py0=y0;
 		float[] va=attrs(a,ci),vb=attrs(b,ci),vc=attrs(c,ci);
 		int n=anyTexture?PN:P_S0;
@@ -869,6 +880,7 @@ final class GlRenderer {
 	private void pointWindow(float[] v,int ci){
 		preparePrimitive();
 		float size=Math.max(1,s.pointSize);
+		if(gpu!=null){gpuPoint(v,ci,size);return;}
 		int[] box=scissorBox();
 		int x0,y0,x1,y1;
 		if(size<=1){x0=(int)Math.floor(v[WX]);y0=(int)Math.floor(v[WY]);x1=x0+1;y1=y0+1;}
@@ -883,6 +895,7 @@ final class GlRenderer {
 	}
 	private void lineWindow(float[] a,float[] b,int ci){
 		preparePrimitive();
+		if(gpu!=null){gpuLine(a,b,ci);return;}
 		float dxw=b[WX]-a[WX],dyw=b[WY]-a[WY];
 		boolean xMajor=Math.abs(dxw)>=Math.abs(dyw);
 		float len=Math.max(Math.abs(dxw),Math.abs(dyw));
@@ -1039,6 +1052,7 @@ final class GlRenderer {
 	// ================================================================== whole-buffer operations
 
 	void clear(int mask){
+		if(gpu!=null){gpuClear(mask);return;}
 		int[] box=scissorBox();
 		State t=s;
 		if((mask&COLOR_BUFFER_BIT)!=0){
@@ -1067,7 +1081,8 @@ final class GlRenderer {
 	}
 	/** glBitmap: {@code bits} rows bottom first, each row's bytes MSB first ({@code rowBytes} per row). */
 	void bitmap(int w,int h,float xorig,float yorig,float xmove,float ymove,byte[] bits,int rowBytes){
-		if(rasterValid&&bits!=null){
+		if(rasterValid&&bits!=null&&gpu!=null){preparePrimitive();anyTexture=false;texUnits=0;gpuBitmap(w,h,xorig,yorig,bits,rowBytes);}
+		else if(rasterValid&&bits!=null){
 			preparePrimitive();anyTexture=false;texUnits=0;
 			int x0=(int)Math.floor(rasterX-xorig),y0=(int)Math.floor(rasterY-yorig);
 			int[] box=scissorBox();float[] c=rasterColor;
@@ -1081,6 +1096,7 @@ final class GlRenderer {
 	void drawPixels(int w,int h,int[] argb){
 		if(!rasterValid)return;
 		preparePrimitive();anyTexture=false;texUnits=0;
+		if(gpu!=null){gpuPixels(w,h,argb);return;}
 		float zx=s.zoomX,zy=s.zoomY;int[] box=scissorBox();
 		for(int j=0;j<h;j++){
 			int ya=(int)Math.ceil(rasterY+j*zy-0.5f),yb=(int)Math.ceil(rasterY+(j+1)*zy-0.5f);if(ya>yb){int t=ya;ya=yb;yb=t;}
@@ -1093,5 +1109,184 @@ final class GlRenderer {
 				}
 			}
 		}
+	}
+
+	// ================================================================== drawn by the graphics card (Gpu3d)
+
+	/** The card this renderer draws with (null: the rasterizer above) */
+	final Gpu3d gpu=Gpu3d.current;
+	private int gpuTarget;
+	/** The card drew since {@link #color} was read back */
+	private boolean gpuDrawn;
+	private final int[] gpuFixed=new int[Gpu3d.FIXED],gpuUniforms=new int[Gpu3d.UNIFORMS];
+
+	/** The colour buffer as drawn so far (ARGB, top row first): read back from the card when it drew */
+	int[] colorBuffer(){
+		if(gpu!=null&&gpuDrawn&&gpuTarget!=0){
+			int[] p=gpu.readColor(gpuTarget,0,0,width,height,true);
+			if(p.length==color.length)color=p;else System.arraycopy(p,0,color,0,Math.min(p.length,color.length));
+			gpuDrawn=false;
+		}
+		return color;
+	}
+	/** The colour buffer as a 32-bit GWorld's bytes (rowBytes a row, top row first, opaque), made by the card: null without one */
+	byte[] gpuFrameBytes(int rowBytes){return gpu!=null&&gpuTarget!=0?gpu.readGWorld(gpuTarget,width,height,rowBytes,true,true):null;}
+	/** The context is gone: so are its buffers on the card */
+	void dispose(){if(gpu!=null&&gpuTarget!=0){gpu.drop(gpuTarget);gpuTarget=0;}}
+	/** The card draws into this context's buffers (window rows: row 0 at the bottom) */
+	private void gpuUse(){
+		if(gpuTarget==0)gpuTarget=gpu.newTarget();
+		gpu.use(gpuTarget,width,height,1);
+	}
+	private static int gpuWrap(int mode){return mode==REPEAT?Gpu3d.GL_REPEAT:Gpu3d.GL_CLAMP_TO_EDGE;}
+	/** The fixed-function state now (also what a clear goes through: scissor, masks) */
+	private void gpuFixedState(){
+		gpuUse();
+		State t=s;int[] f=gpuFixed;
+		int fl=Gpu3d.FX_SCISSOR;
+		if(t.depthTest)fl|=Gpu3d.FX_DEPTH_TEST;if(t.depthMask)fl|=Gpu3d.FX_DEPTH_WRITE;
+		if(t.stencilTest)fl|=Gpu3d.FX_STENCIL;if(t.blend)fl|=Gpu3d.FX_BLEND;
+		boolean[] m=t.colorMask; // (the card keeps B G R A)
+		if(m[2])fl|=Gpu3d.FX_MASK0;if(m[1])fl|=Gpu3d.FX_MASK1;if(m[0])fl|=Gpu3d.FX_MASK2;if(m[3])fl|=Gpu3d.FX_MASK3;
+		f[0]=fl;f[1]=t.depthFunc;f[2]=t.blendSrc;f[3]=t.blendDst;f[4]=t.blendSrc;f[5]=t.blendDst;f[6]=f[7]=t.blendEquation;
+		float[] cc=t.blendColor;f[8]=Gpu3d.bits(cc[2]);f[9]=Gpu3d.bits(cc[1]);f[10]=Gpu3d.bits(cc[0]);f[11]=Gpu3d.bits(cc[3]);
+		f[12]=t.stencilFunc;f[13]=t.stencilRef&255;f[14]=t.stencilValueMask&255;f[15]=t.stencilWriteMask&255;
+		f[16]=t.stencilFail;f[17]=t.stencilZFail;f[18]=t.stencilZPass;
+		int[] b=scissorBox();f[19]=b[0];f[20]=b[1];f[21]=Math.max(0,b[2]-b[0]);f[22]=Math.max(0,b[3]-b[1]);f[23]=0;
+		gpu.fixed(f);
+	}
+	/** The card's state for the primitive preparePrimitive set up; image 1: a glDrawPixels image on unit 0 (id), 2: a glBitmap mask */
+	private void gpuState(int image,int imageId,float pointSize){
+		gpuFixedState();
+		State t=s;int[] u=gpuUniforms;
+		int flags=Gpu3d.U_COLOR_DIVIDE|(useFog?Gpu3d.U_FOG:0);
+		for(int k=4;k<16;k++)u[k]=0;
+		if(image!=0)flags|=Gpu3d.U_TEX0|Gpu3d.U_IMAGE|(image==2?Gpu3d.U_IMAGE_MASK:0);
+		else for(int k=0;k<UNITS;k++){
+			Texture tx=fragTex[k];if(tx==null)continue;
+			flags|=k==0?Gpu3d.U_TEX0:Gpu3d.U_TEX1;
+			Unit un=t.units[k];
+			u[4+2*k]=Gpu3d.bits(un.envMode);u[5+2*k]=Gpu3d.bits(tx.format);
+			float[] ec=un.envColor;for(int c=0;c<4;c++)u[8+4*k+c]=Gpu3d.bits(ec[c]);
+		}
+		u[0]=Gpu3d.bits(0f);u[1]=Gpu3d.bits(flags);u[2]=Gpu3d.bits(t.alphaTest?(t.alphaFunc>=NEVER&&t.alphaFunc<=ALWAYS?t.alphaFunc-NEVER+1:Gpu3d.CMP_ALWAYS):Gpu3d.CMP_NONE);u[3]=0;
+		u[16]=Gpu3d.bits(fragFogR);u[17]=Gpu3d.bits(fragFogG);u[18]=Gpu3d.bits(fragFogB);u[19]=Gpu3d.bits(1f);
+		for(int k=20;k<32;k++)u[k]=0;
+		u[24]=Gpu3d.bits(t.alphaRef);u[28]=Gpu3d.bits(pointSize);
+		gpu.uniforms(u);
+		for(int k=0;k<UNITS;k++){
+			if(image!=0){if(k==0)gpu.bind(0,imageId,Gpu3d.GL_NEAREST,Gpu3d.GL_NEAREST,Gpu3d.GL_CLAMP_TO_EDGE,Gpu3d.GL_CLAMP_TO_EDGE,0);else gpu.bind(k,0,0,0,0,0,0);continue;}
+			Texture tx=fragTex[k];
+			if(tx==null){gpu.bind(k,0,0,0,0,0,0);continue;}
+			int id=gpu.cached(tx,tx.version);
+			if(id==0)id=gpu.texture(tx,tx.version,tx.levels,tx.widths,tx.heights,tx.levels.length);
+			gpu.bind(k,id,tx.minFilter,tx.magFilter,gpuWrap(tx.wrapS),gpuWrap(tx.wrapT),tx.mipmapped()?tx.maxLevel:0);
+		}
+	}
+	/**
+	 * A window vertex into the stream at o[at]: x y z iw, the colour (times iw: the card divides by the iw it interpolates,
+	 * as the rasterizer does), s t q of both units (times iw), the fog factor (times iw). perspective false (lines, points):
+	 * iw 1 and the texture coordinates divided here, as the rasterizer takes them.
+	 */
+	private void gpuVertex(int[] o,int at,float[] v,int ci,float zOffset,boolean perspective){
+		float iw=perspective?v[IW]:1;
+		o[at]=Gpu3d.bits(v[WX]);o[at+1]=Gpu3d.bits(v[WY]);o[at+2]=Gpu3d.bits(v[WZ]+zOffset);o[at+3]=Gpu3d.bits(iw);
+		o[at+4]=Gpu3d.bits(v[ci]*iw);o[at+5]=Gpu3d.bits(v[ci+1]*iw);o[at+6]=Gpu3d.bits(v[ci+2]*iw);o[at+7]=Gpu3d.bits(v[ci+3]*iw);
+		for(int k=0;k<UNITS;k++){
+			int src=k==0?S0:S1,dst=at+8+3*k;
+			if(perspective){o[dst]=Gpu3d.bits(v[src]*iw);o[dst+1]=Gpu3d.bits(v[src+1]*iw);o[dst+2]=Gpu3d.bits(v[src+2]*iw);}
+			else{float q=v[src+2]==0?1:v[src+2];o[dst]=Gpu3d.bits(v[src]/q);o[dst+1]=Gpu3d.bits(v[src+1]/q);o[dst+2]=Gpu3d.bits(1f);}
+		}
+		o[at+14]=Gpu3d.bits(v[FOGF]*iw);o[at+15]=0;o[at+16]=0;o[at+17]=0;
+	}
+	private void gpuTriangle(float[] a,float[] b,float[] c,int ci,float zOffset){
+		gpuState(0,0,1);
+		int at=gpu.vertices(Gpu3d.TRIANGLES,3);int[] o=gpu.ops;
+		gpuVertex(o,at,a,ci,zOffset,true);gpuVertex(o,at+Gpu3d.VERTEX,b,ci,zOffset,true);gpuVertex(o,at+2*Gpu3d.VERTEX,c,ci,zOffset,true);
+		gpuDrawn=true;
+	}
+	/** One pixel (x, y) through the card's fragment path: a point of size 1 at its centre, attributes as given (not perspective) */
+	private void gpuPixel(int x,int y,float z,float r,float g,float b,float a,float s0,float t0,float s1,float t1,float fog){
+		int at=gpu.vertices(Gpu3d.POINTS,1);int[] o=gpu.ops;
+		o[at]=Gpu3d.bits(x+0.5f);o[at+1]=Gpu3d.bits(y+0.5f);o[at+2]=Gpu3d.bits(z);o[at+3]=Gpu3d.bits(1f);
+		o[at+4]=Gpu3d.bits(r);o[at+5]=Gpu3d.bits(g);o[at+6]=Gpu3d.bits(b);o[at+7]=Gpu3d.bits(a);
+		o[at+8]=Gpu3d.bits(s0);o[at+9]=Gpu3d.bits(t0);o[at+10]=Gpu3d.bits(1f);o[at+11]=Gpu3d.bits(s1);o[at+12]=Gpu3d.bits(t1);o[at+13]=Gpu3d.bits(1f);
+		o[at+14]=Gpu3d.bits(fog);o[at+15]=o[at+16]=o[at+17]=0;
+	}
+	/** A point: the pixels pointWindow covers, each through the card (the card's own point rule differs at the edges) */
+	private void gpuPoint(float[] v,int ci,float size){
+		gpuState(0,0,1);
+		int x0,y0,x1,y1;
+		if(size<=1){x0=(int)Math.floor(v[WX]);y0=(int)Math.floor(v[WY]);x1=x0+1;y1=y0+1;}
+		else{float h=size/2;x0=(int)Math.ceil(v[WX]-h-0.5f);x1=(int)Math.ceil(v[WX]+h-0.5f);y0=(int)Math.ceil(v[WY]-h-0.5f);y1=(int)Math.ceil(v[WY]+h-0.5f);}
+		float z=v[WZ]+(s.polygonOffsetPoint?s.polygonOffsetUnits/(float)(1<<24):0);
+		float q0=v[Q0]==0?1:v[Q0],q1=v[Q1]==0?1:v[Q1];
+		for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++)
+			gpuPixel(x,y,z,v[ci],v[ci+1],v[ci+2],v[ci+3],v[S0]/q0,v[T0]/q0,v[S1]/q1,v[T1]/q1,v[FOGF]);
+		gpuDrawn=true;
+	}
+	/** A line: the pixels lineWindow steps through, each through the card (the card's own line rule differs) */
+	private void gpuLine(float[] a,float[] b,int ci){
+		gpuState(0,0,1);
+		float dxw=b[WX]-a[WX],dyw=b[WY]-a[WY];
+		boolean xMajor=Math.abs(dxw)>=Math.abs(dyw);
+		int steps=Math.max(1,(int)Math.ceil(Math.max(Math.abs(dxw),Math.abs(dyw))));
+		int width2=Math.max(1,Math.round(s.lineWidth));
+		float qa0=a[Q0]==0?1:a[Q0],qb0=b[Q0]==0?1:b[Q0],qa1=a[Q1]==0?1:a[Q1],qb1=b[Q1]==0?1:b[Q1];
+		for(int i=0;i<steps;i++){
+			float t=(i+0.5f)/steps;
+			float x=a[WX]+dxw*t,y=a[WY]+dyw*t,z=a[WZ]+(b[WZ]-a[WZ])*t+lineOffset;
+			float r=a[ci]+(b[ci]-a[ci])*t,g=a[ci+1]+(b[ci+1]-a[ci+1])*t,bl=a[ci+2]+(b[ci+2]-a[ci+2])*t,al=a[ci+3]+(b[ci+3]-a[ci+3])*t,f=a[FOGF]+(b[FOGF]-a[FOGF])*t;
+			float s0=a[S0]/qa0+(b[S0]/qb0-a[S0]/qa0)*t,t0=a[T0]/qa0+(b[T0]/qb0-a[T0]/qa0)*t,s1=a[S1]/qa1+(b[S1]/qb1-a[S1]/qa1)*t,t1=a[T1]/qa1+(b[T1]/qb1-a[T1]/qa1)*t;
+			int px=(int)Math.floor(x),py=(int)Math.floor(y);
+			for(int k=0;k<width2;k++){int off=k-(width2-1)/2;gpuPixel(xMajor?px:px+off,xMajor?py+off:py,z,r,g,bl,al,s0,t0,s1,t1,f);}
+		}
+		gpuDrawn=true;
+	}
+	private void gpuClear(int mask){
+		gpuFixedState();
+		State t=s;int m=0;
+		if((mask&COLOR_BUFFER_BIT)!=0)m|=1;if((mask&DEPTH_BUFFER_BIT)!=0)m|=2;if((mask&STENCIL_BUFFER_BIT)!=0)m|=4;
+		if(m==0)return;
+		float[] c=t.clearColor; // (B G R A on the card)
+		gpu.clear(m,clamp01(c[2]),clamp01(c[1]),clamp01(c[0]),clamp01(c[3]),clamp01(t.clearDepth),t.clearStencil&255);
+		gpuDrawn=true;
+	}
+	/** A quad of an image at x0, y0 (window), w x h pixels on the card, texture rows bottom first, in the raster position's colour and depth */
+	private void gpuImage(float x0,float y0,float w,float h,int image,int id){
+		gpuState(image,id,1);
+		int at=gpu.vertices(Gpu3d.TRIANGLES,6);int[] o=gpu.ops;
+		float[][] corners={{x0,y0,0,0},{x0+w,y0,1,0},{x0+w,y0+h,1,1},{x0,y0,0,0},{x0+w,y0+h,1,1},{x0,y0+h,0,1}};
+		float[] c=rasterColor;
+		for(int k=0;k<6;k++){
+			int p=at+k*Gpu3d.VERTEX;float[] q=corners[k];
+			o[p]=Gpu3d.bits(q[0]);o[p+1]=Gpu3d.bits(q[1]);o[p+2]=Gpu3d.bits(rasterZ);o[p+3]=Gpu3d.bits(1f);
+			for(int i=0;i<4;i++)o[p+4+i]=Gpu3d.bits(c[i]);
+			o[p+8]=Gpu3d.bits(q[2]);o[p+9]=Gpu3d.bits(q[3]);o[p+10]=Gpu3d.bits(1f);
+			for(int i=11;i<14;i++)o[p+i]=0;
+			o[p+14]=Gpu3d.bits(1f);o[p+15]=o[p+16]=o[p+17]=0;
+		}
+		gpuDrawn=true;
+	}
+	private void gpuBitmap(int w,int h,float xorig,float yorig,byte[] bits,int rowBytes){
+		if(w<=0||h<=0)return;
+		// a bitmap's texture by its contents (a font's glyphs come again and again: aglUseFont's display lists)
+		long key=0xcbf29ce484222325L;
+		for(int i=0;i<h*rowBytes&&i<bits.length;i++)key=(key^(bits[i]&0xff))*0x100000001b3L;
+		key=key*31+w*65537L+h*257L+rowBytes;
+		Long k=key;
+		int id=gpu.cached(k,0);
+		if(id==0){
+			int[] px=new int[w*h];
+			for(int j=0;j<h;j++)for(int i=0;i<w;i++){int at=j*rowBytes+(i>>3);
+				if(at<bits.length&&(bits[at]&(0x80>>(i&7)))!=0)px[j*w+i]=0xffffffff;}
+			id=gpu.texture(k,0,new int[][]{px},new int[]{w},new int[]{h},1);
+		}
+		gpuImage((float)Math.floor(rasterX-xorig),(float)Math.floor(rasterY-yorig),w,h,2,id);
+	}
+	private void gpuPixels(int w,int h,int[] argb){
+		if(w<=0||h<=0||argb==null||argb.length<w*h)return;
+		int id=gpu.scratch(w,h,argb);
+		gpuImage(rasterX,rasterY,w*s.zoomX,h*s.zoomY,1,id);
 	}
 }

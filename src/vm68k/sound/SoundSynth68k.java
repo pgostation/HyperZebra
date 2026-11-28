@@ -52,7 +52,8 @@ class SoundSynth68k implements Runnable {
 	private volatile boolean playing;
 	private Thread thread;
 
-	SoundSynth68k(int amplitude,int volume){this.amplitude=amplitude;this.volume=volume;}
+	private final OStack movieOwner;
+	SoundSynth68k(int amplitude,int volume,OStack movieOwner){this.amplitude=amplitude;this.volume=volume;this.movieOwner=movieOwner;}
 
 	/** freqDurationCmd: a note (MIDI value, fractions allowed) for a duration in half-milliseconds. */
 	void note(double note,int halfMilliseconds){enqueue(new Entry(note,samplesFor(halfMilliseconds),null));}
@@ -86,7 +87,7 @@ class SoundSynth68k implements Runnable {
 	private static int samplesFor(int halfMilliseconds){return (int)Math.max(0,Math.min(RATE*60L,(long)halfMilliseconds*RATE/2000));}
 	private void enqueue(Entry e){synchronized(queue){queue.add(e);queue.notifyAll();}start();}
 	private synchronized void start(){
-		if(SoundMixer68k.driven){if(UiHost.get().soundOn())startDriven();else drainSilently();return;} // the browser player: a voice of its mixer
+		if(SoundMixer68k.driven||movieOwner!=null){if(UiHost.get().soundOn())startMixed();else drainSilently();return;}
 		if(thread!=null&&thread.isAlive())return;if(!UiHost.get().soundOn()){drainSilently();return;}
 		// each player is a thread with its own line: past this many at once (all programs together) the notes go unheard, as with no
 		// audio, rather than the host running out of threads
@@ -96,17 +97,16 @@ class SoundSynth68k implements Runnable {
 	}
 	private static final int MAX_PLAYERS=64;
 	private static final java.util.concurrent.atomic.AtomicInteger PLAYERS=new java.util.concurrent.atomic.AtomicInteger();
-	// ---- the browser player (SoundMixer68k.driven): no thread and no line; the queue is played as a voice its mixing pulls from,
-	// the samples made as run() makes them (the output volume is the mixer's own there)
+	// The browser player and QuickTime service play this queue through a voice of the shared mixer.
 	private volatile SoundMixer68k.Voice voice;
 	private Entry current;private int remaining,played;private double phase,position,step,frequency;private Instrument sound;private boolean sampled;
-	private synchronized void startDriven(){
+	private synchronized void startMixed(){
 		SoundMixer68k.Voice v=voice;
 		if(v!=null&&!v.ended)return;
 		short[] l=new short[BLOCK*4],r=new short[BLOCK*4];
-		v=new SoundMixer68k.Voice(l,r,RATE,1,this::fill);v.paused=paused;voice=v;
+		v=new SoundMixer68k.Voice(l,r,RATE,1,this::fill);v.paused=paused;v.replayOwner=movieOwner;voice=v;
 		final SoundMixer68k.Voice made=v;
-		v.onEnd(()->{synchronized(this){if(voice==made)voice=null;}playing=false;synchronized(queue){if(!queue.isEmpty()&&!stopped)start();}});
+		v.onEnd(()->{synchronized(this){if(voice==made)voice=null;playing=false;}boolean more;synchronized(queue){more=!queue.isEmpty()&&!stopped;}if(more)start();});
 		SoundMixer68k.get().start(v);
 	}
 	/** The next samples of the queue: the note sounding, then the ones queued (callbacks run as they are reached); 0: the queue is

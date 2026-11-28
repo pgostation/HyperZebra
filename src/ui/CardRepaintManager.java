@@ -25,6 +25,8 @@ import javax.swing.Timer;
  * ({@link #repaintThroughLock}).
  */
 class CardRepaintManager extends RepaintManager {
+	/** At most 8 ms, less on a screen refreshed more often than 125 times a second (DisplayRate). */
+	static long frameNanos() { return Math.min(8_000_000L, DisplayRate.periodNanos() * 9 / 10); }
 	static final long FRAME_NANOS = 8_000_000L;
 
 	/** Merged requests waiting for the end of the frame, by component. */
@@ -62,14 +64,14 @@ class CardRepaintManager extends RepaintManager {
 		if(StackSpeed.limited()) StackSpeed.redraw(cardRegion(card, c, x, y, w, h), PCARD.scale(), HZ.lockedScreen && !HZ.capturingEffect);
 		//lock screen 中はロック開始時の画面(VEffect.oldoff)が描かれるだけで、ロック後の変更は解除まで見せない。
 		//効果なしのカード移動(VEffect.freezeScreen、絵なし)では描かないことで直前の画面を残す
-		if(HZ.lockedScreen && !HZ.capturingEffect) return;
+		if(HZ.lockedScreen && !HZ.capturingEffect){ dropped(card, c, x, y, w, h); return; }
 		boolean pass;
 		synchronized(this){
-			long now = System.nanoTime();
-			if(paintQueued && now-lastPass<FRAME_NANOS){
+			long now = System.nanoTime(), frame = frameNanos();
+			if(paintQueued && now-lastPass<frame){
 				pass = true; //Swing paints it together with what it has
 			}
-			else if(!flushScheduled && now-lastPass>=FRAME_NANOS){
+			else if(!flushScheduled && now-lastPass>=frame){
 				lastPass = now;
 				paintQueued = true;
 				pass = true;
@@ -80,7 +82,7 @@ class CardRepaintManager extends RepaintManager {
 				else r.add(new Rectangle(x, y, w, h));
 				if(!flushScheduled){
 					flushScheduled = true;
-					long wait = FRAME_NANOS-(now-lastPass);
+					long wait = frame-(now-lastPass);
 					int delay = (int)Math.max(1, (wait+999_999)/1_000_000);
 					SwingUtilities.invokeLater(() -> { flushTimer.setInitialDelay(delay); flushTimer.restart(); });
 				}
@@ -110,6 +112,34 @@ class CardRepaintManager extends RepaintManager {
 	}
 
 	/** A request on {@code c} in card window pixels (clipped to {@code c}). */
+	/**
+	 * What a lock screen without a picture (VEffect.lazyLock: a game's frame) dropped, in card pixels, so that its unlock
+	 * without an effect repaints that much and not the whole card (VEffect.visualEffect). Valid only while every drop came
+	 * during such a lock (or the unlock's own deferred updates, unlocking): any other lock repaints everything as before.
+	 */
+	private static Rectangle lazyDirty;
+	private static boolean lazyDirtyValid;
+	/** VEffect.visualEffect is applying the deferred updates of a lazy lock (its drops count as the lock's) */
+	static volatile boolean unlockingLazily;
+
+	static synchronized void startLazyDirty() { lazyDirty = null; lazyDirtyValid = true; }
+	/** The region to repaint at the unlock of a lazy lock, an empty one when nothing changed; null: the whole card */
+	static synchronized Rectangle takeLazyDirty() {
+		Rectangle r = lazyDirtyValid ? (lazyDirty==null ? new Rectangle() : lazyDirty) : null;
+		lazyDirty = null;
+		lazyDirtyValid = false;
+		return r;
+	}
+	private static void dropped(JComponent card, JComponent c, int x, int y, int w, int h) {
+		boolean lazy = VEffect.lazyLock || unlockingLazily;
+		Rectangle r = lazy ? cardRegion(card, c, x, y, w, h) : null;
+		synchronized(CardRepaintManager.class){
+			if(!lazy){ lazyDirtyValid = false; return; }
+			if(r.isEmpty()) return;
+			if(lazyDirty==null) lazyDirty = new Rectangle(r); else lazyDirty.add(r);
+		}
+	}
+
 	private static Rectangle cardRegion(JComponent card, JComponent c, int x, int y, int w, int h) {
 		Rectangle r = new Rectangle(x, y, w, h).intersection(new Rectangle(0, 0, c.getWidth(), c.getHeight()));
 		return r.isEmpty() || c==card ? r : SwingUtilities.convertRectangle(c, r, card);

@@ -38,6 +38,7 @@ import javax.swing.filechooser.FileFilter;
 
 
 public class GMenu {
+	static final String LOGICAL_MENU_TITLE = "hz.logicalMenuTitle";
 	JMenuBar mb=new JMenuBar();
 
 	//HyperCardの描画モードを、カードとリソース編集の両方で同じ内容にする。
@@ -237,6 +238,10 @@ public class GMenu {
 		    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Export HyperCard Stack…")));mi.addActionListener(listener);
 		    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Import SVG…")));mi.addActionListener(listener);
 		    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Export Card Image…")));mi.addActionListener(listener);
+		    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Export MP4…")));mi.addActionListener(listener);
+		    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Export GIF…")));mi.addActionListener(listener);
+		    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Record Stack…")));mi.addActionListener(listener);
+		    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Open Recording…")));mi.addActionListener(listener);
 		    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Export for Web…")));mi.addActionListener(listener); //WebExport: the browser player
 		    m.addSeparator();
 		    //このスタックだけの拡大表示・キー・コントローラ・フォルダ外へのアクセス(StackSettings)。セキュリティの設定なので
@@ -244,6 +249,8 @@ public class GMenu {
 		    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Individual Stack Settings…")));
 		    mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ showStackSettings(); }});
 		    addTranslationItems(m);
+		    //the IDE's own size (IdeScale): HyperZebra's setting, not the stack's, so no doMenu either
+		    if(GIde.enabled) m.add(ideSizeMenu());
 		    m.addSeparator();
 		    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Compact Stack")));mi.setEnabled(false);mi.setEnabled(false);
 		    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Protect Stack…")));mi.addActionListener(listener);
@@ -325,7 +332,6 @@ public class GMenu {
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Home")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_H, s));mi.addActionListener(listener);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Help")));mi.addActionListener(listener);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Recent")));mi.addActionListener(listener);
-	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Show Launcher")));mi.addActionListener(listener);
 	    m.addSeparator();
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("First")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_1, s));mi.addActionListener(listener);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Prev")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_2, s));mi.addActionListener(listener);
@@ -335,13 +341,14 @@ public class GMenu {
 	    	//矢印キーでの移動もサポートする（左=最初のカード、右=最後のカード）。
 	    	//メニューのアクセラレータと同じ仕組み(ルートペインのWHEN_IN_FOCUSED_WINDOW)で
 	    	//登録するので、Cmd+1/Cmd+4と同様にどこにフォーカスがあっても効く。
+		//Box2Dのキー入力が有効なカードでは、通常の矢印キーと同様にカード移動を行わない。
 	    	JRootPane rootPane = PCARD.pc.getRootPane();
 	    	rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(
 	    		KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, s), "hyperzebra.goFirstCard");
 	    	rootPane.getActionMap().put("hyperzebra.goFirstCard", new AbstractAction(){
 	    		private static final long serialVersionUID = 1L;
 	    		public void actionPerformed(ActionEvent e){
-	    			if(TTalk.idle!=true) return;
+				if(!TTalk.idle || Physics2D.keyboardArmed()) return;
 	    			try{ GMenuBrowse.doMenu("First"); }catch(xTalkException ex){ ex.printStackTrace(); }
 	    		}
 	    	});
@@ -350,7 +357,7 @@ public class GMenu {
 	    	rootPane.getActionMap().put("hyperzebra.goLastCard", new AbstractAction(){
 	    		private static final long serialVersionUID = 1L;
 	    		public void actionPerformed(ActionEvent e){
-	    			if(TTalk.idle!=true) return;
+				if(!TTalk.idle || Physics2D.keyboardArmed()) return;
 	    			try{ GMenuBrowse.doMenu("Last"); }catch(xTalkException ex){ ex.printStackTrace(); }
 	    		}
 	    	});
@@ -368,6 +375,17 @@ public class GMenu {
 	    m=new JMenu(PCARD.pc.intl.getText("Tool"));
 	    mb.add(m);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Show ToolBar")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_T, s));mi.addActionListener(listener);
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Return to Editing")));mi.addActionListener(listener); //the single-window IDE (GIde)
+	    {
+	    	//grey while there is nothing to return to (the IDE is shown, or no editing tool was used yet); only while the menu
+	    	//is open, so that a script's doMenu "Return to Editing" still works
+	    	JMenuItem ret = mi;
+	    	m.addMenuListener(new javax.swing.event.MenuListener(){
+	    		public void menuSelected(javax.swing.event.MenuEvent e){ ret.setEnabled(!GIde.active && GIde.canReturn()); }
+	    		public void menuDeselected(javax.swing.event.MenuEvent e){ javax.swing.SwingUtilities.invokeLater(() -> ret.setEnabled(true)); }
+	    		public void menuCanceled(javax.swing.event.MenuEvent e){ javax.swing.SwingUtilities.invokeLater(() -> ret.setEnabled(true)); }
+	    	});
+	    }
 	    m.addSeparator();
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Browse")));mi.addActionListener(listener);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Button")));mi.addActionListener(listener);
@@ -421,6 +439,10 @@ public class GMenu {
 		    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("New Shape")));mi.addActionListener(listener);
 		    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("New Panel")));mi.addActionListener(listener);
 		    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("New Background")));mi.addActionListener(listener);
+		    //the stack's shared behaviors, last so that HyperCard's items keep their numbers
+		    m.addSeparator();
+		    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Behaviors…")));mi.addActionListener(listener);
+		    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Panel Templates…")));mi.addActionListener(listener);
 		    
 	    }
 	    
@@ -435,6 +457,23 @@ public class GMenu {
 		    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Zoom In")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS, s));mi.addActionListener(listener);
 		    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Zoom Out")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, s));mi.addActionListener(listener);
 		    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Actual Size")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_0, s));mi.addActionListener(listener);
+		    //JIS keyboards: = is Shift-「-」 and + is Shift-「;」, so Cmd-= never arrives as VK_EQUALS there.
+		    //Cmd-Shift-「-」, Cmd-「;」 and Cmd-「^」 (the key where = sits on a US keyboard) zoom in too
+		    if(PCARD.pc.getRootPane()!=null){
+		    	javax.swing.InputMap keys = PCARD.pc.getRootPane().getInputMap(javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+		    	int sh = s | java.awt.event.InputEvent.SHIFT_DOWN_MASK;
+		    	keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, sh), "hzPaintZoomIn");
+		    	keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_SEMICOLON, s), "hzPaintZoomIn");
+		    	keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_SEMICOLON, sh), "hzPaintZoomIn");
+		    	keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_CIRCUMFLEX, s), "hzPaintZoomIn");
+		    	PCARD.pc.getRootPane().getActionMap().put("hzPaintZoomIn", new javax.swing.AbstractAction(){
+		    		private static final long serialVersionUID = 1L;
+		    		public void actionPerformed(java.awt.event.ActionEvent e){
+		    			JMenuItem in = searchMenuItem(PCARD.pc.getJMenuBar(), PCARD.pc.intl.getText("Paint"), PCARD.pc.intl.getText("Zoom In"));
+		    			if(in!=null && in.isEnabled()) in.doClick(0);
+		    		}
+		    	});
+		    }
 		    {
 		    	JMenu zoom = new JMenu(PCARD.pc.intl.getText("Zoom"));
 		    	for(int pct : new int[]{25,50,100,200,300,400,800,1600,3200}){
@@ -502,6 +541,34 @@ public class GMenu {
 		}
 	}
 	
+	private static String ideSizeText(int i){
+		return i<0 ? "" : IdeScale.label(i)+"  ("+IdeScale.CHOICES[i]+"%)";
+	}
+
+	/** File > "IDE Size": the size of the IDE's text, rows and panes (IdeScale); the card and the script text keep theirs. */
+	private static JMenu ideSizeMenu(){
+		JMenu sizes = new JMenu(International.t("IDE Size"));
+		javax.swing.ButtonGroup group = new javax.swing.ButtonGroup();
+		for(int i=0; i<IdeScale.CHOICES.length; i++){
+			int pct = IdeScale.CHOICES[i];
+			javax.swing.JRadioButtonMenuItem r = new javax.swing.JRadioButtonMenuItem(ideSizeText(i), pct==IdeScale.percent());
+			r.addActionListener(e -> IdeScale.setPercent(pct));
+			group.add(r);
+			sizes.add(r);
+		}
+		//menuUpdate puts copies of the items in the bar on the screen: the menu opened is looked through, by the items' text
+		sizes.addMenuListener(new javax.swing.event.MenuListener(){
+			public void menuSelected(javax.swing.event.MenuEvent e){
+				String now = ideSizeText(java.util.Arrays.stream(IdeScale.CHOICES).boxed().toList().indexOf(IdeScale.percent()));
+				for(Component c : ((JMenu)e.getSource()).getMenuComponents())
+					if(c instanceof javax.swing.JRadioButtonMenuItem) ((javax.swing.JRadioButtonMenuItem)c).setSelected(((JMenuItem)c).getText().equals(now));
+			}
+			public void menuDeselected(javax.swing.event.MenuEvent e){}
+			public void menuCanceled(javax.swing.event.MenuEvent e){}
+		});
+		return sizes;
+	}
+
 	/** File > "Individual Stack Settings…": the open stack's own zoom, keys, game controller and access (GAppSettingsDialog). */
 	static void showStackSettings(){
 		File f = PCARD.pc==null || PCARD.pc.stack==null ? null : StackTranslation.fileOf(PCARD.pc.stack);
@@ -593,9 +660,22 @@ public class GMenu {
 					else if(c2.getClass()==JMenu.class){
 						JMenu menu2 = (JMenu)c2;
 						JMenu newMenu2 = new JMenu(menu2.getText());
+						for (javax.swing.event.MenuListener listener : menu2.getMenuListeners()) newMenu2.addMenuListener(listener);
+						javax.swing.ButtonGroup radios = null;
 						for(int k=0; k<menu2.getPopupMenu().getComponentCount(); k++){
 							Component c3 = menu2.getPopupMenu().getComponent(k);
-							if(c3.getClass()==JMenuItem.class){
+							if(c3.getClass()==javax.swing.JRadioButtonMenuItem.class){
+								//a choice of one (File > IDE Size): the copies are one group again
+								javax.swing.JRadioButtonMenuItem mi = (javax.swing.JRadioButtonMenuItem)c3;
+								javax.swing.JRadioButtonMenuItem newmi = new javax.swing.JRadioButtonMenuItem(mi.getText(), mi.isSelected());
+								newmi.setEnabled(mi.isEnabled());
+								for(ActionListener l : mi.getActionListeners()) newmi.addActionListener(l);
+								if(radios==null) radios = new javax.swing.ButtonGroup();
+								radios.add(newmi);
+								newMenu2.add(newmi);
+							}
+							else if(c3.getClass()==JPopupMenu.Separator.class) newMenu2.addSeparator();
+							else if(c3.getClass()==JMenuItem.class){
 								JMenuItem mi = (JMenuItem)c3;
 								JMenuItem newmi = new JMenuItem(mi.getText());
 								newmi.setEnabled(c3.isEnabled());
@@ -610,6 +690,8 @@ public class GMenu {
 						newMenu.add(newMenu2);
 					}
 				}
+				if (menu.getText().equals(PCARD.pc.intl.getText("File")) && !Boolean.TRUE.equals(menu.getClientProperty("hz.scriptMenu")))
+					groupFileCommands(newMenu);
 				menubar.add(newMenu);
 			}
 		}
@@ -626,6 +708,27 @@ public class GMenu {
 		menubar.repaint();
 	}
 	
+	/** Group the visible File commands while keeping the names and positions of the items scripts see. */
+	private static void groupFileCommands(JMenu file) {
+		International intl = PCARD.pc.intl;
+		JMenu exports = new JMenu(intl.getText("Export"));
+		JMenu recordings = new JMenu(intl.getText("Record & Replay"));
+		for (Component part : file.getMenuComponents()) {
+			if (!(part instanceof JMenuItem item) || part instanceof JMenu) continue;
+			JMenu group = switch (intl.getEngText(item.getText())) {
+				case "Export HyperCard Stack…", "Export Card Image…", "Export MP4…", "Export GIF…", "Export for Web…" -> exports;
+				case "Record Stack…", "Open Recording…" -> recordings;
+				default -> null;
+			};
+			if (group == null) continue;
+			if (group.getItemCount() == 0) {
+				group.putClientProperty(LOGICAL_MENU_TITLE, file.getText());
+				file.insert(group, file.getPopupMenu().getComponentIndex(item));
+			}
+			group.add(item);
+		}
+	}
+
 	/**
 	 * HyperCard on System 7 has the system's Balloon Help menu at the right end of the bar, its Show Balloons turning balloons on
 	 * for HyperCard's externals (HCBalloon, HyperBalloons, Inflate show nothing while they are off). HyperZebra's stand-in: a Help
@@ -751,14 +854,8 @@ public class GMenu {
 	public static void BuildRecentMenu(JMenu m){
 		GMenuBrowse listener = new GMenuBrowse();
 		
-		JMenu subm = null;
-		for(int i=0; i<m.getPopupMenu().getComponentCount(); i++){
-			if(m.getPopupMenu().getComponent(i).getClass() == JMenu.class){
-				subm = (JMenu)m.getPopupMenu().getComponent(i);
-				subm.removeAll();
-			}
-		}
-		if(subm==null) return;
+		if (!(searchSubMenuItem(m, "Open Recent Stack", true) instanceof JMenu subm)) return;
+		subm.removeAll();
 		
 		//最近使ったスタック(ランチャーの履歴のうちスタック。新しい順に10件)
 		java.util.Arrays.fill(recentsMenuName, null);
@@ -839,8 +936,10 @@ class GMenuBrowse implements ActionListener {
 		String menuTitle = "";
 		if(e.getSource() instanceof JMenuItem){
 			java.awt.Container parent = ((JMenuItem)e.getSource()).getParent();
-			if(parent instanceof JPopupMenu && ((JPopupMenu)parent).getInvoker() instanceof JMenu)
-				menuTitle = ((JMenu)((JPopupMenu)parent).getInvoker()).getText();
+			if(parent instanceof JPopupMenu popup && popup.getInvoker() instanceof JMenu menu) {
+				Object logicalTitle = menu.getClientProperty(GMenu.LOGICAL_MENU_TITLE);
+				menuTitle = logicalTitle instanceof String title ? title : menu.getText();
+			}
 		}
 		if(PCARD.pc.stack!=null && PCARD.pc.stack.curCard!=null){
 			TTalk.CallMessage("doMenu", new String[]{cmd, menuTitle}, PCARD.pc.stack.curCard);
@@ -909,6 +1008,34 @@ class GMenuBrowse implements ActionListener {
 		};
 		if(javax.swing.SwingUtilities.isEventDispatchThread()) r.run();
 		else try{ javax.swing.SwingUtilities.invokeAndWait(r); }catch(Exception e){ /* the window order only */ }
+	}
+
+	/** The stack picker used by File > Open Stack and by the recording panel. */
+	static void openStackDialog(Component parent, boolean recordFromOpening) {
+		JFileChooser chooser = new JFileChooser();
+		OStack stack = HZ.stack();
+		File directory = stack==null ? null : stackChooserDirectory(stack.file);
+		if (directory!=null) chooser.setCurrentDirectory(directory);
+		chooser.setDialogTitle(recordFromOpening ? ReplayWindow.t("Open and Record Stack…") : PCARD.pc.intl.getDialogText("Open Stack"));
+		chooser.setFileSelectionMode(JFileChooser.FILES_AND_DIRECTORIES);
+		// HyperCard's "Open stack in new window": the current stack keeps its own window.
+		javax.swing.JCheckBox newWindow = new javax.swing.JCheckBox(PCARD.pc.intl.getDialogText("Open stack in new window"), openStackInNewWindow);
+		boolean stackOnShow = stack!=null && stack.curCard!=null;
+		newWindow.setEnabled(stackOnShow);
+		javax.swing.JPanel accessory = new javax.swing.JPanel(new BorderLayout());
+		accessory.add(newWindow, BorderLayout.SOUTH);
+		chooser.setAccessory(accessory);
+		int selected = PCARD.showFileChooser(chooser, parent, false);
+		if (stackOnShow) openStackInNewWindow = newWindow.isSelected();
+		if (selected!=JFileChooser.APPROVE_OPTION || chooser.getSelectedFile()==null) return;
+		File file = stackFolderOf(chooser.getSelectedFile());
+		boolean separate = stackOnShow && openStackInNewWindow;
+		if (recordFromOpening) {
+			ReplayRecorder.openStack(file, separate);
+		} else {
+			PCARD.pc.setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+			TTalk.CallMessage("open stack "+TTalk.quoteLiteral(file.getPath())+(separate?" in a new window":""), "", null, false, true);
+		}
 	}
 
 	/** doMenu <item>[, <menu>]: カスタムメニューの項目なら menuMessage を実行し、それ以外は組み込みのメニュー動作 */
@@ -1295,8 +1422,19 @@ class GMenuBrowse implements ActionListener {
 		else TTalk.CallMessage("go cd id "+id, "", null, false, true);
 	}
 
+	/** The Tool menu's tools (their English names): the user's choice of one of them shows the IDE (GIde). */
+	private static final java.util.Set<String> TOOL_ITEMS = new java.util.HashSet<String>(java.util.Arrays.asList(
+		"browse","button","field","shape","select","lasso","magicwand","pencil","brush","eraser","line","spraycan","rect",
+		"roundrect","paintbucket","oval","curve","type","polygon","freepolygon","eyedropper","smudge","stamp"));
+
 	public static void doMenu(String in_cmd) throws xTalkException {
 		String cmd = PCARD.pc.intl.getEngText(in_cmd);
+		if(!fromScript && TOOL_ITEMS.contains(cmd.toLowerCase(java.util.Locale.ROOT))) GIde.expectUserTool();
+		if(cmd.equalsIgnoreCase("Return to Editing")){ GIde.returnToEditing(); return; }
+		if(cmd.equalsIgnoreCase("Message") && !fromScript && GIde.toggleMessage()) return;
+		//the user's Resource…, Icon… and Sound… open the IDE's resource list while the IDE is shown
+		if(!fromScript && (cmd.equalsIgnoreCase("Resource…") || cmd.equalsIgnoreCase("Icon…") || cmd.equalsIgnoreCase("Sound…"))
+				&& GIde.showResources(cmd.equalsIgnoreCase("Icon…") ? "ICON" : cmd.equalsIgnoreCase("Sound…") ? "SND" : null)) return;
 		if(TTalk.editSelectedText(cmd)) return;
 		//doMenu "Bold" (HyperCard's Style menu, which HyperZebra's bar has only while a field is edited): the selected text
 		if(TUtil.styleSelectedText(cmd)) return;
@@ -1584,6 +1722,12 @@ class GMenuBrowse implements ActionListener {
 	    				null,"OK",null,null);
 			}
 		}
+		else if(cmd.equalsIgnoreCase("Behaviors…")){
+			BehaviorChooser.openWindow(PCARD.pc);
+		}
+		else if(cmd.equalsIgnoreCase("Panel Templates…")){
+			PanelTemplateWindow.openWindow(PCARD.pc);
+		}
 		else if(cmd.equalsIgnoreCase("Panel Info…")){
 			openPanelInfo();
 			waitForInfoDialog();
@@ -1602,6 +1746,10 @@ class GMenuBrowse implements ActionListener {
 		//Go > Help: HyperZebra Help, on what HyperZebra adds to HyperCard (the launcher's Help menu has every topic)
 		else if(cmd.equalsIgnoreCase("Help")){GHelpWindow.show(GHelpWindow.TOPIC_EXTENSIONS);}
 		else if(cmd.equalsIgnoreCase("Export Card Image…")){CardImageExport.exportDialog(PCARD.pc);}
+		else if(cmd.equalsIgnoreCase("Export MP4…")){MovieExportDialog.open(PCARD.pc,false);}
+		else if(cmd.equalsIgnoreCase("Export GIF…")){MovieExportDialog.open(PCARD.pc,true);}
+		else if(cmd.equalsIgnoreCase("Record Stack…")){ReplayRecorder.showControls();}
+		else if(cmd.equalsIgnoreCase("Open Recording…")){ReplayWindow.open();}
 		else if(cmd.equalsIgnoreCase("Export for Web…")){WebExport.exportFromMenu();}
 		else if(cmd.equalsIgnoreCase("Delete Shape")){if(ShapeTool.active())ShapeEditor.deleteSelected();}
 		else if(cmd.equalsIgnoreCase("Copy Shape")){if(ShapeTool.active())ShapeEditor.copySelected();}
@@ -2171,45 +2319,7 @@ class GMenuBrowse implements ActionListener {
 			}
 		}
 		else if(cmd.equalsIgnoreCase("Open Stack…")){
-			/*FileDialog fd = new FileDialog(PCARD.pc , PCARD.pc.intl.getDialogText("Open Stack") , FileDialog.LOAD);
-			fd.setVisible(true);
-			if(fd.getFile()!=null){
-				String path = fd.getDirectory()+fd.getFile();
-				TTalk.CallMessage("open stack "+TTalk.quoteLiteral(path), "", null, false, true);
-			}*/
-			
-			JFileChooser chooser = new JFileChooser();
-			if(PCARD.pc.stack!=null&&PCARD.pc.stack.file!=null){
-				File directory = stackChooserDirectory(PCARD.pc.stack.file);
-				if(directory!=null) chooser.setCurrentDirectory(directory);
-			}
-			chooser.setDialogTitle(PCARD.pc.intl.getDialogText("Open Stack"));
-			chooser.setDialogType(JFileChooser.OPEN_DIALOG);
-			chooser.setFileSelectionMode(JFileChooser.FILES_AND_DIRECTORIES);
-			//HyperCard 2.x の「Open stack in new window」: 表示中のスタックは閉じずに自分のウインドウに残る(GStackWindow)
-			javax.swing.JCheckBox newWindow = new javax.swing.JCheckBox(PCARD.pc.intl.getDialogText("Open stack in new window"), openStackInNewWindow);
-			boolean stackOnShow = PCARD.pc.stack!=null && PCARD.pc.stack.curCard!=null;
-			newWindow.setEnabled(stackOnShow);
-			javax.swing.JPanel accessory = new javax.swing.JPanel(new java.awt.BorderLayout());
-			accessory.add(newWindow, java.awt.BorderLayout.SOUTH);
-			chooser.setAccessory(accessory);
-			int selected = PCARD.showFileChooser(chooser, PCARD.pc, false);
-			if(stackOnShow) openStackInNewWindow = newWindow.isSelected();
-			if (selected == JFileChooser.APPROVE_OPTION) {
-				PCARD.pc.setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
-				String path = chooser.getSelectedFile().getPath();
-				String fname = new File(path).getName();
-				String parentpath = new File(new File(path).getParent()).getPath();
-				if(fname.length()>5 && fname.substring(fname.length()-4).equals(".hzb")){
-					//ok
-				}
-				else if(parentpath.length()>5 && parentpath.substring(parentpath.length()-4).equals(".hzb")){
-					// .hzbの中にあるファイルを開くと親が開くようにする
-					path = parentpath;
-				}
-				
-				TTalk.CallMessage("open stack "+TTalk.quoteLiteral(path)+(stackOnShow && openStackInNewWindow ? " in a new window" : ""), "", null, false, true);
-			}
+			openStackDialog(PCARD.pc, false);
 		}
 		else if(cmd.equalsIgnoreCase("New Stack…")){
 			File f = newStackDialog(PCARD.pc, true);
@@ -2421,9 +2531,6 @@ class GMenuBrowse implements ActionListener {
 		else if(cmd.equalsIgnoreCase("Close Stack")){
 			//スタックを閉じてランチャーに戻る(HyperZebraは終了しない)
 			PCARD.closeCurrentStack();
-		}
-		else if(cmd.equalsIgnoreCase("Show Launcher")){
-			GLauncher.showLauncher(true);
 		}
 		else if(cmd.equalsIgnoreCase("Quit HyperCard") || cmd.equalsIgnoreCase("Quit")){
 			//スクリプトの doMenu "Quit HyperCard"(スタック自身の「終了」ボタンや menuMessage): 実機ではFinderに戻る操作なので、

@@ -157,7 +157,7 @@ final class FieldsUI {
 		final javax.swing.text.JTextComponent tc = field!=null && field.fld!=null ? field.fld :
 			UiHost.get().msgExists() && UiHost.get().msgVisible() ? GMsg.area : null;
 		if(tc==null) return false;
-		boolean locked = field!=null && field.enabled;
+		boolean locked = field!=null && field.locked();
 		boolean selected = tc.getSelectionEnd()>tc.getSelectionStart();
 		if(!selected && !c.equals("paste") || locked && !c.equals("copy")) return false;
 		TTalk.runOnEventThread(() -> {

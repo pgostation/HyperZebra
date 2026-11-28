@@ -529,7 +529,7 @@ final class PpcTextServices {
 				case 1:name=baseName(e);break;case 2:name=variantName(e);break;case 3:name=formatName(e);break;default:ret(PARAM_ERR);return;
 			}
 			if(name==null){ret(baseName(e)==null?UNSUPPORTED_ENCODING:ITEM_UNAVAILABLE);return;}
-			byte[] b=name.getBytes(Charset.forName("x-MacRoman"));int n=Math.min(b.length,Math.max(0,arg(4)));
+			byte[] b=name.getBytes(Platform.get().charset("MacRoman"));int n=Math.min(b.length,Math.max(0,arg(4)));
 			if(arg(8)!=0)memory.load(arg(8),java.util.Arrays.copyOf(b,n));
 			writeLongIf(arg(5),n);if(arg(6)!=0)memory.writeWord(arg(6),0);writeLongIf(arg(7),0);ret(NO_ERR);});
 		// ---- Unicode Converter: TextToUnicodeInfo / UnicodeToTextInfo / UnicodeToTextRunInfo hold {from, to}

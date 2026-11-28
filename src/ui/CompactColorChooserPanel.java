@@ -41,7 +41,23 @@ import javax.swing.colorchooser.AbstractColorChooserPanel;
 //変化はupdateChooserで3枚に伝える。最後に選んだ面は次に開いたときもそのまま。
 class CompactColorChooserPanel extends AbstractColorChooserPanel {
 	private static final long serialVersionUID = 1L;
-	private static int lastPage;
+	/** The page shown last (0 Oklab, 1 RGB, 2 Mac colours): the colour dialog and the IDE's paint pane open on it, also next time. */
+	private static int lastPage = -1;
+	/** false in tests: the user's own preference is not read or written. */
+	static boolean usePrefs = true;
+	static final String[] PAGE_NAMES = {"Oklab", "RGB", "Mac"};
+
+	static int page(){
+		if(lastPage<0){
+			lastPage = 2; //(the Mac colours: what the quick palette always showed)
+			if(usePrefs) try{ lastPage = Math.max(0, Math.min(2, java.util.prefs.Preferences.userRoot().node("HyperZebra/Colors").getInt("page", 2))); }catch(Exception e){}
+		}
+		return lastPage;
+	}
+	static void setPage(int page){
+		lastPage = page;
+		if(usePrefs) try{ java.util.prefs.Preferences.userRoot().node("HyperZebra/Colors").putInt("page", page); }catch(Exception e){}
+	}
 
 	private final AbstractColorChooserPanel[] pages = {
 		new OklabColorChooserPanel(), new RgbColorChooserPanel(), new MacSystemColorChooserPanel()
@@ -77,11 +93,11 @@ class CompactColorChooserPanel extends AbstractColorChooserPanel {
 			deck.add(pages[i], Integer.toString(i));
 		}
 		SegmentedSwitch tabs = new SegmentedSwitch(names, i -> {
-			lastPage = i;
+			setPage(i);
 			cards.show(deck, Integer.toString(i));
 		});
-		tabs.setSelected(lastPage);
-		cards.show(deck, Integer.toString(lastPage));
+		tabs.setSelected(page());
+		cards.show(deck, Integer.toString(page()));
 		JPanel top = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
 		top.setOpaque(false);
 		top.add(tabs);
@@ -182,6 +198,10 @@ class SegmentedSwitch extends JComponent {
 //JColorChooser標準のRGBタブ(横に大きい)の代わり。
 class RgbColorChooserPanel extends AbstractColorChooserPanel {
 	private static final long serialVersionUID = 1L;
+	/** For a side pane: the sliders shrink to the room, no side margins. */
+	private final boolean narrow;
+	RgbColorChooserPanel(){ this(false); }
+	RgbColorChooserPanel(boolean narrow){ this.narrow = narrow; }
 	private final int[] v = {0, 0, 0, 255}; //R,G,B,A
 	private final GradientSlider[] sliders = new GradientSlider[4];
 	private final JSpinner[] fields = new JSpinner[4];
@@ -205,6 +225,7 @@ class RgbColorChooserPanel extends AbstractColorChooserPanel {
 			final int ch = i;
 			sliders[i] = new GradientSlider(ch==3, t -> gradientColor(ch, t), t -> set(ch, (int)Math.round(t*255)));
 			sliders[i].setToolTipText(tips[i]);
+			if(narrow){ sliders[i].setMinimumSize(new Dimension(60, sliders[i].getPreferredSize().height)); sliders[i].setPreferredSize(new Dimension(110, sliders[i].getPreferredSize().height)); }
 			fields[i] = new JSpinner(new SpinnerNumberModel(0, 0, 255, 1));
 			((JSpinner.DefaultEditor)fields[i].getEditor()).getTextField().setColumns(3);
 			ColorPaint.small(fields[i]);
@@ -237,7 +258,7 @@ class RgbColorChooserPanel extends AbstractColorChooserPanel {
 		GridBagConstraints outer = new GridBagConstraints();
 		outer.fill = GridBagConstraints.HORIZONTAL;
 		outer.weightx = 1;
-		outer.insets = new Insets(0, 12, 0, 12);
+		outer.insets = narrow ? new Insets(0, 0, 0, 0) : new Insets(0, 12, 0, 12);
 		add(p, outer);
 	}
 

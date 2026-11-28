@@ -78,12 +78,17 @@ public class OObject {
 		return null;
 	}
 	private static String availableFamily(String... candidates){ return UiHost.get().availableFamily(candidates); }
+	VisualEffects effects = VisualEffects.NONE;
 	OObject parent=null;
 	String objectType="";
 	int id;
 	String name="";
 	/** The id of the panel (OPanel) of the same card or background a button, field or shape belongs to; 0 = none. */
 	int panelId;
+	/** The shared behavior (OBehavior id in its stack) of a button, field, shape or panel; 0: none */
+	int behaviorId;
+	/** Per object: the caches and script locals of its behavior's script while it runs here (TTalk.behaviorCode) */
+	OObject behaviorCode;
 	private String text="";
 	boolean wrapFlag;
 	ArrayList<String> scriptList;
@@ -91,6 +96,36 @@ public class OObject {
 	 *  object has no handlers here (TTalk.ensureHandlerList) and scriptList holds only its stored source text, if any */
 	OsaScript osaScript;
 	TreeSet<String> handlerList;
+	/** Script-level local/constant declarations of scriptList (TTalk.ScriptState); rebuilt when the script list is replaced */
+	Object scriptState;
+	/** User-defined (custom) properties set by scripts, by lower-case name (OpenXTalk: set the uLevel of this stack to 3); null while there are none */
+	java.util.LinkedHashMap<String,String> userProps;
+	String userProp(String name){ return userProps==null ? null : userProps.get(name.toLowerCase(java.util.Locale.ROOT)); }
+	void setUserProp(String name,String value){
+		if(userProps==null) userProps=new java.util.LinkedHashMap<String,String>();
+		userProps.put(name.toLowerCase(java.util.Locale.ROOT), value);
+		TUtil.userPropertyChanged(this);
+	}
+	/** Writes the custom properties as <userProps><p n="name">value</p>…</userProps> (nothing when there are none) */
+	void writeUserProps(XmlOut w) throws XmlException {
+		if(userProps==null || userProps.isEmpty()) return;
+		w.writeStartElement("userProps");
+		for(java.util.Map.Entry<String,String> e : userProps.entrySet()){
+			w.writeStartElement("p"); w.writeAttribute("n", e.getKey()); w.writeCharacters(e.getValue()); w.writeEndElement();
+		}
+		w.writeEndElement();
+	}
+	/** Reads what writeUserProps wrote; the reader is at <userProps> and is left at its end */
+	void readUserProps(XmlIn r) throws XmlException {
+		while(r.hasNext()){
+			int event=r.next();
+			if(event==XmlIn.START_ELEMENT && r.getLocalName().equals("p")){
+				String name=r.getAttributeValue(null,"n");
+				String value=r.getElementText();
+				if(name!=null){ if(userProps==null) userProps=new java.util.LinkedHashMap<String,String>(); userProps.put(name.toLowerCase(java.util.Locale.ROOT), value); }
+			}else if(event==XmlIn.END_ELEMENT && r.getLocalName().equals("userProps")) break;
+		}
+	}
 	/** See TTalk.handlerEntry */
 	HandlerTable handlerTable;
 	ArrayList<String>[] stringList;
@@ -116,8 +151,9 @@ public class OObject {
 	private boolean visible=true;
 	boolean enabled=true;
 	
-	/** Kinds of a deferred Swing update already queued for this part under lock screen (PCARD.runOnEDTWhenShown). */
-	int queuedEdt;
+	/** Kinds of a deferred Swing update already queued for this part (PCARD.runOnEDTWhenShown under lock screen,
+	 *  PCARD.runOnEDTDeferred for a hidden field's text). */
+	volatile int queuedEdt;
 	int left=0; int top=0;
 	int width=0; int height=0;
 
@@ -200,6 +236,11 @@ public class OObject {
 	public String typeName(){
 		String t = objectType.equals("background") ? "bkgnd" : objectType.toLowerCase();
 		if((objectType.equals("button") || objectType.equals("field") || objectType.equals("panel") || objectType.equals("shape")) && parent!=null){
+			if(parent instanceof OCardBase cb && cb.stack!=null && cb.stack.oxtOrigin){
+				// OpenXTalk: its images and graphics are told apart by the name (the name of target is image "x")
+				if(this instanceof OShape sh) return sh.texturePng!=null ? "image" : "graphic";
+				return t; //button id 5 of card id 7
+			}
 			if(parent.objectType.equals("card")) t = "card "+t;
 			else if(parent.objectType.equals("background")) t = "bkgnd "+t;
 		}
@@ -852,6 +893,7 @@ class OPicture extends OObject {
 	public OPicture(OCardBase prt) {
     	objectType="picture";
     	parent = prt;
+		super.parent = prt;
 	}
 	
 	@Override

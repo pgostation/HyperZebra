@@ -572,10 +572,10 @@ class WindowManager68k {
 			boolean paintWhite=memory.readWord(0x9dc)!=0;
 			if(!was&&!paintWhite&&!tb.isDesktopWindow(w)&&tb.hosted())qd.fillWindowFromScreen(w); // a custom WDEF draws its frame over it below
 			else if(!was&&win.everShown)eraseContent(w,win);
-			if(!was&&!win.everShown)qd.setWindowPortVisible(w,true); // the first ShowWindow computes the visRgn (empty since NewWindow)
+			if(!was){qd.setWindowPortVisible(w,true);contentVis(win);} // ShowWindow recomputes visRgn, including content grown from an empty hidden window
 			// the Finder's desktop window (its content is the desktop layer's region): the desk shows through it, painted with DeskPattern
 			if(!was&&!win.everShown&&tb.isDesktopWindow(w)){qd.fillWindowPattern(w,memory.readBytes(0xa3c,8),DESK_FORE,DESK_BACK);if(tb.hosted())tb.host().setIgnoresDeviceWrites(w,true);}
-			tb.host().showWindow(w);if(!was){tb.events.postUpdate(w);unionUpdate(w,new int[]{0,0,win.height,win.width});}if(!win.everShown){win.everShown=true;}
+			tb.host().showWindow(w);if(!was){tb.events.postUpdate(w);unionUpdate(w,contentBounds(win));}if(!win.everShown){win.everShown=true;}
 			// the ROM's ShowWindow highlights a window that comes up in front and unhighlights the one it covers - that one only:
 			// DragThing shows its dock without ever selecting it, and the dock's title bar stayed inactive. Programs with their own
 			// floating palettes keep the front document highlighted under them (Photoshop 3 left its document inactive after
@@ -701,7 +701,7 @@ class WindowManager68k {
 		if(byUser){int[] place=tb.host().programPlace(w,left+win.frameLeft,top+win.frameTop);dispX=left+win.frameLeft-place[0];dispY=top+win.frameTop-place[1];left-=dispX;top-=dispY;}
 		int[] pending=readRegion(memory.readLong(w+122));if(pending[2]>pending[0]&&pending[3]>pending[1])setRegion(memory.readLong(w+122),pending[0]+top-win.top,pending[1]+left-win.left,pending[2]+top-win.top,pending[3]+left-win.left); // the global updateRgn moves with the window
 		int[] old=win.visible&&(left!=win.left||top!=win.top)?structureBounds(win):null;
-		win.left=left;win.top=top;qd.describeWindowPixMap(w);updateRegions(win);
+		shiftTrueVis(win,left-win.left,top-win.top);win.left=left;win.top=top;qd.describeWindowPixMap(w);updateRegions(win);
 		if(old!=null)exposeBehind(win,old); // the record's portBits.bounds first: a WDEF computes its regions from it
 		tb.host().moveWindow(w,left+win.frameLeft,top+win.frameTop,byUser,dispX,dispY);if(byUser)rememberUserState(win);
 		calcVis();
@@ -780,8 +780,8 @@ class WindowManager68k {
 		try{int[] pending=readRegion(memory.readLong(w+122));if(pending[2]>pending[0]&&pending[3]>pending[1])setRegion(memory.readLong(w+122),pending[0]+newTop-win.top,pending[1]+newLeft-win.left,pending[2]+newTop-win.top,pending[3]+newLeft-win.left);
 			int oldLeft=win.left,oldTop=win.top;
 			if((newLeft!=oldLeft||newTop!=oldTop)&&tb.hosted())tb.host().windowMovedByUser(w);
-			win.left=newLeft;win.top=newTop;qd.describeWindowPixMap(w);updateRegions(win);rememberUserState(win);
-			exposeFromOffScreen(w,win,oldLeft,oldTop);calcVis();}catch(M68kCpuException ignored){win.left=newLeft;win.top=newTop;}}
+			shiftTrueVis(win,newLeft-oldLeft,newTop-oldTop);win.left=newLeft;win.top=newTop;qd.describeWindowPixMap(w);updateRegions(win);rememberUserState(win);
+			exposeFromOffScreen(w,win,oldLeft,oldTop);movedByHost=win;try{calcVis();}finally{movedByHost=null;}}catch(M68kCpuException ignored){win.left=newLeft;win.top=newTop;}}
 	/**
 	 * The host moved a window onto the display by itself (grown past the screen's edge, placed partly off it): the program
 	 * learns it at its next event, possibly in the middle of drawing with the old position - iTunes' backdrop, decompressed
@@ -868,7 +868,9 @@ class WindowManager68k {
 	void resize(int w,int width,int height,boolean fromApplication,boolean update) throws M68kCpuException {resize(w,width,height,fromApplication,update,false);}
 	/** @param exposedOnly SizeWindow: only the content newly uncovered goes into the update region (else all of it) */
 	void resize(int w,int width,int height,boolean fromApplication,boolean update,boolean exposedOnly) throws M68kCpuException {
-		Window win=windows.get(w);if(win==null||width<=0||height<=0)return;
+		// Sound-only Movie XCMD windows shrink to 160x0 when their controller is hidden.
+		// Zero is a legal content size; rejecting it leaves the old controller-sized window on screen.
+		Window win=windows.get(w);if(win==null||width<0||height<0)return;
 		if(width>4000||height>4000){
 			// A window far larger than any screen is a backdrop (WaterRace: MoveWindow -16000,-16000 then SizeWindow 32000 x 32000,
 			// to cover every screen): it keeps the part on the screen, as only that can be seen, rather than a buffer of 4000 x 4000.
@@ -1246,6 +1248,28 @@ class WindowManager68k {
 				memory.writeLong(rec,h);memory.writeWord(rec+4,r[0]);callWdef(win,8,rec);}
 			return true;
 		}finally{memory.free(rec);}
+	}
+	/**
+	 * A custom WDEF's content region that reaches past the portRect is drawable, as with the ROM, whose visRgn is the content
+	 * region: the visRgn takes the content's shape (local coordinates). Anima+ 1.0's palettes have a tab-shaped header above the
+	 * port's origin in their content, where the program draws each palette's title; with the portRect for visRgn the top half of
+	 * every title was clipped away. Content within the portRect keeps the portRect.
+	 */
+	private void contentVis(Window win) throws M68kCpuException {
+		if(!win.custom||!win.visible||trueVis||win.updateVis!=null)return;
+		int content=memory.readLong(win.record+118),vis=memory.readLong(win.record+24);if(content==0||vis==0)return;
+		QdRegion shape=qd.regionShapeOf(content);if(shape==null||shape.isEmpty())return;
+		int[] b=shape.bounds(),pr=readRect(win.record+16);
+		if(b[0]>=win.top&&b[1]>=win.left&&b[2]<=win.top+win.height&&b[3]<=win.left+win.width)return;
+		qd.writeRegionShape(vis,shape.offset(pr[1]-win.left,pr[0]-win.top));
+	}
+	/** The local rectangle a window's content update covers: the portRect, or a custom WDEF's content region reaching past it. */
+	private int[] contentBounds(Window win) throws M68kCpuException {
+		int[] whole={0,0,win.height,win.width};
+		if(!win.custom)return whole;
+		int content=memory.readLong(win.record+118);int[] b=content==0?null:regionBounds(content);
+		if(b==null||b[2]<=b[0]||b[3]<=b[1])return whole;
+		return new int[]{Math.min(0,b[0]-win.top),Math.min(0,b[1]-win.left),Math.max(win.height,b[2]-win.top),Math.max(win.width,b[3]-win.left)};
 	}
 	/** wCalcRgns: the WDEF fills the structure and content regions from the window's position; the frame geometry follows. */
 	private void calcCustomRegions(Window win) throws M68kCpuException {
@@ -1660,6 +1684,12 @@ class WindowManager68k {
 	 * it again; without the update the playlist window, moved away, stayed in that backdrop. Its windows get true visRgns too.
 	 */
 	void screenRead(){if(trueVis||"off".equals(CALC_VIS))return;trueVis=true;calcVis();}
+	/** A window that moves takes its visible region along: CalcVis compares the new region with the old one in global coordinates,
+	 *  so a window moved by more than its own size counted as wholly uncovered and its content was erased at the next BeginUpdate
+	 *  (Woden: the game window the host placed on the screen came up white in the part the program never redrew). */
+	/** The window the host has just moved: its own content went along, so what the windows in front now cover of it is no exposure. */
+	private Window movedByHost;
+	private void shiftTrueVis(Window win,int dx,int dy){if(win.trueVis!=null&&(dx!=0||dy!=0))win.trueVis=win.trueVis.offset(dx,dy);}
 	/** CalcVisBehind for every window, after anything that changes which part of a window can be seen (see {@link #trueVis}). */
 	void calcVis(){
 		if(!trueVis)return;
@@ -1674,7 +1704,7 @@ class WindowManager68k {
 					if(win.updateVis!=null)win.updateVis=vis.offset(win.updateOriginH-win.left,win.updateOriginV-win.top);
 					else{int[] portRect=readRect(win.record+16);qd.writeRegionShape(memory.readLong(win.record+24),vis.offset(portRect[1]-win.left,portRect[0]-win.top));}
 					QdRegion uncovered=before==null?null:QdRegion.combine(vis,before,QdRegion.DIFF);
-					if(uncovered!=null&&!uncovered.isEmpty()){int[] b=uncovered.bounds();if(CALC_VIS_TRACE)System.err.println("[68K] CalcVis: $"+Integer.toHexString(win.record)+" '"+win.title+"' uncovered "+java.util.Arrays.toString(b));expose(win,new int[]{b[0]-win.top,b[1]-win.left,b[2]-win.top,b[3]-win.left});}
+					if(uncovered!=null&&!uncovered.isEmpty()&&win!=movedByHost){int[] b=uncovered.bounds();if(CALC_VIS_TRACE)System.err.println("[68K] CalcVis: $"+Integer.toHexString(win.record)+" '"+win.title+"' uncovered "+java.util.Arrays.toString(b));expose(win,new int[]{b[0]-win.top,b[1]-win.left,b[2]-win.top,b[3]-win.left});}
 				}
 				int[] s=structureBounds(win);above=QdRegion.combine(above,QdRegion.rect(s[0],s[1],s[2],s[3]),QdRegion.UNION);
 			}
@@ -1859,6 +1889,9 @@ class WindowManager68k {
 		return new int[]{h-o[1],v-o[0]};
 	}
 	/** A screen port's place on the screen (MovePortTo moved its bounds), or null. */
+	/** Whether GlobalToLocal in {@code port} goes through a place on the screen (a window, HyperCard's card window, a port whose
+	 *  bounds put it on the screen); in an offscreen port with bounds at 0,0 local coordinates are the global ones. */
+	boolean portOnScreen(int port){return windows.containsKey(port)||cardWindowPlace(port)!=null||screenPortOffset(port)!=null;}
 	private int[] screenPortOffset(int port){try{return qd.screenPortOffset(port);}catch(M68kCpuException e){return null;}}
 	/** {left, top} of HyperCard's card window on the screen when {@code port} is its port (an external sees it there), else null. */
 	private int[] cardWindowPlace(int port){CardWindow68k card=tb.cardWindow;return card!=null&&port==card.record?card.screenPlace():null;}

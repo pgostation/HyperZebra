@@ -121,7 +121,7 @@ final class PointerUI {
 									GUI.clickByScript = true;
 									//a locked list field (autoSelect) hilites the clicked line, below the text its last line (HC J-2.3
 									//probes D Click List / A List Click: click at selects, select empty keeps it)
-									if(cf.enabled && cf.autoSelect && cf.dontWrap){
+									if(cf.locked() && cf.autoSelect && cf.dontWrap){
 										String text = cf.getText();
 										int lines = OField.textLineCount(text);
 										int[] hit = OField.hitTestClick(cf, Host.get().toPhysical(x-cf.left)+view.x, Host.get().toPhysical(y-cf.top)+view.y);

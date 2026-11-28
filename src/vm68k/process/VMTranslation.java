@@ -907,7 +907,7 @@ class VMTranslation {
 		// "レムケソフトウェア\n\nドイツ"): as many lines as the original, where it has no blank ones
 		else if(!original.matches("(?s).*\n[ \t]*\n.*"))t=t.replaceAll("\n(?:[ \t]*\n)+","\n");
 		// a heading or name from a language without articles ("プロローグ" -> "a prologue"): no article of its own
-		if(t.matches("(?i)(a|an|the) \\S+( \\S+)?")&&!original.matches(".*\\p{IsLatin}.*"))t=t.substring(t.indexOf(' ')+1);
+		if(t.matches("(?i)(a|an|the) \\S+( \\S+)?")&&!original.matches(Platform.get().regex(".*\\p{IsLatin}.*")))t=t.substring(t.indexOf(' ')+1);
 		return t;
 	}
 

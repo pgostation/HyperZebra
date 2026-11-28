@@ -29,10 +29,16 @@ final class TalkJitAot {
 	}
 
 	/** Compiles the scripts (OObject.setScript texts); the class names start with prefix (TalkAot for the player) */
-	static Output compile(Collection<String> scripts, String prefix){
+	static Output compile(Collection<String> scripts, String prefix){ return compile(scripts, prefix, null); }
+
+	/** The same, telling done(scripts looked at, of all) as it goes (Export for Web's progress bar) */
+	static Output compile(Collection<String> scripts, String prefix, java.util.function.BiConsumer<Integer,Integer> done){
 		Output out = new Output();
 		ArrayList<String> installs = new ArrayList<String>();
-		for(String text : new LinkedHashSet<String>(scripts)){
+		LinkedHashSet<String> all = new LinkedHashSet<String>(scripts);
+		int seen = 0;
+		for(String text : all){
+			if(done!=null) done.accept(seen++, all.size());
 			if(text==null || !mayHaveHandlers(text)) continue;
 			String name = prefix+installs.size();
 			byte[] bytes = compileScript(text, name, out);
@@ -45,8 +51,10 @@ final class TalkJitAot {
 	}
 
 	/** Writes the classes into dir (dir/TalkAot0.class…) */
-	static Output compile(Collection<String> scripts, File dir) throws IOException {
-		Output out = compile(scripts, "TalkAot");
+	static Output compile(Collection<String> scripts, File dir) throws IOException { return compile(scripts, dir, null); }
+
+	static Output compile(Collection<String> scripts, File dir, java.util.function.BiConsumer<Integer,Integer> done) throws IOException {
+		Output out = compile(scripts, "TalkAot", done);
 		Files.createDirectories(dir.toPath());
 		for(Map.Entry<String,byte[]> e : out.classes.entrySet()) Files.write(new File(dir, e.getKey()+".class").toPath(), e.getValue());
 		return out;
@@ -110,7 +118,7 @@ final class TalkJitAot {
 		for(String[] recipe : gen.recipes){
 			for(String f : recipe) if(f==null) return null;
 			TalkJit.Fields.put(data, recipe[0]);
-			if(recipe[0].equals("N") || recipe[0].equals("V")) TalkJit.Fields.put(data, recipe.length-1);
+			if(recipe[0].equals("N") || recipe[0].equals("V") || recipe[0].equals("I")) TalkJit.Fields.put(data, recipe.length-1);
 			for(int k=1; k<recipe.length; k++) TalkJit.Fields.put(data, recipe[k]);
 		}
 		LinkedHashMap<String,Integer> lineOf = new LinkedHashMap<String,Integer>();

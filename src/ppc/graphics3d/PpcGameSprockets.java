@@ -319,8 +319,8 @@ final class PpcGameSprockets {
 			long remaining=target-System.nanoTime();if(remaining<=0)break;
 			if(rt.cpu68.abortRequested())throw new M68kAbortException(rt.cpu.pc);
 			tb.runDeferred();tb.runTimers();
-			if(remaining>1_500_000L)try{Thread.sleep(1);}catch(InterruptedException e){Thread.currentThread().interrupt();break;}
-			else Thread.onSpinWait();
+			if(remaining>1_500_000L)try{Platform.get().sleep(1);}catch(InterruptedException e){Thread.currentThread().interrupt();break;}
+			else PpcHost.IMPL.spinWait(remaining);
 		}
 	}
 	private int swap(Context c,int busyProc,int refCon) throws M68kException {
@@ -705,10 +705,9 @@ final class PpcGameSprockets {
 	private void startPoller(){
 		synchronized(isp){
 			if(poller!=null||stopped||!(keyboardActive||mouseActive))return;
-			Thread t=new Thread(()->{
-				while(true){synchronized(isp){if(poller!=Thread.currentThread())return;}poll();try{Thread.sleep(1);}catch(InterruptedException e){return;}}
-			},"InputSprocket poller");
-			t.setDaemon(true);poller=t;t.start();
+			// (the browser: none, each read polls)
+			poller=PpcHost.IMPL.poller(this::poll,()->{synchronized(isp){return poller==Thread.currentThread();}},"InputSprocket poller");
+			if(poller!=null)PpcHost.IMPL.start(poller);
 		}
 	}
 	private void stopPoller(){Thread t;synchronized(isp){t=poller;poller=null;}if(t!=null)t.interrupt();}

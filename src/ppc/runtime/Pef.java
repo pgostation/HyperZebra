@@ -93,7 +93,7 @@ final class Pef {
 	/** An export name: not terminated, its length comes from the key table. */
 	private String string(int offset,int len){return macRoman(loaderStart+loaderStringsOffset+offset,len);}
 	private String macRoman(int start,int len){
-		try{return new String(data,base+start,len,"MacRoman");}catch(java.io.UnsupportedEncodingException e){return new String(data,base+start,len,java.nio.charset.StandardCharsets.ISO_8859_1);}
+		return new String(data,base+start,len,Platform.get().charset("MacRoman")); // (the core's table: the browser's build has no JVM MacRoman)
 	}
 
 	/** Resolves each imported symbol to an address (a TVector, a data block ...) or 0 for a missing weak import. */
@@ -120,6 +120,15 @@ final class Pef {
 		 *  value = the imported symbol's index) was bound to - Netscape Communicator's NSStdLib passes StdCLib's memset on that way. */
 		int exportValue(Export e){return e.section==-2?e.value:e.section==-3?(e.value>=0&&e.value<imports.length?imports[e.value]:0):e.section>=0?address(e.section,e.value):0;}
 		int codeStart(){for(int i=0;i<sectionAddress.length;i++)if(pef.sections[i].kind==KIND_CODE||pef.sections[i].kind==KIND_EXEC_DATA)return sectionAddress[i];return 0;}
+	}
+
+	/** The bytes of a plain code section as instantiated (what the web export compiles ahead of time, PpcAot), or null for another kind */
+	byte[] codeBytes(int section){
+		Section s=sections[section];
+		if(s.kind!=KIND_CODE)return null;
+		int n=s.unpackedSize==0?s.packedSize:Math.min(s.unpackedSize,s.packedSize);
+		if(n<=0||base+s.containerOffset+n>data.length)return null;
+		return java.util.Arrays.copyOfRange(data,base+s.containerOffset,base+s.containerOffset+n);
 	}
 
 	/** Allocates and fills the instantiated sections, resolves the imports and applies the relocations. */

@@ -115,6 +115,8 @@ final class Sandbox {
 			List<String> own=new java.util.ArrayList<String>();
 			own.add(canonical(new File(AppPaths.stateDirectory(),"launcher.properties")));
 			own.add(canonical(new File(AppPaths.stateDirectory(),"launcher-appearance.properties")));
+			own.add(canonical(new File(AppPaths.stateDirectory(),"launcher.properties.bak")));
+			own.add(canonical(new File(AppPaths.stateDirectory(),"launcher.properties.damaged")));
 			own.add(canonical(HomeGuard.folder()));
 			own.add(canonical(ExtensionGuard.folder()));
 			hostOnly=own;

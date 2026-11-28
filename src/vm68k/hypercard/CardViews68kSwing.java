@@ -145,7 +145,11 @@ final class CardViews68kSwing extends CardViews68k {
 			int w = pc.mainPane.getWidth(), h = pc.mainPane.getHeight(); if (w <= 0 || h <= 0) return;
 			BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
 			Graphics2D g = image.createGraphics();
-			try { VEffect.paintCurrentPanel(g); } finally { g.dispose(); }
+			// Keep the visible locked picture, too: paintCurrentPanel deliberately bypasses it to capture the new card.
+			RepaintManager manager = RepaintManager.currentManager(pc.mainPane);
+			boolean buffered = manager.isDoubleBufferingEnabled();
+			manager.setDoubleBufferingEnabled(false);
+			try { pc.mainPane.paint(g); } finally { manager.setDoubleBufferingEnabled(buffered); g.dispose(); }
 			CardWindow68k.held = image;
 		});
 	}

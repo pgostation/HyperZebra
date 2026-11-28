@@ -130,13 +130,23 @@ public class OPanel extends OObject {
 		else if(anchor instanceof OShape) ((OShape)anchor).setTopLeft(anchor.left+dx,anchor.top+dy);
 	}
 
+	/** copy panel: a new panel on {@code dest} (this card or background, or another) with copies of the members, which get ids
+	 *  of their own there (OpenXTalk copy; the copy keeps the name, contents, data, custom properties, script, look and visible
+	 *  of the original). The same snapshot as a panel template's (OPanelTemplate), so both copy the same things. */
+	OPanel copyTo(OCardBase dest) throws Exception {
+		String snapshot = OPanelTemplate.snapshot(this, null);
+		return OPanelTemplate.insert(snapshot, dest, name, OPanelTemplate.Mode.COPY, name, OBehavior.stackOf(dest)==OBehavior.stackOf(owner));
+	}
+
 	/** A copy for another card or background (New Background from a template): the same id, name and contents. */
 	OPanel copyFor(OCardBase other){
 		OPanel p = new OPanel(other, id, name);
 		p.setVisibleInternal(getVisible());
 		p.setTextInternal(getText());
 		p.values.putAll(values);
+		p.effects=effects;
 		p.scriptList = new ArrayList<String>(scriptList);
+		p.behaviorId = behaviorId;
 		return p;
 	}
 
@@ -144,6 +154,8 @@ public class OPanel extends OObject {
 		w.writeStartElement("panel");
 		w.writeAttribute("id", Integer.toString(id));
 		w.writeAttribute("name", name);
+		if(behaviorId!=0) w.writeAttribute("behavior", Integer.toString(behaviorId));
+		effects.writeXML(w,"effects");
 		if(!getVisible()) w.writeAttribute("visible", "false");
 		if(!getText().isEmpty()){
 			w.writeStartElement("text");
@@ -156,6 +168,7 @@ public class OPanel extends OObject {
 			w.writeCharacters(script);
 			w.writeEndElement();
 		}
+		writeUserProps(w);
 		for(Map.Entry<String,String> e : values.entrySet()){
 			w.writeStartElement("value");
 			w.writeAttribute("key", e.getKey());
@@ -171,14 +184,17 @@ public class OPanel extends OObject {
 		try{ id = Integer.parseInt(r.getAttributeValue(null, "id")); }catch(NumberFormatException | NullPointerException e){ /* given one below */ }
 		OPanel p = new OPanel(owner, id, r.getAttributeValue(null, "name"));
 		p.setVisibleInternal(!"false".equals(r.getAttributeValue(null, "visible")));
+		p.behaviorId = XMLRead.panelId(r.getAttributeValue(null, "behavior"));
 		while(r.hasNext()){
 			int event = r.next();
 			if(event==XmlIn.START_ELEMENT){
-				if(r.getLocalName().equals("text")) p.setTextInternal(r.getElementText());
+				if(r.getLocalName().equals("effects")) p.effects=VisualEffects.readXML(r);
+				else if(r.getLocalName().equals("text")) p.setTextInternal(r.getElementText());
 				else if(r.getLocalName().equals("script")){
 					String script = r.getElementText();
 					if(!script.isEmpty()) for(String line : script.split("\n", -1)) p.scriptList.add(line);
 				}
+				else if(r.getLocalName().equals("userProps")) p.readUserProps(r);
 				else if(r.getLocalName().equals("value")){
 					String key = r.getAttributeValue(null, "key");
 					String value = r.getElementText();

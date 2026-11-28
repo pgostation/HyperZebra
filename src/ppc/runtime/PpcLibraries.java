@@ -13,7 +13,7 @@ import java.util.Map;
 final class PpcLibraries {
 	private final PpcRuntime rt;
 	private final M68kMemory memory;
-	private static final Charset MAC_ROMAN=Charset.forName("MacRoman");
+	private static final Charset MAC_ROMAN=Platform.get().charset("MacRoman");
 	/** Functions by "Library/name" (library-specific) and by name (any library). */
 	private final Map<String,PpcRuntime.Native> functions=new HashMap<String,PpcRuntime.Native>();
 	private final Map<String,Integer> dataSymbols=new HashMap<String,Integer>();
@@ -204,7 +204,8 @@ final class PpcLibraries {
 	private static final int OT_NOTIFY_PROC_INFO=0x3fc0,OT_PROCESS_PROC_INFO=0xc0,OT_LIST_SEARCH_PROC_INFO=0x3d1;
 	/** The engine calls a PowerPC program's notifiers and tasks through their TVectors (routine descriptors through Mixed Mode). */
 	private void installOpenTransport(){
-		rt.toolbox.openTransport().setGuest(new OpenTransport.Guest(){
+		OpenTransport ot=rt.toolbox.openTransport();if(ot==null)return; // (none in the browser's classic player)
+		ot.setGuest(new OpenTransport.Guest(){
 			@Override public void notify(int proc,int context,int code,int result,int cookie) throws M68kException {call(proc,OT_NOTIFY_PROC_INFO,context,code,result,cookie);}
 			@Override public void process(int proc,int arg) throws M68kException {call(proc,OT_PROCESS_PROC_INFO,arg);}
 			@Override public boolean listSearch(int proc,int ref,int link) throws M68kException {return (call(proc,OT_LIST_SEARCH_PROC_INFO,ref,link)&0xff)!=0;}
@@ -218,7 +219,8 @@ final class PpcLibraries {
 	private PpcRuntime.Native openTransportFunction(String name){
 		if(!name.startsWith("OT")&&!name.contains("OpenTransport"))return null;
 		PpcRuntime.Native n=otNatives.get(name);if(n!=null)return n;
-		final OpenTransport.Fn fn=rt.toolbox.openTransport().function(name);
+		OpenTransport ot=rt.toolbox.openTransport();if(ot==null)return null; // (the browser's player has no Open Transport: an import left unresolved)
+		final OpenTransport.Fn fn=ot.function(name);
 		if(fn==null)return null;
 		final int count=fn.args.length();
 		n=(r,c)->{
@@ -350,17 +352,7 @@ final class PpcLibraries {
 		// DriverLoaderLib (Mac OS 8.6+): programs weak-import it to tell the OS version (Heavy Metal F.A.K.K.2 demo); no driver is described
 		def("GetDriverInformation",(r,c)->ret(-56)); // nsDrvErr
 		defineMixedMode();defineCfm();defineMemoryAndStrings();defineFiles();defineLowMem();defineMisc();defineCStringGlue();defineAppleTalk();
-		PpcMathLib.define(this);PpcStdCLib.define(this);carbon=new PpcCarbon(rt);carbon.define(this);textServices=new PpcTextServices(rt);textServices.define(this);textension=new PpcTextension(rt);textension.define(this);new PpcNibs(rt).define(this);
-		// CarbonLib's other managers (after the above: a later registration of the same name wins)
-		coreFoundation=new PpcCoreFoundation(rt);coreFoundation.define(this);
-		new PpcNavServices(rt).define(this);new PpcPrinting(rt).define(this);new PpcDataBrowser(rt).define(this);
-		new PpcCarbonUtilities(rt).define(this);new PpcCarbonToolbox(rt).define(this);new PpcMultiprocessing(rt).define(this);
-		new PpcAtsui(rt).define(this);new PpcAppearance(rt).define(this);new PpcUrlAccess(rt).define(this);new PpcNameRegistry(rt).define(this);
-		new PpcAppleEventHelpers(rt).define(this);new PpcHtmlRendering(rt).define(this);new PpcQuickDrawExtras(rt).define(this); // CarbonLib 1.6 additions
-		new PpcGameSprockets(rt).define(this); // DrawSprocket, InputSprocket, SoundSprocket
-		rave=new PpcRave(rt);rave.define(this); // QuickDraw 3D RAVE (the "QuickDraw™ 3D Accelerator" library)
-		qd3d=new PpcQuickDraw3D(rt);qd3d.define(this); // QuickDraw 3D 1.6 itself (the "QuickDraw™ 3D" library)
-		openGL=new PpcOpenGL(rt);openGL.define(this); // Apple OpenGL 1.2.1 (OpenGLLibrary, OpenGLUtility, OpenGLMemory)
+		PpcMathLib.define(this);PpcStdCLib.define(this);PpcLibraryParts.IMPL.defineExtras(this,rt); // CarbonLib and its managers, QuickDraw 3D, RAVE, OpenGL…: the desktop's (PpcLibraryPartsDesktop)
 		defineDesktopResources();defineFindByContent();
 		// the Window Manager's private layer calls (PrivateInterfaceLib, _LayerDispatch $A829 on 68K): one layer per process,
 		// the program's window list its sub-windows. Audion 3 walks it (GetCurLayer was unresolved: a jump to 0)

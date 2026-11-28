@@ -5,6 +5,7 @@ final class JdkPlatform extends Platform {
 	@Override void sleep(long millis) throws InterruptedException { Thread.sleep(millis); }
 	@Override void waitOn(Object lock, long millis) throws InterruptedException { lock.wait(millis); }
 	@Override void start(Thread t) { t.start(); }
+	@Override void atQuit(Runnable work, String name) { Runtime.getRuntime().addShutdownHook(new Thread(work, name)); }
 	@Override void startIfNew(Thread t) { synchronized (t) { if (t.getState() == Thread.State.NEW) t.start(); } }
 	@Override String normalize(CharSequence text, UnicodeNorm.Form form) {
 		java.text.Normalizer.Form f = form == UnicodeNorm.Form.NFC ? java.text.Normalizer.Form.NFC : form == UnicodeNorm.Form.NFD ? java.text.Normalizer.Form.NFD
@@ -32,6 +33,7 @@ final class JdkPlatform extends Platform {
 	@Override boolean isWritable(java.io.File f) { return java.nio.file.Files.isWritable(f.toPath()); }
 	@Override String normalPath(java.io.File f) { return f.toPath().toAbsolutePath().normalize().toString(); }
 	@Override TTalk newScriptThread() { return new TTalk(); }
+	@Override int maxHandlerDepth() { return 256; } // (TTalk's own thread: SCRIPT_STACK_BYTES)
 	@Override long maxMemory() { return Runtime.getRuntime().maxMemory(); }
 	@Override long freeSpace(java.io.File f) { return f.getFreeSpace(); }
 	@Override byte[] decodeMimeBase64(String s) { return java.util.Base64.getMimeDecoder().decode(s); }

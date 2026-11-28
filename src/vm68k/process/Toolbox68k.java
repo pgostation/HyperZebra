@@ -72,6 +72,8 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 	final MacApp68k app;
 	/** The current stack when serving an external (null for applications and headless tests). */
 	OStack stack;
+	/** Set on the service VM thread while calling QuickTime on behalf of a stack. */
+	OStack movieSoundOwner;
 	/** HyperCard's windows as the external sees them (see {@link CardWindow68k}); the snapshots are taken at its first QuickDraw/Window Manager trap. */
 	CardWindow68k cardWindow;
 	/** HyperCard's window records are at their fixed place in this external's VM ({@link Xcmd68k#CARD_WINDOW_RECORD}). */
@@ -496,7 +498,9 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 	/** The Toolbox areas that come with the desktop (Toolbox68kDesktopParts, found by name): networking, QuickTime, desk
 	 *  accessories, printing, Standard File, Apple events and the like. A VM without them (the browser player's, P4) has
 	 *  those fields null and answers their traps as unimplemented */
-	static final Toolbox68kParts PARTS = Toolbox68kParts.find();
+	/** The parts this JVM's VMs are made with (Toolbox68kParts.find); the classic player puts its own here when it is set up
+	 *  after the class was first used (ClassicPlayer.setUp: a desktop export ran before it in the same JVM) */
+	static volatile Toolbox68kParts PARTS = Toolbox68kParts.find();
 
 	/** Binds the CPU (once); externals reach this through the first trap they make. */
 	void attach(M68kCpu cpu){
@@ -842,6 +846,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 		try{runTimers();runPeriodic();}finally{pollingAtInstruction=false;}
 		boolean deviceWritten=host!=null&&host.adoptDeviceWrites(); // direct screen writes become the pixels of the windows under them
 		noticeScreenWrites();
+		if(host!=null)host.schedulerPoll(); // (the browser's classic player: input, frames and sound for a program that never waits)
 		// samples written to the sound buffer: a writer ahead of the playback waits here; making sound is activity the user
 		// hears (the throttle keeps its pace) and progress, not a runaway loop (MacinTalk speaks without a trap)
 		boolean sounding=io!=null&&io.sound.pace();
@@ -1406,7 +1411,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 				case 0x829:return layerDispatch(cpu);
 				case 0x82b:return pack9(cpu);
 				case 0xbf1:return gestaltValueDispatch(cpu);
-				case 0xaa3:if(guestQuickTime)throw new M68kMacApiException(cpu.pc,opcode,"Image Compression Manager: the installed QuickTime extension did not install the trap");return imageCompression.handle(cpu);
+				case 0xaa3:if(guestQuickTime)throw new M68kMacApiException(cpu.pc,opcode,"Image Compression Manager: the installed QuickTime extension did not install the trap");return imageCompression!=null?imageCompression.handle(cpu):ImageCompression68k.withoutCodecs(this,cpu); // (none in the browser's players)
 				case 0xaaa:if(guestQuickTime)throw new M68kMacApiException(cpu.pc,opcode,"QuickTime Movie Toolbox: the installed QuickTime extension did not install the trap");
 					if(quickTime==null)throw new M68kMacApiException(cpu.pc,opcode,"QuickTime Movie Toolbox: no QuickTime here (the browser player)"); // (GoldCatcher's BGMMovieX: a NullPointerException)
 					return quickTime.dispatch(cpu);

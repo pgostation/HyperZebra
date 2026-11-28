@@ -362,6 +362,17 @@ final class StackBundle {
 		return first;
 	}
 
+	/** Flushes packed stacks inside a mounted disk before comparing or exporting its working copy. */
+	static String syncUnder(File directory){
+		PictureSaver.flush();
+		java.nio.file.Path root=canonical(directory).toPath();
+		for(Bundle b:bundles())if(b.packed.toPath().startsWith(root)){
+			String why=sync(b);
+			if(why!=null)return why;
+		}
+		return null;
+	}
+
 	/** Quitting: every open packed stack is written back, and the working folders that reached their files are removed. */
 	static void shutDown(){
 		PictureSaver.flush();

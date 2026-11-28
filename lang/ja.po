@@ -47,6 +47,16 @@ msgstr "別名で保存…"
 
 #: GMenu.java
 msgctxt "menu"
+msgid "Export"
+msgstr "書き出し"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Record & Replay"
+msgstr "記録と再生"
+
+#: GMenu.java
+msgctxt "menu"
 msgid "Export HyperCard Stack…"
 msgstr "HyperCardスタックを書き出す…"
 
@@ -80,7 +90,7 @@ msgctxt "menu"
 msgid "Stack Settings…"
 msgstr "スタック設定…"
 
-#: GMenu.java JapaneseMenuNames.java
+#: GMenu.java JapaneseMenuNames.java TimelineEditor.java
 msgctxt "menu"
 msgid "Settings…"
 msgstr "設定…"
@@ -94,11 +104,6 @@ msgstr "VM設定…"
 msgctxt "menu"
 msgid "Mac Application Settings…"
 msgstr "Macアプリ設定…"
-
-#: GMenu.java
-msgctxt "menu"
-msgid "Show Launcher"
-msgstr "ランチャーを表示"
 
 #: BuiltinCommandMessage.java ExternalMenusUI.java GMenu.java HyperZebra.java JapaneseMenuNames.java TTalk.java
 msgctxt "menu"
@@ -155,7 +160,7 @@ msgctxt "menu"
 msgid "Paste"
 msgstr "ペースト"
 
-#: GMenu.java ResEditIndex.java
+#: BehaviorChooser.java GMenu.java PanelTemplateWindow.java ResEditIndex.java TimelineDialog.java
 msgctxt "menu"
 msgid "Delete"
 msgstr "消去"
@@ -190,7 +195,7 @@ msgctxt "menu"
 msgid "Paste Card"
 msgstr "ペースト カード"
 
-#: GMenu.java
+#: GIde.java GMenu.java
 msgctxt "menu"
 msgid "Background"
 msgstr "バックグラウンド"
@@ -215,7 +220,7 @@ msgctxt "menu"
 msgid "Sound Editor"
 msgstr "サウンド編集"
 
-#: FileManager68k.java GAppInfoWindow.java JapaneseMenuNames.java ResEdit.java ShapeInfoPanel.java SoundEditor.java StandardFile68k.java StrEditor.java TTalk.java VariableWatcher.java
+#: FileManager68k.java GAppInfoWindow.java JapaneseMenuNames.java OPanelTemplate.java PixelEffectDialog.java PortableExport.java ResEdit.java ShapeInfoPanel.java SoundEditor.java StandardFile68k.java StrEditor.java TTalk.java TimelineDialog.java VariableWatcher.java
 msgctxt "menu"
 msgid "Name"
 msgstr "名前"
@@ -230,12 +235,12 @@ msgctxt "menu"
 msgid "Format"
 msgstr "形式"
 
-#: GVisualEffectWindow.java JapaneseMenuNames.java SoundEditor.java WindowUI.java
+#: ButtonMediaDialog.java GVisualEffectWindow.java JapaneseMenuNames.java ReplayWindow.java SoundEditor.java TimelineDialog.java WindowUI.java
 msgctxt "menu"
 msgid "Play"
 msgstr "再生"
 
-#: GTranslateAheadDialog.java GVisualEffectWindow.java JapaneseMenuNames.java SoundEditor.java Toolbox68kDesktopParts.java Toolbox68kParts.java VMTranslation.java
+#: GTranslateAheadDialog.java GVisualEffectWindow.java JapaneseMenuNames.java PixelEffectDialog.java SoundEditor.java TimelineDialog.java Toolbox68kDesktopParts.java Toolbox68kParts.java VMTranslation.java
 msgctxt "menu"
 msgid "Stop"
 msgstr "停止"
@@ -265,7 +270,7 @@ msgctxt "menu"
 msgid "semitones"
 msgstr "半音"
 
-#: GLlmTranslationDialog.java JapaneseMenuNames.java SoundEditor.java VMTranslation.java
+#: ButtonMediaDialog.java EffectsDialog.java GLlmTranslationDialog.java JapaneseMenuNames.java PixelEffectDialog.java SoundEditor.java TimelineDialog.java TimelineEditor.java VMTranslation.java
 msgctxt "menu"
 msgid "Apply"
 msgstr "適用"
@@ -355,7 +360,7 @@ msgctxt "menu"
 msgid "Go"
 msgstr "ゴー"
 
-#: GMenu.java
+#: GMenu.java ScriptEditor.java
 msgctxt "menu"
 msgid "Back"
 msgstr "戻る"
@@ -380,12 +385,12 @@ msgctxt "menu"
 msgid "First"
 msgstr "最初のカード"
 
-#: GMenu.java
+#: GIde.java GMenu.java
 msgctxt "menu"
 msgid "Prev"
 msgstr "前のカード"
 
-#: GMenu.java
+#: GIde.java GMenu.java
 msgctxt "menu"
 msgid "Next"
 msgstr "次のカード"
@@ -400,7 +405,7 @@ msgctxt "menu"
 msgid "Find…"
 msgstr "検索…"
 
-#: GMenu.java
+#: GIde.java GMenu.java
 msgctxt "menu"
 msgid "Message"
 msgstr "メッセージ"
@@ -430,7 +435,7 @@ msgctxt "menu"
 msgid "Show ToolBar"
 msgstr "ツールバーを表示"
 
-#: GMenu.java GToolBar.java
+#: GIde.java GMenu.java GToolBar.java
 msgctxt "menu"
 msgid "Browse"
 msgstr "ブラウズ"
@@ -450,12 +455,12 @@ msgctxt "menu"
 msgid "Objects"
 msgstr "オブジェクト"
 
-#: ExternalMenusUI.java FieldTextMenus.java GFontDialog.java HyperCardResources68k.java JapaneseMenuNames.java ShapeInfoPanel.java TTalk.java VMTranslation.java
+#: ExternalMenusUI.java FieldTextMenus.java FontMenuOrder.java GFontDialog.java HyperCardResources68k.java JapaneseMenuNames.java ShapeInfoPanel.java TTalk.java VMTranslation.java
 msgctxt "menu"
 msgid "Font"
 msgstr "フォント"
 
-#: GMenu.java IconEditor.java
+#: GIde.java GMenu.java GToolBar.java IconEditor.java
 msgctxt "menu"
 msgid "Paint"
 msgstr "ペイント"
@@ -470,7 +475,7 @@ msgctxt "menu"
 msgid "Select All"
 msgstr "すべてを選択"
 
-#: GMenu.java IconEditor.java
+#: GIde.java GMenu.java IconEditor.java
 msgctxt "menu"
 msgid "FatBits"
 msgstr "拡大表示"
@@ -743,12 +748,12 @@ msgctxt "menu"
 msgid "Background Layers"
 msgstr "バックグラウンドのレイヤー"
 
-#: JapaneseMenuNames.java PaintLayers.java
+#: GIde.java JapaneseMenuNames.java PaintLayers.java
 msgctxt "menu"
 msgid "Card Paint"
 msgstr "カードピクチャ"
 
-#: JapaneseMenuNames.java PaintLayers.java
+#: GIde.java JapaneseMenuNames.java PaintLayers.java
 msgctxt "menu"
 msgid "Background Paint"
 msgstr "バックグラウンドピクチャ"
@@ -944,7 +949,7 @@ msgctxt "menu"
 msgid "Opaque"
 msgstr "不透明"
 
-#: GMenu.java IconEditor.java
+#: GMenu.java IconEditor.java IdePaintSwatches.java
 msgctxt "menu"
 msgid "Transparent"
 msgstr "透明"
@@ -1294,7 +1299,7 @@ msgctxt "menu"
 msgid "New Background"
 msgstr "新規バックグラウンド"
 
-#: GToolBar.java IconEditor.java ResEditIndex.java ScriptEditor.java
+#: GIde.java GToolBar.java IconEditor.java ResEditIndex.java ScriptEditor.java
 msgctxt "menu"
 msgid "Close"
 msgstr "閉じる"
@@ -1424,7 +1429,7 @@ msgctxt "menu"
 msgid "Message Watcher"
 msgstr "メッセージ表示ウィンドウ"
 
-#: ScriptEditor.java
+#: ScriptEditor.java ScriptWorkspace.java
 msgctxt "menu"
 msgid "HyperTalk Reference"
 msgstr "HyperTalk 簡易リファレンス"
@@ -1489,7 +1494,7 @@ msgctxt "menu"
 msgid "Create Color Version…"
 msgstr "カラー版を作成…"
 
-#: FileSystem68k.java KaleidoscopeScheme68k.java PpcCoreFoundation.java SystemResources68k.java VMTranslation.java
+#: FileSystem68k.java KaleidoscopeScheme68k.java PortableMaker.java PpcCoreFoundation.java SystemResources68k.java VMTranslation.java
 msgid "Preferences"
 msgstr "環境設定"
 
@@ -1500,7 +1505,7 @@ msgstr "スタック設定"
 msgid "Settings"
 msgstr "設定"
 
-#: GMenu.java JapaneseMenuNames.java
+#: GMenu.java JapaneseMenuNames.java TimelineEditor.java
 msgid "Settings…"
 msgstr "設定…"
 
@@ -1568,7 +1573,7 @@ msgstr "テーマ"
 msgid "Light"
 msgstr "ライト"
 
-#: GLauncher.java
+#: GLauncher.java IdeTheme.java
 msgid "Dark"
 msgstr "ダーク"
 
@@ -1612,7 +1617,7 @@ msgstr "コンパクト"
 msgid "Dock size"
 msgstr "ドックのサイズ"
 
-#: GLauncher.java
+#: IdeScale.java
 msgid "Small"
 msgstr "小"
 
@@ -1620,7 +1625,7 @@ msgstr "小"
 msgid "Medium"
 msgstr "中"
 
-#: GLauncher.java
+#: IdeScale.java
 msgid "Large"
 msgstr "大"
 
@@ -1920,7 +1925,7 @@ msgstr "起動中のアプリは、次に起動したときから使います。
 msgid "Don't use (its own resources)"
 msgstr "使わない(元のリソース)"
 
-#: GTranslationSettingsDialog.java
+#: GIdeResources.java
 msgid "Delete…"
 msgstr "削除…"
 
@@ -1976,11 +1981,11 @@ msgstr "完了しました。スタックのボタンとフィールドを翻訳
 msgid "File > Translation Settings… turns it off."
 msgstr "「ファイル」メニューの「翻訳設定…」でオフにできます。"
 
-#: GVisualEffectWindow.java
+#: GVisualEffectWindow.java PixelEffectDialog.java
 msgid "Stop"
 msgstr "中止"
 
-#: AuthDialog.java GLlmTranslationDialog.java ShapeEditor.java
+#: AuthDialog.java ButtonMediaDialog.java EffectsDialog.java GLlmTranslationDialog.java ScriptHistoryWindow.java ShapeEditor.java
 msgid "Close"
 msgstr "閉じる"
 
@@ -2205,7 +2210,7 @@ msgstr "パッドの操作"
 msgid "Types"
 msgstr "入力されるもの"
 
-#: ClassicToolBitmaps.java ControlManager68k.java EventManager68k.java GMenu.java GToolBar.java GamepadHost.java HyperTalkReference.java JapaneseMenuNames.java OButton.java PanelChooser.java PlayerLoop.java PpcCarbon.java PpcGameSprockets.java StandardMenus.java TTalk.java
+#: ClassicToolBitmaps.java ControlManager68k.java EventManager68k.java GIde.java GMenu.java GToolBar.java GamepadHost.java HyperTalkReference.java JapaneseMenuNames.java OButton.java PanelChooser.java PartNavigator.java PartToolSwitch.java PlayerLoop.java PpcCarbon.java PpcGameSprockets.java ScriptIndex.java StandardMenus.java TTalk.java TimelineDialog.java TimelineEditor.java
 msgid "Button"
 msgstr "ボタン"
 
@@ -2289,7 +2294,7 @@ msgstr "shift"
 msgid "Control"
 msgstr "control"
 
-#: DiskImages.java ExternalMenusUI.java FileManager68k.java GMenu.java GToolBar.java GamepadHost.java HeadlessMenus.java HyperCard68kCallbacks.java JapaneseMenuNames.java ResEdit.java ResEditIndex.java StandardMenus.java VMTranslation.java
+#: PixelEffectDialog.java
 msgid "Delete"
 msgstr "delete"
 
@@ -2346,7 +2351,7 @@ msgstr "スタックウインドウのメニューとダイアログは次回起
 msgid "Bottom"
 msgstr "下"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgid "Left"
 msgstr "左"
 
@@ -2380,10 +2385,6 @@ msgstr "HyperCard, MacintoshはApple Inc.の商標です。本プロジェクト
 #: GLauncher.java
 msgid "Launcher"
 msgstr "ランチャー"
-
-#: GLauncher.java GMenu.java JapaneseMenuNames.java
-msgid "Show Launcher"
-msgstr "ランチャーを表示"
 
 #: PpcCarbonToolbox.java VMTranslation.java
 msgid "Window"
@@ -2493,7 +2494,7 @@ msgstr "「%s」を強制終了しますか？実行中のハンドラはすぐ�
 msgid "No Mac program is running."
 msgstr "起動中のMacアプリはありません。"
 
-#: GAppInfoWindow.java ResourceTranslation.java
+#: GAppInfoWindow.java PortableProgram.java ResourceTranslation.java
 msgid "Program"
 msgstr "アプリ"
 
@@ -2521,7 +2522,7 @@ msgstr "色数"
 msgid "Addressing"
 msgstr "アドレッシング"
 
-#: GAppInfoWindow.java PpcDataBrowser.java
+#: GAppInfoWindow.java PortableMaker.java PpcDataBrowser.java
 msgid "Item"
 msgstr "項目"
 
@@ -2541,7 +2542,7 @@ msgstr "32ビット"
 msgid "File"
 msgstr "ファイル"
 
-#: GAppInfoWindow.java StandardFile68k.java
+#: GAppInfoWindow.java PixelEffectDialog.java StandardFile68k.java
 msgid "Kind"
 msgstr "種類"
 
@@ -2613,7 +2614,7 @@ msgstr "SIZEリソース"
 msgid "preferred"
 msgstr "推奨"
 
-#: AppleEvents68k.java FileSystem68k.java GAppInfoWindow.java HeadlessProps.java HyperCard68kCallbacks.java HzCursors.java MacApp68k.java MacAppHost.java MenuManager68k.java MidiHost68k.java OShape.java PCARD.java PaintTexture.java PaintTool.java PictureOcr.java PpcCarbonToolbox.java PpcRave.java PpcTextServices.java ShapeSvg.java SmoothZoom.java SoundManager68k.java TQTMovie.java TUtil.java TalkImage.java Toolbox68k.java ToolsUI.java VMTranslation.java
+#: AppleEvents68k.java ButtonVideoTools.java EffectsDialog.java FileSystem68k.java GAppInfoWindow.java GifImport.java HeadlessProps.java HyperCard68kCallbacks.java HzCursors.java MacApp68k.java MacAppHost.java MenuManager68k.java MidiHost68k.java OShape.java PCARD.java PaintTexture.java PaintTool.java PictureOcr.java PpcCarbonToolbox.java PpcRave.java PpcTextServices.java ShapeSvg.java SmoothZoom.java SoundManager68k.java SvgAnimation.java SvgFilter.java TQTMovie.java TUtil.java TalkImage.java Toolbox68k.java ToolsUI.java VMTranslation.java VisualEffects.java
 msgid "none"
 msgstr "なし"
 
@@ -2685,7 +2686,7 @@ msgstr "場所"
 msgid "Home Folder"
 msgstr "ホーム"
 
-#: FileChooserPlaces.java FileManager68k.java FileSystem68k.java StandardFile68k.java VMTranslation.java VirusScan68k.java WorkingCopies.java
+#: FileChooserPlaces.java FileManager68k.java FileSystem68k.java PortableMaker.java StandardFile68k.java VMTranslation.java VirusScan68k.java WorkingCopies.java
 msgid "Desktop"
 msgstr "デスクトップ"
 
@@ -2704,7 +2705,7 @@ msgstr "履歴を表示"
 msgid "Recently opened programs, stacks and documents"
 msgstr "最近開いたアプリ/スタック/書類"
 
-#: FileChooserPlaces.java FileSystem68k.java GLauncher.java HomeStack.java StackSaving.java StandardFile68k.java VMTranslation.java WorkingCopies.java
+#: FileChooserPlaces.java FileSystem68k.java GLauncher.java HomeStack.java PortableMaker.java StackSaving.java StandardFile68k.java VMTranslation.java WorkingCopies.java
 msgid "Documents"
 msgstr "書類"
 
@@ -2720,7 +2721,7 @@ msgstr "{0} で開いた"
 msgid "Open with \"{0}\""
 msgstr "\"{0}\" で開く"
 
-#: GScriptReference.java
+#: GIdeResources.java GScriptReference.java
 msgid "All"
 msgstr "すべて"
 
@@ -2736,19 +2737,19 @@ msgstr "スタック"
 msgid "Mac program"
 msgstr "Macアプリ"
 
-#: GLauncher.java HyperTalkReference.java PlayerSaving.java
+#: GLauncher.java HyperTalkReference.java PlayerSaving.java ScriptIndex.java ScriptWorkspace.java
 msgid "Stack"
 msgstr "スタック"
 
-#: GLauncher.java ThreadManager68k.java
+#: GLauncher.java SvgAnimation.java ThreadManager68k.java
 msgid "running"
 msgstr "起動中"
 
-#: BuiltinCommandMessage.java GLauncher.java IconServices68k.java MacApp68k.java MidiHost68k.java MiscManagers68k.java OStack.java PpcStdio.java ProgramsUI.java ResEdit.java ScriptLint.java TTalk.java TUtil.java TalkWords.java
+#: BuiltinCommandMessage.java GLauncher.java IconServices68k.java MacApp68k.java MidiHost68k.java MiscManagers68k.java OStack.java PpcStdio.java ProgramsUI.java ResEdit.java ScriptFolder.java ScriptLint.java TTalk.java TUtil.java TalkWords.java
 msgid "open"
 msgstr "表示中"
 
-#: EventManager68k.java ExternalMenusUI.java GLauncher.java GMenu.java GStackWindow.java HeadlessMenus.java JapaneseMenuNames.java PCARD.java StandardMenus.java
+#: GIde.java
 msgid "Close Stack"
 msgstr "スタックを閉じる"
 
@@ -2784,7 +2785,7 @@ msgstr "HyperZebra HDを開く"
 msgid "Home stack not found"
 msgstr "Homeスタックが見つかりません"
 
-#: AppPaths.java FileChooserPlaces.java FileManager68k.java FileSystem68k.java GLauncher.java StandardFile68k.java TUtil.java
+#: AppPaths.java FileChooserPlaces.java FileManager68k.java FileSystem68k.java GLauncher.java PortableProgram.java StandardFile68k.java TUtil.java
 msgid "HyperZebra HD"
 msgstr "HyperZebra HD"
 
@@ -2792,7 +2793,7 @@ msgstr "HyperZebra HD"
 msgid "Drop programs or stacks here to open them."
 msgstr "アプリやスタックをここにドロップすると開きます。"
 
-#: PlayerUiHost.java
+#: GIdeResources.java PlayerUiHost.java
 msgid "Open"
 msgstr "開く"
 
@@ -2804,7 +2805,7 @@ msgstr "前面に表示"
 msgid "Recent Documents"
 msgstr "最近使った書類"
 
-#: AuthDialog.java GPaintDialog.java MacAppHost.java PaintFilter.java PanelChooser.java ShapeInfoPanel.java
+#: AuthDialog.java BehaviorChooser.java GPaintDialog.java MacAppHost.java PaintFilter.java PanelChooser.java ShapeInfoPanel.java
 msgid "None"
 msgstr "なし"
 
@@ -2840,7 +2841,7 @@ msgstr "「{0}」の色数・画面サイズ・速度を変えるには、ここ
 msgid "Also: right-click the program in the history or the dock > Application Settings…"
 msgstr "履歴やドックのアプリを右クリック→「アプリ個別設定…」でも変更できます"
 
-#: GLauncher.java
+#: GLauncher.java PortableMaker.java
 msgid "Show in Finder"
 msgstr "保存場所を開く"
 
@@ -3262,33 +3263,17 @@ msgstr "そのプログラムを一度開くか、ドックに登録してから
 msgid "Open With"
 msgstr "プログラムを選択"
 
-#: GLauncher.java TUtil.java VMTranslation.java
+#: TUtil.java VMTranslation.java
 msgid "Install"
 msgstr "インストール"
 
 #: GLauncher.java
-msgid "No program that opens this archive is registered."
-msgstr "このアーカイブを開くプログラムが登録されていません。"
+msgid "Expanding"
+msgstr "展開中"
 
 #: GLauncher.java
-msgid "Install %s now? The installation runs by itself in the 68K VM; there is nothing to click."
-msgstr "%s を今インストールしますか? インストールは68K VMで自動的に進み、操作は要りません。"
-
-#: GLauncher.java
-msgid "Installing means accepting the license, which is installed alongside in HyperZebra HD."
-msgstr "インストールすると使用許諾に同意したことになります。使用許諾書はHyperZebra HDに一緒にインストールされます。"
-
-#: GLauncher.java
-msgid "Can't install the expanders."
-msgstr "展開プログラムをインストールできません。"
-
-#: GLauncher.java
-msgid "Installing %s"
-msgstr "%s をインストール中"
-
-#: GLauncher.java
-msgid "No expander program was found in HyperZebra HD after the installation."
-msgstr "インストール後、HyperZebra HDに展開プログラムが見つかりませんでした。"
+msgid "Encrypted archives can't be expanded."
+msgstr "暗号化された圧縮ファイルは展開できません。"
 
 #: GLauncher.java
 msgid "Open %s with:"
@@ -3381,7 +3366,7 @@ msgstr "スクリプトエディタ"
 msgid "Script is not saved."
 msgstr "スクリプトが保存されていません"
 
-#: PlayerUiHost.java ScriptEditor.java StationeryPads.java
+#: GIde.java PlayerUiHost.java ScriptEditor.java StationeryPads.java
 msgid "Save"
 msgstr "保存する"
 
@@ -3389,7 +3374,7 @@ msgstr "保存する"
 msgid "Discard"
 msgstr "保存しない"
 
-#: ScriptEditor.java
+#: GIde.java ScriptEditor.java
 msgid "Don't Save"
 msgstr "保存しない"
 
@@ -3397,7 +3382,7 @@ msgstr "保存しない"
 msgid "Save changes to the resources of “%1” before closing?"
 msgstr "閉じる前に“%1”のリソースの変更を保存しますか？"
 
-#: StrEditor.java
+#: StrEditor.java TimelineEditor.java
 msgid "Don't Apply"
 msgstr "反映しない"
 
@@ -3465,27 +3450,25 @@ msgstr "前を検索"
 msgid "Find Next"
 msgstr "次を検索"
 
-#: ScriptEditor.java
+#: ScriptWorkspace.java
 msgid "Find in Stack"
 msgstr "スタック内を検索"
 
-#: ScriptEditor.java
+#: JapaneseMenuNames.java ReplayDebugPanel.java ScriptEditor.java VMTranslation.java
 msgid "Find"
 msgstr "検索"
 
-#: ScriptEditor.java
+#: ScriptWorkspace.java
 msgid "Case Sensitive"
 msgstr "大文字と小文字を区別"
 
-#: ScriptEditor.java
 msgid "Line No."
 msgstr "行"
 
-#: ScriptEditor.java
+#: ScriptWorkspace.java
 msgid "Not found."
 msgstr "見つかりませんでした。"
 
-#: ScriptEditor.java
 msgid "%1 found."
 msgstr "%1件見つかりました。"
 
@@ -3512,7 +3495,7 @@ msgstr "ハンドラなし"
 msgid "Icon Editor"
 msgstr "アイコンエディタ"
 
-#: IconEditor.java ResEdit.java StrEditor.java
+#: AuthDialog.java
 msgid "Name:"
 msgstr "名前:"
 
@@ -3540,11 +3523,11 @@ msgstr "幅:"
 msgid "Height:"
 msgstr "高さ:"
 
-#: EditionDialogs.java GColorDialog.java GMenu.java GPaintDialog.java GTesseractLanguagesDialog.java OklabColorChooserPanel.java PaintFilter.java PanelDataDialog.java PlayerUiHost.java QuickTimeMusic68k.java ResEditIndex.java ScriptEditor.java StationeryPads.java TTalk.java WebExport.java
+#: BehaviorChooser.java EditionDialogs.java GColorDialog.java GIde.java GIdeResources.java GMenu.java GPaintDialog.java GTesseractLanguagesDialog.java OklabColorChooserPanel.java PaintFilter.java PanelDataDialog.java PanelTemplateWindow.java PlayerUiHost.java QuickTimeMusic68k.java ResEdit.java ResEditIndex.java ScriptEditor.java StationeryPads.java TTalk.java WebExport.java
 msgid "Cancel"
 msgstr "キャンセル"
 
-#: ScriptEditor.java TTalk.java
+#: TTalk.java
 msgid "Script"
 msgstr "スクリプト"
 
@@ -3560,7 +3543,7 @@ msgstr "変数表示ウィンドウ"
 msgid "Message Watcher"
 msgstr "メッセージ表示ウィンドウ"
 
-#: ScriptEditor.java
+#: ScriptWorkspace.java
 msgid "Reference"
 msgstr "リファレンス"
 
@@ -3572,11 +3555,11 @@ msgstr "名前"
 msgid "Value"
 msgstr "値"
 
-#: CardWindow68k.java ExternalMenusUI.java GMenu.java GMsg.java JapaneseMenuNames.java MessageWatcher.java PlayerUiHost.java StandardMenus.java TUtil.java WindowUI.java
+#: CardWindow68k.java ExternalMenusUI.java GIde.java GMenu.java GMsg.java JapaneseMenuNames.java MessageWatcher.java PlayerUiHost.java ReplayDebugPanel.java StandardMenus.java TUtil.java WindowUI.java
 msgid "Message"
 msgstr "メッセージ"
 
-#: ScriptEditor.java
+#: MessageWatcher.java
 msgid "Object"
 msgstr "オブジェクト"
 
@@ -3624,18 +3607,19 @@ msgstr "値をダブルクリックすると変更できます。"
 msgid "Pause the script to change values."
 msgstr "値を変更するにはスクリプトを一時停止してください。"
 
+#: TalkClosure.java
 msgid "globals"
 msgstr "グローバル変数"
 
-#: TalkJit.java
+#: TalkJit.java TalkWasmJvm.java
 msgid "locals"
 msgstr "ローカル変数"
 
-#: TTalk.java
+#: AuthGUI.java TTalk.java
 msgid "New Button"
 msgstr "新規ボタン"
 
-#: AuthDialog.java
+#: PartInfo.java
 msgid "Button Name:"
 msgstr "ボタン名:"
 
@@ -3675,7 +3659,7 @@ msgstr "部品番号: "
 msgid "Style:"
 msgstr "形式:"
 
-#: AuthDialog.java GLlmTranslationDialog.java
+#: AuthDialog.java GLlmTranslationDialog.java IdeScale.java
 msgid "Standard"
 msgstr "標準"
 
@@ -3771,7 +3755,7 @@ msgstr "視覚効果…"
 msgid "LinkTo…"
 msgstr "移動…"
 
-#: AuthDialog.java ShapeInfoPanel.java
+#: AuthDialog.java BehaviorChooser.java ShapeInfoPanel.java
 msgid "Script…"
 msgstr "スクリプト…"
 
@@ -3803,7 +3787,7 @@ msgstr "名前: "
 msgid "(no name)"
 msgstr "(名前なし)"
 
-#: AuthDialog.java
+#: PartInfo.java
 msgid "Field Name:"
 msgstr "フィールド名:"
 
@@ -3943,7 +3927,7 @@ msgstr "新規スタック名:"
 msgid "Color Convert"
 msgstr "色の変更"
 
-#: GColorDialog.java
+#: GColorDialog.java IdePaintSwatches.java
 msgid "Mac System Colors"
 msgstr "Macシステムカラー"
 
@@ -3983,7 +3967,7 @@ msgstr "文字列リスト"
 msgid "Text"
 msgstr "テキスト"
 
-#: ShapeInfoPanel.java
+#: PixelEffectDialog.java ShapeInfoPanel.java
 msgid "Preview"
 msgstr "プレビュー"
 
@@ -4007,7 +3991,7 @@ msgstr "上へ"
 msgid "Move Down"
 msgstr "下へ"
 
-#: CommToolbox68k.java PpcAtsui.java PpcCarbon.java PpcCarbonUtilities.java PpcGameSprockets.java PpcHtmlRendering.java PpcLibraries.java StrEditor.java VMTranslation.java
+#: CommToolbox68k.java PixelEffectDialog.java PpcAtsui.java PpcCarbon.java PpcCarbonUtilities.java PpcGameSprockets.java PpcHtmlRendering.java PpcLibraries.java StrEditor.java VMTranslation.java
 msgid "New"
 msgstr "新規"
 
@@ -4019,7 +4003,7 @@ msgstr "読み込めません"
 msgid "strings"
 msgstr "個"
 
-#: StrEditor.java TTalk.java TalkWords.java
+#: StrEditor.java TTalk.java TalkClosure.java TalkWords.java
 msgid "bytes"
 msgstr "バイト"
 
@@ -4115,12 +4099,12 @@ msgstr "縦横比を固定"
 msgid "Choose from Screen"
 msgstr "画面の色を取得"
 
-#: GPaintPalette.java
+#: GPaintPalette.java IdePaintSwatches.java
 msgctxt "menu"
 msgid "Other Colors…"
 msgstr "その他の色…"
 
-#: GPaintPalette.java JapaneseMenuNames.java
+#: GPaintPalette.java IdePaintSwatches.java JapaneseMenuNames.java
 msgctxt "menu"
 msgid "Foreground Color"
 msgstr "前景色"
@@ -4155,7 +4139,7 @@ msgctxt "menu"
 msgid "Pen Pressure"
 msgstr "筆圧"
 
-#: GToolOptions.java JapaneseMenuNames.java ResEdit.java ShapeFilterPanel.java ShapeInfoPanel.java StandardFile68k.java VMTranslation.java
+#: AuthDialog.java GToolOptions.java JapaneseMenuNames.java PortableMaker.java ResEdit.java ShapeFilterPanel.java ShapeInfoPanel.java StandardFile68k.java VMTranslation.java
 msgctxt "menu"
 msgid "Size"
 msgstr "大きさ"
@@ -4215,7 +4199,7 @@ msgctxt "menu"
 msgid "Color / Pattern"
 msgstr "色/パターン"
 
-#: GToolOptions.java JapaneseMenuNames.java Q3Metafile.java
+#: TimelineDialog.java
 msgctxt "menu"
 msgid "Linear"
 msgstr "線形"
@@ -4320,12 +4304,12 @@ msgctxt "menu"
 msgid "Export All Patterns…"
 msgstr "すべてのパターンを書き出す…"
 
-#: AuthDialog.java GPaintPalette.java JapaneseMenuNames.java
+#: AuthDialog.java
 msgctxt "menu"
 msgid "Background Color"
 msgstr "背景色"
 
-#: AuthDialog.java JapaneseMenuNames.java
+#: AuthDialog.java
 msgctxt "menu"
 msgid "Text Color"
 msgstr "文字色"
@@ -4355,7 +4339,7 @@ msgctxt "menu"
 msgid "Outline"
 msgstr "アウトライン"
 
-#: AuthDialog.java FieldTextMenus.java GFontDialog.java HyperCardResources68k.java JapaneseMenuNames.java PartInfo.java TTalk.java VMTranslation.java
+#: AuthDialog.java FieldTextMenus.java GFontDialog.java GIde.java HyperCardResources68k.java JapaneseMenuNames.java PartInfo.java TTalk.java VMTranslation.java
 msgctxt "menu"
 msgid "Shadow"
 msgstr "シャドウ"
@@ -4556,7 +4540,7 @@ msgstr "透明度"
 msgid "Font"
 msgstr "フォント"
 
-#: GToolOptions.java JapaneseMenuNames.java ResEdit.java ShapeFilterPanel.java ShapeInfoPanel.java StandardFile68k.java VMTranslation.java
+#: AuthDialog.java GToolOptions.java JapaneseMenuNames.java PortableMaker.java ResEdit.java ShapeFilterPanel.java ShapeInfoPanel.java StandardFile68k.java VMTranslation.java
 msgid "Size"
 msgstr "サイズ"
 
@@ -4812,6 +4796,42 @@ msgid "The disk \"%1\" was mounted (locked)."
 msgstr "ディスク「%1」をマウントしました（ロック）。"
 
 #: DiskImages.java
+msgid "This disk is write-protected. Extract its files to edit them."
+msgstr "このディスクは書き込み保護されています。編集するにはファイルをフォルダに展開してください。"
+
+#: DiskWorkingCopy.java
+msgid "Choose a folder outside the mounted disks."
+msgstr "マウント中のディスクの外にあるフォルダを選んでください。"
+
+#: DiskWorkingCopy.java
+msgid "The disk changed during export. Try exporting it again."
+msgstr "書き出し中にディスクの内容が変わりました。もう一度書き出してください。"
+
+#: DiskImages.java
+msgid "The disk \"{0}\" is mounted as a writable copy."
+msgstr "ディスク「{0}」を書き込み可能な作業コピーとしてマウントしました。"
+
+#: DiskImages.java
+msgid "Export Mounted Disk to Folder…"
+msgstr "マウント中のディスクをフォルダに書き出す…"
+
+#: DiskImages.java
+msgid "Close the stacks and programs using \"{0}\" before unmounting it."
+msgstr "「{0}」を取り出す前に、このディスクを使っているスタックとプログラムを閉じてください。"
+
+#: DiskImages.java
+msgid "Save the changes to the disk \"{0}\"?"
+msgstr "ディスク「{0}」の変更を保存しますか？"
+
+#: DiskImages.java
+msgid "Disk exported to {0}."
+msgstr "ディスクを {0} に書き出しました。"
+
+#: DiskImages.java
+msgid "Could not export the mounted disk."
+msgstr "マウント中のディスクを書き出せませんでした。"
+
+#: DiskImages.java
 msgid "The disk \"%1\" is mounted (locked)."
 msgstr "ディスク「%1」はマウントされています（ロック）。"
 
@@ -4819,7 +4839,7 @@ msgstr "ディスク「%1」はマウントされています（ロック）。"
 msgid "Mac programs see it from now on, the ones running now included."
 msgstr "これからMacプログラムから使えます（起動中のプログラムも含む）。"
 
-#: DiskImages.java GLauncher.java MacAppHost.java Xcmd68k.java
+#: DiskImages.java GLauncher.java MacAppHost.java TTalk.java TUtil.java Xcmd68k.java
 msgid "files"
 msgstr "ファイル"
 
@@ -4911,7 +4931,7 @@ msgstr "ファイル'%1'を開けませんでした"
 msgid "This resource is not in this stack. Make a copy?"
 msgstr "このリソースはこのスタックにはありません。コピーを作成します。"
 
-#: StackSaving.java
+#: GIde.java
 msgid "Not Saved"
 msgstr "未保存"
 
@@ -5068,7 +5088,7 @@ msgstr "%d 件を更新"
 msgid "\"%s\" is running; quit it first to open it read-only."
 msgstr "「%s」は実行中です。読み取り専用で開くには、いったん終了してください。"
 
-#: GLauncher.java Sandbox.java
+#: DiskImages.java GLauncher.java Sandbox.java
 msgid "Open Read-Only"
 msgstr "読み取り専用で開く"
 
@@ -5076,7 +5096,7 @@ msgstr "読み取り専用で開く"
 msgid "Files outside HyperZebra HD are not changed."
 msgstr "HyperZebra HDの外のファイルは変更しません。"
 
-#: GLauncher.java
+#: DiskImages.java GLauncher.java
 msgid "Open a Working Copy…"
 msgstr "作業コピーを作って開く…"
 
@@ -5152,7 +5172,7 @@ msgid ""
 "Settings and returning to the launcher\n"
 "The buttons under Open File… are tabs: History, Settings, Mac Application Settings, Translation, Appearance and About each show their page and stay selected (View > Cmd-1 to Cmd-6 and the arrow keys switch too).\n"
 "Settings controls language, zoom and access confirmation. Mac Application Settings controls the compatibility environment for 68K and PowerPC programs - speed (a 68040 Macintosh or a G3 iMac for PowerPC programs), screen colours and size; an application's own settings can override shared values. Translation sets the language and engine for programs (Resource Translation…) and stacks (File > Translation Settings…); a program or stack can have its own (Translation Settings…). Appearance changes the theme, list density and dock size/position.\n"
-"Tools > Open Home Stack opens the HyperCard-compatible Home stack, Tools > Resource Editor… opens the resources of a chosen file, and Tools > Running Programs Info… shows each running program's CPU usage, speed, memory, screen size, colours and 24-bit mode. Open HyperZebra HD opens the folder used by the compatibility environment. From a stack, choose Go > Show Launcher to return. Close Stack closes the current stack. Quit (Cmd-Q) in a stack window also closes the stack and returns to the launcher; Quit in the launcher exits HyperZebra."
+"Tools > Open Home Stack opens the HyperCard-compatible Home stack, Tools > Resource Editor… opens the resources of a chosen file, and Tools > Running Programs Info… shows each running program's CPU usage, speed, memory, screen size, colours and 24-bit mode. Open HyperZebra HD opens the folder used by the compatibility environment. Close Stack closes the current stack. Quit (Cmd-Q) in a stack window also closes the stack and returns to the launcher; Quit in the launcher exits HyperZebra."
 msgstr ""
 "ランチャーは、スタックやクラシックMacアプリを開くための入口です。\n"
 "\n"
@@ -5167,7 +5187,7 @@ msgstr ""
 "設定とランチャーへの戻り方\n"
 "「ファイルを開く…」の下のボタンはタブです。「履歴」「設定」「Macアプリ設定」「翻訳」「外観」「このアプリについて」を選ぶとそのページが表示され、選択されたままになります(「表示」メニューのCmd-1〜6や矢印キーでも切り替えられます)。\n"
 "「設定」では言語、拡大表示、アクセス確認を変更できます。「Macアプリ設定」では68KアプリとPowerPCアプリの互換環境(速度: 68040のMac、PowerPCアプリはiMac(G3)相当、画面の色数と大きさなど)を変更し、アプリ個別の設定で共通設定を上書きできます。「翻訳」ではアプリ(「リソース翻訳…」)とスタック(「ファイル」>「翻訳設定…」)の翻訳先と方式を決めます。アプリやスタックごとの設定は「翻訳設定…」で変更できます。「外観」ではテーマ、履歴の表示密度、ドックの大きさや位置を変更できます。\n"
-"「ツール」>「ホームスタックを開く」でHyperCard互換のHomeスタックを開けます。「ツール」>「リソースエディタ…」で選んだファイルのリソースを編集でき、「ツール」>「起動中のアプリの情報…」で起動中のアプリのCPU使用率、速度、メモリ、画面サイズ、色数、24ビットモードを確認できます。「HyperZebra HDを開く」で互換環境の保存先を開けます。スタックから戻るには「移動」メニューの「ランチャーを表示」を選びます。「スタックを閉じる」は現在のスタックを閉じます。スタックのウインドウで「終了」(Cmd-Q)を選んでもスタックを閉じてランチャーに戻り、ランチャーで「終了」を選ぶとHyperZebra全体を終了します。"
+"「ツール」>「ホームスタックを開く」でHyperCard互換のHomeスタックを開けます。「ツール」>「リソースエディタ…」で選んだファイルのリソースを編集でき、「ツール」>「起動中のアプリの情報…」で起動中のアプリのCPU使用率、速度、メモリ、画面サイズ、色数、24ビットモードを確認できます。「HyperZebra HDを開く」で互換環境の保存先を開けます。「スタックを閉じる」は現在のスタックを閉じます。スタックのウインドウで「終了」(Cmd-Q)を選んでもスタックを閉じてランチャーに戻り、ランチャーで「終了」を選ぶとHyperZebra全体を終了します。"
 
 #: GHelpWindow.java
 msgctxt "help"
@@ -5249,7 +5269,7 @@ msgid ""
 "Movie XCMDs can use the built-in decoders, FFmpeg or classic QuickTime; see Movie playback. Missing sounds, icons or external commands may indicate a lost resource fork; see the file-transfer topics.\n"
 "\n"
 "Returning to HyperCard\n"
-"Use File > Export HyperCard Stack… to write a HyperCard-format stack. Check any warnings shown after export and test the result in the target HyperCard environment. Features and data do not necessarily make a lossless round trip; retain the original and the .hzb working copy.\n"
+"Use File > Export > Export HyperCard Stack… to write a HyperCard-format stack. Check any warnings shown after export and test the result in the target HyperCard environment. Features and data do not necessarily make a lossless round trip; retain the original and the .hzb working copy.\n"
 "\n"
 "Beyond HyperCard\n"
 "HyperZebra also adds shapes, panels with data and scripts, table and outline fields, collections, JSON and regular expressions to HyperCard and HyperTalk. See \"Beyond HyperCard: overview\" and the topics after it."
@@ -5265,7 +5285,7 @@ msgstr ""
 "ムービー用XCMDは標準デコーダ、FFmpeg、クラシックQuickTimeを利用できます。「ムービー再生」を参照してください。サウンド、アイコン、外部コマンドが見つからない場合は、リソースフォークが失われている可能性もあります。ファイル移行のヘルプも確認してください。\n"
 "\n"
 "HyperCard形式へ書き出す\n"
-"「ファイル」メニューの「HyperCardスタックを書き出す…」（Export HyperCard Stack…）でHyperCard形式に書き出せます。書き出し後に警告が出た場合は内容を確認し、使用先のHyperCard環境で動作を確認してください。すべての機能やデータが完全に往復できるとは限らないため、元のスタックと作業用の.hzbファイルを残しておきましょう。\n"
+"「ファイル」→「書き出し」→「HyperCardスタックを書き出す…」でHyperCard形式に書き出せます。書き出し後に警告が出た場合は内容を確認し、使用先のHyperCard環境で動作を確認してください。すべての機能やデータが完全に往復できるとは限らないため、元のスタックと作業用の.hzbファイルを残しておきましょう。\n"
 "\n"
 "HyperCardより強化した機能\n"
 "HyperZebraは、シェイプ、データとスクリプトを持つパネル、表とアウトラインのフィールド、コレクション、JSON、正規表現をHyperCardとHyperTalkに加えています。「HyperCardより強化した機能（概要）」とその後のトピックを参照してください。"
@@ -5299,7 +5319,7 @@ msgid ""
 "  Layers, full colour, anti-aliasing, gradients and selections that scale and rotate: see \"Using the paint tools\" and \"Paint feature list\".\n"
 "\n"
 "HyperCard itself\n"
-"  HyperCard does not know these additions. A stack that relies on them works fully only in HyperZebra; File > Export HyperCard Stack… keeps what HyperCard can hold (a table or outline field keeps its text, for example) and leaves the rest out. Keep the .hzb file as the working copy."
+"  HyperCard does not know these additions. A stack that relies on them works fully only in HyperZebra; File > Export > Export HyperCard Stack… keeps what HyperCard can hold (a table or outline field keeps its text, for example) and leaves the rest out. Keep the .hzb file as the working copy."
 msgstr ""
 "HyperZebraはHyperCardのスタックをそのまま動かしたうえで、HyperCardとHyperTalkになかった機能をいくつか加えています。考え方は「特別な部品をたくさん増やすのではなく、少ない種類のオブジェクトを、いつでも見て直接いじれるようにする」ことです。追加機能を使わないスクリプトはHyperCardと同じように動きます。\n"
 "\n"
@@ -5323,7 +5343,7 @@ msgstr ""
 "  レイヤー、フルカラー、アンチエイリアス、グラデーション、拡大縮小・回転できる選択範囲など。「ペイントツールの使い方」と「ペイント機能一覧」を参照してください。\n"
 "\n"
 "HyperCardとの関係\n"
-"  HyperCard本体はこれらの追加機能を知りません。追加機能に頼るスタックが完全に動くのはHyperZebraの中だけです。「HyperCardスタックを書き出す…」ではHyperCardが持てる部分（表やアウトラインのフィールドならそのテキストなど）を残し、それ以外は書き出しません。作業用の.hzbファイルは残しておいてください。"
+"  HyperCard本体はこれらの追加機能を知りません。追加機能に頼るスタックが完全に動くのはHyperZebraの中だけです。「ファイル」→「書き出し」→「HyperCardスタックを書き出す…」ではHyperCardが持てる部分（表やアウトラインのフィールドならそのテキストなど）を残し、それ以外は書き出しません。作業用の.hzbファイルは残しておいてください。"
 
 #: GHelpWindow.java
 msgctxt "help"
@@ -5346,7 +5366,7 @@ msgid ""
 "  Shapes share one stacking order with buttons and fields: Objects > Bring Closer and Send Farther move them past parts of any kind.\n"
 "\n"
 "SVG and images\n"
-"  File > Import SVG… turns paths, basic shapes, text, images, gradients and many filters into editable shapes grouped in one panel. File > Export Card Image… (or export card to file \"card.png\") saves the card with its shapes as PNG.\n"
+"  File > Import SVG… turns paths, basic shapes, text, images, gradients and many filters into editable shapes grouped in one panel. File > Export Card Image… (or export card to file \"card.png\") saves the card with its shapes as PNG. Animations in the SVG (SMIL animate, animateTransform, animateMotion and set, and CSS @keyframes) become a card timeline named after the panel that plays when the card opens: movement, rotation, scale, opacity, fill and stroke colours and showing or hiding come across; changes of shape do not.\n"
 "\n"
 "Scripts\n"
 "  A shape has a script like a button (Script… in Shape Info, Shift-double-click with the Shape tool, Command-Option-click with the Browse tool, edit script of shape \"Logo\"). With the Browse tool it gets mouseDown, mouseStillDown, mouseUp, mouseDoubleClick, mouseEnter, mouseWithin and mouseLeave. Only what it draws takes clicks: its fill (even a transparent one), stroke and outlines; with no fill, clicks inside go through to the parts beneath.\n"
@@ -5384,7 +5404,7 @@ msgstr ""
 "  シェイプはボタン・フィールドと同じ重なり順に入ります。「オブジェクト」＞「前面に出す」「背面に送る」で種類に関係なく入れ替わります。\n"
 "\n"
 "SVGと画像\n"
-"  「ファイル」＞「SVGを読み込む…」で、パス、基本図形、テキスト、画像、グラデーション、多くのフィルターを編集できるシェイプに分解し、1つのパネルにまとめます。「ファイル」＞「カード画像を書き出す…」（または export card to file \"card.png\"）でシェイプを含むカードをPNGで保存します。\n"
+"  「ファイル」＞「SVGを読み込む…」で、パス、基本図形、テキスト、画像、グラデーション、多くのフィルターを編集できるシェイプに分解し、1つのパネルにまとめます。「ファイル」＞「カード画像を書き出す…」（または export card to file \"card.png\"）でシェイプを含むカードをPNGで保存します。SVG のアニメーション（SMIL の animate・animateTransform・animateMotion・set と CSS の @keyframes）は、パネルと同じ名前のカードのタイムラインになり、カードを開くと再生されます。移動・回転・拡大縮小・不透明度・塗りと線の色・表示と非表示が引き継がれ、形の変化は引き継がれません。\n"
 "\n"
 "スクリプト\n"
 "  シェイプはボタンと同じようにスクリプトを持ちます（シェイプ情報の「スクリプト…」、シェイプツールでShift+ダブルクリック、ブラウズツールでCommand+Option+クリック、edit script of shape \"Logo\"）。ブラウズツールでは mouseDown、mouseStillDown、mouseUp、mouseDoubleClick、mouseEnter、mouseWithin、mouseLeave を受け取ります。クリックを受けるのは描いている部分（塗り。透明な塗りも含む）、線、輪郭だけです。塗りなしの内側をクリックすると下の部品に届きます。\n"
@@ -5811,17 +5831,17 @@ msgstr "ディスクイメージ(.img、.dsk、.smi、.image)"
 
 msgctxt "help"
 msgid ""
-"Open or drop a classic Macintosh disk image and HyperZebra mounts it for Mac programs: Disk Copy 4.2 images (.image, .dc42), Disk Copy 6 images (.img), self-mounting images (.smi, also as .smi.bin) and bare HFS, HFS Plus or MFS volumes (.dsk, .hfv, an HFS CD saved as .toast or .iso), .dmg files (stored, zlib or bzip2 compressed) and ISO 9660 CDs (.iso, .cdr). The kind is found from the file's contents, so the name does not matter.\n"
+"Open or drop a classic Macintosh disk image and HyperZebra mounts it for Mac programs: Disk Copy 4.2 images (.image, .dc42), Disk Copy 6 images (.img), self-mounting images (.smi, also as .smi.bin) and bare HFS, HFS Plus or MFS volumes (.dsk, .hfv, an HFS CD saved as .toast or .iso), .dmg files (stored, zlib or bzip2 compressed) and ISO 9660 CDs (.iso, .cdr). HyperZebra detects the format from the image contents.\n"
 "\n"
-"The disk is locked, like a CD: programs can open and read everything on it but cannot change it, and nothing is ever written back into the image. Programs started afterwards see the disk among their volumes, and programs already running see it arrive as if a disk had been inserted. When the disk holds a single program (or a single stack), the dialog offers to launch it; Show Contents opens the folder that holds the disk's files.\n"
+"Writable data disks open as working copies. CDs, locked volumes and read-only image formats open read-only. File > Disk Images lets you open a disk read-only or request a writable copy of an unlocked data volume. Export Mounted Disk to Folder… saves the current files. HyperZebra asks about changes before removing a working copy. Programs started afterwards see the disk among their volumes, and programs already running see it arrive as if a disk had been inserted. When the disk holds a single program (or a single stack), the dialog offers to launch it; Show Contents opens the folder that holds the disk's files.\n"
 "\n"
 "File > Disk Images lists the mounted disks. Unmount takes a disk away from programs launched from then on (the ones running keep it until they quit) and deletes the files HyperZebra extracted for it - at once, or when the last program using the disk quits. Quitting HyperZebra deletes them too, and Delete Extracted Disk Data… unmounts every disk and deletes all of them (it shows how much room they take); the image files themselves are never touched. Extract Disk Image to Folder… writes the contents of an image into a new folder beside it as ordinary files, with their resource forks and Finder info, which you can change.\n"
 "\n"
 "Not supported yet: .dmg files compressed with LZFSE or LZMA (made on Mac OS X 10.11 and later) and APFS volumes."
 msgstr ""
-"クラシックMacintoshのディスクイメージを開くかドロップすると、HyperZebraはMacプログラム用のディスクとしてマウントします。Disk Copy 4.2のイメージ(.image、.dc42)、Disk Copy 6のイメージ(.img)、セルフマウントイメージ(.smi、.smi.binも)、HFS/HFS Plus/MFSボリュームそのままのイメージ(.dsk、.hfv、.toastや.isoで保存したHFSのCD)、.dmg(非圧縮、zlib、bzip2)、ISO 9660のCD(.iso、.cdr)に対応します。種類はファイルの中身で判別するので、名前は関係ありません。\n"
+"クラシックMacintoshのディスクイメージを開くかドロップすると、HyperZebraはMacプログラム用のディスクとしてマウントします。Disk Copy 4.2のイメージ(.image、.dc42)、Disk Copy 6のイメージ(.img)、セルフマウントイメージ(.smi、.smi.binも)、HFS/HFS Plus/MFSボリュームそのままのイメージ(.dsk、.hfv、.toastや.isoで保存したHFSのCD)、.dmg(非圧縮、zlib、bzip2)、ISO 9660のCD(.iso、.cdr)に対応します。形式はイメージの中身から判定します。\n"
 "\n"
-"ディスクはCDのようにロックされます。プログラムは中のものを開いて読めますが変更はできず、イメージに書き戻すこともありません。後から起動したプログラムからはボリュームの1つとして見え、起動中のプログラムにはディスクが挿入されたように届きます。ディスクにプログラム(またはスタック)が1つだけ入っているときは、ダイアログから起動できます。「内容を表示」はディスクのファイルが入っているフォルダを開きます。\n"
+"書き込み可能なデータディスクは作業コピーとして開きます。CD、ロックされたボリューム、読み取り専用形式は読み取り専用で開きます。「ファイル」＞「ディスクイメージ」で、読み取り専用で開くか、ロックされていないデータディスクの作業コピーを開けます。「マウント中のディスクをフォルダに書き出す…」は現在の内容を保存します。作業コピーを取り出す前に変更の保存を確認します。後から起動したプログラムからはボリュームの1つとして見え、起動中のプログラムにはディスクが挿入されたように届きます。ディスクにプログラム(またはスタック)が1つだけ入っているときは、ダイアログから起動できます。「内容を表示」はディスクのファイルが入っているフォルダを開きます。\n"
 "\n"
 "ファイル > ディスクイメージに、マウント中のディスクが並びます。「取り出す」を選ぶと、それ以降に起動したプログラムからは見えなくなり(起動中のプログラムは終了するまで使えます)、HyperZebraが展開したファイルもすぐに、または使っていた最後のプログラムの終了時に削除します。HyperZebraを終了したときも削除します。「展開済みのディスクデータを削除…」は使用量を表示したうえで、すべてのディスクを取り出して展開したファイルをまとめて削除します。イメージファイル自体は変更しません。「ディスクイメージをフォルダに展開…」は、イメージの中身をリソースフォークとFinder情報ごと、イメージの隣の新しいフォルダにふつうのファイルとして書き出します。こちらは変更できます。\n"
 "\n"
@@ -5939,7 +5959,7 @@ msgctxt "reference"
 msgid "Object references"
 msgstr "オブジェクトの指定"
 
-#: HyperTalkReference.java
+#: HyperTalkReference.java ReplayDebugPanel.java
 msgctxt "reference"
 msgid "Messages"
 msgstr "メッセージ"
@@ -5949,37 +5969,37 @@ msgctxt "reference"
 msgid "Properties"
 msgstr "プロパティ"
 
-#: ClassicToolBitmaps.java ControlManager68k.java EventManager68k.java GMenu.java GToolBar.java GamepadHost.java HyperTalkReference.java JapaneseMenuNames.java OButton.java PanelChooser.java PlayerLoop.java PpcCarbon.java PpcGameSprockets.java StandardMenus.java TTalk.java
+#: TimelineDialog.java TimelineEditor.java
 msgctxt "reference"
 msgid "Button"
 msgstr "ボタン"
 
-#: ClassicToolArt.java ClassicToolBitmaps.java GMenu.java GScriptReference.java GToolBar.java HyperTalkReference.java JapaneseMenuNames.java PanelChooser.java PlayerLoop.java StandardMenus.java TTalk.java
+#: TimelineDialog.java TimelineEditor.java
 msgctxt "reference"
 msgid "Field"
 msgstr "フィールド"
 
-#: CardUI.java ClassicToolArt.java ClassicToolBitmaps.java GMenu.java GToolBar.java HyperTalkReference.java JapaneseMenuNames.java PanelChooser.java PlayerLoop.java Q3.java ShapeEditor.java ShapeInfoPanel.java SwingUiHost.java TTalk.java
+#: TimelineDialog.java TimelineEditor.java
 msgctxt "reference"
 msgid "Shape"
 msgstr "シェイプ"
 
-#: HyperTalkReference.java ShapeInfoPanel.java
+#: TimelineDialog.java TimelineEditor.java
 msgctxt "reference"
 msgid "Card"
 msgstr "カード"
 
-#: ExternalMenusUI.java GMenu.java GPaintMenu.java GToolBar.java HyperTalkReference.java JapaneseMenuNames.java PlayerLoop.java ProgramsUI.java ShapeInfoPanel.java StandardMenus.java TUtil.java
+#: TimelineDialog.java
 msgctxt "reference"
 msgid "Background"
 msgstr "バックグラウンド"
 
-#: GLauncher.java HyperTalkReference.java PlayerSaving.java
+#: GLauncher.java HyperTalkReference.java PlayerSaving.java ScriptIndex.java ScriptWorkspace.java
 msgctxt "reference"
 msgid "Stack"
 msgstr "スタック"
 
-#: HyperTalkReference.java ShapeInfoPanel.java
+#: TimelineDialog.java TimelineEditor.java
 msgctxt "reference"
 msgid "Panel"
 msgstr "パネル"
@@ -5994,7 +6014,7 @@ msgctxt "reference"
 msgid "Menu"
 msgstr "メニュー"
 
-#: CommToolbox68k.java GLayerPalette.java GMenu.java GPaintMenu.java HyperCardResources68k.java HyperTalkReference.java IconEditor.java JapaneseMenuNames.java PaintFile.java PaintTool.java PpcRuntime.java StandardMenus.java TTalk.java
+#: CommToolbox68k.java GIde.java GLayerPalette.java GMenu.java GPaintMenu.java GToolBar.java HyperCardResources68k.java HyperTalkReference.java IconEditor.java JapaneseMenuNames.java PaintFile.java PaintTool.java PpcRuntime.java StandardMenus.java TTalk.java
 msgctxt "reference"
 msgid "Paint"
 msgstr "ペイント"
@@ -6569,6 +6589,10 @@ msgstr "クリックした行・範囲"
 msgctxt "reference"
 msgid "A modifier key (up or down); commandKey is also cmdKey"
 msgstr "修飾キーの状態（up/down）。commandKey は cmdKey とも"
+
+msgctxt "reference"
+msgid "Held keys' codes (LiveCode): arrows 65361-65364, space 32, letters 97-122"
+msgstr "押されているキーのコード（LiveCode）。矢印 65361〜65364、スペース 32、英字 97〜122"
 
 msgctxt "reference"
 msgid "What find found and where"
@@ -7240,6 +7264,7 @@ msgctxt "reference"
 msgid "Opacity (0–100)"
 msgstr "不透明度（0〜100）"
 
+#: TimelineDialog.java TimelineEditor.java
 msgctxt "reference"
 msgid "Rotation (degrees)"
 msgstr "回転角度（度）"
@@ -7865,7 +7890,7 @@ msgstr "指先ツールの強さ（1〜100）・スタンプの写し元 x,y（�
 msgid "Line {0}, Column {1}"
 msgstr "行 {0}、列 {1}"
 
-#: ScriptEditor.java
+#: ScriptEditor.java ScriptWorkspace.java
 msgid "Error (line {0}): {1}"
 msgstr "エラー（{0}行）: {1}"
 
@@ -7890,7 +7915,7 @@ msgstr "{0} — {1}行: {2}"
 msgid "Warning: {0}"
 msgstr "警告: {0}"
 
-#: ScriptEditor.java
+#: ReplayDebugPanel.java ScriptEditor.java
 msgid "Error: {0}"
 msgstr "エラー: {0}"
 
@@ -8144,12 +8169,12 @@ msgctxt "shape"
 msgid "Bézier curve"
 msgstr "ベジェ曲線"
 
-#: ShapeInfoPanel.java
+#: PartNavigator.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Card"
 msgstr "カード"
 
-#: ShapeInfoPanel.java
+#: PartNavigator.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Background"
 msgstr "バックグラウンド"
@@ -8189,27 +8214,27 @@ msgctxt "shape"
 msgid "Panel"
 msgstr "パネル"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java TimelineDialog.java TimelineEditor.java
 msgctxt "shape"
 msgid "Position"
 msgstr "位置"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Top"
 msgstr "上"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Size"
 msgstr "大きさ"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Width"
 msgstr "幅"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Height"
 msgstr "高さ"
@@ -8319,22 +8344,22 @@ msgctxt "shape"
 msgid "To"
 msgstr "終点"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Fill"
 msgstr "塗り"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Stroke"
 msgstr "線"
 
-#: ShapeInfoPanel.java
+#: ShapeInfoPanel.java TimelineEditor.java
 msgctxt "shape"
 msgid "Color"
 msgstr "色"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape stroke"
 msgid "Width"
 msgstr "太さ"
@@ -8379,7 +8404,7 @@ msgctxt "shape"
 msgid "Filters"
 msgstr "フィルター"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Edit Points…"
 msgstr "制御点を編集…"
@@ -8511,10 +8536,15 @@ msgstr "SVGを読み込めません: "
 
 #: ShapeEditor.java
 msgctxt "shape"
+msgid "Some animations of the SVG could not be imported (the timeline shows position, rotation, scale, opacity and visibility only): {0}"
+msgstr "SVG のアニメーションの一部は読み込めませんでした（タイムラインに入るのは位置・回転・拡大縮小・不透明度・表示だけです）: {0}"
+
+#: ShapeEditor.java
+msgctxt "shape"
 msgid "Could not paste shape: "
 msgstr "シェイプをペーストできません: "
 
-#: ShapeEditor.java
+#: AuthDialog.java ShapeEditor.java
 msgctxt "shape"
 msgid "Shape Info"
 msgstr "シェイプ情報"
@@ -8539,32 +8569,32 @@ msgctxt "shape"
 msgid "Glow"
 msgstr "光彩"
 
-#: PaintFilter.java ShapeFilterPanel.java
+#: EffectsDialog.java PaintFilter.java ShapeFilterPanel.java
 msgctxt "shape"
 msgid "Grayscale"
 msgstr "モノクロ"
 
-#: ShapeFilterPanel.java
+#: EffectsDialog.java ShapeFilterPanel.java
 msgctxt "shape"
 msgid "Sepia"
 msgstr "セピア"
 
-#: ShapeFilterPanel.java
+#: EffectsDialog.java ShapeFilterPanel.java
 msgctxt "shape"
 msgid "Brightness"
 msgstr "明るさ"
 
-#: ShapeFilterPanel.java
+#: EffectsDialog.java ShapeFilterPanel.java
 msgctxt "shape"
 msgid "Contrast"
 msgstr "コントラスト"
 
-#: GMenu.java GPaintMenu.java GPaintPalette.java HyperCardResources68k.java IconEditor.java JapaneseMenuNames.java PaintTool.java PpcRuntime.java ShapeFilterPanel.java StandardMenus.java
+#: EffectsDialog.java GMenu.java GPaintMenu.java GPaintPalette.java HyperCardResources68k.java IconEditor.java JapaneseMenuNames.java PaintTool.java PpcRuntime.java ShapeFilterPanel.java StandardMenus.java
 msgctxt "shape"
 msgid "Invert"
 msgstr "階調の反転"
 
-#: CompactColorChooserPanel.java GLayerPalette.java GToolOptions.java JapaneseMenuNames.java ShapeFilterPanel.java
+#: CompactColorChooserPanel.java EffectsDialog.java GLayerPalette.java GToolOptions.java JapaneseMenuNames.java ShapeFilterPanel.java
 msgctxt "shape"
 msgid "Opacity"
 msgstr "不透明度"
@@ -8703,7 +8733,7 @@ msgstr "{0}の条件にはtrueかfalseが必要です:{1}"
 msgid "The wait duration is not a number: {0}"
 msgstr "waitの時間が数値ではありません:{0}"
 
-#: PlayerExternals68k.java TTalk.java TXcmd.java
+#: PlayerExternals68k.java TTalk.java TXcmd.java TalkClosure.java
 msgid "Too much handler recursion: {0} [{1}]"
 msgstr "ハンドラの再帰が深すぎます(too much recursion): {0} [{1}]"
 
@@ -8939,11 +8969,11 @@ msgstr "sendにはtoが必要です"
 msgid "Cannot understand send to"
 msgstr "send toが分かりません"
 
-#: FilesUI.java TTalk.java
+#: FilesUI.java TTalk.java TUtil.java
 msgid "No such stack: {0}"
 msgstr "スタックがありません:{0}"
 
-#: TTalk.java
+#: ReplayRecorder.java TTalk.java
 msgid "Cannot open stack: {0}"
 msgstr "スタックを開けません:{0}"
 
@@ -8955,7 +8985,7 @@ msgstr "sendでメッセージを送信するオブジェクトが分かりま�
 msgid "Cannot understand edit"
 msgstr "editが分かりません"
 
-#: EditorsUI.java ScriptWeb.java
+#: EditorsUI.java ScriptWeb.java TTalk.java
 msgid "File access was denied: {0}"
 msgstr "ファイルへのアクセスが許可されませんでした:{0}"
 
@@ -9011,23 +9041,23 @@ msgstr "{0}の幅には数値を指定してください:{1}"
 msgid "The width for {0} must be at least 0"
 msgstr "{0}の幅には0以上を指定してください"
 
-#: EditorsUI.java
+#: EditorsUI.java PlayerUiHost.java
 msgid "Cannot understand import"
 msgstr "importが分かりません"
 
-#: EditorsUI.java
+#: EditorsUI.java PlayerUiHost.java
 msgid "import paint requires from file"
 msgstr "import paintにはfrom fileが必要です"
 
-#: EditorsUI.java
+#: EditorsUI.java PlayerUiHost.java
 msgid "Cannot understand import paint from file"
 msgstr "import paint from fileが分かりません"
 
-#: EditorsUI.java
+#: EditorsUI.java PlayerUiHost.java
 msgid "Could not read file: {0}"
 msgstr "ファイルを読み込めませんでした:{0}"
 
-#: EditorsUI.java
+#: EditorsUI.java PlayerUiHost.java
 msgid "Could not read the file as an image"
 msgstr "画像として読み込めませんでした"
 
@@ -9178,7 +9208,6 @@ msgstr "ask file未対応"
 msgid "Cannot understand domenu"
 msgstr "domenuが分かりません"
 
-#: TTalk.java
 msgid "Cannot understand copy (only copy template is supported)"
 msgstr "copyが分かりません(copy templateのみ)"
 
@@ -9369,6 +9398,38 @@ msgstr "write to file atが分かりません"
 #: TTalk.java
 msgid "Error writing to file: {0}"
 msgstr "ファイルへの書き込み中にエラーが発生しました:{0}"
+
+#: SwingUiHost.java
+msgid ""
+"Could not save \"{0}\".\n"
+"Write access was not granted.\n"
+"Check Files and Access in Individual Stack Settings,\n"
+"then restart HyperZebra and allow write access when asked."
+msgstr ""
+"「{0}」を保存できませんでした。\n"
+"書き込みが許可されていません。\n"
+"「スタック個別設定…」の「ファイルとアクセス」を確認し、\n"
+"HyperZebra を再起動し、次のアクセス確認で書き込みを許可してください。"
+
+#: SwingUiHost.java
+msgid ""
+"Could not save \"{0}\".\n"
+"The disk image is mounted read-only.\n"
+"Use Extract Disk Image to Folder…,\n"
+"then open the stack from the extracted folder."
+msgstr ""
+"「{0}」を保存できませんでした。\n"
+"ディスクイメージは読み取り専用です。\n"
+"「ディスクイメージをフォルダに展開…」を実行し、\n"
+"展開先のスタックを開いてください。"
+
+#: UiHost.java
+msgid ""
+"Could not save \"{0}\".\n"
+"Check the file's lock and write permissions."
+msgstr ""
+"「{0}」を保存できませんでした。\n"
+"ファイルのロックと書き込み権限を確認してください。"
 
 #: TTalk.java
 msgid "Cannot understand convert"
@@ -9917,7 +9978,6 @@ msgstr "mark cards by finding … in にはフィールドを指定してくだ�
 msgid "Missing expression in mark cards where"
 msgstr "mark cards whereの式がありません"
 
-#: TTalk.java
 msgid "Use into to add an indexed element"
 msgstr "添字への追加にはintoを使ってください"
 
@@ -10594,7 +10654,7 @@ msgstr "このオブジェクトにはスタイルを設定できません"
 msgid "Invalid value for property {1} of {0}"
 msgstr "{0}のプロパティ{1}の値が不正です"
 
-#: TUtil.java
+#: TTalk.java TUtil.java
 msgid "Color must be specified as r,g,b"
 msgstr "色はr,g,bで指定してください"
 
@@ -10646,11 +10706,11 @@ msgstr "リダイレクト先がありません (HTTP {0})"
 msgid "Too many redirects"
 msgstr "リダイレクトが多すぎます"
 
-#: ScriptWeb.java
+#: ScriptTasks.java ScriptWeb.java
 msgid "Could not fetch URL (HTTP {0})"
 msgstr "URLの取得に失敗しました (HTTP {0})"
 
-#: ScriptWeb.java
+#: ScriptTasks.java ScriptWeb.java
 msgid "URL content is too large (16 MB limit)"
 msgstr "URLの内容が大きすぎます (16 MB上限)"
 
@@ -10658,7 +10718,7 @@ msgstr "URLの内容が大きすぎます (16 MB上限)"
 msgid "Fetching URL was interrupted"
 msgstr "URLの取得が中断されました"
 
-#: ScriptWeb.java
+#: PlayerNet.java ScriptWeb.java
 msgid "Could not fetch URL: {0}"
 msgstr "URLの取得に失敗しました: {0}"
 
@@ -10666,11 +10726,11 @@ msgstr "URLの取得に失敗しました: {0}"
 msgid "An HTTP or HTTPS URL is required"
 msgstr "HTTPまたはHTTPSのURLが必要です"
 
-#: ScriptWeb.java
+#: ScriptTasks.java ScriptWeb.java
 msgid "Unknown character encoding: {0}"
 msgstr "文字コードが不明です: {0}"
 
-#: ScriptWeb.java
+#: ScriptTasks.java ScriptWeb.java
 msgid "Cannot read URL content as text"
 msgstr "URLの内容を文字列として読めません"
 
@@ -10726,7 +10786,6 @@ msgstr "outlinesの各行は「太さ,色」です"
 msgid "Each shadows line must be \"x,y,width,blur,color\""
 msgstr "shadowsの各行は「横,縦,太さ,ぼかし,色」です"
 
-#: OShape.java
 msgid "Shape type must be rectangle, line, ellipse, regularPolygon, polygon, freehand or bezier"
 msgstr "シェイプの種類はrectangle、line、ellipse、regularPolygon、polygon、freehand、bezierのどれかです"
 
@@ -11025,7 +11084,7 @@ msgstr "キーボードとコントローラ"
 msgid "Files and Access"
 msgstr "ファイルとアクセス"
 
-#: FileSystem68k.java GAppSettingsDialog.java InstalledFonts68k.java SystemResources68k.java
+#: FileSystem68k.java GAppSettingsDialog.java InstalledFonts68k.java PortableMaker.java SystemResources68k.java
 msgid "Fonts"
 msgstr "フォント"
 
@@ -11148,7 +11207,7 @@ msgstr "速さ:"
 msgid "Ends on:"
 msgstr "終わりの画面:"
 
-#: GVisualEffectWindow.java
+#: ButtonMediaDialog.java GVisualEffectWindow.java
 msgid "Play"
 msgstr "再生"
 
@@ -11578,7 +11637,7 @@ msgstr "翻訳済みのテキストも"
 msgid "Paste and Apply"
 msgstr "ペーストして適用"
 
-#: GLlmTranslationDialog.java
+#: ButtonMediaDialog.java EffectsDialog.java GLlmTranslationDialog.java
 msgid "Apply"
 msgstr "適用"
 
@@ -11788,6 +11847,50 @@ msgstr "Tesseract {0} で絵の中の文字を読み取ります: {1} 言語({2}
 #: GTesseractLanguagesDialog.java
 msgid "Add Files…"
 msgstr "ファイルを追加…"
+
+#: ResEdit.java
+msgid "Add Image File…"
+msgstr "画像ファイルから追加…"
+
+#: ResEdit.java
+msgid "Add File…"
+msgstr "ファイルから追加…"
+
+#: ResEdit.java
+msgid "Image Files"
+msgstr "画像ファイル"
+
+#: ResEdit.java
+msgid "Image and Video Files"
+msgstr "画像・動画ファイル"
+
+#: ResEdit.java
+msgid "Link Image File…"
+msgstr "ファイルパスで指定…"
+
+#: ResEdit.java
+msgid "File path:"
+msgstr "ファイルパス:"
+
+#: ButtonMediaDialog.java ResEdit.java
+msgid "Browse…"
+msgstr "参照…"
+
+#: ResEdit.java
+msgid "Relative paths start in the folder containing the stack."
+msgstr "相対パスはスタックを置いたフォルダが基準です。"
+
+#: ResEdit.java
+msgid "Choose a resource, import an image, or link a file."
+msgstr "リソースの選択・画像の取り込み・ファイルパス指定ができます。"
+
+#: ResEdit.java
+msgid "Linked file: {0}"
+msgstr "参照ファイル: {0}"
+
+#: LinkedMediaExport.java
+msgid "Linked image not found or unreadable (the button shows none): {0}"
+msgstr "参照画像が見つからないか読み込めません（ボタンには表示されません）: {0}"
 
 #: GTesseractLanguagesDialog.java
 msgid "Languages for Text in Pictures"
@@ -12013,7 +12116,7 @@ msgstr "HyperZebraのメディア再生"
 msgid "This is no sound or movie file."
 msgstr "サウンドやムービーのファイルではありません。"
 
-#: GMediaPlayerWindow.java
+#: GMediaPlayerWindow.java TimelineDialog.java TimelineEditor.java
 msgid "Loop"
 msgstr "繰り返し"
 
@@ -12453,7 +12556,7 @@ msgstr "駆除して開く"
 msgid "Open Anyway"
 msgstr "そのまま開く"
 
-#: ScriptWeb.java
+#: ScriptWeb.java SwingUiHost.java
 msgid "No such file: {0}"
 msgstr "そのファイルはありません: {0}"
 
@@ -12545,7 +12648,7 @@ msgstr "arrayToImage: 画像が大きすぎます"
 msgid "arrayToImage: the format must be png, jpeg, gif or bmp: {0}"
 msgstr "arrayToImage: 形式は png、jpeg、gif、bmp のどれかです: {0}"
 
-#: EditorsUI.java PlayerUiHost.java TalkImage.java
+#: EditorsUI.java PlayerUiHost.java
 msgid "arrayToImage: cannot write {0}"
 msgstr "arrayToImage: {0} を書き出せません"
 
@@ -12719,7 +12822,7 @@ msgstr ""
 msgid "{0}: not image data (PNG, JPEG, GIF, BMP or PICT)"
 msgstr "{0}: 画像のデータ (PNG、JPEG、GIF、BMP、PICT) ではありません"
 
-#: TalkImage.java
+#: PlayerUiHost.java TalkImage.java
 msgid "{0}: the image is too large"
 msgstr "{0}: 画像が大きすぎます"
 
@@ -12760,8 +12863,12 @@ msgid "The paint picture, the card with its parts, or the card window as it look
 msgstr "ペイントの絵、部品込みのカード、今見えているカードウインドウを PNG データとして"
 
 msgctxt "reference"
-msgid "Draws image data on the card picture (the background's while editing it)"
-msgstr "画像データをカードの絵に描く (バックグラウンドの編集中はバックグラウンドの絵に)"
+msgid "Draws image data, or an array of pixels as imageToArray gives (the quickest way to show each frame of an animation), on the card picture (the background's while editing it)"
+msgstr "画像データ、または imageToArray と同じ形の画素の配列をカードの絵に描く (アニメーションの各フレームを表示するいちばん速い方法。バックグラウンドの編集中はバックグラウンドの絵に)"
+
+msgctxt "reference"
+msgid "Shows a snapshot of rectangular RGBA pixels without text or PNG conversion. Placement and bilinear scaling happen when drawing. Replaces the screenOverlay; set it to empty to clear. On the desktop the screenFilter also applies to this overlay."
+msgstr "長方形の RGBA 画素配列を、文字列や PNG に変換せず、その時点の内容で固定して表示する。配置とバイリニア補間による拡大・縮小は描画時に行う。screenOverlay を置き換え、screenOverlay を empty にすると解除する。デスクトップでは、このオーバーレイにも screenFilter が適用される。"
 
 #: GHelpWindow.java
 msgctxt "help"
@@ -13048,6 +13155,38 @@ msgid "Compiling the scripts for the web…"
 msgstr "スクリプトをWeb用にコンパイルしています…"
 
 #: WebExport.java
+msgid "Preparing the stack…"
+msgstr "スタックを準備しています…"
+
+#: WebAotBuild.java
+msgid "Compiling the handlers…"
+msgstr "ハンドラをコンパイルしています…"
+
+#: WebAotBuild.java
+msgid "Building the web player…"
+msgstr "Webプレーヤーを作成しています…"
+
+#: WebAotBuild.java
+msgid "Writing the web player…"
+msgstr "Webプレーヤーを書き出しています…"
+
+#: WebAotBuild.java
+msgid "The scripts are unchanged: using the player built before."
+msgstr "スクリプトに変更がないため、前回作成したプレーヤーを使います。"
+
+#: ClassicAppWebExport.java
+msgid "Compiling the PowerPC code…"
+msgstr "PowerPCのコードをコンパイルしています…"
+
+#: ClassicAppWebExport.java
+msgid "Building the web player with the compiled code…"
+msgstr "コンパイルしたコードでWebプレーヤーを作成しています…"
+
+#: WebAotBuild.java
+msgid "The code is unchanged: using the player built before."
+msgstr "コードに変更がないため、前回作成したプレーヤーを使います。"
+
+#: WebExport.java
 msgid "The scripts were not compiled (they run as they are, more slowly): %s"
 msgstr "スクリプトはコンパイルされませんでした(そのまま、より遅く動きます): %s"
 
@@ -13119,3 +13258,3755 @@ msgstr "URLを開けません: {0}"
 msgid "Done"
 msgstr "完了"
 
+#: JapaneseMenuNames.java
+msgctxt "menu"
+msgid "Appearance Effects…"
+msgstr "表示の効果…"
+
+#: AuthDialog.java EffectsDialog.java ShapeInfoPanel.java
+msgid "Appearance Effects"
+msgstr "表示の効果"
+
+#: EffectsDialog.java
+msgid "Whole visible card"
+msgstr "画面全体"
+
+#: EffectsDialog.java
+msgid "Picture only"
+msgstr "ピクチャのみ"
+
+#: EffectsDialog.java
+msgid "Effect target:"
+msgstr "対象:"
+
+#: EffectsDialog.java
+msgid "Effect:"
+msgstr "効果:"
+
+#: EffectsDialog.java
+msgid "Effect amount:"
+msgstr "効果の量:"
+
+#: EffectsDialog.java
+msgid "Effect strength (%):"
+msgstr "強度 (%):"
+
+#: PartInfo.java
+msgid "Effects:"
+msgstr "表示の効果:"
+
+#: EffectsDialog.java
+msgid "Effects in order, separated by semicolons, or an SVG filter:"
+msgstr "セミコロン区切りの効果、またはSVGフィルタ:"
+
+#: EffectsDialog.java
+msgid "Hue rotation"
+msgstr "色相回転"
+
+#: EffectsDialog.java
+msgid "Custom / SVG"
+msgstr "カスタム / SVG"
+
+#: EffectProperties.java
+msgid "pictureEffects requires a card or background"
+msgstr "pictureEffectsにはカードまたはバックグラウンドを指定してください"
+
+#: VisualEffects.java
+msgid "effectStrength requires a number from 0 to 100"
+msgstr "effectStrengthには0から100までの数値を指定してください"
+
+#: VisualEffects.java
+msgid "An effect requires a name and a number"
+msgstr "効果には名前と数値を指定してください"
+
+#: VisualEffects.java
+msgid "Unknown visual effect: {0}"
+msgstr "未対応の表示効果です: {0}"
+
+#: VisualEffects.java
+msgid "An effect requires a finite number"
+msgstr "効果には有限の数値を指定してください"
+
+#: VisualEffects.java
+msgid "Effect amount is out of range"
+msgstr "効果の量が指定可能な範囲を超えています"
+
+#: TalkImage.java
+msgid "screenOverlay: the image is too large"
+msgstr "screenOverlay: 画像が大きすぎます"
+
+#: TalkPixels.java
+msgid "import overlay requires a variable containing rectangular RGBA pixels"
+msgstr "import overlayには長方形のRGBAピクセル配列を持つ変数を指定してください"
+
+#: TalkPixels.java
+msgid "import overlay: the size is too large or empty"
+msgstr "import overlay: サイズが大きすぎるか空です"
+
+#: EffectsDialog.java ShapeFilterPanel.java
+msgid "Sepia"
+msgstr "セピア"
+
+#: EffectsDialog.java GMenu.java GPaintMenu.java GPaintPalette.java HyperCardResources68k.java IconEditor.java JapaneseMenuNames.java PaintTool.java PpcRuntime.java ShapeFilterPanel.java StandardMenus.java
+msgid "Invert"
+msgstr "色反転"
+
+#: EffectsDialog.java ShapeFilterPanel.java
+msgid "Brightness"
+msgstr "明るさ"
+
+#: EffectsDialog.java ShapeFilterPanel.java
+msgid "Contrast"
+msgstr "コントラスト"
+
+#: CompactColorChooserPanel.java EffectsDialog.java GLayerPalette.java GToolOptions.java JapaneseMenuNames.java ShapeFilterPanel.java
+msgid "Opacity"
+msgstr "不透明度"
+
+msgctxt "reference"
+msgid "Persistent appearance effects on a stack (whole visible card), card/background (own picture and parts), panel, button, field, shape or card picture. Also accepts SVG filter markup."
+msgstr "スタック（画面全体）、カード／バックグラウンド（自身のピクチャと部品）、パネル、ボタン、フィールド、シェイプ、カードピクチャに持続する表示効果。SVGフィルタも指定できる。"
+
+msgctxt "reference"
+msgid "Affect only the card/background picture and paint layers; parts stay separate. pictureEffectStrength is 0–100 percent."
+msgstr "カード／バックグラウンドのピクチャとペイントレイヤーだけに効果を適用する。部品には適用しない。pictureEffectStrengthは0〜100%。"
+
+#: HyperTalkReference.java
+msgctxt "reference"
+msgid "Appearance effects"
+msgstr "表示の効果"
+
+msgctxt "reference"
+msgid "Overall effect strength, 0–100 percent (default 100). Zero disables the effect while keeping its definition. Changing effects preserves this value; each step has its own amount."
+msgstr "効果全体の強度。0〜100%で、初期値は100。0にすると効果の定義を保持したまま停止する。effectsを変更しても強度は維持される。各効果の量はeffectsで別々に指定する。"
+
+msgctxt "reference"
+msgid "Strength of pictureEffects, 0–100 percent (default 100), independent of the card/background effectStrength. Also read or set effectStrength of card picture or background picture."
+msgstr "pictureEffectsの強度。0〜100%、初期値100。カード／バックグラウンドのeffectStrengthとは独立している。card picture／background pictureのeffectStrengthでも同じ値を読み書きできる。"
+
+msgctxt "reference"
+msgid "Amounts: blur 0–32 card pixels; grayscale, sepia, invert, opacity 0–100; brightness, contrast, saturate 0–400 (100 unchanged); hue -360–360 degrees (0 unchanged). Omitted amount: blur 4, others 100. Steps run in order, separated by semicolons or newlines."
+msgstr "量の範囲：blurはカードの0〜32ピクセル、grayscale・sepia・invert・opacityは0〜100、brightness・contrast・saturateは0〜400（100で元の値）、hueは-360〜360度（0で元の値）。量を省略するとblurは4、それ以外は100。セミコロンまたは改行で区切り、記載順に適用する。"
+
+msgctxt "reference"
+msgid "Empty or none removes the effect definition. A strength of zero only suspends it. Settings persist in the stack, including after changing cards."
+msgstr "emptyまたはnoneで効果の定義を削除する。強度0では定義を保持して停止する。カードを移動しても設定は保持され、スタックに保存される。"
+
+msgctxt "reference"
+msgid "Applied in order: part, panel, card/background, stack. A card effect excludes the background. Panels preserve stacking order and filter adjacent members together. A shape's SVG filter runs before its effects."
+msgstr "部品→パネル→カード／バックグラウンド→スタックの順に適用する。カードの効果には背景を含めない。パネルは重なり順を保ち、隣接するメンバーをまとめて加工する。シェイプのSVGフィルタはeffectsより先に適用する。"
+
+msgctxt "reference"
+msgid "effects also accepts SVG filter markup. Desktop and Wasm use the same supported primitives; unsupported steps are ignored. The filter property remains available for a shape. See the SVG entries in this category."
+msgstr "effectsにはSVGフィルタも指定できる。デスクトップとWASMで同じ対応プリミティブを処理し、未対応の処理は無視する。シェイプではfilterも引き続き使用できる。このカテゴリのSVG各項目を参照。"
+
+msgctxt "reference"
+msgid "Choose Appearance Effects in Button, Field, Card, Background or Panel Info. In Shape Info use the Effects tab. Set stack and picture-only effects in scripts."
+msgstr "ボタン、フィールド、カード、バックグラウンド、パネルの情報ダイアログから「表示の効果…」を開きます。シェイプは「シェイプ情報」の「効果」タブを使います。スタック全体とピクチャのみの効果はスクリプトで設定します。"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Navigate"
+msgstr "移動"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Forward"
+msgstr "進む"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Recent Places"
+msgstr "最近見た場所"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Jump to Definition"
+msgstr "定義へ移動"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Reveal in Script List"
+msgstr "スクリプト一覧で表示"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Filter Script List"
+msgstr "スクリプト一覧を絞り込む"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Show Script List"
+msgstr "スクリプト一覧を表示"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Show Message Path"
+msgstr "処理経路を表示"
+
+#: ScriptEditor.java ScriptWorkspace.java
+msgid "line {0}"
+msgstr "{0}行目"
+
+#: ScriptEditor.java
+msgid "Recent Scripts"
+msgstr "最近見たスクリプト"
+
+#: ScriptEditor.java
+msgid "No places yet"
+msgstr "まだありません"
+
+#: ScriptEditor.java
+msgid "No handler named “{0}” in this stack"
+msgstr "このスタックに「{0}」というハンドラはありません"
+
+#: ScriptEditor.java ScriptWorkspace.java
+msgid "on this script's path"
+msgstr "このスクリプトからの経路上"
+
+#: ScriptEditor.java
+msgid "Preview: edit it or double-click the tab to keep it"
+msgstr "プレビュー：編集するか、タブをダブルクリックすると残ります"
+
+#: ScriptIndex.java
+msgid "{0} “{1}”"
+msgstr "{0}「{1}」"
+
+#: ScriptIndex.java
+msgid "{0} id {1}"
+msgstr "{0} id {1}"
+
+#: ScriptIndex.java ScriptWorkspace.java
+msgid "in {0}"
+msgstr "{0}に所属"
+
+#: ScriptIndex.java
+msgid "the card on show"
+msgstr "表示中のカード"
+
+#: ScriptIndex.java
+msgid "stack in use"
+msgstr "使用中のスタック"
+
+#: ScriptIndex.java
+msgid "dynamic path"
+msgstr "動的な経路"
+
+#: ScriptIndex.java
+msgid "Handler · passes it on"
+msgstr "定義あり・pass で次へ"
+
+#: ScriptIndex.java
+msgid "Handler · may pass it on"
+msgstr "定義あり・条件付きで pass"
+
+#: ScriptIndex.java
+msgid "Handler · ends here"
+msgstr "定義あり・処理終了"
+
+#: ScriptIndex.java
+msgid "No handler · goes on"
+msgstr "定義なし・通過"
+
+#: ScriptIndex.java
+msgid "HyperCard's own handling"
+msgstr "HyperCard の組み込み処理"
+
+#: ScriptIndex.java
+msgid "Ran · passed it on"
+msgstr "実行・pass で次へ"
+
+#: ScriptIndex.java
+msgid "Ran · ended here"
+msgstr "実行・処理終了"
+
+#: ScriptIndex.java
+msgid "Ran · stopped by an error"
+msgstr "実行・エラーで中断"
+
+#: ScriptIndex.java
+msgid "Went through"
+msgstr "通過"
+
+#: ScriptIndex.java
+msgid "Not reached"
+msgstr "未到達"
+
+#: ScriptIndex.java
+msgid "If passed: {0}"
+msgstr "pass されたら：{0}"
+
+#: ScriptIndex.java ScriptWorkspace.java
+msgctxt "script"
+msgid "Stack"
+msgstr "スタック"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Background"
+msgstr "背景"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Card"
+msgstr "カード"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Button"
+msgstr "ボタン"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Field"
+msgstr "フィールド"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Shape"
+msgstr "シェイプ"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Panel"
+msgstr "パネル"
+
+#: ScriptWorkspace.java
+msgid "Objects"
+msgstr "オブジェクト"
+
+#: ScriptWorkspace.java
+msgid "Handlers"
+msgstr "ハンドラ"
+
+#: ScriptWorkspace.java
+msgid "Search"
+msgstr "検索"
+
+#: ScriptWorkspace.java
+msgid "Include objects without scripts"
+msgstr "スクリプトのないオブジェクトも表示"
+
+#: ScriptWorkspace.java
+msgid "Text in any script of the stack"
+msgstr "スタック内のすべてのスクリプトから"
+
+#: ScriptWorkspace.java
+msgid "Name or script text"
+msgstr "名前・スクリプト本文"
+
+#: ScriptWorkspace.java
+msgid "Handler name"
+msgstr "ハンドラ名"
+
+#: ScriptWorkspace.java
+msgid "Open in a Tab of Its Own"
+msgstr "通常のタブで開く"
+
+#: ScriptWorkspace.java
+msgid "Cards on This Background"
+msgstr "この背景のカード"
+
+#: ScriptWorkspace.java
+msgid "No scripts in this stack yet"
+msgstr "このスタックにはまだスクリプトがありません"
+
+#: ScriptWorkspace.java
+msgid "Nothing matches"
+msgstr "該当なし"
+
+#: ScriptWorkspace.java
+msgid "{0} scripts · {1} handlers"
+msgstr "スクリプト {0} ・ハンドラ {1}"
+
+#: ScriptWorkspace.java
+msgid "The number by each script is how many handlers it defines itself"
+msgstr "一覧の数値は、そのスクリプトに直接定義されたハンドラの数です"
+
+#: ScriptWorkspace.java
+msgid "{0} cards"
+msgstr "カード {0}枚"
+
+#: ScriptWorkspace.java
+msgid "{0} backgrounds"
+msgstr "背景 {0}"
+
+#: ScriptWorkspace.java
+msgid "may pass"
+msgstr "条件付き pass"
+
+#: HyperTalkLanguageServer.java ScriptCompletion.java ScriptWorkspace.java
+msgid "this script"
+msgstr "このスクリプト"
+
+#: ScriptWorkspace.java
+msgid "No handlers in this stack yet"
+msgstr "このスタックにはまだハンドラがありません"
+
+#: ScriptWorkspace.java
+msgid "{0} handler names"
+msgstr "ハンドラ名 {0}"
+
+#: ScriptWorkspace.java
+msgid "The number by each handler name is how many scripts define it"
+msgstr "ハンドラ名の横の数値は、それを定義しているスクリプトの数です"
+
+#: ScriptWorkspace.java
+msgid "Type text to find in every script"
+msgstr "文字を入力すると、すべてのスクリプトから探します"
+
+#: ScriptWorkspace.java
+msgid "Unsaved changes are searched too"
+msgstr "保存前の変更も検索の対象です"
+
+#: ScriptWorkspace.java
+msgid "outside handlers"
+msgstr "ハンドラの外"
+
+#: ScriptWorkspace.java
+msgid "{0} found in {1} scripts"
+msgstr "{1}個のスクリプトで{0}件"
+
+#: ScriptWorkspace.java
+msgid "(first {0} shown)"
+msgstr "(最初の{0}件を表示)"
+
+#: ScriptWorkspace.java
+msgid "Not saved yet"
+msgstr "未保存"
+
+#: ScriptWorkspace.java
+msgid "Back"
+msgstr "戻る"
+
+#: ScriptWorkspace.java
+msgid "Forward"
+msgstr "進む"
+
+#: ScriptWorkspace.java
+msgid "List"
+msgstr "一覧"
+
+#: ScriptWorkspace.java
+msgid "Show Script List"
+msgstr "スクリプト一覧を表示"
+
+#: ScriptWorkspace.java
+msgid "Path"
+msgstr "経路"
+
+#: ScriptWorkspace.java
+msgid "Show Message Path"
+msgstr "処理経路を表示"
+
+#: ScriptWorkspace.java
+msgid "Reveal in Script List"
+msgstr "スクリプト一覧で表示"
+
+#: ScriptWorkspace.java
+msgid "Open the script of {0}"
+msgstr "{0}のスクリプトを開く"
+
+#: ScriptWorkspace.java
+msgid "Latest"
+msgstr "最新"
+
+#: ScriptWorkspace.java
+msgid "Message Path"
+msgstr "処理経路"
+
+#: ScriptWorkspace.java
+msgid "The message to follow (the handler at the insertion point unless you choose one)"
+msgstr "たどるメッセージ(選ばなければ挿入ポイントのハンドラ)"
+
+#: ScriptWorkspace.java
+msgid "Predicted"
+msgstr "予測"
+
+#: ScriptWorkspace.java
+msgid "As Run"
+msgstr "実行履歴"
+
+#: ScriptWorkspace.java
+msgid "Nothing has run yet"
+msgstr "まだ何も実行されていません"
+
+#: ScriptWorkspace.java
+msgid "Use the stack (click, go to a card…): each message's handlers are shown here in the order they ran."
+msgstr "スタックを操作すると(クリック、カード移動など)、メッセージごとに実行されたハンドラが順に表示されます。"
+
+#: ScriptWorkspace.java
+msgid "As it ran: the handlers that took the message, in order. Between them it went on without a handler."
+msgstr "実行した経路です。メッセージを受け取ったハンドラを順に示し、その間はハンドラなしで通過しています。"
+
+#: ScriptWorkspace.java
+msgid "Predicted from the code being edited. A conditional pass, send, do and what changes while it runs show in As Run."
+msgstr "編集中のコードから予測した経路です。条件付きの pass、send・do、実行中の変更は「実行履歴」で確認できます。"
+
+#: ScriptWorkspace.java
+msgid "Sends messages with send or do"
+msgstr "send・do でメッセージを送ります"
+
+#: ScriptWorkspace.java
+msgid "Click to read its script"
+msgstr "クリックでスクリプトを開く"
+
+#: ScriptCompletion.java
+msgid "this handler"
+msgstr "このハンドラ"
+
+#: ScriptCompletion.java
+msgid "handles {0}"
+msgstr "{0} を処理"
+
+#: ScriptCompletion.java
+msgid "global"
+msgstr "グローバル"
+
+#: ScriptCompletion.java
+msgid "parameter"
+msgstr "引数"
+
+#: ScriptCompletion.java
+msgid "variable"
+msgstr "変数"
+
+#: ScriptCompletionPopup.java
+msgid "No completions"
+msgstr "候補なし"
+
+#: ScriptCompletionPopup.java
+msgid "No parameters here"
+msgstr "ここに引数はありません"
+
+#: ScriptCompletionPopup.java
+msgid "Return insert   esc close"
+msgstr "Return 挿入   esc 閉じる"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Complete"
+msgstr "補完"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Show Parameters"
+msgstr "引数を表示"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Save All"
+msgstr "すべて保存"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Changes and History…"
+msgstr "変更と履歴…"
+
+#: ScriptEditor.java
+msgid "Saved {0} scripts"
+msgstr "{0} 件のスクリプトを保存しました"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Edit Scripts in Another Editor…"
+msgstr "別のエディタでスクリプトを編集…"
+
+#: ScriptFolder.java
+msgid "The scripts folder could not be written: {0}"
+msgstr "スクリプトのフォルダに書き込めませんでした: {0}"
+
+#: ScriptFolder.java
+msgid "Scripts are linked with {0}: files saved there come into the stack, scripts saved here are written there"
+msgstr "スクリプトを {0} とつなぎました。そこで保存したファイルはスタックに入り、ここで保存したスクリプトはそこに書き出されます"
+
+#: ScriptEditor.java
+msgid "Restored {0} unsaved script(s) from last time — save them to use them"
+msgstr "前回保存されなかった編集を {0} 件復元しました。保存すると動作に反映されます"
+
+#: ScriptWorkspace.java
+msgid "Changes & History"
+msgstr "変更と履歴"
+
+#: ScriptWorkspace.java
+msgid "Compare with the saved code and earlier saves, and take a version back"
+msgstr "保存済みのコードや以前の保存と比べて、その版を取り出せます"
+
+#: ScriptHistoryWindow.java
+msgid "Changes and History"
+msgstr "変更と履歴"
+
+#: ScriptHistoryWindow.java
+msgid "Each save keeps the code it replaces. Compare it, and take a version back into the editor."
+msgstr "保存するたびに、置き換えた前のコードがここに残ります。比べて、その版をエディタに取り出せます。"
+
+#: ScriptHistoryWindow.java
+msgid "Take This Version"
+msgstr "この版を取り出す"
+
+#: ScriptHistoryWindow.java
+msgid "Put this version into the editor. It is not saved: save it to use it"
+msgstr "この版をエディタに戻します。まだ保存されないので、保存すると動作に反映されます"
+
+#: ScriptHistoryWindow.java
+msgid "Open a script to see its changes and history"
+msgstr "スクリプトを開くと、変更と履歴が表示されます"
+
+#: ScriptHistoryWindow.java
+msgid "Saved code (running now)"
+msgstr "保存済みのコード（いま動いているもの）"
+
+#: ScriptHistoryWindow.java
+msgid "No saves recorded yet"
+msgstr "まだ保存の記録はありません"
+
+#: ScriptHistoryWindow.java
+msgid "Saved {0}"
+msgstr "{0} に保存した版"
+
+#: ScriptHistoryWindow.java
+msgid "From before {0}"
+msgstr "{0} より前の版"
+
+#: ScriptHistoryWindow.java
+msgid "Replaced {0} by Save All of {1} scripts"
+msgstr "{0} の「すべて保存」（{1} 件）で置き換え"
+
+#: ScriptHistoryWindow.java
+msgid "Replaced {0}"
+msgstr "{0} の保存で置き換え"
+
+#: ScriptHistoryWindow.java
+msgid "Saved {0} by Save All of {1} scripts"
+msgstr "{0} に「すべて保存」（{1} 件）で保存"
+
+#: ScriptHistoryWindow.java
+msgid "{0} → the code in the editor"
+msgstr "{0} → エディタのコード"
+
+#: ScriptHistoryWindow.java
+msgid "(not saved)"
+msgstr "（未保存）"
+
+#: ScriptHistoryWindow.java
+msgid "No differences"
+msgstr "違いはありません"
+
+#: ScriptHistoryWindow.java
+msgid "Take Back the Whole Save ({0} scripts)"
+msgstr "この回をまとめて取り出す（{0} 件）"
+
+#: ScriptHistoryWindow.java
+msgid "Put every script of the Save All of {0} back as it was before it. They are not saved: Save All to use them"
+msgstr "{0} の「すべて保存」で保存したスクリプトを、すべてその前の状態に戻します。まだ保存されないので、「すべて保存」で動作に反映されます"
+
+#: ScriptHistoryWindow.java
+msgid "{0} unchanged line(s)"
+msgstr "変更のない {0} 行"
+
+#: ScriptHistoryWindow.java
+msgid "The version is in the editor, not saved yet. Save to use it"
+msgstr "取り出した版はまだ保存されていません。保存すると動作に反映されます"
+
+#: ScriptHistoryWindow.java
+msgid "{0} script(s) are in the editor as before {1}, not saved yet. Save All to use them"
+msgstr "{0} 件のスクリプトを {1} より前の状態で取り出しました。「すべて保存」で動作に反映されます"
+
+#: ScriptHistoryWindow.java
+msgid "({0} skipped: the object is gone)"
+msgstr "（{0} 件はオブジェクトが無くなっていたため飛ばしました）"
+
+msgid "GIF Animation…"
+msgstr "GIFアニメーション…"
+
+#: ButtonMediaDialog.java
+msgid "Embed in stack"
+msgstr "スタックに取り込む"
+
+#: ButtonMediaDialog.java
+msgid "Link to file"
+msgstr "ファイルを参照する"
+
+msgid "Fit inside"
+msgstr "全体を収める"
+
+msgid "Fill area"
+msgstr "領域を埋める"
+
+#: GMenu.java GPaintMenu.java IconEditor.java JapaneseMenuNames.java
+msgid "Stretch"
+msgstr "引き伸ばす"
+
+msgid "Original size"
+msgstr "原寸"
+
+#: ButtonMediaDialog.java
+msgid "Start automatically"
+msgstr "自動開始"
+
+msgid "Start on click"
+msgstr "クリックで開始"
+
+#: ButtonMediaDialog.java
+msgid "Start by script"
+msgstr "スクリプトで開始"
+
+msgid "GIF repeat setting"
+msgstr "GIFの繰り返し設定に従う"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "Play once"
+msgstr "1回再生"
+
+msgid "Repeat forever"
+msgstr "無限に繰り返す"
+
+msgid "GIF file:"
+msgstr "GIFファイル："
+
+#: ButtonMediaDialog.java
+msgid "Storage:"
+msgstr "保存方法："
+
+#: ButtonMediaDialog.java
+msgid "Display:"
+msgstr "表示方法："
+
+#: ButtonMediaDialog.java
+msgid "Start:"
+msgstr "再生開始："
+
+msgid "Repeat:"
+msgstr "繰り返し："
+
+msgid "Playback controls use the applied GIF."
+msgstr "再生操作は適用済みのGIFに対して行います。"
+
+#: ButtonMediaDialog.java
+msgid "Pause / Stop"
+msgstr "一時停止・停止"
+
+#: ButtonMediaDialog.java
+msgid "Rewind"
+msgstr "先頭へ戻す"
+
+#: ButtonMediaDialog.java
+msgid "Seek"
+msgstr "指定位置へ移動"
+
+msgid "Remove GIF"
+msgstr "GIFを解除"
+
+msgid "No GIF assigned"
+msgstr "GIFは設定されていません"
+
+msgid "Reading GIF…"
+msgstr "GIFを読み込み中…"
+
+msgid "Linked GIF not found or unreadable: {0}"
+msgstr "参照先のGIFが見つからないか、読み込めません：{0}"
+
+#: AnimationProperties.java TTalk.java
+msgid "Animation requires a card"
+msgstr "アニメーションにはカードが必要です"
+
+#: AnimationProperties.java
+msgid "Invalid value for {0}"
+msgstr "{0}に指定した値が不正です"
+
+#: AnimationProperties.java
+msgid "{0} is read-only"
+msgstr "{0}は読み取り専用です"
+
+#: ButtonMediaDialog.java ResEdit.java
+msgid "GIF / MP4…"
+msgstr "GIF・MP4…"
+
+#: ButtonMediaDialog.java ResEdit.java
+msgid "Media file:"
+msgstr "メディアファイル："
+
+#: ButtonMediaDialog.java
+msgid "Media type:"
+msgstr "メディアの種類："
+
+#: ButtonMediaDialog.java
+msgid "Volume:"
+msgstr "音量："
+
+#: ButtonMediaDialog.java
+msgid "Mute"
+msgstr "ミュート"
+
+#: ButtonMediaDialog.java
+msgid "Start / End (ms, 0 = full):"
+msgstr "開始／終了（ms、0＝全体）："
+
+#: ButtonMediaDialog.java
+msgid "Color key"
+msgstr "指定色透過"
+
+#: ButtonMediaDialog.java
+msgid "Key color…"
+msgstr "透過色…"
+
+#: ButtonMediaDialog.java
+msgid "Tolerance:"
+msgstr "許容範囲："
+
+#: ButtonMediaDialog.java
+msgid "Feather:"
+msgstr "境界のなめらかさ："
+
+msgid "Poster:"
+msgstr "停止中の画像："
+
+msgid "Poster image…"
+msgstr "ポスター画像…"
+
+#: ButtonMediaDialog.java
+msgid "Playback controls use the applied media."
+msgstr "再生操作は適用済みのメディアに対して行います。"
+
+#: ButtonMediaDialog.java
+msgid "Remove media"
+msgstr "メディアを解除"
+
+#: ButtonMediaDialog.java
+msgid "No media assigned"
+msgstr "メディアは設定されていません"
+
+#: ButtonMediaDialog.java
+msgid "Loading media…"
+msgstr "メディアを読み込み中…"
+
+#: ButtonMediaDialog.java
+msgid "Waiting for media…"
+msgstr "再生準備中…"
+
+#: ButtonMediaDialog.java
+msgid "Click to start media"
+msgstr "クリックして再生を開始"
+
+#: ButtonMediaDialog.java
+msgid "Media unavailable"
+msgstr "メディアを再生できません"
+
+#: LinkedMediaExport.java
+msgid "Linked media not found or unreadable: {0}"
+msgstr "参照先のメディアが見つからないか、読み込めません：{0}"
+
+msgid "Default repeat setting"
+msgstr "標準の繰り返し設定"
+
+msgctxt "reference"
+msgid "GIF/MP4 playback; stopped holds the current frame, rewind pauses at the start. MP4 can also report loading, buffering, blocked or unavailable. Does not change saved settings."
+msgstr "GIF／MP4の再生操作。stoppedは現在の絵を保持し、rewindは先頭で停止します。MP4はloading、buffering、blocked、unavailableも返します。保存設定は変更しません。"
+
+msgctxt "reference"
+msgid "Seeks GIF/MP4; reading gives total elapsed media time across repeats. MP4 time starts at the configured in point. Does not change saved settings."
+msgstr "GIF／MP4の指定位置へ移動します。取得値は繰り返しを含む経過ミリ秒です。MP4は設定した開始位置を0とします。保存設定は変更しません。"
+
+msgctxt "reference"
+msgid "MP4 playback volume; runtime only, does not change saved settings."
+msgstr "MP4の音量（0〜100）。実行中だけに適用し、保存設定は変更しません。"
+
+msgctxt "reference"
+msgid "MP4 audio mute; runtime only, does not change saved settings."
+msgstr "MP4の音声ミュート。実行中だけに適用し、保存設定は変更しません。"
+
+msgctxt "reference"
+msgid "Duration of one GIF/MP4 cycle in milliseconds; MP4 uses the configured start/end range (read-only)."
+msgstr "GIF／MP4の1周期の長さ（ミリ秒、読み取り専用）。MP4は設定した開始／終了区間の長さです。"
+
+msgctxt "reference"
+msgid "Empty when the assigned GIF/MP4 is readable; otherwise its load, decode or audio output error (read-only)."
+msgstr "GIF／MP4を正常に読み込めればempty。それ以外は読み込み・デコード・音声出力のエラー（読み取り専用）。"
+
+msgctxt "reference"
+msgid "Duration of subsequent presentation moves and fades; 0 changes immediately. Runtime only."
+msgstr "以後の表示専用の移動とフェードにかけるミリ秒。0は即時変更。実行中だけに適用します。"
+
+msgctxt "reference"
+msgid "Animates the displayed center without changing saved coordinates; uses animationDuration and holds the final position."
+msgstr "保存座標を変えずに表示上の中心を移動します。animationDurationに従い、最後の位置を保持します。"
+
+msgctxt "reference"
+msgid "Fades the whole displayed button using animationDuration. Runtime only."
+msgstr "animationDurationを使ってボタン全体の表示不透明度を変更します。実行中だけに適用します。"
+
+msgctxt "reference"
+msgid "Clears the runtime position and opacity, returning to editing values."
+msgstr "実行中の位置と不透明度を解除して編集時の値に戻します。"
+
+#: ShapeInfoPanel.java
+msgid "Animation…"
+msgstr "アニメーション…"
+
+msgid "Selected part only"
+msgstr "選択中の部品のみ"
+
+#: TimelineDialog.java
+msgid "New animation"
+msgstr "新規アニメーション"
+
+msgid "Trigger:"
+msgstr "起動条件："
+
+#: TimelineDialog.java
+msgid "Duration (ms):"
+msgstr "長さ（ms）："
+
+msgid "Delay (ms):"
+msgstr "遅延（ms）："
+
+msgid "Repeats (0 = forever):"
+msgstr "繰り返し（0＝無限）："
+
+#: TimelineDialog.java
+msgid "Add track"
+msgstr "トラックを追加"
+
+#: TimelineDialog.java
+msgid "Remove track"
+msgstr "トラックを削除"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Add keyframe"
+msgstr "キーフレームを追加"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Remove keyframe"
+msgstr "キーフレームを削除"
+
+msgid "Stop preview"
+msgstr "プレビューを終了"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Missing part"
+msgstr "見つからない部品"
+
+#: TimelineDialog.java
+msgid "That animation name is already used."
+msgstr "このアニメーション名は既に使用されています。"
+
+#: TimelineDialog.java
+msgid "Reload the animation before editing."
+msgstr "編集する前にアニメーションを読み直してください。"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Time (ms)"
+msgstr "時間（ms）"
+
+#: TimelineDialog.java
+msgid "Value / X"
+msgstr "値／X"
+
+#: Q3.java TimelineDialog.java
+msgid "Interpolation"
+msgstr "補間"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Rotation (degrees)"
+msgstr "回転（度）"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Scale (%)"
+msgstr "拡大縮小（%）"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Opacity (%)"
+msgstr "不透明度（%）"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Visible (0 / 1)"
+msgstr "表示（0／1）"
+
+#: TimelineDialog.java
+msgid "On first openCard"
+msgstr "最初のopenCard"
+
+msgid "On every openCard"
+msgstr "毎回のopenCard"
+
+#: TimelineDialog.java
+msgid "On idle"
+msgstr "idleで開始"
+
+msgid "On mouseUp"
+msgstr "mouseUpで開始"
+
+#: TimelineDialog.java
+msgid "Hold"
+msgstr "一定値"
+
+#: TimelineDialog.java
+msgid "Ease in and out"
+msgstr "加速・減速"
+
+#: Timeline.java TimelineDialog.java TimelineEditor.java
+msgid "Invalid or duplicate keyframe"
+msgstr "無効または重複したキーフレーム"
+
+#: Timeline.java
+msgid "Invalid animation settings"
+msgstr "無効なアニメーション設定"
+
+#: Timeline.java
+msgid "Invalid keyframe count"
+msgstr "キーフレーム数が範囲外です"
+
+#: Timeline.java
+msgid "Invalid keyframe"
+msgstr "無効なキーフレーム"
+
+#: Timeline.java
+msgid "Duplicate track or keyframe after the end"
+msgstr "トラックの重複、または長さを超えたキーフレームがあります"
+
+#: AnimationSession.java
+msgid "No animation named {0}"
+msgstr "アニメーション「{0}」が見つかりません"
+
+#: TTalk.java
+msgid "Animation requires an action and a name"
+msgstr "アニメーションの操作と名前を指定してください"
+
+#: TTalk.java
+msgid "Use animation seek <name> to <milliseconds>"
+msgstr "animation seek <name> to <milliseconds> を使います"
+
+#: TTalk.java
+msgid "Invalid animation time: {0}"
+msgstr "無効なアニメーション時刻：{0}"
+
+#: TTalk.java
+msgid "Unknown animation action: {0}"
+msgstr "不明なアニメーション操作：{0}"
+
+msgctxt "reference"
+msgid "Controls a named timeline of the current card. Status and time are returned in the result; seek pauses at the specified time."
+msgstr "現在のカードの名前付きタイムラインを操作します。状態と時刻はthe resultで取得します。seekは指定位置で一時停止します。"
+
+#: ShapeEditor.java ShapeInfoPanel.java
+msgid "Motion path"
+msgstr "モーションパス"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Path settings…"
+msgstr "パス設定…"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Constant speed along path"
+msgstr "経路に沿って等速で移動"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Rotate along path"
+msgstr "進行方向に回転"
+
+#: TimelineDialog.java
+msgid "Path offset X / Y:"
+msgstr "パスのオフセット X／Y："
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Path progress (%)"
+msgstr "パスの進捗（%）"
+
+#: TimelineEditor.java
+msgid "Fill color"
+msgstr "塗りの色"
+
+#: TimelineEditor.java
+msgid "Stroke color"
+msgstr "線の色"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Create a shape to use as a motion path first."
+msgstr "先に移動経路に使うシェイプを作成してください。"
+
+#: Timeline.java TimelineDialog.java
+msgid "Invalid motion path"
+msgstr "モーションパスの設定が不正です"
+
+#: ShapeInfoPanel.java
+msgid "Show only while editing shapes"
+msgstr "シェイプ編集中だけ表示"
+
+#: TimelineEditor.java
+msgid "Import WAV…"
+msgstr "WAVを取り込む…"
+
+#: TimelineEditor.java
+msgid "Missing sound"
+msgstr "音声が見つかりません"
+
+#: Timeline.java TimelineEditor.java
+msgid "Invalid timeline marker"
+msgstr "マーカーの設定が不正です"
+
+#: Timeline.java
+msgid "Too many timeline markers"
+msgstr "タイムラインのマーカーが多すぎます"
+
+#: Timeline.java
+msgid "A marker is after the end of the animation."
+msgstr "アニメーションの終了時刻より後にマーカーがあります。"
+
+#: Show.java Timeline.java
+msgid "Invalid timeline sound settings"
+msgstr "タイムライン音声の設定が不正です"
+
+#: Timeline.java
+msgid "The sound must start before the first cycle ends."
+msgstr "音声の開始位置は最初の周期の終了より前に設定してください。"
+
+#: TimelineAudio.java TimelineEditor.java
+msgid "Use a 16-bit PCM WAV file (mono or stereo, 8–48 kHz, up to 64 MiB)."
+msgstr "16ビットPCMのWAVを使用してください（モノラルまたはステレオ、8〜48 kHz、64 MiB以下）。"
+
+#: DesktopTimelineAudio.java PlayerHost.java ShowPlayer.java TimelineEditor.java TimelinePlayer.java UiHost.java
+msgid "Timeline audio output is unavailable."
+msgstr "タイムラインの音声出力を利用できません。"
+
+#: DesktopTimelineAudio.java
+msgid "The timeline sound no longer matches its saved duration."
+msgstr "音声の長さが保存した設定と一致しません。"
+
+msgid "Timeline audio could not be played by this browser."
+msgstr "このブラウザでタイムライン音声を再生できませんでした。"
+
+#: OShape.java
+msgid "Shape type must be rectangle, line, ellipse, regularPolygon, polygon, freehand, bezier or motionPath"
+msgstr "シェイプの種類は rectangle、line、ellipse、regularPolygon、polygon、freehand、bezier、motionPath のいずれかです"
+
+msgctxt "reference"
+msgid "Controls a named timeline of the current card. Status, time and error are returned in the result. Seek pauses at the specified time."
+msgstr "現在のカードの名前付きタイムラインを操作します。状態、時刻、エラーはthe resultで取得します。seekは指定位置で一時停止します。"
+
+msgctxt "reference"
+msgid "Sent to the card when a playing timeline crosses a marker. The time is relative to the cycle."
+msgstr "再生中にマーカーを通過するとカードに送られます。時刻はその周期内の位置です。"
+
+#: AuthDialog.java PixelEffectDialog.java
+msgid "Pixel Effects…"
+msgstr "画素効果…"
+
+#: EffectsDialog.java PixelEffectDialog.java
+msgid "Pixel filter"
+msgstr "画素フィルタ"
+
+#: PixelEffectDialog.java
+msgid "Pixel transition"
+msgstr "画素切替効果"
+
+#: PixelEffectDialog.java
+msgid "Preview resolution (%)"
+msgstr "プレビュー解像度（%）"
+
+#: PixelEffectDialog.java
+msgid "Time (seconds)"
+msgstr "時刻（秒）"
+
+#: PixelEffectDialog.java
+msgid "Progress (%)"
+msgstr "進捗（%）"
+
+#: PixelEffects.java
+msgid "Enter a pixel effect name of up to 80 characters without commas"
+msgstr "カンマを含まない80文字以内の画素効果名を入力してください"
+
+#: PixelEffects.java
+msgid "Enter a pixel effect script"
+msgstr "画素効果のスクリプトを入力してください"
+
+#: PixelEffects.java
+msgid "A pixel effect name is required"
+msgstr "画素効果の名前を指定してください"
+
+#: TTalk.java
+msgid "A pixel transition name is required"
+msgstr "画素切替効果の名前を指定してください"
+
+#: PixelEffects.java
+msgid "A pixel effect accepts up to 16 parameters"
+msgstr "画素効果には16個までのパラメータを指定できます"
+
+#: PixelEffects.java
+msgid "Pixel effect parameters must be finite numbers"
+msgstr "画素効果のパラメータには有限の数値を指定してください"
+
+#: PixelEffects.java
+msgid "Unknown pixel transition: {0}"
+msgstr "画素切替効果が見つかりません（{0}）"
+
+#: VisualEffects.java
+msgid "Unknown pixel filter: {0}"
+msgstr "画素フィルタが見つかりません（{0}）"
+
+#: PixelEffects.java
+msgid "A stack can save up to 64 pixel effects"
+msgstr "スタックに保存できる画素効果は64個までです"
+
+#: TalkPixelScript.java
+msgid "Pixel effect exceeded its frame budget"
+msgstr "画素効果が1フレームの処理上限を超えました"
+
+#: TalkPixelScript.java
+msgid "Pixel effect interrupted"
+msgstr "画素効果を中断しました"
+
+#: PixelEffects.java TalkPixelScript.java
+msgid "Pixel effect script is too large"
+msgstr "画素効果のスクリプトが長すぎます"
+
+msgctxt "reference"
+msgid "Uses a named HyperTalk pixel filter saved in Stack Info → Pixel Effects. Scripts can read time in seconds, strength from 0 to 1, and numeric arguments with param(1), param(2), etc."
+msgstr "スタック情報の「画素効果」で保存した名前付きHyperTalkフィルタを適用する。timeは秒、strengthは0〜1。数値引数はparam(1)、param(2)などで読む。"
+
+msgctxt "reference"
+msgid "Uses a two-image HyperTalk pixel effect saved in Stack Info → Pixel Effects. Scripts read progress from 0 to 1 and the incoming image with get next pixel x,y or nextRed(x,y), nextGreen, nextBlue and nextAlpha."
+msgstr "スタック情報の「画素効果」で保存した二入力のHyperTalk切替効果を使う。progressは0〜1。切替先の画素はget next pixel x,y、またはnextRed(x,y)、nextGreen、nextBlue、nextAlphaで読む。"
+
+#: GMenu.java JapaneseMenuNames.java MovieExportDialog.java ReplayWindow.java StandardMenus.java TimelineEditor.java
+msgid "Export MP4…"
+msgstr "MP4を書き出す…"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Export MP4…"
+msgstr "MP4を書き出す…"
+
+#: GIde.java
+msgid "Card"
+msgstr "カード"
+
+#: ImageCodecs68k.java MediaDocument.java MovieExportDialog.java StandardCompression68k.java
+msgid "Animation"
+msgstr "アニメーション"
+
+#: MovieExportDialog.java
+msgid "Width (pixels)"
+msgstr "幅（ピクセル）"
+
+#: MovieExportDialog.java
+msgid "Height (pixels)"
+msgstr "高さ（ピクセル）"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "Frames per second"
+msgstr "フレームレート（fps）"
+
+#: MovieExportDialog.java TimelineEditor.java
+msgid "Start (ms)"
+msgstr "開始（ms）"
+
+#: MovieExportDialog.java
+msgid "End (ms)"
+msgstr "終了（ms）"
+
+#: MovieExportDialog.java
+msgid "Background color"
+msgstr "背景色"
+
+#: MovieExportDialog.java TimelineEditor.java
+msgid "Color…"
+msgstr "色を選択…"
+
+#: MovieExportDialog.java
+msgid "Include synchronized audio"
+msgstr "同期音声を含める"
+
+#: MovieExportDialog.java
+msgid "Choose a card with a finite animation to export."
+msgstr "長さが決まっているアニメーションを持つカードを選択してください。"
+
+#: MovieExport.java MovieExportDialog.java
+msgid "Choose a time range within a finite animation."
+msgstr "有限のアニメーションの範囲内で書き出し区間を指定してください。"
+
+#: MovieExport.java
+msgid "Use even video dimensions up to 4K and a frame rate from 1 to 60."
+msgstr "動画の幅と高さには4Kまでの偶数を、フレームレートには1〜60を指定してください。"
+
+#: MovieExport.java
+msgid "The video end time must be after its start time."
+msgstr "終了時刻は開始時刻より後にしてください。"
+
+#: MovieExportDialog.java ReplayDebugPanel.java ReplayWindow.java
+msgid "Replace the existing file {0}?"
+msgstr "既存のファイル「{0}」を置き換えますか？"
+
+#: MovieExportDialog.java
+msgid "Rendering video…"
+msgstr "動画を描画しています…"
+
+#: MovieExportDialog.java
+msgid "Cancelling…"
+msgstr "中断しています…"
+
+#: MovieExportDialog.java
+msgid "Finishing MP4…"
+msgstr "MP4を仕上げています…"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "Video saved to {0}"
+msgstr "動画を保存しました（{0}）"
+
+#: MovieExport.java
+msgid "FFmpeg is needed to export MP4. Install it or set hz.ffmpeg."
+msgstr "MP4の書き出しにはFFmpegが必要です。インストールするか、hz.ffmpegを設定してください。"
+
+#: MovieExport.java
+msgid "FFmpeg could not finish the video."
+msgstr "FFmpegで動画を完成できませんでした。"
+
+#: MovieScene.java
+msgid "Cannot prepare the card for video export."
+msgstr "カードを書き出し用に準備できませんでした。"
+
+#: MovieExport.java MovieExportDialog.java
+msgid "Cannot render the card for video."
+msgstr "カードを動画用に描画できませんでした。"
+
+#: MovieScene.java
+msgid "The card is too large to render for video."
+msgstr "カードが大きすぎて動画用に描画できません。"
+
+#: MovieMedia.java
+msgid "Choose a different file from the card's source video."
+msgstr "カードに使っている元動画とは別のファイルを選択してください。"
+
+#: MovieExport.java
+msgid "Choose an MP4 file, not a folder."
+msgstr "書き出し先にはMP4ファイルを指定してください。"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Record Stack…"
+msgstr "スタックを記録…"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Open Recording…"
+msgstr "記録を開く…"
+
+#: DesktopTimelineAudio.java GMenu.java JapaneseMenuNames.java ReplayRecorder.java StandardMenus.java
+msgid "Record Stack…"
+msgstr "スタックを記録…"
+
+#: GMenu.java JapaneseMenuNames.java ReplayWindow.java StandardMenus.java
+msgid "Open Recording…"
+msgstr "記録を開く…"
+
+#: ReplayWindow.java
+msgid "Stack Replay"
+msgstr "スタックのリプレイ"
+
+#: GMenu.java ReplayRecorder.java
+msgid "Open and Record Stack…"
+msgstr "スタックを開いて記録…"
+
+#: ReplayRecorder.java
+msgid "Record Mouse Cursor"
+msgstr "マウスカーソルを記録"
+
+#: ReplayRecorder.java Toolbox68kDesktopParts.java Toolbox68kParts.java
+msgid "Record"
+msgstr "記録開始"
+
+#: ReplayRecorder.java
+msgid "Stop Recording"
+msgstr "記録停止"
+
+#: ReplayWindow.java VMTranslation.java
+msgid "Pause"
+msgstr "一時停止"
+
+#: ReplayWindow.java
+msgid "Replay Position"
+msgstr "リプレイの位置"
+
+#: ReplayWindow.java
+msgid "Resume Operations Here"
+msgstr "ここから操作を再開…"
+
+#: ReplayWindow.java
+msgid "Resume checkpoint at {0}"
+msgstr "{0} の状態から再開できます"
+
+#: ReplayWindow.java
+msgid "No resume checkpoint here. Open the recorded stack to resume."
+msgstr "再開できる時点がありません。再開には記録元のスタックを開いてください。"
+
+#: ReplayWindow.java
+msgid "Save Recording…"
+msgstr "記録を保存…"
+
+#: ReplayWindow.java
+msgid "Recording saved to {0}"
+msgstr "{0} に記録を保存しました"
+
+#: TTalk.java
+msgid "Open the recorded stack to resume."
+msgstr "操作を再開するには、記録元のスタックを開いてください。"
+
+#: ReplayCheckpoint.java ReplayWindow.java
+msgid "Choose a new stack outside the original stack folder."
+msgstr "記録元のスタックフォルダの外に、新しいスタックの保存先を指定してください。"
+
+#: CardRecording.java ReplayCheckpoint.java ReplayTrace.java ReplayWindow.java
+msgid "The recording is damaged or unsupported."
+msgstr "記録が破損しているか、対応していない形式です。"
+
+#: ReplayAudio.java
+msgid "The recording sound is damaged or unsupported."
+msgstr "記録の音声が破損しているか、対応していない形式です。"
+
+#: CardRecording.java
+msgid "The recording reached its storage limit."
+msgstr "記録データが容量の上限に達しました。"
+
+#: ReplayWindow.java
+msgid "Choose a different recording filename."
+msgstr "記録の保存先には別のファイル名を指定してください。"
+
+#: TTalk.java
+msgid "Cannot open the resumed stack."
+msgstr "再開用のスタックを開けません。"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Starts:"
+msgstr "開始："
+
+#: TimelineDialog.java
+msgid "From a script"
+msgstr "スクリプトから"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "When the card opens"
+msgstr "カードを開いたとき"
+
+#: TimelineDialog.java
+msgid "When clicked:"
+msgstr "クリックしたとき："
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Script:"
+msgstr "スクリプト："
+
+#: ButtonMediaDialog.java
+msgid "Scale to button"
+msgstr "ボタンに合わせて拡大縮小"
+
+#: ButtonMediaDialog.java
+msgid "Preserve aspect ratio"
+msgstr "縦横比を維持"
+
+#: ButtonMediaDialog.java
+msgid "Repeat"
+msgstr "繰り返す"
+
+#: ButtonMediaDialog.java
+msgid "Show controller"
+msgstr "コントローラーを表示"
+
+#: ButtonMediaDialog.java
+msgid "Playback:"
+msgstr "再生："
+
+#: ButtonMediaDialog.java
+msgid "Choose a GIF or MP4 file."
+msgstr "GIF または MP4 ファイルを選んでください。"
+
+#: TimelineEditor.java
+msgid "Stack Timeline…"
+msgstr "スタックのタイムライン…"
+
+#: AuthDialog.java
+msgid "Timeline…"
+msgstr "タイムライン…"
+
+#: MovieExportDialog.java TimelineEditor.java
+msgid "Timeline"
+msgstr "タイムライン"
+
+#: TimelineEditor.java
+msgid "▶ Play"
+msgstr "▶ 再生"
+
+#: TimelineEditor.java
+msgid "❚❚ Pause"
+msgstr "❚❚ 一時停止"
+
+#: TimelineEditor.java
+msgid "■ Stop"
+msgstr "■ 停止"
+
+#: TimelineEditor.java
+msgid "+ Add"
+msgstr "＋追加"
+
+#: TimelineEditor.java
+msgid "Play without sound"
+msgstr "音なしで再生"
+
+#: BehaviorChooser.java
+msgid "New…"
+msgstr "新規…"
+
+#: TimelineEditor.java
+msgid "Choose New… in the list to make a timeline."
+msgstr "一覧で「新規…」を選んでタイムラインを作ります。"
+
+#: TimelineEditor.java
+msgid "That timeline name is already used."
+msgstr "その名前のタイムラインはすでにあります。"
+
+#: Show.java TimelineEditor.java
+msgid "The timeline has too many items."
+msgstr "タイムラインの項目が多すぎます。"
+
+#: TimelineEditor.java
+msgid "BGM"
+msgstr "BGM"
+
+#: TimelineEditor.java
+msgid "Sound effect"
+msgstr "効果音"
+
+msgid "Motion"
+msgstr "動き"
+
+#: TimelineEditor.java
+msgid "Card switch"
+msgstr "カード切替"
+
+#: PpcQ3Geometry.java Q3.java TimelineEditor.java
+msgid "Marker"
+msgstr "マーカー"
+
+#: TimelineEditor.java
+msgid "Missing card"
+msgstr "見つからないカード"
+
+#: TimelineEditor.java
+msgid "BGM…"
+msgstr "BGM…"
+
+#: TimelineEditor.java
+msgid "Replace BGM…"
+msgstr "BGMを差し替える…"
+
+#: TimelineEditor.java
+msgid "Sound effect…"
+msgstr "効果音…"
+
+#: TimelineEditor.java
+msgid "Motion…"
+msgstr "動き…"
+
+#: TimelineEditor.java
+msgid "Motion from an animation…"
+msgstr "既存のアニメーションの動き…"
+
+#: TimelineEditor.java
+msgid "Choose the BGM: music or speech"
+msgstr "BGM（音楽・台詞など）を選んでください"
+
+#: TimelineEditor.java
+msgid "Choose a sound effect"
+msgstr "効果音を選んでください"
+
+#: TimelineEditor.java
+msgid "Part"
+msgstr "部品"
+
+#: TimelineEditor.java
+msgid "Property"
+msgstr "プロパティ"
+
+#: TimelineEditor.java
+msgid "Move the playhead and press Add keyframe."
+msgstr "再生位置を動かして「キーフレームを追加」を押します。"
+
+#: TimelineEditor.java
+msgid "{0} tracks were already in the timeline."
+msgstr "{0}個のトラックはすでにタイムラインにありました。"
+
+#: TimelineEditor.java
+msgid "End at (ms):"
+msgstr "終了時刻（ms）："
+
+#: TimelineEditor.java
+msgid "Delete this timeline"
+msgstr "このタイムラインを削除"
+
+#: TimelineEditor.java
+msgid "Delete the timeline {0}? Its sounds stay in the stack."
+msgstr "タイムライン「{0}」を削除しますか？ 音源はスタックに残ります。"
+
+#: Show.java TimelineEditor.java
+msgid "Give the timeline a name."
+msgstr "タイムラインに名前を付けてください。"
+
+#: TimelineEditor.java
+msgid "Choose the part to click."
+msgstr "クリックする部品を選んでください。"
+
+#: TimelineEditor.java
+msgid "Manually (from a script)"
+msgstr "手動（スクリプトから）"
+
+#: TimelineEditor.java
+msgid "When this part is clicked:"
+msgstr "指定ボタンをクリックしたとき："
+
+#: TimelineEditor.java
+msgid "When the stack opens"
+msgstr "スタックを開いたとき"
+
+#: TimelineEditor.java
+msgid "Length: {0} ms"
+msgstr "長さ：{0} ms"
+
+#: TimelineEditor.java
+msgid "Remove motion"
+msgstr "動きを削除"
+
+#: TimelineEditor.java
+msgid "Click a keyframe (◆) to edit it."
+msgstr "キーフレーム（◆）をクリックすると編集できます。"
+
+#: TimelineEditor.java
+msgid "Go to"
+msgstr "移動先"
+
+msgid "A switch goes as go card does; write a visual effect in an animationMarker handler."
+msgstr "カード切替は go card と同じ経路で即時に移動します。視覚効果はマーカーの animationMarker ハンドラに書きます。"
+
+#: TimelineEditor.java
+msgid "Click a card switch (◆) to edit it."
+msgstr "カード切替（◆）をクリックすると編集できます。"
+
+#: TimelineEditor.java
+msgid "Click a marker (◆) to edit it."
+msgstr "マーカー（◆）をクリックすると編集できます。"
+
+#: TimelineEditor.java
+msgid "Use + Add to place a BGM, sound effects or motions."
+msgstr "「＋追加」でBGM・効果音・動きを置きます。"
+
+msgid "Click an item to edit it. Drag clips and keyframes to move them."
+msgstr "項目をクリックすると編集できます。音声やキーフレームは横にドラッグして動かせます。"
+
+#: TimelineEditor.java
+msgid "Cannot show the preview."
+msgstr "プレビューを表示できません。"
+
+#: TimelineEditor.java
+msgid "{0} s"
+msgstr "{0}秒"
+
+#: TimelineEditor.java
+msgid "Drop a WAV file."
+msgstr "WAVファイルをドロップしてください。"
+
+#: ShowMix.java
+msgid "A sound of this timeline is missing from the stack."
+msgstr "このタイムラインの音源がスタックにありません。"
+
+#: ShowMix.java
+msgid "This sound cannot be read as a waveform."
+msgstr "この音は波形として読み込めません。"
+
+#: ShowMix.java
+msgid "The timeline's sound is too long (up to 64 MiB of mixed sound)."
+msgstr "タイムラインの音が長すぎます（ミックス後64 MiBまで）。"
+
+#: Show.java
+msgid "Invalid timeline motion"
+msgstr "動きの設定が正しくありません"
+
+#: Show.java
+msgid "Invalid card switch"
+msgstr "カード切替の設定が正しくありません"
+
+#: Show.java
+msgid "Invalid timeline settings"
+msgstr "タイムラインの設定が正しくありません"
+
+#: Show.java
+msgid "Card switches belong in a stack timeline."
+msgstr "カード切替はスタック用のタイムラインに置きます。"
+
+#: Show.java
+msgid "The part already has a motion for that property."
+msgstr "その部品のそのプロパティにはすでに動きがあります。"
+
+#: AnimationSession.java
+msgid "No timeline named {0}"
+msgstr "「{0}」という名前のタイムラインはありません"
+
+#: TTalk.java
+msgid "Use animation play <name> of this card or of this stack without sound"
+msgstr "animation play <名前> of this card または of this stack without sound と書きます"
+
+#: TTalk.java
+msgid "Use animation seek <name> of this stack to <milliseconds>"
+msgstr "animation seek <名前> of this stack to <ミリ秒> と書きます"
+
+msgctxt "reference"
+msgid "Controls a timeline made in the Timeline editor: one of the current card, or one of the stack, which keeps playing across card changes. Stop goes back to the start and removes what the timeline showed."
+msgstr "タイムライン画面で作ったタイムラインを操作します。現在のカードのもの、またはカードを移動しても再生が続くスタックのものを指定します。stopは先頭に戻し、タイムラインが適用した表示を解除します。"
+
+#: TimelineEditor.java
+msgid "Drag a part to put it there at the playhead. The arrow keys move a selected position motion by 1 pixel (Shift: 10)."
+msgstr "部品をドラッグすると、再生位置でその場所に置きます。位置の動きを選んでいれば、矢印キーで1ピクセル（Shiftで10）ずつ動かせます。"
+
+#: TimelineEditor.java
+msgid "This part moves along a motion path. Change its path progress instead."
+msgstr "この部品はモーションパスに沿って動きます。パスの進捗を変えてください。"
+
+#: TimelineEditor.java
+msgid "Try in the Card Window"
+msgstr "カードで試す"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Card Animations…"
+msgstr "カードのアニメーション…"
+
+#: TimelineEditor.java
+msgid "Not applied"
+msgstr "未適用"
+
+#: TimelineEditor.java
+msgid "The timeline {0} has changes that are not applied."
+msgstr "タイムライン「{0}」に適用していない変更があります。"
+
+#: TimelineEditor.java
+msgid "Go back to the card {0} to edit its timelines."
+msgstr "タイムラインを編集するには、カード「{0}」に戻ります。"
+
+#: TimelineEditor.java
+msgid "{0} items copied. Move the playhead and paste them."
+msgstr "{0}項目をコピーしました。再生位置を動かしてペーストします。"
+
+#: TimelineEditor.java
+msgid "{0} items could not be pasted here."
+msgstr "{0}項目はここにペーストできませんでした。"
+
+#: TimelineEditor.java
+msgid "{0} items selected. Drag one of them to move them all; ⌘C copies them."
+msgstr "{0}項目を選択中。どれかをドラッグするとまとめて動き、⌘Cでコピーします。"
+
+#: TimelineEditor.java
+msgid "A ◆ in this row is every keyframe of the part at that time: drag it to move them together."
+msgstr "この行の◆は、その時刻にある部品のキーフレームすべてです。ドラッグするとまとめて動きます。"
+
+#: TimelineEditor.java
+msgid "No effect"
+msgstr "効果なし"
+
+#: TimelineEditor.java
+msgid "A switch goes as go card does (closeCard, openCard…), with this visual effect."
+msgstr "切替は go card と同じ経路で進みます（closeCard・openCard…）。この視覚効果も付きます。"
+
+#: TimelineEditor.java
+msgid "Click {0} in the card window to start it."
+msgstr "カードウインドウで{0}をクリックすると始まります。"
+
+#: TimelineEditor.java
+msgid "Running in the card window: scripts and card switches work as usual."
+msgstr "カードウインドウで実行中です。スクリプトとカード切替も通常どおり動きます。"
+
+#: TimelineEditor.java
+msgid "Click an item to edit it, and drag it to move it. Shift-click, or drag a box over empty space, to select several."
+msgstr "項目をクリックすると編集でき、ドラッグで動かせます。Shiftを押しながらクリックするか、空いた所を囲むようにドラッグすると、複数を選べます。"
+
+#: GMenu.java JapaneseMenuNames.java MovieExportDialog.java ReplayWindow.java StandardMenus.java TimelineEditor.java
+msgid "Export GIF…"
+msgstr "GIFアニメーションを書き出す…"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Export GIF…"
+msgstr "GIFアニメーションを書き出す…"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "Loop forever"
+msgstr "無限に繰り返す"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "Play a set number of times"
+msgstr "回数を指定して再生"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "Number of plays"
+msgstr "再生回数"
+
+#: MovieExportDialog.java
+msgid "Make the background color transparent"
+msgstr "背景色を透明にする"
+
+#: MovieExportDialog.java
+msgid "Rendering GIF…"
+msgstr "GIFを描画しています…"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "GIF saved to {0}"
+msgstr "GIFを保存しました（{0}）"
+
+#: MovieExport.java
+msgid "Use GIF dimensions up to 4K and a frame rate from 1 to 50."
+msgstr "GIFの大きさは4K以内、フレームレートは1〜50にしてください。"
+
+#: MovieExport.java ReplayWindow.java
+msgid "Choose a play count from 1 to 65536."
+msgstr "再生回数は1〜65536にしてください。"
+
+#: MovieExport.java
+msgid "Choose a GIF file, not a folder."
+msgstr "フォルダではなくGIFファイルを選んでください。"
+
+#: ReplayWindow.java
+msgid "Set Start Here"
+msgstr "ここを開始にする"
+
+#: ReplayWindow.java
+msgid "Set End Here"
+msgstr "ここを終了にする"
+
+#: ReplayWindow.java
+msgid "Whole Recording"
+msgstr "録画全体"
+
+#: ReplayWindow.java
+msgid "Export range: {0} – {1} ({2} s)"
+msgstr "書き出す範囲：{0} – {1}（{2}秒）"
+
+#: TimelineEditor.java
+msgid "Range ▾"
+msgstr "範囲 ▾"
+
+#: TimelineEditor.java
+msgid "Range: {0} – {1} ms"
+msgstr "範囲：{0}–{1}ms"
+
+#: TimelineEditor.java
+msgid "Set Range Start at Playhead"
+msgstr "再生位置を範囲の開始にする"
+
+#: TimelineEditor.java
+msgid "Set Range End at Playhead"
+msgstr "再生位置を範囲の終了にする"
+
+#: TimelineEditor.java
+msgid "Clear Range"
+msgstr "範囲を解除"
+
+#: TimelineEditor.java
+msgid "Repeat Range"
+msgstr "範囲を繰り返す"
+
+#: TimelineEditor.java
+msgid "Shift-drag on the ruler to choose the range."
+msgstr "目盛りをShiftキーを押しながらドラッグしても範囲を選べます。"
+
+#: TimelineDialog.java
+msgid "Ease in (speed up)"
+msgstr "加速（だんだん速く）"
+
+#: TimelineDialog.java
+msgid "Ease out (slow down)"
+msgstr "減速（だんだん遅く）"
+
+#: TimelineEditor.java
+msgid "Motion Preset"
+msgstr "動きのプリセット"
+
+#: TimelineEditor.java
+msgid "Fade In…"
+msgstr "フェードイン…"
+
+#: TimelineEditor.java
+msgid "Fade Out…"
+msgstr "フェードアウト…"
+
+#: TimelineEditor.java
+msgid "Slide In…"
+msgstr "スライドイン…"
+
+#: TimelineEditor.java
+msgid "From the left"
+msgstr "左から"
+
+#: TimelineEditor.java
+msgid "From the right"
+msgstr "右から"
+
+#: TimelineEditor.java
+msgid "From the top"
+msgstr "上から"
+
+#: TimelineEditor.java
+msgid "From the bottom"
+msgstr "下から"
+
+#: TimelineEditor.java
+msgid "Length (ms)"
+msgstr "長さ（ms）"
+
+#: TimelineEditor.java
+msgid "Direction"
+msgstr "方向"
+
+#: TimelineEditor.java
+msgid "Starts at the playhead ({0} ms)."
+msgstr "再生位置（{0} ms）から始まります。"
+
+#: TimelineEditor.java
+msgid "{0} added at {1} ms."
+msgstr "{1} msに{0}を追加しました。"
+
+#: TimelineEditor.java
+msgid "This part moves along a path. Remove its path motion first."
+msgstr "この部品はパスに沿って動きます。先にパスの動きを削除してください。"
+
+#: MovieExportDialog.java
+msgid "Stack Timeline"
+msgstr "スタックのタイムライン"
+
+#: MovieExportDialog.java
+msgid "Starting card"
+msgstr "最初のカード"
+
+#: StackMovie.java
+msgid "A card the timeline switches to is missing."
+msgstr "タイムラインが切り替えるカードが見つかりません。"
+
+#: FieldTextMenus.java
+msgid "All Fonts"
+msgstr "すべてのフォント"
+
+#: FieldTextMenus.java
+msgid "Other Scripts"
+msgstr "その他の文字"
+
+#: AuthDialog.java
+msgid "Kind: {0}"
+msgstr "種類: {0}"
+
+#: AuthDialog.java
+msgid "Fill & Effects…"
+msgstr "塗り・線・フィルタ…"
+
+#: AuthDialog.java
+msgid "Opens Shape Info with all of the shape's settings."
+msgstr "シェイプのすべての設定があるシェイプ情報を開きます。"
+
+#: AuthDialog.java
+msgid "Card Button"
+msgstr "カードボタン"
+
+#: AuthDialog.java
+msgid "Background Button"
+msgstr "バックグラウンドボタン"
+
+#: AuthDialog.java
+msgid "Card Field"
+msgstr "カードフィールド"
+
+#: AuthDialog.java
+msgid "Background Field"
+msgstr "バックグラウンドフィールド"
+
+#: AuthDialog.java
+msgid "Card Shape"
+msgstr "カードシェイプ"
+
+#: AuthDialog.java
+msgid "Background Shape"
+msgstr "バックグラウンドシェイプ"
+
+#: AuthDialog.java
+msgid "Background shared part"
+msgstr "バックグラウンドの共有部品"
+
+#: AuthDialog.java
+msgid "Every card with this background shows this part."
+msgstr "このバックグラウンドを使うすべてのカードに表示される部品です。"
+
+#: PartNavigator.java
+msgid "(hidden)"
+msgstr "(非表示)"
+
+#: PartNavigator.java
+msgid "Show the part list"
+msgstr "部品一覧を表示"
+
+#: PartNavigator.java
+msgid "Hide the part list"
+msgstr "部品一覧を畳む"
+
+#: PartNavigator.java
+msgid "Parts on this card"
+msgstr "このカードの部品"
+
+#: PartNavigator.java
+msgid "Front to back, as they are stacked. Hidden parts are grey."
+msgstr "前面から背面への重なり順です。非表示の部品は灰色で表示します。"
+
+#: GPreferencesDialog.java
+msgid "Clicking a part while editing parts chooses its tool"
+msgstr "部品の編集中は、クリックした部品のツールに切り替える"
+
+#: GPreferencesDialog.java
+msgid "With the Button, Field or Shape tool, a click on another kind of part selects it with its own tool. Browse and paint clicks are not changed."
+msgstr "ボタン・フィールド・シェイプツールで別の種類の部品をクリックすると、その部品のツールに切り替えて選択します。ブラウズとペイントのクリックは変わりません。"
+
+#: WebExport.java
+msgid "Include {0} (official extension)"
+msgstr "{0} を同梱する(公式拡張)"
+
+#: WebExport.java
+msgid "(the scripts use it)"
+msgstr "(スクリプトが使っています)"
+
+#: WebExport.java
+msgid "Left out, the page is smaller and the stack's calls of it are errors in the browser"
+msgstr "外すとページは小さくなりますが、ブラウザではこの拡張の呼び出しがエラーになります"
+
+#: WebExport.java
+msgid "The scripts use the %s extension, which this page leaves out: its words are errors in the browser."
+msgstr "スクリプトは %s 拡張を使っていますが、このページには含めていません。ブラウザではその呼び出しがエラーになります。"
+
+#: WebExport.java
+msgid "The %s extension is not in this copy of HyperZebra's web player: its words are errors in the browser."
+msgstr "この HyperZebra の Web プレーヤーには %s 拡張がありません。ブラウザではその呼び出しがエラーになります。"
+
+#: Extensions.java
+msgid "This stack needs version {0} of the {1} extension; this HyperZebra has version {2}."
+msgstr "このスタックには {1} 拡張の版 {0} が必要です(この HyperZebra は版 {2})。"
+
+#: Extensions.java
+msgid "The {0} extension is not part of this stack (Export for Web leaves it out)."
+msgstr "このスタックは {0} 拡張を使う設定になっていません(Web 出力に含まれていません)。"
+
+#: Extensions.java
+msgid "The {0} extension is missing from this copy of HyperZebra."
+msgstr "この HyperZebra には {0} 拡張がありません。"
+
+#: Extensions.java Physics2D.java
+msgid "The {0} extension cannot be started: {1}"
+msgstr "{0} 拡張を開始できません: {1}"
+
+#: Physics2D.java
+msgid "There is no card for {0}"
+msgstr "{0} を使うカードがありません"
+
+#: Physics2D.java
+msgid "Unknown Box2D word: {0}"
+msgstr "Box2D にない語です: {0}"
+
+#: Physics2D.java
+msgid "No such object: {0}"
+msgstr "そのようなオブジェクトはありません: {0}"
+
+#: Physics2D.java
+msgid "Box2D needs a button, field or shape of this card: {0}"
+msgstr "Box2D に使えるのはこのカードのボタン・フィールド・シェイプです: {0}"
+
+#: Extensions.java
+msgid "Animation & Timelines"
+msgstr "アニメーション・タイムライン"
+
+#: Extensions.java
+msgid "Pixel Editing"
+msgstr "ピクセル編集"
+
+#: WebExport.java
+msgid "(the stack uses it)"
+msgstr "(スタックが使っています)"
+
+#: WebExport.java
+msgid "Left out, the player is smaller when the scripts are compiled, the stack's calls of it are errors in the browser and its data does nothing there"
+msgstr "外すと、スクリプトをコンパイルしたときプレーヤーが小さくなります。ブラウザではこの拡張の呼び出しがエラーになり、そのデータは何もしません"
+
+#: WebExport.java
+msgid "The stack has data of the %s extension, which this page leaves out: it does nothing in the browser."
+msgstr "スタックには %s 拡張のデータがありますが、このページには含めていません。ブラウザでは何もしません。"
+
+msgid "Make Portable…"
+msgstr "ポータブル化…"
+
+msgid "Make Portable"
+msgstr "ポータブル化"
+
+msgid "Packs it with the System Folder items, disks and settings it needs, to start on its own on a Mac, Windows or Linux."
+msgstr "必要なシステムフォルダの項目・ディスク・設定をまとめ、Mac・Windows・Linuxで単体で起動できるようにします。"
+
+msgid "Packs the program with its own HyperZebra HD (the System Folder items it uses), its disk images and its settings into one folder. The folder runs on its own in HyperZebra on a Mac, Windows or Linux, and can be exported as a standalone application."
+msgstr "プログラムを、専用のHyperZebra HD(使うシステムフォルダの項目)・ディスクイメージ・設定と一緒に1つのフォルダにまとめます。このフォルダはMac・Windows・LinuxのHyperZebraで単体で起動でき、単体のアプリケーションとして書き出すこともできます。"
+
+msgid "(with its folder)"
+msgstr "(フォルダごと)"
+
+#: PortableMaker.java
+msgid "Program:"
+msgstr "プログラム:"
+
+msgid "Disk images:"
+msgstr "ディスクイメージ:"
+
+msgid "none mounted"
+msgstr "マウントされていません"
+
+msgid "From the System Folder of HyperZebra HD (its own preferences are chosen):"
+msgstr "HyperZebra HDのシステムフォルダから入れるもの(このプログラムの初期設定ファイルは選択済み):"
+
+msgid "Where to save the portable program"
+msgstr "ポータブル化したプログラムの保存先"
+
+#: CommToolbox68k.java PortableExport.java PortableMaker.java StandardFile68k.java
+msgid "Choose"
+msgstr "選択"
+
+#: PortableMaker.java
+msgid "Copying"
+msgstr "コピー中:"
+
+msgid "The portable program could not be made."
+msgstr "ポータブル化できませんでした。"
+
+msgid "The portable program was made:"
+msgstr "ポータブル化しました:"
+
+#: HyperTalkLanguageServer.java PortableMaker.java PpcNibs.java ScriptCompletion.java ScriptLint.java TTalk.java TalkClosure.java TalkJit.java TaskFunction.java
+msgid "items"
+msgstr "項目"
+
+#: ClassicAppWebExport.java GLauncher.java PortableExport.java PortableMaker.java PpcAotCode.java
+msgid "Export as Application…"
+msgstr "アプリケーションとして書き出す…"
+
+#: PortableExport.java PortableMaker.java
+msgid "Export as Application"
+msgstr "アプリケーションとして書き出す"
+
+#: GLauncher.java
+msgid "Starting \"{0}\"…"
+msgstr "「{0}」を起動しています…"
+
+#: GLauncher.java
+msgid "The portable program could not be started."
+msgstr "ポータブル化したプログラムを起動できませんでした。"
+
+#: PortableProgram.java
+msgid "The portable program could not be read."
+msgstr "ポータブル化したプログラムを読み込めませんでした。"
+
+#: PortableProgram.java
+msgid "This portable program is running already."
+msgstr "このポータブル化したプログラムはすでに起動しています。"
+
+#: PortableProgram.java
+msgid "The program is missing from the portable program."
+msgstr "ポータブル化したフォルダにプログラムがありません。"
+
+#: PCARD.java
+msgid "The program could not be started."
+msgstr "プログラムを起動できませんでした。"
+
+msgid ""
+"Export \"{0}\" as an application that starts on its own.\n"
+"Which HyperZebra goes with it?"
+msgstr ""
+"「{0}」を単体で起動するアプリケーションとして書き出します。\n"
+"どのHyperZebraと組み合わせますか?"
+
+#: PortableExport.java
+msgid "This computer"
+msgstr "このコンピュータ"
+
+#: PortableExport.java
+msgid "Java (any OS with Java 25)"
+msgstr "Java(Java 25があるどのOSでも)"
+
+#: PortableExport.java
+msgid "Another HyperZebra (a release for Windows, Linux or macOS)…"
+msgstr "別のHyperZebra(Windows・Linux・macOS用のリリース)…"
+
+#: PortableExport.java
+msgid "Choose the HyperZebra release folder (or HyperZebra.app, or HyperZebra.jar)"
+msgstr "HyperZebraのリリースフォルダ(またはHyperZebra.app、HyperZebra.jar)を選んでください"
+
+#: PortableExport.java
+msgid "No HyperZebra application was found there. Choose an expanded release folder (HyperZebra-…-windows-x64, …-mac-arm64, …), HyperZebra.app or HyperZebra.jar."
+msgstr "そこにHyperZebraのアプリケーションが見つかりません。展開したリリースフォルダ(HyperZebra-…-windows-x64、…-mac-arm64 など)、HyperZebra.app、HyperZebra.jarのどれかを選んでください。"
+
+#: PortableMaker.java
+msgid "Where to save the application"
+msgstr "アプリケーションの保存先"
+
+msgid "Exporting"
+msgstr "書き出し中:"
+
+#: PortableMaker.java
+msgid "The application was exported:"
+msgstr "アプリケーションを書き出しました:"
+
+#: PortableMaker.java
+msgid "The application could not be exported."
+msgstr "アプリケーションを書き出せませんでした。"
+
+#: PortableExport.java
+msgid "It is signed for this Mac only. To give it to others, sign and notarize it with your Developer ID."
+msgstr "このMac用の署名だけがしてあります。他の人に配るときは、Developer IDで署名・公証してください。"
+
+#: PortableExport.java
+msgid "Sign it on a Mac before it runs there (codesign)."
+msgstr "Macで動かす前に、Macで署名してください(codesign)。"
+
+#: PortableExport.java
+msgid "Start it with the script for your OS; Java 25 must be installed."
+msgstr "OSに合ったスクリプトで起動してください。Java 25のインストールが必要です。"
+
+#: PortableExport.java
+msgid "Copy the whole folder; start the program file inside it."
+msgstr "フォルダごとコピーし、中のプログラムファイルから起動してください。"
+
+#: PortableExport.java
+msgid "This HyperZebra is too old to run portable programs. Use HyperZebra 3.0.4 or later."
+msgstr "このHyperZebraは古いため、ポータブル化したプログラムを動かせません。HyperZebra 3.0.4以降を使ってください。"
+
+#: PpcCarbon.java StandardFile68k.java
+msgid "Folder"
+msgstr "フォルダ"
+
+#: PortableMaker.java VMTranslation.java
+msgid "Select None"
+msgstr "選択を解除"
+
+#: PortableMaker.java
+msgid "Checks the rows that are selected, or every row."
+msgstr "選んだ行(選んでいなければすべての行)にチェックを付けます。"
+
+#: PortableMaker.java
+msgid "Unchecks the rows that are selected, or every row."
+msgstr "選んだ行(選んでいなければすべての行)のチェックを外します。"
+
+#: GMenu.java GPaintDialog.java GPaintMenu.java GToolBar.java HzPaint.java IconEditor.java JapaneseMenuNames.java PaintFilter.java PaintTool.java PortableMaker.java ResEdit.java ScriptEditor.java SoundEditor.java StandardMenus.java TextEditor.java VMTranslation.java
+msgid "Select All"
+msgstr "すべて選択"
+
+#: PortableExport.java
+msgid "a Mac application (.app)"
+msgstr "Macのアプリケーション(.app)"
+
+#: PortableExport.java
+msgid "an application with its own Java"
+msgstr "Java入りのアプリケーション"
+
+#: PortableExport.java
+msgid "Double-click it to start. It is signed for this Mac only. To give it to others, sign and notarize it with your Developer ID."
+msgstr "ダブルクリックで起動します。このMac用の署名だけがしてあります。他の人に配るときは、Developer IDで署名・公証してください。"
+
+#: PortableMaker.java VMTranslation.java
+msgid "Export…"
+msgstr "書き出す…"
+
+#: PortableMaker.java
+msgid "Export as:"
+msgstr "書き出す形式:"
+
+#: PortableMaker.java
+msgid "The application only"
+msgstr "アプリケーションのみ"
+
+#: PortableMaker.java
+msgid "All the files in the application's folder"
+msgstr "アプリケーションのあるフォルダ内のすべてのファイル"
+
+#: PortableMaker.java
+msgid "The application is not in a folder of its own."
+msgstr "このアプリケーションは専用のフォルダに入っていません。"
+
+#: PortableMaker.java
+msgid "The application"
+msgstr "アプリケーション"
+
+#: PortableMaker.java
+msgid "The application's folder"
+msgstr "アプリケーションのフォルダ"
+
+#: PortableMaker.java
+msgid "Disk images"
+msgstr "ディスクイメージ"
+
+#: PortableMaker.java
+msgid "(always)"
+msgstr "(必ず入ります)"
+
+#: PortableMaker.java
+msgid "Contents of the application (the program's own preferences are chosen):"
+msgstr "書き出すアプリケーションに入るもの(このプログラムの初期設定ファイルは選択済み):"
+
+#: PortableMaker.java
+msgid "Goes into the application:"
+msgstr "入るもの:"
+
+#: AppleEvents68k.java BuiltinCommandMessage.java PortableExport.java PortableMaker.java PortableProgram.java ProgramsUI.java StackTranslation.java TTalk.java TalkWords.java
+msgid "program"
+msgstr "プログラム"
+
+#: FileManager68k.java FileSystem68k.java InstalledFonts68k.java MacApp68k.java PortableMaker.java QuickTimeService.java
+msgid "System Folder"
+msgstr "システムフォルダ"
+
+#: PortableMaker.java
+msgid "disk images"
+msgstr "ディスクイメージ"
+
+#: GLauncher.java PortableMaker.java ScriptLint.java TTalk.java
+msgid "about"
+msgstr "合計 約"
+
+#: PortableMaker.java
+msgid "with HyperZebra and Java"
+msgstr "(HyperZebraとJavaを含む)"
+
+#: GLauncher.java
+msgid "Makes an application that starts it with a double-click, with the System Folder items, disks and settings it needs."
+msgstr "必要なシステムフォルダの項目・ディスク・設定を入れて、ダブルクリックで起動できるアプリケーションを作ります。"
+
+#: PortableMaker.java
+msgid "Makes an application that starts this program with a double-click. Everything checked in the list below goes into it, with the program's settings: the application needs nothing else from this computer."
+msgstr "このプログラムをダブルクリックで起動できるアプリケーションを作ります。下の一覧でチェックしたものすべてと、プログラムの設定が入ります。このコンピュータの他のものは必要ありません。"
+
+#: ReplayDebugPanel.java
+msgid "CPU (% of one core)"
+msgstr "CPU(1コアに対する%)"
+
+#: ReplayDebugPanel.java
+msgid "CPU and Memory"
+msgstr "CPU・メモリ"
+
+#: ReplayDebugPanel.java
+msgid "CPU {0}%  (script {1}%, display {2}%)"
+msgstr "CPU {0}%(スクリプト {1}%、画面処理 {2}%)"
+
+#: ReplayDebugPanel.java
+msgid "Debug log saved to {0}"
+msgstr "デバッグ記録を {0} に保存しました"
+
+#: ReplayDebugPanel.java
+msgid "Display"
+msgstr "画面処理"
+
+#: ReplayDebugPanel.java
+msgid "Duration (ms)"
+msgstr "所要(ms)"
+
+#: ReplayDebugPanel.java
+msgid "Export Debug Log…"
+msgstr "デバッグ記録を書き出す…"
+
+#: ReplayDebugPanel.java
+msgid "Follow replay"
+msgstr "再生に追従"
+
+#: ReplayRecorder.java
+msgid "For debugging: message paths, CPU and memory"
+msgstr "デバッグ用: メッセージの経路、CPU、メモリ"
+
+#: ReplayDebugPanel.java
+msgid "Garbage collections: {0} ({1} ms)"
+msgstr "ガベージコレクション: {0} 回({1} ミリ秒)"
+
+#: ReplayDebugPanel.java
+msgid "Hide idle and mouseWithin"
+msgstr "idle と mouseWithin を隠す"
+
+#: ReplayDebugPanel.java
+msgid "Memory (MB)"
+msgstr "メモリ(MB)"
+
+#: ReplayDebugPanel.java
+msgid "Memory {0} MB used of {1} MB"
+msgstr "メモリ {0} MB 使用 / 確保 {1} MB"
+
+#: ReplayDebugPanel.java
+msgid "Only messages a handler took"
+msgstr "ハンドラが受け取ったものだけ"
+
+#: ReplayDebugPanel.java
+msgid "Path:"
+msgstr "経路:"
+
+#: ReplayRecorder.java
+msgid "Record Messages, CPU and Memory"
+msgstr "メッセージ・CPU・メモリを記録"
+
+#: ReplayDebugPanel.java
+msgid "Reserved"
+msgstr "確保"
+
+#: ReplayDebugPanel.java
+msgid "Script Errors ({0})"
+msgstr "スクリプトエラー({0})"
+
+#: ReplayDebugPanel.java
+msgid "Sent by HyperCard (an event, a menu item or the message box)"
+msgstr "HyperCard が送信(操作、メニュー項目、メッセージボックス)"
+
+#: ReplayDebugPanel.java
+msgid "Sent from the handler of {0} ({1})"
+msgstr "{0} のハンドラから送信({1})"
+
+#: ReplayDebugPanel.java
+msgid "Show messages whose name, target or path contains this text"
+msgstr "名前・対象・経路にこの文字を含むメッセージを表示"
+
+#: ReplayDebugPanel.java
+msgid "Target"
+msgstr "対象"
+
+#: ReplayDebugPanel.java
+msgid "Target: {0}"
+msgstr "対象: {0}"
+
+#: ReplayDebugPanel.java
+msgid "Time"
+msgstr "時刻"
+
+#: ReplayDebugPanel.java
+msgid "Took {0} ms"
+msgstr "所要時間 {0} ミリ秒"
+
+#: ReplayDebugPanel.java
+msgid "Used"
+msgstr "使用"
+
+#: ReplayDebugPanel.java
+msgid "Whole program"
+msgstr "プログラム全体"
+
+#: ReplayTrace.java
+msgid "error"
+msgstr "エラー"
+
+#: HCResource.java HCResourceExport.java HyperCard68kCallbacks.java LspWorkspace.java Mac68kResourceManager.java PlayerExternals68k.java PlayerUiHost.java ReplayDebugPanel.java ReplayTrace.java Rsrc.java ScriptCompletion.java ScriptCompletionScope.java ScriptEditor.java ScriptFolder.java ScriptIndex.java ScriptLint.java ScriptTasks.java StackGuard.java TTalk.java TUtil.java TXcmd.java TalkClosure.java TalkJit.java TalkJitAot.java TalkWasmLoops.java TalkWasmStatements.java TalkWords.java TaskFunction.java
+msgid "function"
+msgstr "関数"
+
+#: ReplayTrace.java
+msgid "handled"
+msgstr "受け取り"
+
+#: ReplayDebugPanel.java
+msgid "handler {0}"
+msgstr "ハンドラ: {0}"
+
+#: BuiltinCommandMessage.java CardWindow68k.java GIde.java HeadlessMenus.java HyperTalkLanguageServer.java OObject.java ReplayDebugPanel.java ReplayTrace.java Rsrc.java ScriptCompletion.java TTalk.java TalkClosure.java TalkJit.java TalkWords.java
+msgid "message"
+msgstr "メッセージ"
+
+#: AppleEvents68k.java ReplayDebugPanel.java
+msgid "no handler"
+msgstr "ハンドラなし"
+
+#: ReplayTrace.java
+msgid "passed"
+msgstr "pass"
+
+#: ReplayDebugPanel.java
+msgid "{0} idle/mouseWithin without a handler left out"
+msgstr "ハンドラのない idle/mouseWithin {0} 件は省略"
+
+#: ReplayDebugPanel.java
+msgid "{0} more not recorded (limit reached)"
+msgstr "上限に達したため {0} 件は未記録"
+
+#: ReplayDebugPanel.java
+msgid "{0} of {1} messages shown"
+msgstr "{1} 件中 {0} 件のメッセージを表示"
+
+#: HyperTalkReference.java ReplayDebugPanel.java
+msgid "Messages"
+msgstr "メッセージ"
+
+#: PortableExport.java
+msgid "Web — a folder for a web site (runs in the browser)"
+msgstr "Web — Webサイト用のフォルダ(ブラウザで動く)"
+
+#: PortableExport.java
+msgid "Put the whole folder on a web server (HTTPS) and open it there; README.txt in it says how. \"Try in Browser\" runs it on this computer now."
+msgstr "フォルダごと Web サーバ(HTTPS)に置き、そこで開いてください。手順は中の README.txt にあります。「ブラウザで試す」でこのコンピュータですぐ動かせます。"
+
+#: PortableMaker.java
+msgid "with the web player"
+msgstr "(Webプレーヤーを含む)"
+
+#: PortableMaker.java
+msgid "Anyone who opens the page can download everything checked here."
+msgstr "ページを開いた人は、ここでチェックしたものをすべてダウンロードできます。"
+
+#: PortableMaker.java
+msgid "Cannot export for the web:"
+msgstr "Web 用には書き出せません:"
+
+#: PortableMaker.java
+msgid "It has PowerPC and 68K code: the browser runs its 68K code. Try it there before you publish it."
+msgstr "PowerPC と 68K のコードを持つアプリです。ブラウザでは 68K のコードで動きます。公開する前にブラウザで試してください。"
+
+#: PortableMaker.java
+msgid "Where to save the web folder"
+msgstr "Web 用フォルダの保存先"
+
+#: PortableMaker.java
+msgid "The web folder was exported:"
+msgstr "Web 用フォルダを書き出しました:"
+
+#: ClassicAppWebExport.java
+msgid "It needs {0}, which the browser does not have."
+msgstr "{0} が必要ですが、ブラウザにはありません。"
+
+#: ClassicAppWebExport.java
+msgid "It has neither 68K code (CODE 0) nor PowerPC code: the browser cannot run it."
+msgstr "68K のコード(CODE 0)も PowerPC のコードもないため、ブラウザでは動かせません。"
+
+#: ClassicAppWebExport.java
+msgid "The application could not be read:"
+msgstr "アプリケーションを読み込めませんでした:"
+
+#: ClassicAppWebExport.java
+msgid "The web player is missing (Support Files/WebPlayer)."
+msgstr "Web プレーヤーがありません(Support Files/WebPlayer)。"
+
+#: ClassicAppWebExport.java
+msgid "the web player"
+msgstr "Web プレーヤー"
+
+#: ClassicAppWebExport.java
+msgid "The exported folder is not complete:"
+msgstr "書き出したフォルダが完全ではありません:"
+
+#: PortableMaker.java
+msgid "Makes a folder for a web site that runs this program in the browser. Everything checked in the list below goes into it, and visitors can download it."
+msgstr "このプログラムをブラウザで動かす、Webサイト用のフォルダを作ります。下の一覧でチェックしたものがすべて入り、ページを開いた人はそれをダウンロードできます。"
+
+msgctxt "reference"
+msgid "Makes a folder (the result is empty, or why it failed)"
+msgstr "フォルダを作ります（結果は空、または失敗の理由）"
+
+msgctxt "reference"
+msgid "The text in lower case"
+msgstr "テキストを小文字にします"
+
+msgctxt "reference"
+msgid "The text in upper case"
+msgstr "テキストを大文字にします"
+
+msgctxt "reference"
+msgid "MacOS, Win32 or Linux"
+msgstr "MacOS、Win32、Linux のいずれか"
+
+msgctxt "reference"
+msgid "The path of a special folder"
+msgstr "特別なフォルダのパス"
+
+msgctxt "reference"
+msgid "For each line, word, item (itemDelimiter) or character of a text, in a variable of its own; a trailing delimiter adds no empty chunk"
+msgstr "テキストの行・単語・項目（itemDelimiter 区切り）・文字ごとに、指定した変数に入れて繰り返します。末尾の区切りは空の要素になりません"
+
+msgctxt "reference"
+msgid "Compares the expression (read once, as text; none: with true) with each case and runs from the first match on until break"
+msgstr "式（一度だけ評価し、文字列として比べる。式なしは true と比べる）を各 case と比べ、最初に一致した所から break まで実行します"
+
+msgctxt "reference"
+msgid "Leaves the switch"
+msgstr "switch から抜けます"
+
+msgctxt "reference"
+msgid "Command handler (the same as on)"
+msgstr "コマンドハンドラ（on と同じ）"
+
+msgctxt "reference"
+msgid "A handler for this script (HyperZebra does not restrict who can call it)"
+msgstr "このスクリプト用のハンドラ（HyperZebra では呼び出し元を制限しません）"
+
+msgctxt "reference"
+msgid "In a handler: variables of its own. Before the first handler: variables shared by this script's handlers"
+msgstr "ハンドラの中では、そのハンドラだけの変数。最初のハンドラより前では、このスクリプトのハンドラで共有する変数"
+
+msgctxt "reference"
+msgid "A name with a fixed value, in the handler or the whole script"
+msgstr "値が決まった名前（ハンドラ内、またはスクリプト全体）"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Behaviors…"
+msgstr "ビヘイビア…"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Behavior"
+msgstr "ビヘイビア"
+
+#: BehaviorChooser.java
+msgid "Behavior"
+msgstr "ビヘイビア"
+
+#: BehaviorChooser.java
+msgid "Behaviors"
+msgstr "ビヘイビア"
+
+#: BehaviorChooser.java
+msgid "Behavior:"
+msgstr "ビヘイビア:"
+
+#: BehaviorChooser.java
+msgid "New Behavior…"
+msgstr "新規ビヘイビア…"
+
+#: BehaviorChooser.java
+msgid "A shared script: its handlers run after this object's own, with me as this object."
+msgstr "共有スクリプト。このオブジェクト自身のハンドラの後に、me をこのオブジェクトとして実行されます。"
+
+#: BehaviorChooser.java
+msgid "Name of the new behavior:"
+msgstr "新しいビヘイビアの名前:"
+
+#: BehaviorChooser.java
+msgid "New name of the behavior:"
+msgstr "ビヘイビアの新しい名前:"
+
+#: BehaviorChooser.java
+msgid "not used"
+msgstr "未使用"
+
+#: BehaviorChooser.java
+msgid "1 object"
+msgstr "1個のオブジェクト"
+
+#: BehaviorChooser.java
+msgid "{0} objects"
+msgstr "{0}個のオブジェクト"
+
+#: BehaviorChooser.java PanelTemplateWindow.java
+msgid "Rename…"
+msgstr "名前を変更…"
+
+#: BehaviorChooser.java
+msgid "Choose a behavior in Button, Field, Shape or Panel Info."
+msgstr "ビヘイビアはボタン・フィールド・シェイプ・パネルの情報で選びます。"
+
+#: ScriptIndex.java
+msgid "behavior of {0}"
+msgstr "{0}のビヘイビア"
+
+#: OBehavior.java
+msgid "No such behavior: {0}"
+msgstr "そのようなビヘイビアはありません: {0}"
+
+#: OBehavior.java
+msgid "There is already a behavior named {0}"
+msgstr "{0} という名前のビヘイビアは既にあります"
+
+#: OBehavior.java
+msgid "Behavior {0} is still used by {1}"
+msgstr "ビヘイビア {0} は {1} が使用中です"
+
+#: OBehavior.java
+msgid "A behavior needs a name"
+msgstr "ビヘイビアには名前が必要です"
+
+#: OBehavior.java
+msgid "Behavior names cannot contain quotes or returns"
+msgstr "ビヘイビアの名前に引用符や改行は使えません"
+
+#: OBehavior.java
+msgid "Only buttons, fields, shapes and panels have a behavior"
+msgstr "ビヘイビアを持てるのはボタン・フィールド・シェイプ・パネルだけです"
+
+msgctxt "reference"
+msgid "The shared behavior (Objects > Behaviors…) whose handlers run after its own, with me as the object; empty: none"
+msgstr "共有ビヘイビア（オブジェクト＞ビヘイビア…）。自身のハンドラの後に me をそのオブジェクトとして実行（empty で解除）"
+
+#: BehaviorChooser.java
+msgid "Missing behavior (id {0})"
+msgstr "見つからないビヘイビア (id {0})"
+
+#: BehaviorChooser.java
+msgid "{0} objects have a behavior this stack does not define."
+msgstr "{0}個のオブジェクトが、このスタックにないビヘイビアを指しています。"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Panel Templates…"
+msgstr "パネルテンプレート…"
+
+#: AuthDialog.java
+msgid "Save as Template…"
+msgstr "テンプレート登録…"
+
+#: PanelTemplateWindow.java
+msgid "Panel Templates"
+msgstr "パネルテンプレート"
+
+#: PanelTemplateWindow.java
+msgid "Insert"
+msgstr "挿入"
+
+#: PanelTemplateWindow.java
+msgid "1 part"
+msgstr "部品1個"
+
+#: PanelTemplateWindow.java
+msgid "{0} parts"
+msgstr "部品{0}個"
+
+#: PanelTemplateWindow.java
+msgid "Name of the panel template:"
+msgstr "パネルテンプレートの名前："
+
+#: PanelTemplateWindow.java
+msgid "New name of the panel template:"
+msgstr "パネルテンプレートの新しい名前："
+
+#: PanelTemplateWindow.java
+msgid "Save a panel as a template in Panel Info."
+msgstr "パネル情報からパネルをテンプレートとして登録できます。"
+
+#: PanelTemplateWindow.java
+msgid "Insert puts a copy on this card."
+msgstr "「挿入」でこのカードに複製を置きます。"
+
+#: PanelTemplateWindow.java
+msgid "Insert puts a copy on this background."
+msgstr "「挿入」でこのバックグラウンドに複製を置きます。"
+
+#: PanelTemplateWindow.java
+msgid "Saved as panel template “{0}”. Insert it with Objects > Panel Templates…."
+msgstr "パネルテンプレート「{0}」として登録しました。オブジェクト＞パネルテンプレート…から挿入できます。"
+
+#: PanelTemplateWindow.java
+msgid "Check these places before reusing it:"
+msgstr "再利用する前に、次の箇所を確認してください："
+
+msgctxt "reference"
+msgid "A new panel from a template of the stack (Panel Info > Save as Template…); it = its long id"
+msgstr "スタックのテンプレート（パネル情報＞テンプレート登録…）から新しいパネルを作る。it に長いID"
+
+#: TTalk.java
+msgid "A panel needs a name"
+msgstr "パネルには名前が必要です"
+
+#: OPanelTemplate.java TTalk.java
+msgid "A panel template is inserted into a card or a background"
+msgstr "パネルテンプレートの挿入先はカードかバックグラウンドです"
+
+#: OPanelTemplate.java
+msgid "A panel template needs a name"
+msgstr "パネルテンプレートには名前が必要です"
+
+#: TTalk.java
+msgid "Can't modify this stack."
+msgstr "このスタックは変更できません。"
+
+#: OPanelTemplate.java
+msgid "Cannot save the panel as a template: {0}"
+msgstr "パネルをテンプレートとして登録できません：{0}"
+
+#: TTalk.java
+msgid "No such panel template: {0}"
+msgstr "パネルテンプレートがありません：{0}"
+
+#: OPanelTemplate.java
+msgid "Panel names cannot contain returns"
+msgstr "パネルの名前に改行は使えません"
+
+#: OPanelTemplate.java
+msgid "Panel script, line {0}"
+msgstr "パネルのスクリプト {0}行目"
+
+#: OPanelTemplate.java
+msgid "Panel template names cannot contain quotes or returns"
+msgstr "パネルテンプレートの名前に引用符や改行は使えません"
+
+#: OPanelTemplate.java
+msgid "Panel template {0} cannot be inserted: {1}"
+msgstr "パネルテンプレート {0} を挿入できません：{1}"
+
+#: OPanelTemplate.java
+msgid "Panel template {0} cannot be read: {1}"
+msgstr "パネルテンプレート {0} を読み込めません：{1}"
+
+#: OPanelTemplate.java
+msgid "Panel template {0} is not in the stack of {1}"
+msgstr "パネルテンプレート {0} は {1} のスタックにありません"
+
+#: OPanelTemplate.java
+msgid "The panel is not in a stack"
+msgstr "パネルがスタックに属していません"
+
+#: OPanelTemplate.java
+msgid "There is already a panel named {0} on {1}"
+msgstr "{1} には {0} という名前のパネルが既にあります"
+
+#: OPanelTemplate.java
+msgid "There is already a panel template named {0}"
+msgstr "{0} という名前のパネルテンプレートは既にあります"
+
+#: TTalk.java
+msgid "Use insert panel template <name> into <card or background> [as <panel name>]"
+msgstr "insert panel template <名前> into <カードまたはバックグラウンド> [as <パネル名>] の形で書いてください"
+
+#: OPanelTemplate.java
+msgid "icon {0} of {1} is not in the stack"
+msgstr "{1} のアイコン {0} がスタックにありません"
+
+#: OPanelTemplate.java
+msgid "the behavior of {0} (id {1}) is not in the stack"
+msgstr "{0} のビヘイビア (id {1}) がスタックにありません"
+
+#: OPanelTemplate.java
+msgid "the panel's behavior (id {0}) is not in the stack"
+msgstr "パネルのビヘイビア (id {0}) がスタックにありません"
+
+#: OPanelTemplate.java
+msgid "{0} finds the first part of that name on the card; let the panel's script handle it with {1} of me"
+msgstr "{0} はカード上で最初の同名の部品を指します。パネルのスクリプトで {1} of me として扱ってください"
+
+#: OPanelTemplate.java
+msgid "{0} finds the first shape of that name on the card"
+msgstr "{0} はカード上で最初の同名のシェイプを指します"
+
+#: OPanelTemplate.java
+msgid "{0} is a member by id: copies give it a new id"
+msgstr "{0} はメンバーをIDで指しています。複製では新しいIDになります"
+
+#: OPanelTemplate.java
+msgid "{0} is outside the panel"
+msgstr "{0} はパネルの外にあります"
+
+#: OPanelTemplate.java
+msgid "{0} names more than one member"
+msgstr "{0} に当たるメンバーが複数あります"
+
+#: OPanelTemplate.java
+msgid "{0} reaches the panel by its name; an inserted copy has a name of its own (use me in the panel's script, or let the message go on to the panel)"
+msgstr "{0} はパネルを名前で指しています。挿入した複製は別の名前になります（パネルのスクリプトでは me を使うか、メッセージをパネルへ渡してください）"
+
+#: OPanelTemplate.java
+msgid "{0} written as {1}"
+msgstr "{0} を {1} に書き換えました"
+
+#: OPanelTemplate.java
+msgid "{0}, line {1}"
+msgstr "{0} {1}行目"
+
+#: ScriptTasks.java
+msgid "Unknown task kind: {0}"
+msgstr "タスクの種類がわかりません: {0}"
+
+#: ScriptTasks.java
+msgid "The input of the task is too large ({0} characters at most)"
+msgstr "タスクの入力が大きすぎます（{0}文字まで）"
+
+#: ScriptTasks.java
+msgid "fetchURL needs an HTTP or HTTPS URL: {0}"
+msgstr "fetchURL には HTTP か HTTPS の URL が必要です: {0}"
+
+#: ScriptTasks.java
+msgid "start task needs an open stack"
+msgstr "start task は開いているスタックでしか使えません"
+
+#: ScriptTasks.java
+msgid "A task can only notify an object of the stack that starts it"
+msgstr "タスクの通知先は、タスクを開始したスタックのオブジェクトに限られます"
+
+#: ScriptTasks.java
+msgid "A task cannot notify this object"
+msgstr "このオブジェクトにはタスクを通知できません"
+
+#: ScriptTasks.java
+msgid "start task … for this card needs a card"
+msgstr "start task … for this card にはカードが必要です"
+
+#: ScriptTasks.java
+msgid "Tasks are not available in this player"
+msgstr "このプレーヤーではタスクを使えません"
+
+#: ScriptTasks.java
+msgid "Too many tasks: {0} running and {1} waiting at most"
+msgstr "タスクが多すぎます（実行中{0}件・待機{1}件まで）"
+
+#: ScriptTasks.java ScriptWeb.java
+msgid "URL content is too large ({0} bytes at most)"
+msgstr "URLの内容が大きすぎます（{0}バイトまで）"
+
+#: ScriptTasks.java
+msgid "Fetching URL took too long ({0} ms)"
+msgstr "URLの取得が時間内に終わりませんでした（{0}ミリ秒）"
+
+#: TTalk.java
+msgid "Cannot understand start task: start task <kind> with <input> [notifying <object>] [for this card]"
+msgstr "start task の形が違います: start task <種類> with <入力> [notifying <オブジェクト>] [for this card]"
+
+#: TTalk.java
+msgid "start task … notifying needs an object"
+msgstr "start task … notifying の後にオブジェクトが必要です"
+
+#: TTalk.java
+msgid "No such object to notify"
+msgstr "通知先のオブジェクトが見つかりません"
+
+#: ScriptLint.java
+msgid "start task needs the form: start task <kind> with <input> [notifying <object>] [for this card]."
+msgstr "start task の形: start task <種類> with <入力> [notifying <オブジェクト>] [for this card]。"
+
+#: ScriptLint.java
+msgid "start task … notifying needs an object."
+msgstr "start task … notifying の後にオブジェクトがありません。"
+
+msgctxt "reference"
+msgid "Fetches a URL in the background while the stack goes on: the task's id into it; taskCompleted, taskFailed or taskCancelled comes once after the handler ends"
+msgstr "URLをバックグラウンドで取得（操作は続けられる）。タスクIDは it に。ハンドラの終了後に taskCompleted・taskFailed・taskCancelled のどれかが一度届く"
+
+msgctxt "reference"
+msgid "Stops a task this stack started: it is true when it was still going (taskCancelled follows), false for one that ended or an unknown id"
+msgstr "このスタックが開始したタスクを取り消す。進行中なら it は true（後で taskCancelled）、終了済みや不明なIDなら false"
+
+msgctxt "reference"
+msgid "A task ended: taskValue is what it got (fetchURL: the response body as text)"
+msgstr "タスクが完了した。taskValue は結果（fetchURL では応答の本文）"
+
+msgctxt "reference"
+msgid "A task failed: errorCode is httpError, networkError, timeout, permissionDenied, responseTooLarge or decodeError"
+msgstr "タスクが失敗した。errorCode は httpError・networkError・timeout・permissionDenied・responseTooLarge・decodeError のどれか"
+
+msgctxt "reference"
+msgid "A task was stopped with cancel task"
+msgstr "タスクが cancel task で取り消された"
+
+#: TaskFunction.java
+msgid "A comparison gives true or false, no number: a task function compares only in if"
+msgstr "比較の結果は true か false で、数値ではありません。タスク関数では if の中だけで比較します"
+
+#: TaskFunction.java
+msgid "A number is missing here"
+msgstr "ここに数値がありません"
+
+#: TaskFunction.java
+msgid "A task function counts only the elements of its list {0}"
+msgstr "タスク関数で数えられるのはリスト {0} の要素だけです"
+
+#: TaskFunction.java
+msgid "A task function repeats only with a counter and two bounds: repeat with <variable> = <number> to <number>"
+msgstr "タスク関数の繰り返しは、カウンターと上下の値を持つ形だけです: repeat with <変数> = <数値> to <数値>"
+
+#: TaskFunction.java
+msgid "A task function takes one parameter, the list of numbers ({0} has {1})"
+msgstr "タスク関数の引数は数値のリスト1つです（{0} は{1}個）"
+
+#: TaskFunction.java
+msgid "Global variables cannot be used in a task function"
+msgstr "タスク関数ではグローバル変数を使えません"
+
+msgid "Text in quotes cannot be used in a task function: only numbers"
+msgstr "タスク関数では引用符の文字列を使えません。数値だけです"
+
+#: TaskFunction.java
+msgid "The constant {0} cannot be used in a task function: write the number"
+msgstr "タスク関数では定数 {0} を使えません。数値で書いてください"
+
+#: TaskFunction.java
+msgid "The function {0} has no end {0}"
+msgstr "関数 {0} に end {0} がありません"
+
+#: TaskFunction.java
+msgid "The list {0} cannot be changed: put the number into a local variable"
+msgstr "リスト {0} は変更できません。数値はローカル変数に入れてください"
+
+#: TaskFunction.java
+msgid "The list {0} is read an element at a time: {0}[i]"
+msgstr "リスト {0} は要素ごとに読みます: {0}[i]"
+
+#: TaskFunction.java
+msgid "There is no function {0} in this script"
+msgstr "このスクリプトに関数 {0} がありません"
+
+#: TaskFunction.java
+msgid "This if has no end if"
+msgstr "この if に end if がありません"
+
+#: TaskFunction.java
+msgid "This repeat has no end repeat"
+msgstr "この repeat に end repeat がありません"
+
+#: TaskFunction.java
+msgid "\"{0}\" cannot be used here in a task function"
+msgstr "タスク関数のここでは「{0}」を使えません"
+
+#: TaskFunction.java
+msgid "\"{0}\" cannot be used in a task function"
+msgstr "タスク関数では「{0}」を使えません"
+
+#: TaskFunction.java
+msgid "if in a task function compares numbers: =, <>, <, >, <= or >="
+msgstr "タスク関数の if は数値を比較します: =, <>, <, >, <=, >="
+
+#: TaskFunction.java
+msgid "if needs then"
+msgstr "if に then がありません"
+
+#: TaskFunction.java
+msgid "if … then on one line needs its statement after then"
+msgstr "1行の if … then には then の後に文が必要です"
+
+#: TaskFunction.java
+msgid "put in a task function needs the form: put <number> into <variable>"
+msgstr "タスク関数の put の形: put <数値> into <変数>"
+
+#: TaskFunction.java
+msgid "put in a task function puts a number into a local variable only"
+msgstr "タスク関数の put で数値を入れられるのはローカル変数だけです"
+
+#: TaskFunction.java
+msgid "repeat must start its own line"
+msgstr "repeat は行の先頭に書いてください"
+
+#: TaskFunction.java
+msgid "repeat with needs the form: repeat with <variable> = <number> to <number>"
+msgstr "repeat with の形: repeat with <変数> = <数値> to <数値>"
+
+#: TaskFunction.java
+msgid "repeat with needs to and the last value"
+msgstr "repeat with に to と最後の値がありません"
+
+#: TaskFunction.java
+msgid "return in a task function needs a number"
+msgstr "タスク関数の return には数値が必要です"
+
+#: TaskFunction.java
+msgid "{0} cannot be a variable of a task function"
+msgstr "{0} はタスク関数の変数にできません"
+
+#: TaskFunction.java
+msgid "{0} cannot be used in a task function"
+msgstr "タスク関数では {0} を使えません"
+
+#: TaskFunction.java
+msgid "{0} cannot be used in a task function: it has no cards, parts or stacks"
+msgstr "タスク関数では {0} を使えません。カード・部品・スタックはありません"
+
+#: TaskFunction.java
+msgid "{0} cannot be used in a task function: only +, - and *"
+msgstr "タスク関数では {0} を使えません。使えるのは +, -, * だけです"
+
+#: TaskFunction.java
+msgid "{0} cannot be used in a task function: only put, add, subtract, if, repeat with and return"
+msgstr "タスク関数では {0} を使えません。使えるのは put, add, subtract, if, repeat with, return だけです"
+
+#: TaskFunction.java
+msgid "{0} cannot be used in a task function: only the number of elements of {1}"
+msgstr "タスク関数では {0} を使えません。使えるのは the number of elements of {1} だけです"
+
+#: TaskFunction.java
+msgid "{0} does not belong here"
+msgstr "{0} はここに書けません"
+
+#: TaskFunction.java
+msgid "{0} has no number yet on this line: put one into it first"
+msgstr "この行では {0} にまだ数値がありません。先に数値を入れてください"
+
+#: TaskFunction.java
+msgid "{0} in a task function needs the form: {0} <number> {1} <variable>"
+msgstr "タスク関数の {0} の形: {0} <数値> {1} <変数>"
+
+#: TaskFunction.java
+msgid "{0} is a command handler: start task function needs a function"
+msgstr "{0} はコマンドのハンドラです。start task function には関数が必要です"
+
+#: TaskFunction.java
+msgid "{0} is not a number"
+msgstr "{0} は数値ではありません"
+
+#: TaskFunction.java
+msgid "{0} is not closed"
+msgstr "{0} が閉じていません"
+
+#: TaskFunction.java
+msgid "{0} is too large a number"
+msgstr "{0} は大きすぎる数値です"
+
+#: TaskFunction.java
+msgid "{0}() cannot be called from a task function: it only computes with its own numbers"
+msgstr "タスク関数から {0}() は呼べません。自分の数値だけで計算します"
+
+#: TaskFunction.java
+msgid "Element {0} of the list is not a finite number"
+msgstr "リストの要素 {0} が有限の数値ではありません"
+
+#: TaskFunction.java
+msgid "Element {0} of the list is not a number: {1}"
+msgstr "リストの要素 {0} が数値ではありません: {1}"
+
+#: TaskFunction.java
+msgid "The list has {0} elements; a task takes {1} at most"
+msgstr "リストの要素は{0}個です。タスクで扱えるのは{1}個までです"
+
+#: TaskFunction.java
+msgid "start task function needs a list of numbers, such as [3, 8, 21]"
+msgstr "start task function には [3, 8, 21] のような数値のリストが必要です"
+
+#: TaskFunction.java
+msgid "start task function needs a list whose keys are 1 to {0} without gaps"
+msgstr "start task function には、キーが1から{0}まで隙間のないリストが必要です"
+
+#: TaskFunction.java
+msgid "{0}, line {1}: the result is not a finite number"
+msgstr "{0} の{1}行目: 結果が有限の数値ではありません"
+
+#: TaskFunction.java
+msgid "{0}, line {1}: the list has no element {2}"
+msgstr "{0} の{1}行目: リストに要素 {2} がありません"
+
+#: TaskFunction.java
+msgid "{0}: the computation took more than {1} steps"
+msgstr "{0}: 計算が{1}ステップを超えました"
+
+#: TaskFunction.java
+msgid "{0}, line {1}: the function ended without returning a number"
+msgstr "{0} の{1}行目: 関数が数値を返さずに終わりました"
+
+#: TaskFunction.java
+msgid "{0}: the computation could not run"
+msgstr "{0}: 計算を実行できませんでした"
+
+#: ScriptTasks.java
+msgid "The function {0} cannot run as a task (line {1}): {2}"
+msgstr "関数 {0} はタスクとして実行できません（{1}行目）: {2}"
+
+#: ScriptTasks.java
+msgid "This player cannot run start task function"
+msgstr "このプレーヤーでは start task function を実行できません"
+
+#: ScriptTasks.java
+msgid "load URL needs an HTTP or HTTPS URL: {0}"
+msgstr "load URL には HTTP か HTTPS の URL が必要です: {0}"
+
+#: TTalk.java
+msgid "start task function needs the name of a function of this script"
+msgstr "start task function には、このスクリプトの関数の名前が必要です"
+
+#: TTalk.java
+msgid "Cannot understand start task: start task function <name> with <list> [notifying <object>] [for this card]"
+msgstr "start task の形が違います: start task function <名前> with <リスト> [notifying <オブジェクト>] [for this card]"
+
+#: TTalk.java
+msgid "load … with message needs a message name"
+msgstr "load … with message にはメッセージ名が必要です"
+
+#: TTalk.java
+msgid "load needs a URL"
+msgstr "load には URL が必要です"
+
+#: TTalk.java
+msgid "unload needs a URL"
+msgstr "unload には URL が必要です"
+
+#: TUtil.java
+msgid "{0} requires a URL"
+msgstr "{0} には URL が必要です"
+
+#: ScriptLint.java
+msgid "start task function needs the form: start task function <name> with <list> [notifying <object>] [for this card]."
+msgstr "start task function の形: start task function <名前> with <リスト> [notifying <オブジェクト>] [for this card]。"
+
+#: ScriptLint.java
+msgid "start task function {0}: there is no function {0} in this script"
+msgstr "start task function {0}: このスクリプトに関数 {0} がありません"
+
+#: ScriptLint.java
+msgid "The function {0} cannot run as a task (line {1})"
+msgstr "関数 {0} はタスクとして実行できません（{1}行目）"
+
+#: ScriptLint.java
+msgid "The function {0} cannot run as a task: {1}"
+msgstr "関数 {0} はタスクとして実行できません: {1}"
+
+msgctxt "reference"
+msgid "Runs a function of this script on a copy of a list of numbers in the background (put, add, subtract, + - *, if comparisons, repeat with, return): its number comes as taskCompleted, an error as computationError"
+msgstr "このスクリプトの関数を、数値リストのコピーでバックグラウンド実行（put・add・subtract・+ - *・if の比較・repeat with・return）。結果は taskCompleted、エラーは computationError で届く"
+
+msgctxt "reference"
+msgid "Fetches a URL into a cache that URL reads use, while the stack goes on; then sends the message with the URL and its URLStatus"
+msgstr "URL をキャッシュに取得（操作は続けられる）。URL の読み出しはキャッシュを使う。終わると URL と URLStatus を付けてメッセージを送る"
+
+msgctxt "reference"
+msgid "Removes a URL from the cache, or stops its loading (the result is \"can't find url\" when neither)"
+msgstr "URL をキャッシュから取り除く、または取得を止める（どちらでもなければ the result は \"can't find url\"）"
+
+msgctxt "reference"
+msgid "What load URL has done with a URL: loading, cached, error, timeout or empty"
+msgstr "load URL による URL の状態: loading・cached・error・timeout・空"
+
+msgctxt "reference"
+msgid "The URLs load URL has cached, one a line"
+msgstr "load URL がキャッシュした URL（1行に1つ）"
+
+msgctxt "reference"
+msgid "Why load URL could not fetch a URL"
+msgstr "load URL が URL を取得できなかった理由"
+
+#: TalkClosure.java
+msgid "A closure cannot be stored in {0}"
+msgstr "クロージャは {0} に入れられません"
+
+#: TalkClosure.java
+msgid "A closure cannot be used as text"
+msgstr "クロージャはテキストとして使えません"
+
+#: TalkClosure.java
+msgid "create closure needs end closure"
+msgstr "create closure に end closure がありません"
+
+#: TalkClosure.java
+msgid "create closure needs the form: create closure [<parameters>] [capturing <names>] into <variable>"
+msgstr "create closure の形式: create closure [<引数>] [capturing <名前>] into <変数>"
+
+#: TalkClosure.java
+msgid "create closure: {0} is named twice"
+msgstr "create closure: {0} が二度使われています"
+
+#: TalkClosure.java
+msgid "create closure: {0} cannot be a name of the closure"
+msgstr "create closure: {0} はクロージャの名前にできません"
+
+#: TalkClosure.java
+msgid "The closure cannot read {0}: it is not a parameter, a captured name or a local set above"
+msgstr "クロージャは {0} を読めません（引数・捕捉した名前・それより上で値を入れたローカル変数ではありません）"
+
+#: TalkClosure.java
+msgid "The closure cannot use {0}"
+msgstr "クロージャでは {0} を使えません"
+
+#: TalkClosure.java
+msgid "The closure cannot run {0}"
+msgstr "クロージャでは {0} を実行できません"
+
+#: TalkClosure.java
+msgid "create closure capturing {0}: the handler has no variable {0}"
+msgstr "create closure capturing {0}: ハンドラに変数 {0} がありません"
+
+#: TalkClosure.java
+msgid "{0} does not hold a closure"
+msgstr "{0} にクロージャが入っていません"
+
+#: TalkClosure.java
+msgid "The closure in {0} has expired: its script was changed, its object deleted or its stack closed"
+msgstr "{0} のクロージャは失効しています（スクリプトの変更、オブジェクトの削除、またはスタックを閉じたため）"
+
+#: TalkClosure.java
+msgid "The closure takes {0} arguments, not {1}"
+msgstr "このクロージャの引数は {0} 個です（{1} 個渡されました）"
+
+#: TalkClosure.java
+msgid "invoke closure needs the form: invoke closure <variable> [with <arguments>] [into <variable>]"
+msgstr "invoke closure の形式: invoke closure <変数> [with <引数>] [into <変数>]"
+
+#: TTalk.java TalkJit.java
+msgid "the global variable {0}"
+msgstr "グローバル変数 {0}"
+
+#: TalkCollection.java
+msgid "an array or a dictionary"
+msgstr "配列や辞書"
+
+#: TTalk.java TalkClosure.java
+msgid "the message box"
+msgstr "メッセージボックス"
+
+msgctxt "reference"
+msgid "Makes a closure: lines to run later, with the values the captured variables have now; its lines use only its parameters, the captured names and its own locals"
+msgstr "クロージャを作る: 後で実行する行と、捕捉した変数の今の値を持つ。行で使えるのは引数・捕捉した名前・自身のローカル変数だけ"
+
+msgctxt "reference"
+msgid "Runs the closure in the variable with these arguments: its return value into the variable (or it); each call starts from the captured values"
+msgstr "変数のクロージャをこの引数で実行する: 戻り値は into の変数（省略時は it）に入る。呼び出すたびに捕捉した値から始まる"
+
+#: GIde.java
+msgid "Browse"
+msgstr "ブラウズ"
+
+#: GIde.java
+msgid "Try the stack in the card window (the browse tool)"
+msgstr "カードウインドウでスタックを試す(ブラウズツール)"
+
+#: GIde.java
+msgid "Save Stack"
+msgstr "スタックを保存"
+
+#: GIde.java
+msgid "Write the stack, its scripts and its resources to disk"
+msgstr "スタック・スクリプト・リソースをディスクに書き込む"
+
+msgid "Save and Browse"
+msgstr "保存してブラウズ"
+
+msgid "Cards"
+msgstr "カード"
+
+msgid "Parts"
+msgstr "部品"
+
+#: GLayerPalette.java GMenu.java JapaneseMenuNames.java
+msgid "Layers"
+msgstr "レイヤー"
+
+msgid "Inspector"
+msgstr "インスペクタ"
+
+#: GIde.java
+msgid "Edit the shared background (every card of the background shows the change)"
+msgstr "共有背景を編集する(その背景のカードすべてに変更が表示されます)"
+
+#: GIde.java
+msgid "Tool Options…"
+msgstr "ツール設定…"
+
+#: GIde.java
+msgid "Shared background {0}"
+msgstr "共有背景{0}"
+
+#: GIde.java
+msgid "Card {0}"
+msgstr "カード{0}"
+
+#: GIde.java
+msgid "Every card of this background shares what is painted here"
+msgstr "この背景のカードはすべて、ここに描いた絵を共有します"
+
+#: GIde.java
+msgid "Card {0} of {1}"
+msgstr "カード {0} / {1}"
+
+#: GIde.java
+msgid "Some scripts were not saved"
+msgstr "保存されていないスクリプトがあります"
+
+#: GIde.java
+msgid "The resources were not saved"
+msgstr "リソースは保存されませんでした"
+
+#: GIde.java
+msgid "Saved"
+msgstr "保存しました"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Return to Editing"
+msgstr "編集に戻る"
+
+#: GIde.java
+msgid "Resources"
+msgstr "リソース"
+
+#: GIdeResources.java
+msgid "Type"
+msgstr "種類"
+
+#: GIdeResources.java
+msgid "Name or ID"
+msgstr "名前またはID"
+
+#: GIdeResources.java
+msgid "Import Picture…"
+msgstr "画像を取り込む…"
+
+#: GIdeResources.java
+msgid "Change ID…"
+msgstr "IDを変更…"
+
+#: GIdeResources.java
+msgid "Type Window…"
+msgstr "種類別の一覧…"
+
+#: GIdeResources.java
+msgid "Save Resources"
+msgstr "リソースを保存"
+
+#: GIdeResources.java
+msgid "file outside the stack"
+msgstr "スタック外のファイル"
+
+#: GIdeResources.java
+msgid "file missing"
+msgstr "ファイルがありません"
+
+#: GIdeResources.java
+msgid "used by {0} button(s)"
+msgstr "{0}個のボタンが使用"
+
+#: GIdeResources.java
+msgid "{0} resources"
+msgstr "{0}個のリソース"
+
+#: GIdeResources.java
+msgid "not saved yet"
+msgstr "未保存"
+
+#: GIdeResources.java
+msgid "in the stack's folder"
+msgstr "スタックのフォルダ"
+
+#: GIdeResources.java
+msgid "Buttons using it: {0}"
+msgstr "使っているボタン: {0}"
+
+#: GIdeResources.java
+msgid "scripts that set an icon by number or name are not counted"
+msgstr "番号や名前でアイコンを設定するスクリプトは数えていません"
+
+#: GIdeResources.java
+msgid "The picture could not be imported."
+msgstr "画像を取り込めませんでした。"
+
+#: GIdeResources.java
+msgid "New ID for {0} #{1}:"
+msgstr "{0} #{1} の新しいID:"
+
+#: GIdeResources.java
+msgid "{0} #{1} already exists."
+msgstr "{0} #{1} はすでにあります。"
+
+#: GIdeResources.java
+msgid "Change Both"
+msgstr "両方を変更"
+
+#: GIdeResources.java
+msgid "Only the ID"
+msgstr "IDだけ変更"
+
+#: GIdeResources.java
+msgid "{0} button(s) use this icon. Change them to the new ID too? The resources are saved first, so that the buttons never point to an icon the stack does not have."
+msgstr "{0}個のボタンがこのアイコンを使っています。ボタンも新しいIDに付け替えますか？ ボタンがスタックにないアイコンを指さないよう、先にリソースを保存します。"
+
+#: GIdeResources.java
+msgid "Delete and Clear the Buttons' Icon"
+msgstr "削除してボタンのアイコンを解除"
+
+#: GIdeResources.java ResEdit.java
+msgid "Delete Only"
+msgstr "削除だけ"
+
+#: GIdeResources.java
+msgid "{0} button(s) use this icon. Delete it anyway? The resources are saved first when the buttons are cleared."
+msgstr "{0}個のボタンがこのアイコンを使っています。それでも削除しますか？ ボタンのアイコンを解除するときは先にリソースを保存します。"
+
+#: GIdeResources.java
+msgid "Delete {0} #{1}? It goes when the resources are saved."
+msgstr "{0} #{1} を削除しますか？ リソースを保存したときに削除されます。"
+
+#: ResEdit.java
+msgid "{0} button(s) use this icon. Delete it anyway?"
+msgstr "{0}個のボタンがこのアイコンを使っています。それでも削除しますか？"
+
+#: AuthDialog.java
+msgid "#{0} on save"
+msgstr "保存時に #{0}"
+
+#: AuthDialog.java GIde.java
+msgid "The icon is assigned when the stack is saved"
+msgstr "スタックを保存したときにアイコンが割り当てられます"
+
+#: GIde.java
+msgid "{0} icon(s) assigned when the stack is saved"
+msgstr "スタックの保存で確定するアイコン割り当て: {0}件"
+
+#: GIdeResources.java
+msgid "from {0}"
+msgstr "{0}のもの"
+
+#: GIdeResources.java
+msgid "open it to copy it into this stack"
+msgstr "開くとこのスタックにコピーします"
+
+#: GIdeResources.java
+msgid "{0} #{1} belongs to {2}. Copy it into this stack to edit it?"
+msgstr "{0} #{1} は{2}のリソースです。このスタックにコピーして編集しますか？"
+
+#: GIdeResources.java
+msgid "{0} #{1} belongs to {2}. Copy it into this stack first."
+msgstr "{0} #{1} は{2}のリソースです。先にこのスタックにコピーしてください。"
+
+#: GIde.java
+msgid "Whole Card"
+msgstr "全体"
+
+#: GIde.java
+msgid "Show the whole card in the tab (only while editing; Browse shows it at its size)"
+msgstr "カード全体をタブに収めて表示(編集中だけ。ブラウズでは元の大きさ)"
+
+#: GIde.java
+msgid "The stacks that are open: choose one to edit it here"
+msgstr "開いているスタック。選ぶとここで編集します"
+
+#: GIde.java
+msgid "panel {0}"
+msgstr "パネル{0}"
+
+#: GIde.java
+msgid "These changes in the stack are not saved yet:"
+msgstr "このスタックには、まだ保存していない変更があります:"
+
+#: GIde.java
+msgid "Scripts: {0}"
+msgstr "スクリプト: {0}"
+
+#: GIde.java
+msgid "Pictures being edited: {0}"
+msgstr "編集中の画像: {0}"
+
+#: GIde.java
+msgid "Put it in the strip below the card"
+msgstr "カードの下の帯に置く"
+
+#: GIde.java
+msgid "Make it a tab with the whole width and height"
+msgstr "幅と高さいっぱいのタブにする"
+
+#: GMenu.java
+msgid "IDE Size"
+msgstr "IDEの大きさ"
+
+#: IdeScale.java
+msgid "Extra Large"
+msgstr "特大"
+
+#: IdeScale.java
+msgid "Largest"
+msgstr "最大"
+
+#: ScriptEditor.java
+msgid "Text Size"
+msgstr "文字の大きさ"
+
+#: ScriptEditor.java
+msgid "Larger Text"
+msgstr "文字を大きく"
+
+#: ScriptEditor.java
+msgid "Smaller Text"
+msgstr "文字を小さく"
+
+#: ScriptEditor.java
+msgid "Default Text Size"
+msgstr "標準の大きさ"
+
+#: ScriptEditor.java
+msgid "{0} pt"
+msgstr "{0} ポイント"
+
+msgid "Click: foreground color  ·  Right-click or Option-click: background color"
+msgstr "クリック: 前景色  ·  右クリックまたはOptionクリック: 背景色"
+
+#: IdePaintSwatches.java
+msgid "Double-click or right-click to edit the pattern"
+msgstr "ダブルクリックまたは右クリックでパターンを編集"
+
+#: IdePaintSwatches.java
+msgctxt "paint tab"
+msgid "Foreground"
+msgstr "前景色"
+
+#: IdePaintSwatches.java
+msgctxt "paint tab"
+msgid "Background"
+msgstr "背景色"
+
+#: IdePaintSwatches.java
+msgctxt "paint tab"
+msgid "Pattern"
+msgstr "パターン"
+
+#: IdePaintSwatches.java
+msgctxt "paint tab"
+msgid "Fill"
+msgstr "塗り"
+
+#: IdePaintSwatches.java
+msgctxt "paint tab"
+msgid "Transparency"
+msgstr "透明度"
+
+#: GIde.java
+msgid "Choose, move and resize parts"
+msgstr "部品を選ぶ・動かす・大きさを変える"
+
+#: GIde.java
+msgid "Draw: {0}"
+msgstr "描く: {0}"
+
+#: AuthDialog.java
+msgid "The fill is a gradient or an image: a colour picked here replaces it (Shape Info edits it)"
+msgstr "塗りはグラデーションか画像です。ここで色を選ぶと置き換わります(編集はシェイプ情報で)"
+
+#: OShape.java
+msgid "fillGradient requires an array"
+msgstr ""
+
+#: OShape.java
+msgid "Each fillGradient ramp line must be \"position,red,green,blue[,alpha]\""
+msgstr ""
+
+#: OShape.java
+msgid "fillGradient {0} requires a point such as 100,200"
+msgstr ""
+
+#: OShape.java
+msgid "The {0} needs {1} bytes for each pixel of the image"
+msgstr ""
+
+#: OShape.java
+msgid "Cannot make the picture"
+msgstr ""
+
+#: OShape.java
+msgid "roundRadius must not be negative"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot understand the declaration of {0}"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot find end switch"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot find end try"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot understand cancel"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot understand replace"
+msgstr ""
+
+#: TTalk.java
+msgid "Use {0} <data> using <cipher> with password|key <value>"
+msgstr ""
+
+#: TTalk.java
+msgid "Use with password or with key"
+msgstr ""
+
+#: TTalk.java
+msgid "Use dispatch <message> [to <object>] [with <parameters>]"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot identify the object to dispatch to"
+msgstr ""
+
+#: TTalk.java
+msgid "Use insert the script of <object> into back|front"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot identify the object to move"
+msgstr ""
+
+#: TTalk.java
+msgid "Use move <object> to <point>"
+msgstr ""
+
+#: TTalk.java
+msgid "The move duration is not a number: {0}"
+msgstr ""
+
+#: TTalk.java
+msgid "A point is required here"
+msgstr ""
+
+#: TTalk.java
+msgid "The delay of send is not a number"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot identify the panel to copy"
+msgstr ""
+
+#: TTalk.java
+msgid "A panel is copied to a card or a background"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot copy the panel: {0}"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot understand copy (only copy template and copy panel are supported)"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot understand create folder"
+msgstr ""
+
+#: TTalk.java
+msgid "There is no panel named {0}"
+msgstr ""
+
+#: TTalk.java
+msgid "Invalid among operator"
+msgstr ""
+
+#: TTalk.java
+msgid "No such object: control {0}"
+msgstr ""
+
+#: TTalk.java
+msgid "No such shape: {0}"
+msgstr ""
+
+#: TUtil.java
+msgid "Invalid number for baseConvert"
+msgstr ""
+
+#: TUtil.java
+msgid "That is not a URL-encoded text"
+msgstr ""
+
+#: TUtil.java
+msgid "A graphic needs at least two points"
+msgstr ""
+
+#: AuthDialog.java
+msgctxt "inspector"
+msgid "Options"
+msgstr "オプション"
+
+#: AuthDialog.java
+msgctxt "inspector"
+msgid "Panel & Behavior"
+msgstr "パネルとビヘイビア"
+
+#: AuthDialog.java
+msgctxt "inspector"
+msgid "Text"
+msgstr "文字"
+
+#: AuthDialog.java
+msgctxt "inspector"
+msgid "Background"
+msgstr "背景"
+
+#: AuthDialog.java
+msgctxt "inspector"
+msgid "Hilite"
+msgstr "ハイライト"

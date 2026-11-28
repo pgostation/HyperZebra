@@ -413,6 +413,7 @@ class DiskImage implements Closeable {
 		int created,modified;
 		/** HFS "BD", MFS, ... - for messages. */
 		String kind="";
+		boolean writeProtected;
 		final Entry root=new Entry();
 		/** Copies a fork of {@code entry} (the resource fork when {@code resource}) to {@code out}. */
 		abstract void copyFork(Entry entry,boolean resource,OutputStream out) throws IOException;
@@ -433,8 +434,12 @@ class DiskImage implements Closeable {
 	final String container;
 	final Source source;
 	final Volume volume;
+	final boolean optical, readOnlyContainer;
 
-	private DiskImage(File file,String container,Source source,Volume volume){this.file=file;this.container=container;this.source=source;this.volume=volume;}
+	private DiskImage(File file,String container,Source source,Volume volume,boolean optical,boolean readOnlyContainer){
+		this.file=file;this.container=container;this.source=source;this.volume=volume;
+		this.optical=optical;this.readOnlyContainer=readOnlyContainer;
+	}
 	@Override public void close() throws IOException {source.close();}
 
 	static final int HFS_SIGNATURE=0x4244,MFS_SIGNATURE=0xD2D7,HFS_PLUS_SIGNATURE=0x482B,HFSX_SIGNATURE=0x4858;
@@ -464,7 +469,16 @@ class DiskImage implements Closeable {
 				String kind=unsupportedKind(file,image);
 				throw kind!=null?new UnsupportedImageException(kind):new IOException("Not a disk image: "+file.getName());
 			}
-			return new DiskImage(named,container+(found[1]==null?"":", "+found[1])+wrapper,(Source)found[2],(Volume)found[0]);
+			// Modern UDRW files are raw disk data. A block-table UDIF, NDIF distribution image, DC42 or DART
+			// may still supply the contents of an explicitly requested writable copy.
+			boolean readOnlyContainer=bcem!=null||koly!=null||dc42!=null||image instanceof DartSource;
+			Volume volume=(Volume)found[0];
+			boolean optical=cd!=null||!named.equals(file)||volume.kind.startsWith("ISO 9660")||IsoVolume.recognizes(image);
+			// Some HFS-only CD masters have no on-disk optical signature. Preserve the existing hint for ambiguous media.
+			String leaf=named.getName().toLowerCase(java.util.Locale.ROOT);
+			boolean floppy=dc42!=null||(found[1]==null&&(image.length()==409600||image.length()==819200||image.length()==1474560||image.length()==737280));
+			if(!floppy&&(leaf.endsWith(".toast")||leaf.endsWith(".iso")||leaf.endsWith(".cdr")||leaf.endsWith(".cue")))optical=true;
+			return new DiskImage(named,container+(found[1]==null?"":", "+found[1])+wrapper,(Source)found[2],volume,optical,readOnlyContainer);
 		}catch(IOException|RuntimeException e){whole.close();throw e;}
 	}
 
@@ -475,7 +489,8 @@ class DiskImage implements Closeable {
 	static DiskImage ofDisk(String name,Source disk) throws IOException {
 		Object[] found=findVolume(disk);
 		if(found==null)throw new IOException("No Macintosh volume on "+name);
-		return new DiskImage(new File(name),"drive"+(found[1]==null?"":", "+found[1]),(Source)found[2],(Volume)found[0]);
+		Volume volume=(Volume)found[0];
+		return new DiskImage(new File(name),"drive"+(found[1]==null?"":", "+found[1]),(Source)found[2],volume,volume.kind.startsWith("ISO 9660"),true);
 	}
 
 	/**

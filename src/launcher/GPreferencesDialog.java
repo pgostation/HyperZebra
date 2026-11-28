@@ -67,7 +67,7 @@ class GPreferencesDialog extends JDialog implements ActionListener {
 	static class SettingsForm extends JPanel {
 		private static final long serialVersionUID = 1L;
 		final JComboBox<String> languageCombo, zoomCombo, printDpiCombo;
-		final JCheckBox confirmAccessCheck, talkJitCheck;
+		final JCheckBox confirmAccessCheck, talkJitCheck, autoPartToolCheck;
 		final JLabel note = new JLabel(" ");
 		/** Told when the language was changed in live mode (the launcher rebuilds itself in the new language). */
 		Runnable languageChanged;
@@ -102,6 +102,13 @@ class GPreferencesDialog extends JDialog implements ActionListener {
 			talkJitCheck.setBorder(BorderFactory.createEmptyBorder(4, 16, 0, 16));
 			add(talkJitCheck);
 
+			// with the button, field or shape tool, a click on a part of another kind chooses that part's tool (PartToolSwitch)
+			autoPartToolCheck = new JCheckBox(dialogText("Clicking a part while editing parts chooses its tool"));
+			autoPartToolCheck.setToolTipText(dialogText("With the Button, Field or Shape tool, a click on another kind of part selects it with its own tool. Browse and paint clicks are not changed."));
+			autoPartToolCheck.setSelected(PCARD.autoPartTool);
+			autoPartToolCheck.setBorder(BorderFactory.createEmptyBorder(4, 16, 0, 16));
+			add(autoPartToolCheck);
+
 			// the resolution cards print at, and the highest one 68K programs may pick through PrGeneral
 			JPanel printPanel = row();
 			printPanel.setBorder(BorderFactory.createEmptyBorder(4, 16, 8, 16));
@@ -125,7 +132,7 @@ class GPreferencesDialog extends JDialog implements ActionListener {
 					if(language && languageChanged!=null) languageChanged.run();
 				}};
 				languageCombo.addActionListener(now);
-				zoomCombo.addActionListener(now); confirmAccessCheck.addActionListener(now); talkJitCheck.addActionListener(now); printDpiCombo.addActionListener(now);
+				zoomCombo.addActionListener(now); confirmAccessCheck.addActionListener(now); talkJitCheck.addActionListener(now); autoPartToolCheck.addActionListener(now); printDpiCombo.addActionListener(now);
 			}
 		}
 
@@ -139,6 +146,8 @@ class GPreferencesDialog extends JDialog implements ActionListener {
 			}
 			//HyperTalkのJITは実行中のスクリプトにもすぐ(次の文で)反映される
 			if(talkJitCheck.isSelected() != PCARD.talkJit) PCARD.setTalkJit(talkJitCheck.isSelected());
+			//部品のクリックでツールを切り替える: 次のクリックから
+			if(autoPartToolCheck.isSelected() != PCARD.autoPartTool) PCARD.setAutoPartTool(autoPartToolCheck.isSelected());
 			//拡大表示: スタックと68Kアプリのゲーム画面の両方、開いているものにもすぐ反映される
 			int newZoom = DisplayZoom.CHOICES[zoomCombo.getSelectedIndex()];
 			if(newZoom != PCARD.zoomChoice){

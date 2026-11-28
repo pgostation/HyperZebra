@@ -964,7 +964,7 @@ class AppleEvents68k {
 	private static void awaitStart(MacApp68k target){
 		long until=System.currentTimeMillis()+20_000;
 		while(target.codeStartedAt==0&&!target.finished&&System.currentTimeMillis()<until){
-			try{Thread.sleep(20);}catch(InterruptedException e){Thread.currentThread().interrupt();return;}}
+			try{Platform.get().sleep(20);}catch(InterruptedException e){Thread.currentThread().interrupt();return;}}
 	}
 
 	/** An object specifier for property 'vers' of the application itself (container null). */
@@ -1026,13 +1026,13 @@ class AppleEvents68k {
 			// specifier for the file's alias); they open the way HyperZebra opens a file the user double-clicks
 			if(r.eventClass==TYPE_AEVT&&r.eventId==0x6f646f63){List<File> files=new ArrayList<File>();filesIn(export(new int[]{TYPE_AEVT,memory.readLong(event+4)}).items.get(KEY_DIRECT),files,0);
 				if(Mac68kApi.TRACE)System.err.println("[68K] AESend aevt/odoc -> Finder "+files);
-				if(!files.isEmpty()&&tb.hosted())PCARD.openFromFinder(tb.app==null?Sandbox68k.scriptRequester():tb.app.name,files);}
+				if(!files.isEmpty()&&tb.hosted())UiHost.get().openFromFinder68k(tb.app==null?Sandbox68k.scriptRequester():tb.app.name,files);}
 			// 'FNDR'/'sope' (Finder suite Open Selection: the direct object is the items' folder, keySelection 'fsel' the items): A-Dock
 			// opens a favorite this way - a program that is not running is launched, a document opened, as from a double-click
 			if(r.eventClass==0x464e4452&&r.eventId==0x736f7065){Portable sope=export(new int[]{TYPE_AEVT,memory.readLong(event+4)});List<File> files=new ArrayList<File>();
 				filesIn(sope.items.get(0x6673656c),files,0);if(files.isEmpty())filesIn(sope.items.get(KEY_DIRECT),files,0);
 				if(Mac68kApi.TRACE)System.err.println("[68K] AESend FNDR/sope -> Finder "+files);
-				if(!files.isEmpty()&&tb.hosted())PCARD.openFromFinder(tb.app==null?Sandbox68k.scriptRequester():tb.app.name,files);}
+				if(!files.isEmpty()&&tb.hosted())UiHost.get().openFromFinder68k(tb.app==null?Sandbox68k.scriptRequester():tb.app.name,files);}
 			// The Finder suite's 'fndr'/'rest', 'shut', 'slep' (XTernal's RestartMac/ShutdownMac/SleepMac, a launcher's Shut Down): the host is never restarted, shut
 			// down or put to sleep. Before restarting a Finder asks every program to quit, so a program that asks for a restart or a shut
 			// down is told to quit as its own Quit item would (it may save, or cancel). An external's request does nothing: its
@@ -1074,7 +1074,7 @@ class AppleEvents68k {
 			if(replyDesc!=0)writeDesc(replyDesc,TYPE_NULL,0);
 			if((sendMode&3)!=3)return 0; // kAENoReply / kAEQueueReply (the reply comes as an 'ansr' event)
 			long deadline=System.currentTimeMillis()+(timeout==-2?600_000L:timeout<=0?60_000L:Math.max(1000L,timeout*1000L/60));
-			while(!p.answered&&System.currentTimeMillis()<deadline&&!target.finished)try{Thread.sleep(5);}catch(InterruptedException e){Thread.currentThread().interrupt();break;}
+			while(!p.answered&&System.currentTimeMillis()<deadline&&!target.finished)try{Platform.get().sleep(5);}catch(InterruptedException e){Thread.currentThread().interrupt();break;}
 			if(!p.answered)return ERR_TIMEOUT;
 			if(Mac68kApi.TRACE&&p.reply!=null){StringBuilder sb=new StringBuilder("[68K] AE reply "+fourcc(p.eventClass)+"/"+fourcc(p.eventId)+" from "+target.name);
 				for(Map.Entry<Integer,Portable> e:p.reply.items.entrySet())sb.append(" ").append(fourcc(e.getKey())).append(":").append(fourcc(e.getValue().type)).append("=").append(e.getValue().data==null?"(record)":MidiPorts68k.hex(java.util.Arrays.copyOf(e.getValue().data,Math.min(e.getValue().data.length,256))));
@@ -1149,7 +1149,7 @@ class AppleEvents68k {
 		HYPERCARD_EVENTS.addLast(e);
 		try{result=hyperCardReceiver.receive(e);}finally{HYPERCARD_EVENTS.removeLastOccurrence(e);}
 		if(event.eventClass==TYPE_AEVT&&event.eventId==0x6f646f63&&result==ERR_NOT_HANDLED){List<File> files=new ArrayList<File>();filesIn(event.items.get(KEY_DIRECT),files,0);
-			if(!files.isEmpty()){if(tb.hosted()&&!java.awt.GraphicsEnvironment.isHeadless())PCARD.openFromFinder(Sandbox68k.scriptRequester(),files);result=0;}} // open documents: as HyperCard opens a stack the Finder hands it
+			if(!files.isEmpty()){if(tb.hosted()&&!java.awt.GraphicsEnvironment.isHeadless())UiHost.get().openFromFinder68k(Sandbox68k.scriptRequester(),files);result=0;}} // open documents: as HyperCard opens a stack the Finder hands it
 		// the error text of a failed script in the System's script: HyperZebra's message is in the user's language, and a Japanese one
 		// came out "baz???????" on a Roman System - there HyperCard's English text
 		if(e.englishError!=null&&tb.encoding!=StackTextEncoding.JAPANESE&&e.reply.containsKey(KEY_ERROR_STRING))e.reply.put(KEY_ERROR_STRING,e.englishError);
@@ -1171,7 +1171,7 @@ class AppleEvents68k {
 	 * external may end HyperZebra's session), open application is accepted; anything else is errAEEventNotHandled.
 	 */
 	private static int hyperCardReceives(HyperCardEvent e){
-		PCARD pc=PCARD.pc;OStack stack=pc==null?null:pc.stack;OObject card=stack==null?null:stack.curCard;
+		OStack stack=HZ.stack();OObject card=stack==null?null:stack.curCard;
 		if(card==null)return ERR_NOT_HANDLED;
 		// the message goes from the card up the message path; one that no handler takes (or that is passed) reaches HyperCard,
 		// for which appleEvent is no command: "Can't understand"

@@ -3,11 +3,12 @@
 The HyperZebra source code is released under the [MIT License](LICENSE.txt).
 The desktop application jar builds from this repository's Java sources and
 translation catalogs with the JDK alone; no third-party jars are needed for
-that build. The notices below cover incorporated work, implementation
-references, and optional components used by HyperZebra 3.0.3.
+that build. The one third-party binary it packs is Box2D's prebuilt
+WebAssembly module (below). The notices below cover incorporated work,
+implementation references, and optional components used by HyperZebra 3.0.4.
 
-The Web player, its optional TeaVM compiler, Tesseract, the Java runtime, and
-classic Mac runtime data are separate from the application jar. Their licenses
+The Web player, its optional TeaVM compiler, the archive expanders (Peeler.jar,
+jLHA.jar), Tesseract, the Java runtime, and classic Mac runtime data are separate from the application jar. Their licenses
 are not replaced by HyperZebra's MIT License.
 
 ## HyperCardPreview (Pierre Lorenzi) — MIT License
@@ -93,6 +94,29 @@ the format's "best" compression, following the public-domain LZHUF.C
 algorithm. The DART layout was checked against
 [CiderPress II's DART format notes](https://ciderpress2.com/formatdoc/DART-notes.html)
 by Andy McFadden. CiderPress II's code was read as a reference, not copied.
+
+## Box2D 3.1.0 (Erin Catto) — MIT License (in the jar)
+
+The Box2D extension ([`src/extension/Physics2D.java`](src/extension/Physics2D.java),
+the HyperTalk words `b2k…`) runs [Box2D 3.1.0](https://github.com/erincatto/box2d/tree/v3.1.0),
+compiled unchanged to WebAssembly with HyperZebra's own C boundary. The built
+module, [`native/box2d/box2d.wasm`](native/box2d/box2d.wasm), goes into the jar
+as `extensions/box2d.wasm` and is run by
+[`src/extension/WasmVm.java`](src/extension/WasmVm.java). Box2D's license text
+is [`native/box2d/LICENSE-box2d.txt`](native/box2d/LICENSE-box2d.txt)
+(Copyright (c) 2022 Erin Catto). The `b2k…` word names follow the documentation
+of [Box2Dxt's Kit](https://github.com/SethMorrowSoftware/xtalk-suite) (MIT
+License); none of its code is used.
+
+## Archive expanders — separate from the source jar
+
+The release packages carry `Expanders/Peeler.jar` (a Java port of
+[Peeler](https://github.com/pappadf/peeler), MIT License, Copyright (c) 2026
+pappadf) for StuffIt, Compact Pro, BinHex and MacBinary, and
+`Expanders/jLHA.jar` (the jLHA library by Michel Ishizuka, BSD-style license,
+Copyright (C) 2001-2002) for LHA and MacLHA archives. They are separate
+programs that HyperZebra loads at run time; their license texts are in
+`Expanders/` of the release package.
 
 ## Tesseract OCR — Apache License 2.0 (separate download)
 

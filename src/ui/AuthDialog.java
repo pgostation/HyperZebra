@@ -35,6 +35,8 @@ public class AuthDialog extends JDialog
 	private static final long serialVersionUID = 1L;
 	static AuthDialog authDialog;
 	static OObject object;
+	/** The right side of the window: the settings of the object shown (the part list is on the left, PartNavigator). */
+	static JPanel body;
 
 	private AuthDialog(Frame owner, String type, OObject obj) {
 		super(owner,false);
@@ -47,6 +49,13 @@ public class AuthDialog extends JDialog
 	}
 	
 	static void openAuthDialog(Frame owner, String type, OObject obj) {
+		//the IDE's inspector: the form is built with its text at the IDE's size (Tool > IDE Size), so that it measures its rows
+		//for the size it is shown at
+		if(GIde.hostsInspector()){ IdeScale.building(() -> buildAuthDialog(owner, type, obj)); return; }
+		buildAuthDialog(owner, type, obj);
+	}
+
+	private static void buildAuthDialog(Frame owner, String type, OObject obj) {
 		if(PCARD.pc.stack==null || PCARD.pc.stack.curCard==null){
 			return;
 		}
@@ -62,400 +71,28 @@ public class AuthDialog extends JDialog
 		
 		object = obj;
 
-		//getContentPane().setLayout(new GridLayout(6, 1));
-		authDialog.getContentPane().setLayout(new FlowLayout());
+		//右側(設定)は幅wのパネルを縦に並べる。左側は部品一覧(PartNavigator)
+		body = new JPanel(new FlowLayout());
 
 		JLabel label;
 		JTextField jfield;
 		JCheckBox check;
 		JComboBox popup;
 		JButton jbtn;
+		JPanel actionPanel=null;
 
 		//2列のチェックボックスが切れない幅にする(「アイコンの縦横比を維持」は320幅の半分に収まらない)
-		int w=Math.max(320, type.equals("button") ? twoColumnWidth("Show Name", "Enabled", "Visible", "Scale Icon", "Preserve Icon Aspect", "Auto Hilite", "Shared Hilite")
-				: type.equals("field") ? twoColumnWidth("Locked text", "Visible", "Don't wrap", "Auto select", "Multiple lines", "Wide margins", "Fixed line height",
-					"Show lines", "Auto tab", "Don't search", "Shared text") : 0);
+		//the IDE's inspector is a narrow pane: a narrower form, its check boxes one to a row (GIde.showInspector)
+		int w=GIde.hostsInspector() ? GIde.inspectorWidth() : 320;
 		int h=480;
 		authDialog.setTitle(PCARD.pc.intl.getDialogText(
 				type.equals("button") ? "Button Info" : type.equals("field") ? "Field Info" : type.equals("panel") ? "Panel Info" : type.equals("card") ? "Card Info"
 				: type.equals("background") ? "Background Info" : "Stack Info"));
+		if(type.equals("shape")) authDialog.setTitle(International.tc("shape","Shape Info"));
 		
-		//button
-		if(type.equals("button")){
-			OButton obtn = (OButton)obj;
-			AuthButtonListener btnlistener = new AuthButtonListener();
-			
-			//パネルを追加する
-			{
-				JPanel namePanel = new JPanel();
-				authDialog.getContentPane().add(namePanel);
-				
-				label = new JLabel(PCARD.pc.intl.getDialogText("Button Name:"));
-				namePanel.add(label);
-				jfield = new JTextField(obtn.name);
-				jfield.setName("name");
-				jfield.setPreferredSize(new Dimension(w*2/3, jfield.getPreferredSize().height));
-				AuthTextListener listener = new AuthTextListener(jfield);
-				jfield.getDocument().addDocumentListener(listener);
-				namePanel.add(jfield);
-				
-				namePanel.setPreferredSize(new Dimension(w, jfield.getPreferredSize().height+4));
-			}
-			addPanelEditor(obtn, w);
-			
-			//パネルを追加する
-			{
-				JPanel infoPanel = new JPanel();
-				infoPanel.setLayout(new FlowLayout(FlowLayout.LEFT));
-				authDialog.getContentPane().add(infoPanel);
-				
-				String typeStr = "";
-				if(obtn.parent.objectType.equals("card")) typeStr = PCARD.pc.intl.getDialogText("Card button ");
-				else typeStr = PCARD.pc.intl.getDialogText("Background button ");
-				label = new JLabel(typeStr+PCARD.pc.intl.getDialogText("ID: ")+obtn.id);
-				label.setPreferredSize(new Dimension(w, label.getPreferredSize().height));
-				infoPanel.add(label);
-				label = new JLabel(typeStr+PCARD.pc.intl.getDialogText("Number: ")+((OCardBase) obtn.parent).GetNumberof(obtn));
-				label.setPreferredSize(new Dimension(w, label.getPreferredSize().height));
-				infoPanel.add(label);
-				label = new JLabel(typeStr+PCARD.pc.intl.getDialogText("Part Number: ")+((OCardBase) obtn.parent).GetNumberofParts(obtn));
-				label.setPreferredSize(new Dimension(w, label.getPreferredSize().height));
-				infoPanel.add(label);
-				
-				infoPanel.setPreferredSize(new Dimension(w, 24*3));
-			}
-	
-			//パネルを追加する
-			{
-				JPanel stylePanel = new JPanel();
-				stylePanel.setLayout(new FlowLayout(FlowLayout.LEFT));
-				authDialog.getContentPane().add(stylePanel);
-		
-				label = new JLabel(PCARD.pc.intl.getDialogText("Style:"));
-				stylePanel.add(label);
-				popup = new JComboBox(new String[]{
-						PCARD.pc.intl.getDialogText("Standard"),
-						PCARD.pc.intl.getDialogText("Transparent"),
-						PCARD.pc.intl.getDialogText("Opaque"),
-						PCARD.pc.intl.getDialogText("Rectangle"),
-						PCARD.pc.intl.getDialogText("Shadow"),
-						PCARD.pc.intl.getDialogText("RoundRect"),
-						PCARD.pc.intl.getDialogText("Default"),
-						PCARD.pc.intl.getDialogText("Oval"),
-						PCARD.pc.intl.getDialogText("Popup"),
-						PCARD.pc.intl.getDialogText("CheckBox"),
-						PCARD.pc.intl.getDialogText("Radio")});
-				popup.setSelectedIndex(obtn.style);
-				popup.setName("style");
-				popup.setMaximumRowCount(17);
-				popup.addActionListener(btnlistener);
-				stylePanel.add(popup);
-				
-				stylePanel.setPreferredSize(new Dimension(w, popup.getPreferredSize().height+4));
-			}
-			
-			//パネルを追加する
-			{
-				JPanel famiPanel = new JPanel();
-				famiPanel.setLayout(new FlowLayout(FlowLayout.LEFT));
-				authDialog.getContentPane().add(famiPanel);
-	
-				label = new JLabel(PCARD.pc.intl.getDialogText("Family:"));
-				famiPanel.add(label);
-				popup = new JComboBox(new String[]{
-						PCARD.pc.intl.getDialogText("None"),"1","2","3",
-						"4","5","6","7","8","9","10","11","12","13","14","15","16"});
-				popup.setSelectedIndex(obtn.group);
-				popup.setName("family");
-				popup.setMaximumRowCount(17);
-				popup.addActionListener(btnlistener);
-				famiPanel.add(popup);
-				
-				famiPanel.setPreferredSize(new Dimension(w, popup.getPreferredSize().height+4));
-			}
-			
-			//パネルを追加する
-			{
-				JPanel propPanel = new JPanel();
-				propPanel.setLayout(new GridLayout(0,2));
-				authDialog.getContentPane().add(propPanel);
-		
-				check = new JCheckBox(PCARD.pc.intl.getDialogText("Show Name"));
-				check.setSelected(obtn.showName);
-				check.addActionListener(btnlistener);
-				propPanel.add(check);
-				check = new JCheckBox(PCARD.pc.intl.getDialogText("Enabled"));
-				check.setSelected(obtn.enabled);
-				check.addActionListener(btnlistener);
-				propPanel.add(check);
-				check = new JCheckBox(PCARD.pc.intl.getDialogText("Visible"));
-				check.setSelected(obtn.getVisible());
-				check.addActionListener(btnlistener);
-				propPanel.add(check);
-				check = new JCheckBox(PCARD.pc.intl.getDialogText("Scale Icon"));
-				check.setSelected(obtn.getScaleIcon());
-				check.addActionListener(btnlistener);
-				propPanel.add(check);
-				check = new JCheckBox(PCARD.pc.intl.getDialogText("Preserve Icon Aspect"));
-				check.setSelected(obtn.getIconAspect());
-				check.addActionListener(btnlistener);
-				propPanel.add(check);
-				check = new JCheckBox(PCARD.pc.intl.getDialogText("Auto Hilite"));
-				check.setSelected(obtn.getAutoHilite());
-				check.addActionListener(btnlistener);
-				propPanel.add(check);
-				if(obtn.parent.objectType.equals("background")){
-					check = new JCheckBox(PCARD.pc.intl.getDialogText("Shared Hilite"));
-					check.setSelected(obtn.sharedHilite);
-					check.addActionListener(btnlistener);
-					propPanel.add(check);
-				}
-				
-				propPanel.setPreferredSize(new Dimension(w, check.getPreferredSize().height*3));
-			}
-	
-			//パネルを追加する
-			/*{
-				JPanel emptyPanel = new JPanel();
-				authDialog.getContentPane().add(emptyPanel);
-				
-				emptyPanel.setPreferredSize(new Dimension(w, 8));
-			}*/
-			
-			//パネルを追加する
-			{
-				JPanel colorPanel = new JPanel();
-				authDialog.getContentPane().add(colorPanel);
-
-
-				CPButton fore = new AuthColorButton(obtn.color,obtn,0);
-				colorPanel.add(fore);
-				CPButton back = new AuthColorButton(obtn.bgColor,obtn,1);
-				colorPanel.add(back);
-
-				//ハイライト色: オフならHyperCardと同じ反転、オンなら色見本の色で塗る(hiliteColorプロパティ)
-				check = new JCheckBox(PCARD.pc.intl.getDialogText("Hilite Color"));
-				check.setSelected(obtn.hiliteColor!=null);
-				AuthColorButton hilite = new AuthColorButton(obtn.hiliteColor!=null ? obtn.hiliteColor : AuthColorButton.DEFAULT_HILITE, obtn, 2);
-				hilite.hiliteCheck = check;
-				check.putClientProperty(AuthColorButton.class, hilite);
-				check.setToolTipText(PCARD.pc.intl.getDialogText("Off: the button is inverted when hilited, as in HyperCard"));
-				check.addActionListener(btnlistener);
-				colorPanel.add(javax.swing.Box.createHorizontalStrut(12));
-				colorPanel.add(check);
-				colorPanel.add(hilite);
-				
-				colorPanel.setPreferredSize(new Dimension(w, 32));
-			}
-			
-			//パネルを追加する
-			{
-				JPanel buttonPanel = new JPanel();
-				buttonPanel.setLayout(new GridLayout(3,2));
-				authDialog.getContentPane().add(buttonPanel);
-	
-				jbtn = new JButton(PCARD.pc.intl.getDialogText("Font…"));
-				jbtn.addActionListener(btnlistener);
-				buttonPanel.add(jbtn);
-				jbtn = new JButton(PCARD.pc.intl.getDialogText("Icon…"));
-				jbtn.addActionListener(btnlistener);
-				buttonPanel.add(jbtn);
-				/*jbtn = new JButton(PCARD.pc.intl.getDialogText("LinkTo…"));
-				jbtn.addActionListener(btnlistener);
-				jbtn.setEnabled(false);
-				buttonPanel.add(jbtn);*/
-				jbtn = new JButton(PCARD.pc.intl.getDialogText("Effect…")); //視覚効果の確認(GVisualEffectWindow)
-				jbtn.addActionListener(btnlistener);
-				buttonPanel.add(jbtn);
-				jbtn = new JButton(PCARD.pc.intl.getDialogText("Script…"));
-				jbtn.setEnabled(StackProtection.effectiveUserLevel()>=5); //スクリプトはユーザーレベル5(スクリプト)だけ(cantPeekはピークだけを止める)
-				jbtn.addActionListener(btnlistener);
-				buttonPanel.add(jbtn);
-				jbtn = new JButton(PCARD.pc.intl.getDialogText("Content…"));
-				jbtn.addActionListener(btnlistener);
-				buttonPanel.add(jbtn);
-				
-				buttonPanel.setPreferredSize(new Dimension(w, check.getPreferredSize().height*3+8));
-			}
-		}
-
-		//field
-		if(type.equals("field")){
-			OField ofld = (OField)obj;
-
-			JCheckBox multiplelinesbtn;
-			JCheckBox fixedlineheightbtn;
-			multiplelinesbtn = new JCheckBox(PCARD.pc.intl.getDialogText("Multiple lines"));
-			fixedlineheightbtn = new JCheckBox(PCARD.pc.intl.getDialogText("Fixed line height"));
-			
-			AuthFieldListener fldlistener = new AuthFieldListener(multiplelinesbtn, fixedlineheightbtn);
-
-			//パネルを追加する
-			{
-				JPanel namePanel = new JPanel();
-				authDialog.getContentPane().add(namePanel);
-				
-				label = new JLabel(PCARD.pc.intl.getDialogText("Field Name:"));
-				namePanel.add(label);
-				jfield = new JTextField(ofld.name);
-				jfield.setName("name");
-				jfield.setPreferredSize(new Dimension(w*2/3, jfield.getPreferredSize().height));
-				AuthTextListener listener = new AuthTextListener(jfield);
-				jfield.getDocument().addDocumentListener(listener);
-				namePanel.add(jfield);
-				
-				namePanel.setPreferredSize(new Dimension(w, jfield.getPreferredSize().height+4));
-			}
-			addPanelEditor(ofld, w);
-			
-			//パネルを追加する
-			{
-				JPanel infoPanel = new JPanel();
-				infoPanel.setLayout(new FlowLayout(FlowLayout.LEFT));
-				authDialog.getContentPane().add(infoPanel);
-				
-				String typeStr = "";
-				if(ofld.parent.objectType.equals("card")) typeStr = PCARD.pc.intl.getDialogText("Card field ");
-				else typeStr = PCARD.pc.intl.getDialogText("Background field ");
-				label = new JLabel(typeStr+PCARD.pc.intl.getDialogText("ID: ")+ofld.id);
-				label.setPreferredSize(new Dimension(w, label.getPreferredSize().height));
-				infoPanel.add(label);
-				label = new JLabel(typeStr+PCARD.pc.intl.getDialogText("Number: ")+((OCardBase) ofld.parent).GetNumberof(ofld));
-				label.setPreferredSize(new Dimension(w, label.getPreferredSize().height));
-				infoPanel.add(label);
-				label = new JLabel(typeStr+PCARD.pc.intl.getDialogText("Part Number: ")+((OCardBase) ofld.parent).GetNumberofParts(ofld));
-				label.setPreferredSize(new Dimension(w, label.getPreferredSize().height));
-				infoPanel.add(label);
-				
-				infoPanel.setPreferredSize(new Dimension(w, 24*3));
-			}
-	
-			//パネルを追加する
-			{
-				JPanel stylePanel = new JPanel();
-				stylePanel.setLayout(new FlowLayout(FlowLayout.LEFT));
-				authDialog.getContentPane().add(stylePanel);
-		
-				label = new JLabel(PCARD.pc.intl.getDialogText("Style:"));
-				stylePanel.add(label);
-				popup = new JComboBox(new String[]{
-						//PCARD.pc.intl.getDialogText("Standard"),
-						PCARD.pc.intl.getDialogText("Transparent"),
-						PCARD.pc.intl.getDialogText("Opaque"),
-						PCARD.pc.intl.getDialogText("Rectangle"),
-						PCARD.pc.intl.getDialogText("Shadow"),
-						PCARD.pc.intl.getDialogText("Scroll"),
-						//表: テキストの行とタブ区切りの項目を表として表示する(tableStyle)
-						PCARD.pc.intl.getDialogText("Table"),
-						//アウトライン: JSONまたはタブで字下げしたテキストを開閉できる木として表示する(outlineStyle)
-						PCARD.pc.intl.getDialogText("Outline view")});
-				popup.setSelectedIndex(ofld.tableStyle ? 5 : ofld.outlineStyle ? 6 : Math.max(0, ofld.style-1));
-				popup.setName("style");
-				popup.setMaximumRowCount(17);
-				popup.addActionListener(fldlistener);
-				stylePanel.add(popup);
-				
-				stylePanel.setPreferredSize(new Dimension(w, popup.getPreferredSize().height+4));
-			}
-			
-			//パネルを追加する
-			{
-				JPanel propPanel = new JPanel();
-				propPanel.setLayout(new GridLayout(0,2));
-				authDialog.getContentPane().add(propPanel);
-		
-				//"Lock text"だと翻訳表(International)にも判定側(actionPerformed)にも
-				//無いキーになり、チェックしても何も起きずエラーが出ていた
-				check = new JCheckBox(PCARD.pc.intl.getDialogText("Locked text"));
-				check.setSelected(ofld.enabled);
-				check.addActionListener(fldlistener);
-				propPanel.add(check);
-				check = new JCheckBox(PCARD.pc.intl.getDialogText("Visible"));
-				check.setSelected(ofld.getVisible());
-				check.addActionListener(fldlistener);
-				propPanel.add(check);
-				check = new JCheckBox(PCARD.pc.intl.getDialogText("Don't wrap"));
-				check.setSelected(ofld.dontWrap);
-				check.addActionListener(fldlistener);
-				propPanel.add(check);
-				check = new JCheckBox(PCARD.pc.intl.getDialogText("Auto select"));
-				check.setSelected(ofld.autoSelect);
-				check.addActionListener(fldlistener);
-				propPanel.add(check);
-				//check = new JCheckBox(PCARD.pc.intl.getDialogText("Multiple lines"));
-				//入力できる行数ではなく、リスト(自動的に選択)で選べる行数の設定
-				multiplelinesbtn.setToolTipText(PCARD.pc.intl.getDialogText("Lets more than one line be selected in a list field (Auto select, table or outline). It does not limit typing."));
-				multiplelinesbtn.setEnabled(ofld.autoSelect || ofld.tableStyle || ofld.outlineStyle);
-				multiplelinesbtn.setSelected(ofld.multipleLines);
-				multiplelinesbtn.addActionListener(fldlistener);
-				propPanel.add(multiplelinesbtn);
-				check = new JCheckBox(PCARD.pc.intl.getDialogText("Wide margins"));
-				check.setSelected(ofld.wideMargins);
-				check.addActionListener(fldlistener);
-				propPanel.add(check);
-				//check = new JCheckBox(PCARD.pc.intl.getDialogText("Fixed line height"));
-				fixedlineheightbtn.setSelected(ofld.fixedLineHeight);
-				fixedlineheightbtn.addActionListener(fldlistener);
-				propPanel.add(fixedlineheightbtn);
-				check = new JCheckBox(PCARD.pc.intl.getDialogText("Show lines"));
-				check.setSelected(ofld.showLines);
-				check.addActionListener(fldlistener);
-				propPanel.add(check);
-				check = new JCheckBox(PCARD.pc.intl.getDialogText("Auto tab"));
-				check.setSelected(ofld.autoTab);
-				check.addActionListener(fldlistener);
-				propPanel.add(check);
-				check = new JCheckBox(PCARD.pc.intl.getDialogText("Don't search"));
-				check.setSelected(ofld.dontSearch);
-				check.addActionListener(fldlistener);
-				propPanel.add(check);
-				if(ofld.parent.objectType.equals("background")){
-					check = new JCheckBox(PCARD.pc.intl.getDialogText("Shared text"));
-					check.setSelected(ofld.sharedText);
-					check.addActionListener(fldlistener);
-					propPanel.add(check);
-				}
-				
-				propPanel.setPreferredSize(new Dimension(w, check.getPreferredSize().height*((propPanel.getComponentCount()+1)/2)));
-			}
-	
-			//パネルを追加する
-			/*{
-				JPanel emptyPanel = new JPanel();
-				authDialog.getContentPane().add(emptyPanel);
-				
-				emptyPanel.setPreferredSize(new Dimension(w, 8));
-			}*/
-			//パネルを追加する
-			{
-				JPanel colorPanel = new JPanel();
-				authDialog.getContentPane().add(colorPanel);
-
-				
-				CPButton fore = new AuthColorButton(ofld.color,ofld,0);
-				colorPanel.add(fore);
-				CPButton back = new AuthColorButton(ofld.bgColor,ofld,1);
-				colorPanel.add(back);
-				
-				colorPanel.setPreferredSize(new Dimension(w, 32));
-			}
-			
-			//パネルを追加する
-			{
-				JPanel buttonPanel = new JPanel();
-				buttonPanel.setLayout(new GridLayout(1,2));
-				authDialog.getContentPane().add(buttonPanel);
-	
-				jbtn = new JButton(PCARD.pc.intl.getDialogText("Font…"));
-				jbtn.addActionListener(fldlistener);
-				buttonPanel.add(jbtn);
-				jbtn = new JButton(PCARD.pc.intl.getDialogText("Script…"));
-				jbtn.setEnabled(StackProtection.effectiveUserLevel()>=5); //スクリプトはユーザーレベル5(スクリプト)だけ(cantPeekはピークだけを止める)
-				jbtn.addActionListener(fldlistener);
-				buttonPanel.add(jbtn);
-				
-				buttonPanel.setPreferredSize(new Dimension(w, check.getPreferredSize().height*1+4));
-			}
+		//button, field, shape: one form, laid out alike for the three (InspectorForm)
+		if(type.equals("button") || type.equals("field") || type.equals("shape")){
+			body.add(partForm(obj, w));
 		}
 
 		//card
@@ -466,7 +103,7 @@ public class AuthDialog extends JDialog
 			//パネルを追加する
 			{
 				JPanel namePanel = new JPanel();
-				authDialog.getContentPane().add(namePanel);
+				body.add(namePanel);
 				
 				label = new JLabel(PCARD.pc.intl.getDialogText("Card Name:"));
 				namePanel.add(label);
@@ -484,7 +121,7 @@ public class AuthDialog extends JDialog
 			{
 				JPanel infoPanel = new JPanel();
 				infoPanel.setLayout(new FlowLayout(FlowLayout.LEFT));
-				authDialog.getContentPane().add(infoPanel);
+				body.add(infoPanel);
 				
 				String typeStr = "";
 				typeStr = PCARD.pc.intl.getDialogText("Card ");
@@ -496,14 +133,14 @@ public class AuthDialog extends JDialog
 				label.setPreferredSize(new Dimension(w, label.getPreferredSize().height));
 				infoPanel.add(label);
 				
-				infoPanel.setPreferredSize(new Dimension(w, 24*2));
+				infoPanel.setPreferredSize(new Dimension(w, px(24*2)));
 			}
 			
 			//パネルを追加する
 			{
 				JPanel propPanel = new JPanel();
 				propPanel.setLayout(new GridLayout(4,1));
-				authDialog.getContentPane().add(propPanel);
+				body.add(propPanel);
 		
 				check = new JCheckBox(PCARD.pc.intl.getDialogText("Show picture"));
 				check.setSelected(ocard.showPict);
@@ -528,8 +165,9 @@ public class AuthDialog extends JDialog
 			//パネルを追加する
 			{
 				JPanel buttonPanel = new JPanel();
+				actionPanel=buttonPanel;
 				buttonPanel.setLayout(new GridLayout(2,2,4,4));
-				authDialog.getContentPane().add(buttonPanel);
+				body.add(buttonPanel);
 	
 				jbtn = new JButton(PCARD.pc.intl.getDialogText("Script…"));
 				jbtn.setEnabled(StackProtection.effectiveUserLevel()>=5); //スクリプトはユーザーレベル5(スクリプト)だけ(cantPeekはピークだけを止める)
@@ -555,7 +193,7 @@ public class AuthDialog extends JDialog
 			//パネルを追加する
 			{
 				JPanel namePanel = new JPanel();
-				authDialog.getContentPane().add(namePanel);
+				body.add(namePanel);
 				
 				label = new JLabel(PCARD.pc.intl.getDialogText("Background Name:"));
 				namePanel.add(label);
@@ -573,7 +211,7 @@ public class AuthDialog extends JDialog
 			{
 				JPanel infoPanel = new JPanel();
 				infoPanel.setLayout(new FlowLayout(FlowLayout.LEFT));
-				authDialog.getContentPane().add(infoPanel);
+				body.add(infoPanel);
 				
 				String typeStr = "";
 				typeStr = PCARD.pc.intl.getDialogText("Background ");
@@ -585,14 +223,14 @@ public class AuthDialog extends JDialog
 				label.setPreferredSize(new Dimension(w, label.getPreferredSize().height));
 				infoPanel.add(label);
 				
-				infoPanel.setPreferredSize(new Dimension(w, 24*2));
+				infoPanel.setPreferredSize(new Dimension(w, px(24*2)));
 			}
 			
 			//パネルを追加する
 			{
 				JPanel propPanel = new JPanel();
 				propPanel.setLayout(new GridLayout(3,1));
-				authDialog.getContentPane().add(propPanel);
+				body.add(propPanel);
 		
 				check = new JCheckBox(PCARD.pc.intl.getDialogText("Show picture"));
 				check.setSelected(obkgnd.showPict);
@@ -613,8 +251,9 @@ public class AuthDialog extends JDialog
 			//パネルを追加する
 			{
 				JPanel buttonPanel = new JPanel();
+				actionPanel=buttonPanel;
 				buttonPanel.setLayout(new GridLayout(2,2,4,4));
-				authDialog.getContentPane().add(buttonPanel);
+				body.add(buttonPanel);
 	
 				jbtn = new JButton(PCARD.pc.intl.getDialogText("Script…"));
 				jbtn.setEnabled(StackProtection.effectiveUserLevel()>=5); //スクリプトはユーザーレベル5(スクリプト)だけ(cantPeekはピークだけを止める)
@@ -640,7 +279,7 @@ public class AuthDialog extends JDialog
 			//パネルを追加する
 			{
 				JPanel namePanel = new JPanel();
-				authDialog.getContentPane().add(namePanel);
+				body.add(namePanel);
 				
 				label = new JLabel(PCARD.pc.intl.getDialogText("Stack Name:"));
 				namePanel.add(label);
@@ -658,21 +297,22 @@ public class AuthDialog extends JDialog
 			{
 				JPanel infoPanel = new JPanel();
 				infoPanel.setLayout(new FlowLayout(FlowLayout.LEFT));
-				authDialog.getContentPane().add(infoPanel);
+				body.add(infoPanel);
 				
 				JTextArea area = new JTextArea(PCARD.pc.intl.getDialogText("Stack Path: ")+StackBundle.host(ostack.file).getPath());
-				area.setPreferredSize(new Dimension(w, 64));
+				area.setPreferredSize(new Dimension(w, px(64)));
 				area.setLineWrap(true);
 				infoPanel.add(area);
 				
-				infoPanel.setPreferredSize(new Dimension(w, 64*1));
+				infoPanel.setPreferredSize(new Dimension(w, px(64*1)));
 			}
 			
 			//パネルを追加する
 			{
 				JPanel buttonPanel = new JPanel();
+				actionPanel=buttonPanel;
 				buttonPanel.setLayout(new GridLayout(1,2));
-				authDialog.getContentPane().add(buttonPanel);
+				body.add(buttonPanel);
 	
 				jbtn = new JButton(PCARD.pc.intl.getDialogText("Script…"));
 				jbtn.setEnabled(StackProtection.effectiveUserLevel()>=5); //スクリプトはユーザーレベル5(スクリプト)だけ(cantPeekはピークだけを止める)
@@ -685,7 +325,7 @@ public class AuthDialog extends JDialog
 				jbtn.addActionListener(stacklistener);
 				buttonPanel.add(jbtn);
 				
-				buttonPanel.setPreferredSize(new Dimension(w, 24+8));
+				buttonPanel.setPreferredSize(new Dimension(w, px(24+8)));
 			}
 		}
 
@@ -696,7 +336,7 @@ public class AuthDialog extends JDialog
 			AuthPanelListener panellistener = new AuthPanelListener();
 			{
 				JPanel namePanel = new JPanel();
-				authDialog.getContentPane().add(namePanel);
+				body.add(namePanel);
 				label = new JLabel(PCARD.pc.intl.getDialogText("Panel Name:"));
 				namePanel.add(label);
 				jfield = new JTextField(opanel.name);
@@ -709,7 +349,7 @@ public class AuthDialog extends JDialog
 			{
 				JPanel infoPanel = new JPanel();
 				infoPanel.setLayout(new FlowLayout(FlowLayout.LEFT));
-				authDialog.getContentPane().add(infoPanel);
+				body.add(infoPanel);
 				String typeStr = opanel.parent.objectType.equals("card") ? PCARD.pc.intl.getDialogText("Card panel ") : PCARD.pc.intl.getDialogText("Background panel ");
 				label = new JLabel(typeStr+PCARD.pc.intl.getDialogText("ID: ")+opanel.id);
 				label.setPreferredSize(new Dimension(w, label.getPreferredSize().height));
@@ -717,13 +357,14 @@ public class AuthDialog extends JDialog
 				label = new JLabel(typeStr+PCARD.pc.intl.getDialogText("Number: ")+opanel.getNumber());
 				label.setPreferredSize(new Dimension(w, label.getPreferredSize().height));
 				infoPanel.add(label);
-				infoPanel.setPreferredSize(new Dimension(w, 24*2));
+				infoPanel.setPreferredSize(new Dimension(w, px(24*2)));
 			}
+			body.add(BehaviorChooser.row(opanel, w));
 			addPanelMembers(opanel, w);
 			{
 				JPanel propPanel = new JPanel();
 				propPanel.setLayout(new GridLayout(1,1));
-				authDialog.getContentPane().add(propPanel);
+				body.add(propPanel);
 				check = new JCheckBox(PCARD.pc.intl.getDialogText("Visible"));
 				check.setSelected(opanel.getVisible());
 				check.addActionListener(panellistener);
@@ -732,8 +373,9 @@ public class AuthDialog extends JDialog
 			}
 			{
 				JPanel buttonPanel = new JPanel();
+				actionPanel=buttonPanel;
 				buttonPanel.setLayout(new GridLayout(2,2,4,4));
-				authDialog.getContentPane().add(buttonPanel);
+				body.add(buttonPanel);
 				jbtn = new JButton(PCARD.pc.intl.getDialogText("Script…"));
 				jbtn.setEnabled(StackProtection.effectiveUserLevel()>=5);
 				jbtn.addActionListener(panellistener);
@@ -747,28 +389,78 @@ public class AuthDialog extends JDialog
 				jbtn = new JButton(PCARD.pc.intl.getDialogText("Delete Panel"));
 				jbtn.addActionListener(panellistener);
 				buttonPanel.add(jbtn);
+				jbtn = new JButton(International.t("Save as Template…"));
+				jbtn.setName("saveTemplate");
+				jbtn.setEnabled(PanelTemplateWindow.editable(OBehavior.stackOf(opanel)));
+				jbtn.addActionListener(e -> PanelTemplateWindow.saveAsTemplate(opanel));
+				buttonPanel.add(jbtn);
 				buttonPanel.setPreferredSize(new Dimension(w, jbtn.getPreferredSize().height*2+12));
 			}
 		}
 
+		// Appearance actions share the existing two-column grid with Font, Script and the other actions
+		// (a button's, field's or shape's are in its form, partForm).
+		if(actionPanel!=null){
+			// One entry, Timeline…: from Card Info the card's timelines, from a part's Info the same with that part chosen.
+			// The card's own (older) animations open from the Timeline editor's Card Animations….
+			if(Timeline.Target.supports(obj) || obj instanceof OCard){
+				JButton timeline = new JButton(International.t("Timeline…"));
+				timeline.setName("showTimeline");
+				timeline.addActionListener(e -> TimelineEditor.open(authDialog,obj,false));
+				actionPanel.add(timeline);
+			}
+			if(obj instanceof OStack stack) {
+				JButton timeline=new JButton(International.t("Timeline…"));
+				timeline.setName("stackTimeline");
+				timeline.setEnabled(!stack.cantModify&&StackProtection.effectiveUserLevel()>=4);
+				timeline.addActionListener(e->TimelineEditor.open(authDialog,stack,true));
+				actionPanel.add(timeline);
+                JButton pixels=new JButton(International.t("Pixel Effects…"));
+                pixels.setName("pixelEffects");
+                pixels.setEnabled(!stack.cantModify&&StackProtection.effectiveUserLevel()>=4);
+                pixels.addActionListener(e->PixelEffectDialog.open(authDialog,stack));
+                actionPanel.add(pixels);
+			}
+			if(!(obj instanceof OStack)){
+				JButton effects=new JButton(International.t("Appearance Effects")+"…");
+				effects.setName("appearanceEffects");
+				effects.addActionListener(e -> EffectsDialog.open(authDialog,obj));
+				actionPanel.add(effects);
+			}
+			GridLayout grid=(GridLayout)actionPanel.getLayout();
+			grid.setRows(0);grid.setColumns(2);
+			if(actionPanel.getComponentCount()%2!=0)actionPanel.add(new JLabel());
+			int rowHeight=0;
+			for(java.awt.Component c:actionPanel.getComponents())rowHeight=Math.max(rowHeight,c.getPreferredSize().height);
+			int rows=actionPanel.getComponentCount()/2;
+			actionPanel.setPreferredSize(new Dimension(w,rows*rowHeight+(rows-1)*grid.getVgap()));
+		}
+
 		//閉じるボタン: 情報ウィンドウの変更はその場でカードに反映され、取り消しは「編集」＞「取り消し」(シェイプ情報と同じ)
-		{
+		//(IDEのインスペクタに出すときは閉じるボタンなし: 選択に合わせて中身が変わる)
+		if(!GIde.hostsInspector()){
 			JPanel closePanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
 			jbtn = new JButton(PCARD.pc.intl.getDialogText("Close"));
 			jbtn.addActionListener(e -> closeAuthDialog());
 			closePanel.add(jbtn);
 			closePanel.setPreferredSize(new Dimension(w, jbtn.getPreferredSize().height+10));
-			authDialog.getContentPane().add(closePanel);
+			body.add(closePanel);
 			authDialog.getRootPane().setDefaultButton(jbtn);
 			authDialog.getRootPane().registerKeyboardAction(e -> closeAuthDialog(),
 					javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0), javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
 		}
 		//各パネルは幅wで縦に並ぶ(FlowLayout): その高さの合計に合わせる
 		{
-			java.awt.FlowLayout flow = (java.awt.FlowLayout)authDialog.getContentPane().getLayout();
+			java.awt.FlowLayout flow = (java.awt.FlowLayout)body.getLayout();
 			int contentHeight = flow.getVgap();
-			for(java.awt.Component c : authDialog.getContentPane().getComponents()) contentHeight += c.getPreferredSize().height + flow.getVgap();
-			((JPanel)authDialog.getContentPane()).setPreferredSize(new Dimension(w+2*flow.getHgap(), contentHeight));
+			for(java.awt.Component c : body.getComponents()) contentHeight += c.getPreferredSize().height + flow.getVgap();
+			body.setPreferredSize(new Dimension(w+2*flow.getHgap(), contentHeight));
+			//左で探して右で編集: 部品一覧(畳める)と設定
+			if(GIde.hostsInspector()){ GIde.showInspector(body); return; } //the IDE: the settings go to its inspector, its tree lists the parts
+			java.awt.Container content = authDialog.getContentPane();
+			content.setLayout(new BorderLayout());
+			content.add(PartNavigator.create(obj), BorderLayout.WEST);
+			content.add(body, BorderLayout.CENTER);
 			authDialog.pack();
 			h = authDialog.getHeight();
 		}
@@ -780,7 +472,7 @@ public class AuthDialog extends JDialog
 			int scaledWidth = PCARD.toPhysicalLength(obj.left, obj.width);
 			int left = 0;
 			if(scaledLeft+scaledWidth/2 > owner.getWidth()/2){
-				left = owner.getX() +scaledLeft +PCARD.pc.toolbar.getTWidth() -w;
+				left = owner.getX() +scaledLeft +PCARD.pc.toolbar.getTWidth() -authDialog.getWidth();
 			}
 			else{
 				left = owner.getX() +scaledLeft +PCARD.pc.toolbar.getTWidth() +scaledWidth;
@@ -793,45 +485,405 @@ public class AuthDialog extends JDialog
 		authDialog.setVisible(true);
 	}
 
-	/** The width of the dialog's two check box columns: twice the widest of these labels. */
-	private static int twoColumnWidth(String... names){
-		int widest = 0;
-		for(String name : names) widest = Math.max(widest, new JCheckBox(PCARD.pc.intl.getDialogText(name)).getPreferredSize().width);
-		return 2*widest + 8;
+	/** The info window shows this object again, built anew (the part list was folded or unfolded). */
+	static void rebuild(){
+		if(authDialog==null || object==null) return;
+		openAuthDialog(PCARD.pc, object.objectType, object);
+	}
+
+	/** A part chosen on the card while the info window is open: the window shows it (it follows the selection). */
+	static void followSelection(OObject part){
+		if(authDialog==null || part==null || part==object || !(authDialog.isVisible() || GIde.inspectorShows())) return;
+		openAuthDialog(PCARD.pc, part.objectType, part);
+	}
+
+	/** A part chosen or moved on the card: an open info window shows it as it is now (as the button and field tools do). */
+	static void showSelection(OObject part){
+		if(authDialog==null || part==null || !(authDialog.isVisible() || GIde.inspectorShows())) return;
+		openAuthDialog(PCARD.pc, part.objectType, part);
+	}
+
+	/**
+	 * A row chosen in the part list: the window shows it. With a part tool chosen the part is selected on the card too (its
+	 * tool chosen when it is of another kind), so the selection frame shows where it is; a hidden part has no frame.
+	 */
+	static void showFromList(OObject obj){
+		if(authDialog==null || obj==null || PCARD.pc.stack==null || PCARD.pc.stack.curCard==null) return;
+		OCard card = PCARD.pc.stack.curCard;
+		boolean onCard = obj==card || obj==card.bg || obj.parent==card || obj.parent==card.bg;
+		if(!onCard){ rebuild(); return; } //the card changed since the list was made
+		boolean part = obj instanceof OButton || obj instanceof OField || obj instanceof OShape;
+		String kind = PartToolSwitch.toolKind();
+		boolean select = part && kind!=null && !(obj.parent==card && HZ.editBackground);
+		if(select && !obj.objectType.equals(kind)) TBButtonListener.ChangeTool(PartToolSwitch.toolName(obj), null);
+		openAuthDialog(PCARD.pc, obj.objectType, obj);
+		if(!select) return;
+		if(obj instanceof OShape) ShapeTool.select((OShape)obj);
+		else PartToolSwitch.select(obj);
+	}
+
+	/**
+	 * A button's, field's or shape's settings, in the same order for the three (InspectorForm): what the part is; its name,
+	 * style (a shape's kind), position, size and Visible; Color; Options; Panel & Behavior; then the buttons that open its
+	 * other editors, Script… first. Changes go to the card at once and Edit > Undo takes them back, as everywhere in the info
+	 * windows.
+	 */
+	private static JPanel partForm(OObject part, int width){
+		InspectorForm form = new InspectorForm(width, "partHeader");
+		OButton btn = part instanceof OButton ? (OButton)part : null;
+		OField fld = part instanceof OField ? (OField)part : null;
+		OShape shape = part instanceof OShape ? (OShape)part : null;
+		AuthButtonListener btnlistener = btn!=null ? new AuthButtonListener() : null;
+		JCheckBox multiplelinesbtn = new JCheckBox(PCARD.pc.intl.getDialogText("Multiple lines"));
+		JCheckBox fixedlineheightbtn = new JCheckBox(PCARD.pc.intl.getDialogText("Fixed line height"));
+		AuthFieldListener fldlistener = fld!=null ? new AuthFieldListener(multiplelinesbtn, fixedlineheightbtn) : null;
+		ActionListener listener = btn!=null ? btnlistener : fldlistener;
+
+		form.full(InspectorForm.header(part));
+
+		//name, style, place and size
+		form.row(InspectorForm.label(PCARD.pc.intl.getDialogText("Name:")), nameField(part));
+		if(btn!=null){
+			JComboBox<String> popup = new JComboBox<>(new String[]{
+					PCARD.pc.intl.getDialogText("Standard"),
+					PCARD.pc.intl.getDialogText("Transparent"),
+					PCARD.pc.intl.getDialogText("Opaque"),
+					PCARD.pc.intl.getDialogText("Rectangle"),
+					PCARD.pc.intl.getDialogText("Shadow"),
+					PCARD.pc.intl.getDialogText("RoundRect"),
+					PCARD.pc.intl.getDialogText("Default"),
+					PCARD.pc.intl.getDialogText("Oval"),
+					PCARD.pc.intl.getDialogText("Popup"),
+					PCARD.pc.intl.getDialogText("CheckBox"),
+					PCARD.pc.intl.getDialogText("Radio")});
+			popup.setSelectedIndex(btn.style);
+			popup.setName("style");
+			popup.setMaximumRowCount(17);
+			popup.addActionListener(btnlistener);
+			form.row(InspectorForm.label(PCARD.pc.intl.getDialogText("Style:")), popup);
+		}
+		if(fld!=null){
+			JComboBox<String> popup = new JComboBox<>(new String[]{
+					PCARD.pc.intl.getDialogText("Transparent"),
+					PCARD.pc.intl.getDialogText("Opaque"),
+					PCARD.pc.intl.getDialogText("Rectangle"),
+					PCARD.pc.intl.getDialogText("Shadow"),
+					PCARD.pc.intl.getDialogText("Scroll"),
+					//表: テキストの行とタブ区切りの項目を表として表示する(tableStyle)
+					PCARD.pc.intl.getDialogText("Table"),
+					//アウトライン: JSONまたはタブで字下げしたテキストを開閉できる木として表示する(outlineStyle)
+					PCARD.pc.intl.getDialogText("Outline view")});
+			popup.setSelectedIndex(fld.tableStyle ? 5 : fld.outlineStyle ? 6 : Math.max(0, fld.style-1));
+			popup.setName("style");
+			popup.setMaximumRowCount(17);
+			popup.addActionListener(fldlistener);
+			form.row(InspectorForm.label(PCARD.pc.intl.getDialogText("Style:")), popup);
+		}
+		if(shape!=null){
+			//a shape's kind is fixed once drawn (Edit Points… changes its outline)
+			JLabel kind = new JLabel(ShapeInfoPanel.kindName(shape.kind));
+			kind.setName("shapeKind");
+			form.row(International.t("Kind"), kind);
+		}
+		javax.swing.JSpinner left = spinner(part.left, -32768), top = spinner(part.top, -32768);
+		javax.swing.JSpinner wide = spinner(part.width, 1), high = spinner(part.height, 1);
+		left.setName("left"); top.setName("top"); wide.setName("width"); high.setName("height");
+		form.row(International.tc("shape", "Position"), InspectorForm.pair(left, International.t("Left"), top, International.tc("shape", "Top")));
+		form.row(International.tc("shape", "Size"), InspectorForm.pair(wide, International.tc("shape", "Width"), high, International.tc("shape", "Height")));
+		javax.swing.event.ChangeListener moved = e -> {
+			int l = (Integer)left.getValue(), t = (Integer)top.getValue(), w = (Integer)wide.getValue(), h = (Integer)high.getValue();
+			if(l==part.left && t==part.top && w==part.width && h==part.height) return;
+			AuthoringUndo.Snapshot before = AuthoringUndo.capture();
+			try{ setBounds(part, l, t, w, h); }
+			finally{ AuthoringUndo.commit(before); }
+		};
+		for(javax.swing.JSpinner sp : new javax.swing.JSpinner[]{left, top, wide, high}) sp.addChangeListener(moved);
+		JCheckBox visible = new JCheckBox(PCARD.pc.intl.getDialogText("Visible"));
+		visible.setName("visible");
+		visible.setSelected(part.getVisible());
+		visible.addActionListener(e -> {
+			AuthoringUndo.Snapshot before = AuthoringUndo.capture();
+			try{
+				part.setVisible(visible.isSelected());
+				((OCardBase)part.parent).changed = true;
+				if(part instanceof OShape) ShapeTool.refresh();
+				else PartToolSwitch.select(part);
+			}finally{ AuthoringUndo.commit(before); }
+			PartNavigator.refreshLabels();
+		});
+		form.row(null, visible);
+
+		//colours: one row each, a swatch and (where there can be none) its None box, as a shape's fill and stroke
+		form.heading(International.tc("shape", "Color"), "colorRows");
+		if(btn!=null || fld!=null){
+			Color text = btn!=null ? btn.color : fld.color, back = btn!=null ? btn.bgColor : fld.bgColor;
+			form.row(International.tc("inspector", "Text"), swatch(new AuthColorButton(text, part, 0)));
+			form.row(International.tc("inspector", "Background"), swatch(new AuthColorButton(back, part, 1)));
+		}
+		if(btn!=null){
+			//None: the button is inverted when hilited, as in HyperCard
+			AuthColorButton hilite = swatch(new AuthColorButton(btn.hiliteColor!=null ? btn.hiliteColor : AuthColorButton.DEFAULT_HILITE, btn, 2));
+			JCheckBox none = new JCheckBox(International.t("None"));
+			none.setName("hiliteNone");
+			none.setSelected(btn.hiliteColor==null);
+			none.setToolTipText(PCARD.pc.intl.getDialogText("Off: the button is inverted when hilited, as in HyperCard"));
+			hilite.hiliteNone = none;
+			none.addActionListener(e -> {
+				AuthoringUndo.Snapshot before = AuthoringUndo.capture();
+				try{
+					btn.setHiliteColor(none.isSelected() ? null : hilite.color);
+					((OCardBase)btn.parent).changed = true;
+				}finally{ AuthoringUndo.commit(before); }
+			});
+			form.row(International.tc("inspector", "Hilite"), hilite, none);
+		}
+		if(shape!=null){
+			JCheckBox noFill = new JCheckBox(International.t("None")), noStroke = new JCheckBox(International.t("None"));
+			ShapeColorButton fill = swatch(new ShapeColorButton(shape, true, noFill)), stroke = swatch(new ShapeColorButton(shape, false, noStroke));
+			noFill.setName("shapeNoFill"); noStroke.setName("shapeNoStroke");
+			noFill.setSelected(shape.fillColor==null && shape.gradientStart==null && shape.texturePng==null);
+			noStroke.setSelected(shape.strokeColor==null || shape.strokeWidth<=0);
+			noFill.addActionListener(e -> fill.applyNone(noFill.isSelected()));
+			noStroke.addActionListener(e -> stroke.applyNone(noStroke.isSelected()));
+			javax.swing.JSpinner lineWidth = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel((double)Math.max(0, shape.strokeWidth), 0.0, 200.0, 0.5));
+			lineWidth.setName("shapeStrokeWidth");
+			lineWidth.setToolTipText(International.tc("shape stroke", "Width"));
+			((javax.swing.JSpinner.DefaultEditor)lineWidth.getEditor()).getTextField().setColumns(3);
+			lineWidth.addChangeListener(e -> {
+				float v = ((Number)lineWidth.getValue()).floatValue();
+				if(v==shape.strokeWidth) return;
+				AuthoringUndo.Snapshot before = AuthoringUndo.capture();
+				try{
+					shape.strokeWidth = v;
+					if(v>0 && shape.strokeColor==null){ shape.strokeColor = stroke.color; noStroke.setSelected(false); }
+					shape.changed();
+					shape.repaintView();
+					ShapeTool.refresh();
+				} finally { AuthoringUndo.commit(before); }
+			});
+			//a gradient or an image fill: the swatch replaces it with one colour (as Shape Info's swatch); it says so
+			if(shape.gradientStart!=null || shape.texturePng!=null)
+				fill.setToolTipText(International.t("The fill is a gradient or an image: a colour picked here replaces it (Shape Info edits it)"));
+			form.row(International.tc("shape", "Fill"), fill, noFill);
+			form.row(International.tc("shape", "Stroke"), stroke, noStroke);
+			form.row(International.tc("shape stroke", "Width"), lineWidth);
+		}
+
+		//options: one to a row, lined up with the values
+		if(btn!=null || fld!=null){
+			form.heading(International.tc("inspector", "Options"), "optionRows");
+			java.util.List<JCheckBox> checks = new java.util.ArrayList<>();
+			if(btn!=null){
+				JComboBox<String> family = new JComboBox<>(new String[]{
+						PCARD.pc.intl.getDialogText("None"),"1","2","3",
+						"4","5","6","7","8","9","10","11","12","13","14","15","16"});
+				family.setSelectedIndex(btn.group);
+				family.setName("family");
+				family.setMaximumRowCount(17);
+				family.addActionListener(btnlistener);
+				form.row(InspectorForm.label(PCARD.pc.intl.getDialogText("Family:")), family);
+				checks.add(check("Show Name", btn.showName));
+				checks.add(check("Enabled", btn.enabled));
+				checks.add(check("Auto Hilite", btn.getAutoHilite()));
+				if(btn.parent instanceof OBackground) checks.add(check("Shared Hilite", btn.sharedHilite));
+				checks.add(check("Scale Icon", btn.getScaleIcon()));
+				checks.add(check("Preserve Icon Aspect", btn.getIconAspect()));
+			}
+			else{
+				//"Lock text"だと翻訳表にも判定側(actionPerformed)にも無いキーになり、チェックしても何も起きなかった
+				checks.add(check("Locked text", fld.enabled));
+				checks.add(check("Don't wrap", fld.dontWrap));
+				checks.add(check("Auto select", fld.autoSelect));
+				//入力できる行数ではなく、リスト(自動的に選択)で選べる行数の設定
+				multiplelinesbtn.setToolTipText(PCARD.pc.intl.getDialogText("Lets more than one line be selected in a list field (Auto select, table or outline). It does not limit typing."));
+				multiplelinesbtn.setEnabled(fld.autoSelect || fld.tableStyle || fld.outlineStyle);
+				multiplelinesbtn.setSelected(fld.multipleLines);
+				checks.add(multiplelinesbtn);
+				checks.add(check("Wide margins", fld.wideMargins));
+				fixedlineheightbtn.setSelected(fld.fixedLineHeight);
+				checks.add(fixedlineheightbtn);
+				checks.add(check("Show lines", fld.showLines));
+				checks.add(check("Auto tab", fld.autoTab));
+				checks.add(check("Don't search", fld.dontSearch));
+				//チェックボックスのラベルも翻訳表も"Shared text"("Shared Text"では一致しない)
+				if(fld.parent instanceof OBackground) checks.add(check("Shared text", fld.sharedText));
+			}
+			for(JCheckBox c : checks){
+				c.addActionListener(listener);
+				form.row(null, c);
+			}
+		}
+
+		//the panel it is in and its behavior: the button beside each is there only when there is something to open
+		form.heading(International.tc("inspector", "Panel & Behavior"), "linkRows");
+		{
+			JComboBox<PanelChooser.Item> box = PanelChooser.create(part);
+			box.setName("panel");
+			box.addActionListener(e -> {
+				OPanel was = part.panel();
+				AuthoringUndo.Snapshot before = AuthoringUndo.capture();
+				try{ part.setPanel(PanelChooser.selected(box)); }
+				finally{ AuthoringUndo.commit(before); }
+				if(was!=part.panel()) SwingUtilities.invokeLater(AuthDialog::refreshIfShowing);
+			});
+			form.row(InspectorForm.label(PCARD.pc.intl.getDialogText("Panel:")), box);
+			if(part.panel()!=null){
+				//back to the panel (a member's info opened from the panel's member list replaces Panel Info in this window)
+				JButton info = new JButton(International.t("Panel Info…"));
+				info.addActionListener(e -> {
+					OPanel p = part.panel();
+					if(p!=null) openAuthDialog(PCARD.pc, "panel", p);
+				});
+				form.row(null, info);
+			}
+		}
+		{
+			javax.swing.JComponent[] behavior = BehaviorChooser.parts(part, () -> SwingUtilities.invokeLater(AuthDialog::refreshIfShowing));
+			form.row(InspectorForm.label(International.t("Behavior:")), behavior[0]);
+			if(OBehavior.of(part)!=null) form.row(null, behavior[1]);
+		}
+
+		//the part's other editors, Script… first
+		JButton jbtn = new JButton(PCARD.pc.intl.getDialogText("Script…"));
+		jbtn.setName("partScript");
+		jbtn.setEnabled(StackProtection.effectiveUserLevel()>=5); //スクリプトはユーザーレベル5(スクリプト)だけ(cantPeekはピークだけを止める)
+		if(shape!=null) jbtn.addActionListener(e -> ScriptEditor.openScriptEditor(PCARD.pc, shape));
+		else jbtn.addActionListener(listener);
+		form.action(jbtn);
+		if(btn!=null){
+			jbtn = new JButton(PCARD.pc.intl.getDialogText("Content…"));
+			jbtn.addActionListener(btnlistener);
+			form.action(jbtn);
+		}
+		if(btn!=null || fld!=null){
+			jbtn = new JButton(PCARD.pc.intl.getDialogText("Font…"));
+			jbtn.addActionListener(listener);
+			form.action(jbtn);
+		}
+		if(btn!=null){
+			jbtn = new JButton(PCARD.pc.intl.getDialogText("Icon…"));
+			jbtn.setName("buttonIcon");
+			jbtn.addActionListener(btnlistener);
+			//the IDE: an icon chosen but not saved yet (it becomes the button's with Save Stack)
+			Integer pending = GIde.provisionalIconOf(btn);
+			if(pending!=null){
+				jbtn.setText(PCARD.pc.intl.getDialogText("Icon…")+" ("+International.t("#{0} on save", pending)+")");
+				jbtn.setToolTipText(International.t("The icon is assigned when the stack is saved"));
+			}
+			form.action(jbtn);
+			jbtn = new JButton(PCARD.pc.intl.getDialogText("Effect…")); //視覚効果の確認(GVisualEffectWindow)
+			jbtn.addActionListener(btnlistener);
+			form.action(jbtn);
+		}
+		if(shape!=null){
+			jbtn = new JButton(International.t("Fill & Effects…"));
+			jbtn.setName("shapeInfo");
+			jbtn.setToolTipText(International.t("Opens Shape Info with all of the shape's settings."));
+			jbtn.addActionListener(e -> {
+				ShapeEditor.open(shape);
+				if(authDialog!=null && object==shape && ShapeEditor.active(shape)) openAuthDialog(PCARD.pc, "shape", shape);
+			});
+			form.action(jbtn);
+			jbtn = new JButton(International.tc("shape", "Edit Points…"));
+			jbtn.addActionListener(e -> {
+				AuthoringUndo.Snapshot before = AuthoringUndo.capture();
+				try{ ShapeEditor.editBezier(shape); ShapeTool.refresh(); }
+				finally{ AuthoringUndo.commit(before); }
+				if(authDialog!=null && object==shape) openAuthDialog(PCARD.pc, "shape", shape);
+			});
+			form.action(jbtn);
+		}
+		// One entry, Timeline…: the card's timelines with this part chosen.
+		if(Timeline.Target.supports(part)){
+			JButton timeline = new JButton(International.t("Timeline…"));
+			timeline.setName("showTimeline");
+			timeline.addActionListener(e -> TimelineEditor.open(authDialog, part, false));
+			form.action(timeline);
+		}
+		JButton effects = new JButton(International.t("Appearance Effects")+"…");
+		effects.setName("appearanceEffects");
+		effects.addActionListener(e -> EffectsDialog.open(authDialog, part));
+		form.action(effects);
+		return form.finish();
+	}
+
+	/** The part's name, changed as it is typed (one undo step for a run of typing). */
+	private static JTextField nameField(OObject part){
+		JTextField name = new JTextField(part.name);
+		name.setName("name");
+		name.setColumns(8);
+		name.getDocument().addDocumentListener(new DocumentListener(){
+			public void insertUpdate(DocumentEvent e){ apply(); }
+			public void removeUpdate(DocumentEvent e){ apply(); }
+			public void changedUpdate(DocumentEvent e){ apply(); }
+			private void apply(){
+				AuthoringUndo.Snapshot before = AuthoringUndo.capture();
+				try{
+					if(part instanceof OButton) ((OButton)part).setName(name.getText());
+					else part.name = name.getText();
+					((OCardBase)part.parent).changed = true;
+				}finally{ AuthoringUndo.commitTyping(before, name); }
+				PartNavigator.refreshLabels();
+			}
+		});
+		name.addFocusListener(new java.awt.event.FocusAdapter(){
+			@Override public void focusLost(java.awt.event.FocusEvent e){ AuthoringUndo.endTyping(name); }
+		});
+		return name;
+	}
+
+	/** A colour swatch of the tool palette's size. */
+	private static <T extends CPButton> T swatch(T k){
+		Dimension d = new Dimension(px(GToolBar.BUTTON_SIZE), px(GToolBar.BUTTON_SIZE));
+		k.setPreferredSize(d); k.setMinimumSize(d);
+		return k;
+	}
+
+	/** An option's check box; its text is the dialog text the listeners know it by. */
+	private static JCheckBox check(String text, boolean on){
+		JCheckBox c = new JCheckBox(PCARD.pc.intl.getDialogText(text));
+		c.setSelected(on);
+		return c;
+	}
+
+	/** A height fixed in pixels at the size the form is built at (the IDE's inspector follows Tool > IDE Size). */
+	private static int px(int n){ return IdeScale.isBuilding() ? IdeScale.px(n) : n; }
+
+	/** Moves and sizes a part as dragging it on the card does (a move takes the other members of its panel along). */
+	static void setBounds(OObject part, int l, int t, int w, int h){
+		if(part instanceof OShape s){
+			s.setSize(w, h); s.setTopLeft(l, t);
+			((OCardBase)s.parent).changed = true;
+			s.repaintView(); ShapeTool.refresh();
+			return;
+		}
+		if(l!=part.left || t!=part.top){
+			if(part instanceof OButton) ((OButton)part).setTopLeft(l, t); else ((OField)part).setTopLeft(l, t);
+		}
+		if(w!=part.width || h!=part.height){
+			if(part instanceof OButton) ((OButton)part).setRect(l, t, l+w, t+h); else ((OField)part).setRect(l, t, l+w, t+h);
+		}
+		ButtonGUI.drawSelectBorder(null);
+	}
+
+	private static javax.swing.JSpinner spinner(int value, int min){
+		javax.swing.JSpinner sp = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(Math.max(min, value), min, 32767, 1));
+		((javax.swing.JSpinner.DefaultEditor)sp.getEditor()).getTextField().setColumns(4);
+		return sp;
+	}
+
+	/** Builds the open info window again (a behavior renamed in Objects > Behaviors… shows its new name there) */
+	static void refreshIfShowing(){
+		if(authDialog==null || object==null) return;
+		OObject o = object;
+		openAuthDialog(PCARD.pc, o.objectType, o);
 	}
 
 	private static void closeAuthDialog(){
+		GIde.clearInspector();
 		if(authDialog==null) return;
 		authDialog.dispose();
 		authDialog = null;
-	}
-
-	/** Button/Field Info: the panel the part belongs to (a pop-up of the panels of its card or background). */
-	private static void addPanelEditor(OObject part, int width){
-		JPanel row=new JPanel(new FlowLayout(FlowLayout.LEFT));
-		row.add(new JLabel(PCARD.pc.intl.getDialogText("Panel:")));
-		JComboBox<PanelChooser.Item> box=PanelChooser.create(part);
-		box.addActionListener(e -> {
-			AuthoringUndo.Snapshot before=AuthoringUndo.capture();
-			try{ part.setPanel(PanelChooser.selected(box)); }
-			finally{ AuthoringUndo.commit(before); }
-		});
-		row.add(box);
-		//back to the panel (a member's info opened from the panel's member list replaces Panel Info in this window)
-		JButton info=new JButton(International.t("Panel Info…"));
-		info.setEnabled(part.panel()!=null);
-		box.addActionListener(e -> info.setEnabled(PanelChooser.selected(box)!=null));
-		info.addActionListener(e -> {
-			OPanel p=part.panel();
-			if(p!=null) openAuthDialog(PCARD.pc, "panel", p);
-		});
-		row.add(info);
-		//one line: the pop-up gives up the room the label and the button need
-		JLabel title=(JLabel)row.getComponent(0);
-		int room=width-title.getPreferredSize().width-info.getPreferredSize().width-4*((FlowLayout)row.getLayout()).getHgap()-4;
-		box.setPreferredSize(new Dimension(Math.max(80,Math.min(box.getPreferredSize().width,room)),box.getPreferredSize().height));
-		row.setPreferredSize(new Dimension(width,row.getPreferredSize().height+4));
-		authDialog.getContentPane().add(row);
 	}
 
 	/**
@@ -898,7 +950,7 @@ public class AuthDialog extends JDialog
 		int rowHeight=list.getFixedCellHeight()>0 ? list.getFixedCellHeight() : new JLabel("Xg").getPreferredSize().height+2;
 		scroll.setPreferredSize(new Dimension(width, rowHeight*list.getVisibleRowCount()+6));
 		box.setPreferredSize(new Dimension(width, box.getPreferredSize().height));
-		authDialog.getContentPane().add(box);
+		body.add(box);
 	}
 
 	/** A member's own info from Panel Info: Shape Info (then back to Panel Info), or Button or Field Info in this window. */
@@ -982,7 +1034,6 @@ public class AuthDialog extends JDialog
 			else if(cmd.equals("Scale Icon")){
 				if(object.objectType.equals("button")){
 					((OButton)object).setScaleIcon(((JCheckBox)e.getSource()).isSelected());
-					((OButton)object).setIcon(((OButton)object).icon);
 				}
 			}
 			else if(cmd.equals("Font…")){
@@ -1330,6 +1381,9 @@ public class AuthDialog extends JDialog
 		
 		public AuthTextListener(JTextField fld){
 			jfield = fld;
+			fld.addFocusListener(new java.awt.event.FocusAdapter(){
+				@Override public void focusLost(java.awt.event.FocusEvent e){ AuthoringUndo.endTyping(fld); }
+			});
 		}
 		
 		public void changedUpdate(DocumentEvent e) {
@@ -1348,7 +1402,7 @@ public class AuthDialog extends JDialog
 				}
 			}
 
-		} finally { AuthoringUndo.commit(before); }
+		} finally { AuthoringUndo.commitTyping(before, jfield); }
 	}
 
 		public void insertUpdate(DocumentEvent e) {
@@ -1478,8 +1532,8 @@ class AuthColorButton extends CPButton
 
 	int type; //0 text, 1 background, 2 hilite (button)
 	OObject obj;
-	/** type 2: the "Hilite Color" box, ticked when a colour is chosen */
-	JCheckBox hiliteCheck;
+	/** type 2: the hilite colour's None box, unticked when a colour is chosen */
+	JCheckBox hiliteNone;
 	
 	AuthColorButton(Color in_color, OObject obj, int type){
 		super(in_color,0,0,false);
@@ -1505,7 +1559,7 @@ class AuthColorButton extends CPButton
 			if(type==1) ((OButton)obj).setBgColor(col);
 			if(type==2){
 				((OButton)obj).setHiliteColor(col);
-				if(hiliteCheck!=null) hiliteCheck.setSelected(true);
+				if(hiliteNone!=null) hiliteNone.setSelected(false);
 			}
 		}
 		else if(obj.getClass()==OField.class){
@@ -1514,6 +1568,69 @@ class AuthColorButton extends CPButton
 		}
 		OCard.reloadCurrentCard();
 
+		} finally { AuthoringUndo.commit(before); }
+	}
+}
+
+
+/** A shape's fill or stroke swatch in the inspector: the colour chosen goes to the shape at once (one undo step each). */
+class ShapeColorButton extends CPButton
+{
+	private static final long serialVersionUID = 1L;
+	final OShape shape;
+	final boolean fill;
+	final JCheckBox none;
+
+	ShapeColorButton(OShape shape, boolean fill, JCheckBox none){
+		super(fill ? (shape.fillColor!=null ? shape.fillColor : shape.gradientStart!=null ? shape.gradientStart : Color.WHITE)
+			: (shape.strokeColor!=null ? shape.strokeColor : Color.BLACK), 0, 0, false);
+		this.shape = shape;
+		this.fill = fill;
+		this.none = none;
+		setName(fill ? "shapeFill" : "shapeStroke");
+		setToolTipText(International.tc("shape", fill ? "Fill" : "Stroke"));
+	}
+
+	@Override
+	String dialogTitle(){ return International.tc("shape", fill ? "Fill" : "Stroke"); }
+
+	@Override
+	public void makeIcon(Color col){
+		super.makeIcon(col);
+		if(shape==null) return; //(CPButton's constructor)
+		AuthoringUndo.Snapshot before = AuthoringUndo.capture();
+		try{
+			if(fill){
+				shape.fillColor = col;
+				shape.gradientStart = null; shape.gradientEnd = null; //one colour: a plain fill, as Shape Info's swatch
+				if(shape.texturePng!=null) shape.setTexture(null);
+			}
+			else{
+				shape.strokeColor = col;
+				if(shape.strokeWidth<=0) shape.strokeWidth = 1;
+			}
+			if(none!=null) none.setSelected(false);
+			shape.changed();
+			shape.repaintView();
+			ShapeTool.refresh();
+		} finally { AuthoringUndo.commit(before); }
+	}
+
+	/** None ticked: no fill (or no line); unticked: the swatch's colour again. */
+	void applyNone(boolean on){
+		AuthoringUndo.Snapshot before = AuthoringUndo.capture();
+		try{
+			if(fill){
+				if(on){ shape.fillColor = null; shape.gradientStart = null; shape.gradientEnd = null; if(shape.texturePng!=null) shape.setTexture(null); }
+				else shape.fillColor = color;
+			}
+			else{
+				shape.strokeColor = on ? null : color;
+				if(!on && shape.strokeWidth<=0) shape.strokeWidth = 1;
+			}
+			shape.changed();
+			shape.repaintView();
+			ShapeTool.refresh();
 		} finally { AuthoringUndo.commit(before); }
 	}
 }

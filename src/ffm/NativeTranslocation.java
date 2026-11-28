@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets;
 /**
  * Gatekeeper's App Translocation through Security.framework (Foreign Function API, Java 22+). A quarantined app opened
  * where its archive was expanded runs from a read-only copy (/private/var/folders/…/AppTranslocation/…/d/X.app) that has
- * nothing beside it, so Support Files and ExtractorApps next to the real app were not found. Compiled
+ * nothing beside it, so Support Files and Expanders next to the real app were not found. Compiled
  * separately by build.sh and loaded by reflection from AppPaths, which keeps the path it has when this class is missing.
  */
 public final class NativeTranslocation {

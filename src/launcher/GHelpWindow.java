@@ -135,8 +135,8 @@ final class GHelpWindow extends JFrame {
 			"changes the theme, list density and dock size/position.\n"+
 			"Tools > Open Home Stack opens the HyperCard-compatible Home stack, Tools > Resource Editor… opens the resources "+
 			"of a chosen file, and Tools > Running Programs Info… shows each running program's CPU usage, speed, memory, "+
-			"screen size, colours and 24-bit mode. Open HyperZebra HD opens the folder used by the compatibility environment. From a stack, choose Go "+
-			"> Show Launcher to return. Close Stack closes the current stack. Quit (Cmd-Q) in a stack window also closes the stack and returns to the launcher; "+
+			"screen size, colours and 24-bit mode. Open HyperZebra HD opens the folder used by the compatibility environment. "+
+			"Close Stack closes the current stack. Quit (Cmd-Q) in a stack window also closes the stack and returns to the launcher; "+
 			"Quit in the launcher exits HyperZebra."));
 		topics.add(new Topic("mac-compatibility",
 			"Classic Mac compatibility layer",
@@ -220,7 +220,7 @@ final class GHelpWindow extends JFrame {
 			"commands may indicate a lost resource fork; see the file-transfer topics.\n"+
 			"\n"+
 			"Returning to HyperCard\n"+
-			"Use File > Export HyperCard Stack… to write a HyperCard-format stack. Check any warnings sh"+
+			"Use File > Export > Export HyperCard Stack… to write a HyperCard-format stack. Check any warnings sh"+
 			"own after export and test the result in the target HyperCard environment. Features and data do not "+
 			"necessarily make a lossless round trip; retain the original and the .hzb working copy.\n"+
 			"\n"+
@@ -251,7 +251,7 @@ final class GHelpWindow extends JFrame {
 			"  Layers, full colour, anti-aliasing, gradients and selections that scale and rotate: see \"Using the paint tools\" and \"Paint feature list\".\n"+
 			"\n"+
 			"HyperCard itself\n"+
-			"  HyperCard does not know these additions. A stack that relies on them works fully only in HyperZebra; File > Export HyperCard Stack… keeps what HyperCard can hold (a table or outline field keeps its text, for example) and leaves the rest out. Keep the .hzb file as the working copy."));
+			"  HyperCard does not know these additions. A stack that relies on them works fully only in HyperZebra; File > Export > Export HyperCard Stack… keeps what HyperCard can hold (a table or outline field keeps its text, for example) and leaves the rest out. Keep the .hzb file as the working copy."));
 		topics.add(new Topic(TOPIC_PANELS,
 			"Panels",
 			"A panel is an object of a card or background, like a button or a field. It holds buttons, fields and shapes of that card (or background) so they move, hide and show together, and it has a name, a number, an ID, contents, named values (data) and a script of its own.\n"+
@@ -321,7 +321,7 @@ final class GHelpWindow extends JFrame {
 			"  Shapes share one stacking order with buttons and fields: Objects > Bring Closer and Send Farther move them past parts of any kind.\n"+
 			"\n"+
 			"SVG and images\n"+
-			"  File > Import SVG… turns paths, basic shapes, text, images, gradients and many filters into editable shapes grouped in one panel. File > Export Card Image… (or export card to file \"card.png\") saves the card with its shapes as PNG.\n"+
+			"  File > Import SVG… turns paths, basic shapes, text, images, gradients and many filters into editable shapes grouped in one panel. File > Export Card Image… (or export card to file \"card.png\") saves the card with its shapes as PNG. Animations in the SVG (SMIL animate, animateTransform, animateMotion and set, and CSS @keyframes) become a card timeline named after the panel that plays when the card opens: movement, rotation, scale, opacity, fill and stroke colours and showing or hiding come across; changes of shape do not.\n"+
 			"\n"+
 			"Scripts\n"+
 			"  A shape has a script like a button (Script… in Shape Info, Shift-double-click with the Shape tool, Command-Option-click with the Browse tool, edit script of shape \"Logo\"). With the Browse tool it gets mouseDown, mouseStillDown, mouseUp, mouseDoubleClick, mouseEnter, mouseWithin and mouseLeave. Only what it draws takes clicks: its fill (even a transparent one), stroke and outlines; with no fill, clicks inside go through to the parts beneath.\n"+
@@ -559,6 +559,8 @@ final class GHelpWindow extends JFrame {
 			"  export paint, export card and export screen to a variable give the paint picture, the card with its buttons and fields, or the card window as it looks now. import paint from image data draws it on the card picture (on the background's while you edit the background).\n"+
 			"\n"+
 			"Screen effects\n"+
+			"    import overlay from px at 24,144 size 576,432\n"+
+			"  Shows a snapshot of an RGBA pixel array directly. The renderer scales and places the original-size integer pixels; no array text or PNG is made. On the desktop screenFilter also applies to it. Set screenOverlay to empty to clear it.\n"+
 			"    set the screenFilter to field \"Grayscale\"\n"+
 			"    set the screenFilter to empty\n"+
 			"  The screenFilter shows the card window through a pixel script while the stack stays as it is: for a flashback, a pause screen or a dream. There x and y are pixels of the screen, and scale is how much it is magnified (2 when the card is shown at 200%). The screenOverlay is an image shown over the card from its top left, for a flash of colour or a status panel. Both end when the stack closes, and lock screen and visual effects show them as well.\n"+
@@ -694,10 +696,11 @@ final class GHelpWindow extends JFrame {
 			"Open or drop a classic Macintosh disk image and HyperZebra mounts it for Mac programs: Disk Copy 4.2 images "+
 			"(.image, .dc42), Disk Copy 6 images (.img), self-mounting images (.smi, also as .smi.bin) and bare HFS, HFS Plus or MFS "+
 			"volumes (.dsk, .hfv, an HFS CD saved as .toast or .iso), .dmg files (stored, zlib or bzip2 compressed) and ISO 9660 CDs "+
-			"(.iso, .cdr). The kind is found from the file's contents, so the name "+
-			"does not matter.\n\n"+
-			"The disk is locked, like a CD: programs can open and read everything on it but cannot change it, and nothing is "+
-			"ever written back into the image. Programs started afterwards see the disk among their volumes, and programs "+
+			"(.iso, .cdr). HyperZebra detects the format from the image contents.\n\n"+
+			"Writable data disks open as working copies. CDs, locked volumes and read-only image formats open read-only. "+
+			"File > Disk Images lets you open a disk read-only or request a writable copy of an unlocked data volume. "+
+			"Export Mounted Disk to Folder… saves the current files. HyperZebra asks about changes before removing a working copy. "+
+			"Programs started afterwards see the disk among their volumes, and programs "+
 			"already running see it arrive as if a disk had been inserted. When the disk holds a single program (or a single "+
 			"stack), the dialog offers to launch it; Show Contents opens the folder that holds the disk's files.\n\n"+
 			"File > Disk Images lists the mounted disks. Unmount takes a disk away from programs launched from then on (the ones "+

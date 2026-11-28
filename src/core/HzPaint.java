@@ -108,7 +108,9 @@ final class HzPaint {
 		HzImage shown;
 		int shownVersion = -1, version;
 		Surface(OCardBase owner, HzImage img, boolean opaque) { this.owner = owner; this.img = img; this.opaque = opaque; }
-		void touched() { version++; dirty = true; img.repainted(); img.changed(); shown = null; owner.layerVersion++; changedPicture(); }
+		// (repainted: the Gfx refills its copy in place; a new canvas for each stroke or each frame an animation imports was made
+		// and thrown away 60 times a second)
+		void touched() { version++; dirty = true; img.repainted(); shown = null; owner.layerVersion++; changedPicture(); }
 		int blank() { return opaque ? WHITE : 0; }
 	}
 	static final int WHITE = 0xFFFFFFFF, BLACK = 0xFF000000;
@@ -158,6 +160,38 @@ final class HzPaint {
 		s.shown = out; s.shownVersion = s.version;
 		return out;
 	}
+	/** import paint from image data (the desktop's EditorsUI "import"): drawn over the picture at its top left, or with a paint
+	 *  tool in hand put there as the selection, as the desktop's PaintTool.pasteAsSelection. Each frame of an animation a
+	 *  script makes with arrayToImage comes this way: an opaque picture of the card's size is copied whole. */
+	static void importPicture(HzImage img) {
+		Surface s = surface(target());
+		if (s == null || img == null || img.width <= 0 || img.height <= 0) return;
+		if (active()) {
+			commit();
+			snapshot(s);
+			boolean[] mask = new boolean[img.argb.length];
+			for (int i = 0; i < mask.length; i++) mask[i] = (img.argb[i] >>> 24) >= 128;
+			floating = new Floating(s, new HzImage(img.width, img.height, img.argb.clone()), mask, 0, 0);
+			HeadlessProps.set("tool", "select tool");
+			s.touched();
+			return;
+		}
+		int[] to = s.img.argb, from = img.argb;
+		int W = s.img.width, w = Math.min(W, img.width), h = Math.min(s.img.height, img.height);
+		for (int y = 0; y < h; y++) {
+			int o = y * W, i = y * img.width, x = 0;
+			while (x < w) {
+				// runs of opaque pixels are copied as they are (a frame of an animation is one run per row)
+				int run = x;
+				while (run < w && from[i + run] >>> 24 == 255) run++;
+				if (run > x) { System.arraycopy(from, i + x, to, o + x, run - x); x = run; continue; }
+				to[o + x] = over(to[o + x], from[i + x]);
+				x++;
+			}
+		}
+		s.touched();
+	}
+
 	private static void changedPicture() { PlayerLoop p = PlayerLoop.current; if (p != null) p.markDirty(); }
 
 	/** A copy of the picture before the step, for Undo */

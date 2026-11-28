@@ -22,7 +22,7 @@ final class ShapeInfoPanel extends JPanel {
     /** Fill kinds: 0 colour, 1 linear gradient, 2 radial gradient, 3 image. */
     final JComboBox<String> fillKind;
     final ShapeFilterPanel.ValueSlider angle, radius, opacity, rotation;
-    final JCheckBox visible, bold, stretchTexture;
+    final JCheckBox visible, bold, stretchTexture, pathGuide;
     final JTextArea text, path;
     final JComboBox<String> font;
     final JPanel outlineRows = rows(), shadowRows = rows();
@@ -32,6 +32,7 @@ final class ShapeInfoPanel extends JPanel {
     final JButton script, editPoints, convert;
     /** Script… was clicked: the dialog closes and the script editor opens (as in Button Info). */
     boolean scriptRequested;
+    boolean timelineRequested;
     /** Edit Points… was clicked: the dialog closes and the curve editor opens. */
     boolean pathEditRequested;
     /** Panel Info… beside the Panel pop-up: Shape Info closes and the panel's info opens. */
@@ -53,6 +54,7 @@ final class ShapeInfoPanel extends JPanel {
             case "regularPolygon" -> International.tc("shape", "Regular polygon");
             case "polygon" -> International.tc("shape", "Polygon");
             case "freehand" -> International.tc("shape", "Freehand");
+            case "motionPath" -> International.t("Motion path");
             case "bezier" -> International.tc("shape", "Bézier curve");
             case "text" -> International.t("Text");
             default -> kind;
@@ -79,6 +81,10 @@ final class ShapeInfoPanel extends JPanel {
         script.addActionListener(e -> { scriptRequested = true; close(); });
         JPanel scriptButton = new JPanel(new GridBagLayout()); // centred beside the two heading lines
         scriptButton.add(script);
+        JButton animation = new JButton(International.t("Animation…"));
+        animation.setName("timeline");
+        animation.addActionListener(e -> { timelineRequested = true; close(); });
+        scriptButton.add(animation);
         heading.add(scriptButton, BorderLayout.EAST);
         add(heading, BorderLayout.NORTH); add(tabs, BorderLayout.CENTER); add(preview, BorderLayout.EAST);
 
@@ -88,6 +94,7 @@ final class ShapeInfoPanel extends JPanel {
         width = integer(shape.width, 1); height = integer(shape.height, 1);
         sides = integer(shape.sides, 3);
         visible = new JCheckBox(International.tc("shape", "Show shape"), shape.getVisible());
+        pathGuide = new JCheckBox(International.t("Show only while editing shapes"),shape.pathGuide);
         opacity = new ShapeFilterPanel.ValueSlider(0, 100, Math.round(shape.opacity * 100), changed);
         rotation = new ShapeFilterPanel.ValueSlider(-180, 180, Math.round(shape.rotation), changed);
         rotation.setToolTipText(International.tc("shape", "Also drag the round handle above the selected shape with the Shape tool."));
@@ -107,6 +114,7 @@ final class ShapeInfoPanel extends JPanel {
         general.row(International.tc("shape", "Rotation °"), rotation);
         general.row(International.tc("shape", "Opacity %"), opacity);
         general.row("", visible);
+        general.row("", pathGuide);
         tabs.addTab(International.tc("shape", "Shape"), general);
 
         // Fill and stroke.
@@ -192,6 +200,11 @@ final class ShapeInfoPanel extends JPanel {
         for (OShape.Shadow s : shape.shadows) addShadow(s.dx, s.dy, s.blur, s.spread, s.color);
         JPanel effects = rows();
         effects.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+        JButton appearance=new JButton(International.t("Appearance Effects")+"…");
+        appearance.setName("appearanceEffects");
+        appearance.addActionListener(e -> EffectsDialog.open(this,shape));
+        JPanel appearanceRow=new JPanel(new FlowLayout(FlowLayout.LEFT));appearanceRow.add(appearance);
+        effects.add(appearanceRow);effects.add(Box.createVerticalStrut(12));
         effects.add(effectSection(International.tc("shape", "Outlines"), outlineRows, () -> addOutline(3, Color.BLACK)));
         effects.add(Box.createVerticalStrut(12));
         effects.add(effectSection(International.tc("shape", "Shadows"), shadowRows, () -> addShadow(4, 4, 2, widestOutline(), new Color(0, 0, 0, 160))));
@@ -228,7 +241,7 @@ final class ShapeInfoPanel extends JPanel {
             });
         font.addActionListener(e -> changed.run());
         panel.addActionListener(e -> changed.run());
-        for (JCheckBox c : new JCheckBox[]{bold, stretchTexture, visible}) c.addItemListener(e -> changed.run());
+        for (JCheckBox c : new JCheckBox[]{bold, stretchTexture, visible, pathGuide}) c.addItemListener(e -> changed.run());
         setPreferredSize(new Dimension(880, 500));
         preview.setDraft(shape); // nothing is written until something is changed
     }
@@ -297,7 +310,7 @@ final class ShapeInfoPanel extends JPanel {
         s.opacity = (float) (opacity.value() / 100);
         // The slider keeps whole degrees; a finer angle dragged on the card stays unless the slider was moved.
         if (Math.round(shape.rotation) != (int) rotation.value()) s.rotation = OShape.normalizeAngle(rotation.value());
-        s.setSize(w, h); s.setTopLeft(integerValue(left), integerValue(top)); s.setVisible(visible.isSelected());
+        s.setSize(w, h); s.setTopLeft(integerValue(left), integerValue(top)); s.setVisible(visible.isSelected()); s.pathGuide=pathGuide.isSelected();
         if (textChanged && sizeUnchanged) {
             Rectangle2D bounds = s.naturalTextBounds();
             s.setSize(Math.max(1, (int)Math.ceil(bounds.getWidth())), Math.max(1, (int)Math.ceil(bounds.getHeight())));

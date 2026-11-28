@@ -5,6 +5,10 @@
  * 1 shift, 2 option, 4 command, 8 control, 16 caps lock.
  */
 interface PlayerHost {
+	default ButtonVideo openButtonVideo(OStack stack,ButtonMedia media) throws java.io.IOException { throw new java.io.IOException("MP4 playback is unavailable in this host"); }
+	default TimelineAudio openTimelineAudio(OStack stack,Timeline.Audio audio) throws java.io.IOException { throw new java.io.IOException("Timeline audio output is unavailable."); }
+	/** A timeline's mixed sound (ShowMix: a whole 16-bit PCM WAV in memory) on the output's own clock. */
+	default TimelineAudio openTimelineWave(OStack stack,TimelineAudio.Wave wave) throws java.io.IOException { throw new java.io.IOException("Timeline audio output is unavailable."); }
 	int DOWN = 1, UP = 2, KEY_DOWN = 3, KEY_UP = 4, MOVE = 5, MESSAGE_BOX = 6, MENU = 7;
 	/** The page is hidden or closing: the stacks' changes are kept now (PlayerSaving.flush) */
 	int FLUSH = 8;
@@ -14,7 +18,39 @@ interface PlayerHost {
 	int PART_INFO = 10;
 	/** The line chosen in the menu of a pop-up button the page showed ("popup"): its number as text, "0" when none was */
 	int POPUP = 11;
+	/** A fetch of start task "fetchURL" (PlayerNet): x the fetch's number, y NET_DONE or NET_PIECE. NET_DONE: keyCode the outcome
+	 *  (NET_OK…), character the HTTP status, extra the body's length. NET_PIECE: keyCode where the piece starts in the body,
+	 *  character its length, extra the Content-Type's length (the piece and the Content-Type are in the net buffer). */
+	int NET = 12;
+	int NET_DONE = 1, NET_PIECE = 2;
+	/** start task function's end (PlayerNet): keyCode the failure (TaskFunction.OK …, 15 the page could not run it) | its line << 4,
+	 *  character and extra the high and low words of the f64 (the result, or the failure's value) */
+	int NET_COMPUTED = 3;
+	int NET_OK = 0, NET_HTTP = 1, NET_NETWORK = 2, NET_TIMEOUT = 3, NET_TOO_LARGE = 4;
 	int SHIFT = 1, OPTION = 2, COMMAND = 4, CONTROL = 8, CAPS_LOCK = 16;
+
+	// ---- start task "fetchURL" in the browser: the page fetches, the body comes back a piece at a time (PlayerNet) ----
+	/** The page can fetch for the player */
+	default boolean netAvailable() { return false; }
+	/** The page begins fetch number id; its end comes as a NET_DONE event */
+	default void netFetch(int id, String url, int maxBytes, int timeoutMillis) {}
+	/** The page stops fetch number id (and forgets its body) */
+	default void netCancel(int id) {}
+	/** The page puts n bytes of fetch id's body from at into the net buffer; a NET_PIECE event says when */
+	default void netPiece(int id, int at, int n) {}
+	/** The bytes the last NET_PIECE put in the net buffer */
+	default byte[] netBytes(int n) { return new byte[0]; }
+	/** The Content-Type the last NET_PIECE put in the net buffer */
+	default String netContentType(int n) { return ""; }
+	/** The largest piece the net buffer holds */
+	default int netPieceSize() { return 0; }
+	// ---- start task function in the browser: the module runs in a Worker of the page's (PlayerNet) ----
+	/** The page can run a task function's module in a Worker */
+	default boolean computeAvailable() { return false; }
+	/** The page runs the module (its memory starts as io; key names the module for the Worker's cache); NET_COMPUTED says the end */
+	default void computeStart(int id, byte[] module, double[] io, String key) {}
+	/** The page stops the computation (its Worker is ended) */
+	default void computeCancel(int id) {}
 
 	/** The next input event, or null. */
 	int[] nextEvent();
@@ -34,6 +70,8 @@ interface PlayerHost {
 	long nanoTime();
 	/** Sleeps until input comes or nanos pass. */
 	void sleep(long nanos);
+	/** The time between two refreshes of the screen the card is shown on (a 120 Hz screen: 8.3 ms). */
+	default long framePeriodNanos() { return 16_666_667L; }
 
 	/** The card's canvas at that size (made again when the size changes). */
 	Gfx canvas(int width, int height);
@@ -41,6 +79,9 @@ interface PlayerHost {
 	Gfx offscreen(int width, int height);
 	/** What was drawn on the canvas, to the screen. */
 	void present();
+	/** The same for a frame drawn whole (every pixel of the canvas: the classic player's screen): the canvas need not keep it
+	 *  for the next frame to draw over (the browser's worker copied each frame back into its canvas) */
+	default void presentWhole() { present(); }
 	/** The screen wants the card drawn again though nothing changed (the browser's page shows it at another size) */
 	default boolean redrawWanted() { return false; }
 	/** How the host draws the card again while a dialog waits (redrawWanted then: the page fitted the card to the window
@@ -100,4 +141,7 @@ interface PlayerHost {
 	/** A file the stack wrote or the user brought in (its path in the player's files, /stacks/…): the page keeps it for its
 	 *  next visit (player.js: IndexedDB, given back at the start) */
 	default void keepFile(String path, byte[] bytes) {}
+	/** A file (or a folder: its path ending in "/") that went from the player's files (deleted, renamed away): the page
+	 *  forgets it, and one the page gave at the start stays away on its next visit */
+	default void dropFile(String path) {}
 }

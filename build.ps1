@@ -33,6 +33,10 @@ if (-not $ffmOk) { Write-Host "FFM helpers (src/ffm/) skipped: javac does not su
 $LangDir = Join-Path $ClassesDir "lang"
 New-Item -ItemType Directory -Force -Path $LangDir | Out-Null
 Copy-Item (Join-Path $ProjectDir "lang\*.po") $LangDir
+# The official extensions' modules (Extensions.java): Box2D 3.1.0 as prebuilt WebAssembly, run by WasmVm
+$ExtDir = Join-Path $ClassesDir "extensions"
+New-Item -ItemType Directory -Force -Path $ExtDir | Out-Null
+Copy-Item (Join-Path $ProjectDir "native\box2d\box2d.wasm") $ExtDir
 
 # Enable-Native-Access lets the FFM helpers call libc without the "restricted method" warning (Java 22+ honours it in the manifest).
 # Add-Exports lets MidiHost68k open the JDK synthesizer (com.sun.media.sound) with a short latency for MIDI played live.

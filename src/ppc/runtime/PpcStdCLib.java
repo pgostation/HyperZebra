@@ -188,7 +188,7 @@ final class PpcStdCLib {
 	}
 	private static void writeC(PpcRuntime r,int dst,byte[] b,int max) throws M68kCpuException {int n=Math.min(b.length,max);r.memory.load(dst,b,0,n);r.memory.writeByte(dst+n,0);}
 	static void console(PpcRuntime r,byte[] b){
-		String s=new String(b,java.nio.charset.Charset.forName("MacRoman")).replace('\r','\n');
+		String s=new String(b,Platform.get().charset("MacRoman")).replace('\r','\n');
 		System.out.print(s);
 	}
 
@@ -265,9 +265,9 @@ final class PpcStdCLib {
 					if(alt&&v!=0){if(conv=='x')sign="0x";else if(conv=='X')sign="0X";else if(conv=='o'&&!digits.startsWith("0"))digits="0"+digits;}
 					body=digits;break;}
 				case 'p':{int v=args.nextInt();body=String.format("%08x",v);sign="0x";break;}
-				case 'c':{out.writeBytes(pad(new byte[]{(byte)args.nextInt()},width,left,false));continue;}
-				case 's':{int p=args.nextInt();byte[] b=p==0?"(null)".getBytes():r.cBytes(p);if(prec>=0&&b.length>prec)b=java.util.Arrays.copyOf(b,prec);out.writeBytes(pad(b,width,left,false));continue;}
-				case 'P':{int p=args.nextInt();byte[] b=p==0?new byte[0]:r.pBytes(p);if(prec>=0&&b.length>prec)b=java.util.Arrays.copyOf(b,prec);out.writeBytes(pad(b,width,left,false));continue;} // MPW: Pascal string
+				case 'c':{{byte[] wb=pad(new byte[]{(byte)args.nextInt()},width,left,false);out.write(wb,0,wb.length);}continue;}
+				case 's':{int p=args.nextInt();byte[] b=p==0?"(null)".getBytes():r.cBytes(p);if(prec>=0&&b.length>prec)b=java.util.Arrays.copyOf(b,prec);{byte[] wb=pad(b,width,left,false);out.write(wb,0,wb.length);}continue;}
+				case 'P':{int p=args.nextInt();byte[] b=p==0?new byte[0]:r.pBytes(p);if(prec>=0&&b.length>prec)b=java.util.Arrays.copyOf(b,prec);{byte[] wb=pad(b,width,left,false);out.write(wb,0,wb.length);}continue;} // MPW: Pascal string
 				case 'n':{int p=args.nextInt();if(p!=0)r.memory.writeLong(p,out.size());continue;}
 				case 'f':case 'F':case 'e':case 'E':case 'g':case 'G':{
 					double v=args.nextDouble();
@@ -281,10 +281,10 @@ final class PpcStdCLib {
 			if(numeric){
 				int len=sign.length()+body.length();
 				if(width>len){
-					if(left){out.writeBytes((sign+body).getBytes());for(int k=len;k<width;k++)out.write(' ');}
-					else if(zero&&(prec<0||"feEgG".indexOf(conv)>=0)){out.writeBytes(sign.getBytes());for(int k=len;k<width;k++)out.write('0');out.writeBytes(body.getBytes());}
-					else{for(int k=len;k<width;k++)out.write(' ');out.writeBytes((sign+body).getBytes());}
-				}else out.writeBytes((sign+body).getBytes());
+					if(left){{byte[] wb=(sign+body).getBytes();out.write(wb,0,wb.length);}for(int k=len;k<width;k++)out.write(' ');}
+					else if(zero&&(prec<0||"feEgG".indexOf(conv)>=0)){{byte[] wb=sign.getBytes();out.write(wb,0,wb.length);}for(int k=len;k<width;k++)out.write('0');{byte[] wb=body.getBytes();out.write(wb,0,wb.length);}}
+					else{for(int k=len;k<width;k++)out.write(' ');{byte[] wb=(sign+body).getBytes();out.write(wb,0,wb.length);}}
+				}else {byte[] wb=(sign+body).getBytes();out.write(wb,0,wb.length);}
 			}
 		}
 		return out.toByteArray();

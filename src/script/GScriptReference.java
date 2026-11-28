@@ -392,7 +392,7 @@ final class GScriptReference extends JDialog {
 		public Object getValueAt(int r,int c){
 			HyperTalkReference.Entry e=rows.get(r);
 			switch(c){
-			case 0:return e.hz?"HZ":"";
+			case 0:return e.oxt?"OXT":e.hz?"HZ":"";
 			case 1:return e;
 			case 2:return e.description();
 			default:return categoryTitle(e);
@@ -410,7 +410,7 @@ final class GScriptReference extends JDialog {
 			setFont(t.getFont().deriveFont(Font.BOLD,Math.max(9f,t.getFont().getSize2D()-3f)));
 			if(!sel)setForeground(mark);
 			alignTop(this,r,0,0);
-			setToolTipText("HZ".equals(v)?International.t("Added by HyperZebra (not in HyperCard)"):null);
+			setToolTipText("HZ".equals(v)||"OXT".equals(v)?International.t("Added by HyperZebra (not in HyperCard)"):null);
 			return this;
 		}
 	}

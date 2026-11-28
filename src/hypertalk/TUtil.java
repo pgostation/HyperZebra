@@ -77,8 +77,8 @@ public class TUtil {
 			at = new Point(Math.min(w-1, (int)((at.x+0.5)*s)), Math.min(h-1, (int)((at.y+0.5)*s)));
 		}
 		Cursor cr;
-		try{ cr = Toolkit.getDefaultToolkit().createCustomCursor(img, at, "none-cursor"); }
-		catch(IndexOutOfBoundsException e){ cr = Toolkit.getDefaultToolkit().createCustomCursor(img, new Point(0, 0), "none-cursor"); }
+		try{ cr = RecordedCursor.create(Toolkit.getDefaultToolkit(),img, at, "none-cursor"); }
+		catch(IndexOutOfBoundsException e){ cr = RecordedCursor.create(Toolkit.getDefaultToolkit(),img, new Point(0, 0), "none-cursor"); }
 		customCursors.put(bi, new Object[]{new Point(hotSpot), cr});
 		return cr;
 	}
@@ -146,6 +146,17 @@ public class TUtil {
 		compatibilityProperties.put("textalign", "left");
 		compatibilityProperties.put("textheight", "16"); //HyperCard の既定(ペイントの文字の行の高さ)
 		compatibilityProperties.put("textarrows", "false"); //HyperCardの既定値
+		compatibilityProperties.put("navigationarrows", "true"); //OpenXTalk: the arrows of the stack window (accepted, not drawn)
+		compatibilityProperties.put("randomseed", "0"); //OpenXTalk: accepted, random() is not seeded
+		compatibilityProperties.put("usesystemdate", "false"); //OpenXTalk: accepted, dates are always the system's
+		compatibilityProperties.put("defaultfolder", "");
+		compatibilityProperties.put("dialogdata", ""); //OpenXTalk: the answer of the last dialog, kept
+		compatibilityProperties.put("tooltipdelay", "500"); //OpenXTalk: accepted
+		compatibilityProperties.put("beepsound", "System"); //OpenXTalk: accepted; the beep is the system's
+		compatibilityProperties.put("beeploudness", "100");
+		compatibilityProperties.put("beepduration", "500");
+		compatibilityProperties.put("beeppitch", "1000");
+		compatibilityProperties.put("lockcursor", "false"); //OpenXTalk: accepted, the cursor is HyperZebra's own
 		compatibilityProperties.put("tracedelay", "0");
 		compatibilityProperties.put("usermodify", "false"); //HyperCardの既定値
 	}
@@ -552,7 +563,7 @@ public class TUtil {
 	/** Properties whose change HyperCard draws by copying the part's rectangle of its card into the window (see
 	 *  {@link #partChangedOnScreen}); "visible" has its own copy (showOrHidePart). */
 	private static final java.util.Set<String> REDRAWN_PART_PROPERTIES = java.util.Set.of(
-		"text", "hilite", "highlight", "highlite", "hilight", "name", "icon", "textstyle", "textfont", "textsize", "textalign",
+		"text", "label", "hilite", "highlight", "highlite", "hilight", "name", "icon", "textstyle", "textfont", "textsize", "textalign",
 		"textheight", "style", "rect", "rectangle", "loc", "location", "left", "top", "right", "bottom", "width", "height",
 		"topleft", "bottomright", "showname", "enabled", "color", "backcolor", "hilitecolor", "scroll", "showlines", "family",
 		"widemargins", "locktext", "autohilite");
@@ -668,7 +679,7 @@ public class TUtil {
 			JComponent compo = field.getComponent();
 			if(UiHost.get().focusOwner(compo)) found = field;
 		}
-		for(int i=0; i<HZ.stack().curCard.bg.fldList.size(); i++){
+		if(HZ.stack().curCard.bg!=null) for(int i=0; i<HZ.stack().curCard.bg.fldList.size(); i++){ //(a card built without one)
 			OField field = HZ.stack().curCard.bg.fldList.get(i);
 			JComponent compo = field.getComponent();
 			if(UiHost.get().focusOwner(compo)) found = field;
@@ -736,11 +747,16 @@ public class TUtil {
 		return wholeNumberString(whole);
 	}
 
+	private static final java.util.regex.Pattern SANE_NAN = java.util.regex.Pattern.compile("(?i)NAN(\\(\\d*\\))?|NaN"),
+		SANE_INF = java.util.regex.Pattern.compile("(?i)\\+?INF|\\+?Infinity"), SANE_MINUS_INF = java.util.regex.Pattern.compile("(?i)-INF|-Infinity");
 	static String saneIntegerOf(String param){
 		String t = param.trim();
-		if(t.matches("(?i)NAN(\\(\\d*\\))?|NaN")) return "-2147483648";
-		if(t.matches("(?i)\\+?INF|\\+?Infinity")) return "2147483647";
-		if(t.matches("(?i)-INF|-Infinity")) return "-2147483648";
+		//every form has an n: an ordinary number answers at once (round/trunc run per sprite and frame; a regex compiled for
+		//each of the three checks was most of round's cost)
+		if(t.indexOf('n')<0 && t.indexOf('N')<0) return null;
+		if(SANE_NAN.matcher(t).matches()) return "-2147483648";
+		if(SANE_INF.matcher(t).matches()) return "2147483647";
+		if(SANE_MINUS_INF.matcher(t).matches()) return "-2147483648";
 		return null;
 	}
 
@@ -750,6 +766,8 @@ public class TUtil {
 	{
 		//a built-in function or property was read: how a caught command writes an object in its params (HyperCard J-2.3)
 		if(message!=null) BuiltinCommandMessage.noteProperty(message.toLowerCase(java.util.Locale.ROOT));
+		//a closure as a built-in's argument would be read as text (length(c), c's chars…): TalkClosure
+		if(params!=null) for(String p : params) if(p!=null && p.length()>0 && p.charAt(0)=='\u001f' && TalkClosure.isToken(p)) throw TalkClosure.asText();
 		String[] raw = TTalk.rawArgsFor(params);
 		if(raw!=null && message!=null && RAW_NUMBER_ARGS.contains(message.toLowerCase(java.util.Locale.ROOT))){
 			//math functions take a computed argument at full precision (HyperCard: round(cos(pi/2)*1000000000) = 0)
@@ -827,12 +845,12 @@ public class TUtil {
 				value = Integer.toString(TalkBinary.byteOffset(params[0], params[1], skip));
 				break;
 			}
-			case "imagetoarray": arguments("imageToArray", params, 1, 1, "imageToArray(URL \"binfile:photo.png\")"); value = TalkBinary.imageToArray(params[0]); break;
-			case "imagefilter": value = UiHost.get().talkImage("imageFilter", params); break;
-			case "imagecombine": value = UiHost.get().talkImage("imageCombine", params); break;
-			case "imagecreate": value = UiHost.get().talkImage("imageCreate", params); break;
-			case "imagesize": arguments("imageSize", params, 1, 1, "imageSize(data)"); value = UiHost.get().talkImage("imageSize", params); break;
-			case "arraytoimage": arguments("arrayToImage", params, 1, 2, "arrayToImage(pixels [, \"png\"])"); value = TalkBinary.arrayToImage(params[0], params.length>1 ? params[1] : "png"); break;
+			case "imagetoarray": Extensions.check(HZ.stack(), Extensions.PIXELS); arguments("imageToArray", params, 1, 1, "imageToArray(URL \"binfile:photo.png\")"); value = TalkBinary.imageToArray(params[0]); break;
+			case "imagefilter": Extensions.check(HZ.stack(), Extensions.PIXELS); value = UiHost.get().talkImage("imageFilter", params); break;
+			case "imagecombine": Extensions.check(HZ.stack(), Extensions.PIXELS); value = UiHost.get().talkImage("imageCombine", params); break;
+			case "imagecreate": Extensions.check(HZ.stack(), Extensions.PIXELS); value = UiHost.get().talkImage("imageCreate", params); break;
+			case "imagesize": Extensions.check(HZ.stack(), Extensions.PIXELS); arguments("imageSize", params, 1, 1, "imageSize(data)"); value = UiHost.get().talkImage("imageSize", params); break;
+			case "arraytoimage": Extensions.check(HZ.stack(), Extensions.PIXELS); arguments("arrayToImage", params, 1, 2, "arrayToImage(pixels [, \"png\"])"); value = TalkBinary.arrayToImage(params[0], params.length>1 ? params[1] : "png"); break;
 			default: return null;
 		}
 		Result result = new Result();
@@ -858,6 +876,18 @@ public class TUtil {
 		else if(message.startsWith("long english ")) message = "long "+message.substring(13);
 		else if(message.startsWith("short english ")) message = "short "+message.substring(14);
 		else if(message.startsWith("abbrev english ")) message = "abbrev "+message.substring(15);
+		//OpenXTalk: URLStatus(url), the cachedURLs, libURLErrorData(url): load URL's cache (ScriptTasks)
+		if(message.equals("urlstatus") || message.equals("liburlerrordata")) {
+			if(params==null || params.length!=1) throw new xTalkException("{0} requires a URL", message.equals("urlstatus") ? "URLStatus" : "libURLErrorData");
+			result.theResult = message.equals("urlstatus") ? ScriptTasks.urlStatus(params[0]) : ScriptTasks.urlError(params[0]);
+			result.ret=0;
+			return result;
+		}
+		if(message.equals("cachedurls")) {
+			result.theResult = ScriptTasks.cachedUrls();
+			result.ret=0;
+			return result;
+		}
 		if(message.equals("jsonvalue")) {
 			if(params==null || params.length!=2) throw new xTalkException("JSONValue requires two arguments: a JSON string and a key");
 			result.theResult=TalkJson.value(params[0], params[1]);
@@ -1124,7 +1154,12 @@ public class TUtil {
 			int code = c;
 			//HyperCard は文字をスタックの文字コードのバイトで数える(HyperCard J-2.3: charToNum("ｱ") = 177、
 			//charToNum("あ") = 130 = Shift-JIS の1バイト目)。その文字コードで表せない文字は Unicode の番号のまま
-			if(c>=128){
+			if(c>=128 && fromOpenXTalk(target)){
+				//an OpenXTalk stack's bytes are Mac OS Roman (the engine's native text on a Mac): charToNum("•") = 165
+				byte[] b = Character.toString(c).getBytes(java.nio.charset.Charset.forName("x-MacRoman"));
+				if(b.length==1 && b[0]!='?') code = b[0]&0xFF;
+			}
+			else if(c>=128){
 				byte[] b = legacyBytes(c);
 				if(b!=null && b.length>0) code = b[0]&0xFF;
 			}
@@ -1256,6 +1291,30 @@ public class TUtil {
 		return result;
 	}
 
+	/** The keys the keysDown asks the host about (KStealKeyX style: the desktop's GUI.key[], the page's PlayerInput). */
+	static final String KEYS_DOWN_QUERY="^al^au^ar^ad^re^es^de^dl^sh^ct^op^cm abcdefghijklmnopqrstuvwxyz0123456789";
+	/** LiveCode's codes for KEYS_DOWN_QUERY, in order: X11 keysyms for the special keys, lower-case ASCII for letters. */
+	static final int[] KEYS_DOWN_CODES=keysDownCodes();
+	private static int[] keysDownCodes(){
+		int[] special={65361,65362,65363,65364,65293,65307,65288,65535,65505,65507,65513,65511};
+		String plain=" abcdefghijklmnopqrstuvwxyz0123456789";
+		int[] all=new int[special.length+plain.length()];
+		System.arraycopy(special,0,all,0,special.length);
+		for(int i=0;i<plain.length();i++)all[special.length+i]=plain.charAt(i);
+		return all;
+	}
+	/** the keysDown (LiveCode): the codes of the keys held now, comma separated, empty when none. Arrows 65361-65364
+	 *  (left, up, right, down), Return 65293, Escape 65307, Backspace 65288, Delete 65535, Shift 65505, Control 65507,
+	 *  Option/Alt 65513, Command 65511; space 32, letters their lower-case code (97-122) with or without Shift, digits 48-57. */
+	static String keysDown(String bits){
+		StringBuilder b=new StringBuilder();
+		for(int i=0;i<bits.length()&&i<KEYS_DOWN_CODES.length;i++){
+			if(bits.charAt(i)!='1')continue;
+			if(b.length()>0)b.append(',');
+			b.append(KEYS_DOWN_CODES[i]);
+		}
+		return b.toString();
+	}
 	private static Result CallSystemFunction2(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result)
 		throws xTalkException
 	{
@@ -1271,8 +1330,157 @@ public class TUtil {
 				result.ret = 0;
 			}
 		}
+		else if(0==message.compareTo("lineoffset") || 0==message.compareTo("itemoffset") || 0==message.compareTo("wordoffset")){
+			//OpenXTalk: the number of the line/item/word where the text first occurs (case-insensitive), an optional count of units to skip
+			if(params.length<2) throw new xTalkException("An argument is required");
+			boolean line = message.startsWith("line"), word = message.startsWith("word");
+			String hay = params[1], needle = params[0];
+			int skip = 0;
+			if(params.length>2 && !params[2].trim().isEmpty()){ try{ skip = (int)Double.parseDouble(params[2].trim()); }catch(NumberFormatException e){} }
+			java.util.regex.Matcher m = java.util.regex.Pattern.compile(line ? "\\r\\n|\\r|\\n" : word ? "\\s+" : java.util.regex.Pattern.quote(TTalk.itemDelimiter)).matcher(hay);
+			ArrayList<Integer> starts = new ArrayList<Integer>();
+			int first = 0;
+			if(word) while(first<hay.length() && Character.isWhitespace(hay.charAt(first))) first++;
+			starts.add(first);
+			int at = first;
+			while(m.find(at)){
+				if(word && m.end()>=hay.length()) break;
+				if(m.end()==m.start()) break;
+				starts.add(m.end()); at = m.end();
+			}
+			int from = starts.get(Math.min(skip, starts.size()-1));
+			int idx = needle.isEmpty() ? -1 : TTalk.foldCase(hay.substring(from)).indexOf(TTalk.foldCase(needle));
+			int found = 0;
+			if(idx>=0) for(int k=0;k<starts.size();k++) if(starts.get(k)<=from+idx) found = k+1;
+			result.theResult = Integer.toString(found);
+			result.ret = 0;
+		}
+		else if(0==message.compareTo("format")){
+			//OpenXTalk format(fmt, args…): printf-style %d %i %u %s %f %e %g %x %c %%, with flags, width and precision
+			if(params.length<1) throw new xTalkException("An argument is required");
+			StringBuilder out = new StringBuilder();
+			String fmt = params[0];
+			int arg = 1;
+			for(int i=0; i<fmt.length(); i++){
+				char c = fmt.charAt(i);
+				if(c!='%'){ out.append(c); continue; }
+				int j = i+1;
+				while(j<fmt.length() && "-+ #0123456789.".indexOf(fmt.charAt(j))>=0) j++;
+				if(j>=fmt.length()){ out.append(fmt.substring(i)); break; }
+				char conv = fmt.charAt(j);
+				String spec = fmt.substring(i, j);
+				if(conv=='%'){ out.append('%'); i = j; continue; }
+				String value = arg<params.length ? params[arg++] : "";
+				try{
+					switch(conv){
+					case 'd': case 'i': case 'u': out.append(String.format(spec+"d", (long)Double.parseDouble(value.trim()))); break;
+					case 'x': case 'X': case 'o': out.append(String.format(spec+conv, (long)Double.parseDouble(value.trim()))); break;
+					case 'f': case 'e': case 'E': case 'g': case 'G': out.append(String.format(java.util.Locale.ROOT, spec+conv, Double.parseDouble(value.trim()))); break;
+					case 'c': out.append(String.format(spec+"s", value.isEmpty() ? "" : value.substring(0,1))); break;
+					default: out.append(String.format(spec+"s", value));
+					}
+				}catch(NumberFormatException | java.util.IllegalFormatException e){ out.append(value); }
+				i = j;
+			}
+			result.theResult = out.toString();
+			result.ret = 0;
+		}
+		else if(0==message.compareTo("baseconvert")){
+			//OpenXTalk baseConvert(number, fromBase, toBase): bases 2 to 36, digits in capitals
+			if(params.length<3) throw new xTalkException("An argument is required");
+			try{
+				int from = Integer.parseInt(params[1].trim()), to = Integer.parseInt(params[2].trim());
+				result.theResult = Long.toString(Long.parseLong(params[0].trim(), from), to).toUpperCase(java.util.Locale.ROOT);
+			}catch(NumberFormatException e){ throw new xTalkException("Invalid number for baseConvert"); }
+			result.ret = 0;
+		}
+		else if(0==message.compareTo("screenrects") || 0==message.compareTo("workingscreenrects")){
+			//OpenXTalk: one rect a line, left,top,right,bottom of each screen (the working one without the menu bar and dock)
+			result.theResult = UiHost.get().screenRects(message.startsWith("working")); //(the desktop's screens)
+			result.ret = 0;
+		}
+		else if(0==message.compareTo("fontnames")){
+			//OpenXTalk: the font families of the host, one a line
+			result.theResult = String.join("\n", java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames());
+			result.ret = 0;
+		}
+		else if(0==message.compareTo("pendingmessages")){
+			result.theResult = ""; //OpenXTalk: the messages waiting to be sent (send … in time); HyperZebra keeps none to list
+			result.ret = 0;
+		}
+		else if(0==message.compareTo("urlencode") || 0==message.compareTo("urldecode")){
+			//OpenXTalk urlEncode / urlDecode: UTF-8, a space is +
+			if(params.length<1) throw new xTalkException("An argument is required");
+			try{
+				result.theResult = message.equals("urlencode")
+					? java.net.URLEncoder.encode(params[0], java.nio.charset.StandardCharsets.UTF_8)
+					: java.net.URLDecoder.decode(params[0], java.nio.charset.StandardCharsets.UTF_8);
+			}catch(IllegalArgumentException e){ throw new xTalkException("That is not a URL-encoded text"); }
+			result.ret = 0;
+		}
+		else if(message.endsWith("monthnames") || message.endsWith("weekdaynames")){
+			//OpenXTalk: one name a line (lineOffset(m, the monthNames)), in English of the JVM; abbrev… the short forms
+			java.text.DateFormatSymbols sy = java.text.DateFormatSymbols.getInstance(java.util.Locale.ENGLISH);
+			String[] src = message.endsWith("monthnames") ? (message.startsWith("abbrev") ? sy.getShortMonths() : sy.getMonths())
+				: (message.startsWith("abbrev") ? sy.getShortWeekdays() : sy.getWeekdays());
+			StringBuilder names = new StringBuilder();
+			for(String nm : src) if(!nm.isEmpty()) names.append(names.length()>0 ? "\n" : "").append(nm);
+			result.theResult = names.toString();
+			result.ret = 0;
+		}
+		else if(message.equals("defaultfolder")){
+			//OpenXTalk: the folder relative paths refer to; the stack's own folder until a script sets it
+			String kept = compatibilityProperty("defaultfolder");
+			if(kept.isEmpty() && HZ.stack()!=null && HZ.stack().file!=null){
+				java.io.File parent = HZ.stack().file.getParentFile();
+				kept = parent==null ? "" : parent.getPath();
+			}
+			result.theResult = kept;
+			result.ret = 0;
+		}
+		else if(message.equals("files") || message.equals("folders") || message.equals("detailedfiles")){
+			//OpenXTalk: the entries of the default folder, one a line
+			String dir = TUtil.CallSystemFunction("defaultfolder", new String[0], target, memData, true).theResult;
+			java.io.File[] list = dir==null || dir.isEmpty() ? null : new java.io.File(dir).listFiles();
+			StringBuilder names = new StringBuilder();
+			if(list!=null){
+				java.util.Arrays.sort(list);
+				for(java.io.File f : list){
+					if(f.getName().startsWith(".") || f.isDirectory()!=message.equals("folders")) continue;
+					if(names.length()>0) names.append('\n');
+					names.append(f.getName());
+				}
+			}
+			result.theResult = names.toString();
+			result.ret = 0;
+		}
+		else if(message.equals("executioncontexts") || message.equals("qtversion")){
+			result.theResult = message.equals("qtversion") ? "7.7.9" : ""; //OpenXTalk: the handler call stack (not kept), QuickTime's version
+			result.ret = 0;
+		}
+		else if(message.equals("openstacks") || message.equals("frontscripts") || message.equals("backscripts") || message.equals("buildnumber")){
+			//OpenXTalk: the stacks open (the one on show), the scripts put in front/back (none are), the engine's build
+			result.theResult = message.equals("openstacks") ? (HZ.stack()==null ? "" : HZ.stack().name)
+				: message.equals("buildnumber") ? "2026112300" : "";
+			result.ret = 0;
+		}
+		else if(0==message.compareTo("numtocodepoint")){
+			if(params.length<1) throw new xTalkException("An argument is required");
+			int cp = (int)Double.parseDouble(params[0].trim());
+			result.theResult = cp<=0 || cp>0x10FFFF ? "" : new String(Character.toChars(cp));
+			result.ret = 0;
+		}
+		else if(0==message.compareTo("codepointtonum")){
+			if(params.length<1) throw new xTalkException("An argument is required");
+			result.theResult = params[0].isEmpty() ? "0" : Integer.toString(params[0].codePointAt(0));
+			result.ret = 0;
+		}
 		else if(0==message.compareTo("ticks")){
 			result.theResult = Long.toString(currentTicks());
+		}
+		else if(message.equals("long ticks")){
+			//MetaCard's finer tick clock (MC Tester): keep the ticks' origin and unit, including the fractional tick.
+			result.theResult = TTalk.formatRawNumber(Platform.get().nanoTime() / (double)TICK_NANOS);
 		}
 		else if(0==message.compareTo("milliseconds")){
 			//the milliseconds: a finer clock than the ticks (same origin); 3 decimals = microseconds
@@ -1296,6 +1504,20 @@ public class TUtil {
 		else if(0==message.compareTo("systemname")){
 			result.theResult = System.getProperty("os.name");
 		}
+		else if(0==message.compareTo("globalnames") && HZ.stack()!=null && HZ.stack().oxtOrigin){
+			//OpenXTalk: the names of the global variables, comma separated
+			StringBuilder names = new StringBuilder();
+			if(TTalk.globalData!=null && TTalk.globalData.nameList!=null)
+				for(String n : new java.util.ArrayList<String>(TTalk.globalData.nameList)){ if(names.length()>0) names.append(','); names.append(n); }
+			result.theResult = names.toString();
+		}
+		else if(0==message.compareTo("revenvironmentuserpluginspath") && HZ.stack()!=null && HZ.stack().oxtOrigin){
+			//OpenXTalk's IDE plugin folder: a folder under the user's home that need not exist
+			result.theResult = System.getProperty("user.home","")+"/.openxtalk/Plugins";
+		}
+		else if(0==message.compareTo("systemversion") && HZ.stack()!=null && HZ.stack().oxtOrigin){
+			result.theResult = "14.0.0"; //OpenXTalk scripts compare it with "10.5.0" as text: a modern macOS version
+		}
 		else if(0==message.compareTo("systemversion")){
 			// HyperCard asks for the emulated Macintosh System version, not the host JVM/OS version, written as one number - the
 			// minor and bug-fix digits after the point (HC J-2.3 on Mac OS 9.2.2: "9.22"), so `the systemVersion < 10` compares
@@ -1308,6 +1530,9 @@ public class TUtil {
 		}
 		else if(0==message.compareTo("javavmversion")){
 			result.theResult = System.getProperty("java.vm.version");
+		}
+		else if(0==message.compareTo("keysdown")){
+			result.theResult = keysDown(UiHost.get().heldKeys(KEYS_DOWN_QUERY));
 		}
 		else if(UiHost.get().inputFunctions(message, params, target, memData, isFunc, result)){}
 		else if(0==message.compareTo("heapspace")){
@@ -1339,6 +1564,14 @@ public class TUtil {
 			}
 			result.theResult = Long.toString(Platform.get().freeSpace(where));
 		}
+		else if(message.equals("screenloc")){
+			//OpenXTalk: the centre of the screen (the screenRect's)
+			Result screen = new Result();
+			String[] r = UiHost.get().screenFunctions("screenrect", params, target, memData, isFunc, screen) && screen.theResult!=null ? screen.theResult.split(",") : new String[0];
+			try{
+				result.theResult = r.length==4 ? ((Integer.parseInt(r[0].trim())+Integer.parseInt(r[2].trim()))/2)+","+((Integer.parseInt(r[1].trim())+Integer.parseInt(r[3].trim()))/2) : "320,240";
+			}catch(NumberFormatException e){ result.theResult = "320,240"; }
+		}
 		else if(UiHost.get().screenFunctions(message, params, target, memData, isFunc, result)){}
 		else if(0==message.compareTo("windows")){
 			String windowsStr="";
@@ -1369,6 +1602,30 @@ public class TUtil {
 		}
 		else if(0==message.compareTo("itemdelimiter")){
 			result.theResult = TTalk.itemDelimiter;
+		}
+		else if(0==message.compareTo("tolower") || 0==message.compareTo("toupper")){
+			String text = params.length>0 ? params[0] : "";
+			result.theResult = message.equals("tolower") ? text.toLowerCase(java.util.Locale.ROOT) : text.toUpperCase(java.util.Locale.ROOT); //OpenXTalk
+		}
+		else if(0==message.compareTo("specialfolderpath")){
+			String name = params.length>0 ? params[0].trim().toLowerCase(java.util.Locale.ROOT) : "";
+			String home = System.getProperty("user.home", "");
+			switch(name){
+				case "temporary": case "temp": result.theResult = System.getProperty("java.io.tmpdir", "/tmp").replaceAll("/+$", ""); break;
+				case "home": result.theResult = home; break;
+				case "documents": result.theResult = home+"/Documents"; break;
+				case "desktop": result.theResult = home+"/Desktop"; break;
+				case "downloads": result.theResult = home+"/Downloads"; break;
+				case "preferences": case "support": case "cache": result.theResult = home+"/Library/Application Support"; break;
+				default: result.theResult = ""; break; //OpenXTalk gives empty for a folder it does not know
+			}
+		}
+		else if(0==message.compareTo("platform")){
+			String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+			result.theResult = os.contains("mac") ? "MacOS" : os.contains("win") ? "Win32" : "Linux"; //OpenXTalk's names
+		}
+		else if(0==message.compareTo("defaultstack")){
+			result.theResult = HZ.stack()==null ? "" : HZ.stack().oxtOrigin ? stackPlainName(HZ.stack()) : HZ.stack().getShortName();
 		}
 		else if(0==message.compareTo("numberformat")){
 			result.theResult = TTalk.numberFormatPattern;
@@ -1619,7 +1876,11 @@ public class TUtil {
 				}
 				//128〜255 はスタックの文字コードの1バイト文字(HyperCard J-2.3: numToChar(194) = "ﾂ"(継続記号)、
 				//numToChar(177) = "ｱ"。Mac OS Roman のスタックなら numToChar(165) = "•")
-				if(i>=128 && i<=255){
+				if(i>=128 && i<=255 && fromOpenXTalk(target)){
+					//an OpenXTalk stack's bytes are Mac OS Roman: numToChar(165) = "•"
+					c = new String(new byte[]{(byte)i}, java.nio.charset.Charset.forName("x-MacRoman")).charAt(0);
+				}
+				else if(i>=128 && i<=255){
 					String one = legacyChar(i);
 					if(one!=null) c = one.charAt(0);
 					//a Shift-JIS lead byte alone is one byte in HC J-2.3 (numToChar(142): length 1, $8E to an external): the raw
@@ -1812,6 +2073,10 @@ public class TUtil {
 		else if(message.equalsIgnoreCase("closeBackground")){
 			result.ret = 0;
 		}
+		//start task's end (ScriptTasks): a target with no handler for it lets it go, as a system message
+		else if(message.equalsIgnoreCase("taskCompleted") || message.equalsIgnoreCase("taskFailed") || message.equalsIgnoreCase("taskCancelled")){
+			result.ret = 0;
+		}
 		//カード/bgの作成・削除時のシステムメッセージ(GMenuBrowse.doMenuが送る)
 		else if(message.equalsIgnoreCase("newCard") || message.equalsIgnoreCase("deleteCard") ||
 				message.equalsIgnoreCase("newBackground") || message.equalsIgnoreCase("deleteBackground") ||
@@ -1847,7 +2112,7 @@ public class TUtil {
 				//the browser player has no Swing view: the open field's insertion point moves here (Sedit3.1's set textArrows
 				//to true: the arrows went to the card, go next, and the selection was lost)
 				UiHost.get().moveCaretInView(null, message, params[0], memData, caret);
-			}else{
+			}else if(!Physics2D.keyboardArmed()){ //(the Box2D extension's keyboard reads the arrows: they do not go to other cards)
 				TTalk.arrowKeyNavigation(params[0]);
 			}
 			result.ret = 0;
@@ -1880,7 +2145,8 @@ public class TUtil {
 		"newbackground", "newbutton", "newcard", "newfield", "newpanel", "deletepanel", "newstack", "openbackground",
 		"opencard", "openmovie", "openpalette", "openstack", "palette", "picture",
 		"returninfield", "returnkey", "sorttable", "startup", "tabkey",
-		"exitfield", "openfield", "resumestack", "suspendstack", "resume", "suspend", "movewindow", "errordialog");
+		"exitfield", "openfield", "resumestack", "suspendstack", "resume", "suspend", "movewindow", "errordialog",
+		"taskcompleted", "taskfailed", "taskcancelled");
 
 	/** palette <name>: the name of a PLTE resource of the stack or an open palette (HyperCard's own palette command) */
 	private static boolean namesPlteResource(String[] params) {
@@ -1898,6 +2164,8 @@ public class TUtil {
 	}
 
 	//システムメッセージ以外: スタックの XCMD/XFCN、HyperCard 自前の XCMD、組み込み関数
+	/** The screen effects are the Pixel Editing extension's: false, after checking, so the setter below takes them */
+	private static boolean checkPixels() throws xTalkException { Extensions.check(HZ.stack(), Extensions.PIXELS); return false; }
 	private static Result callExternalOrFunction(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result)
 		throws xTalkException
 	{
@@ -1905,12 +2173,24 @@ public class TUtil {
 		{
 			return UiHost.get().tXcmdCallExternalCommand(message,params, target, memData, isFunc, result);
 		}
+		else if(!isFunc && Physics2D.isNotification(message)){
+			result.ret = 0; //b2kContact/b2kEndContact/b2kFrame no handler took: Box2Dxt dispatches them, unhandled is fine
+		}
+		else if(Extensions.forWord(message)==Extensions.BOX2D && Physics2D.handles(message, isFunc)){
+			//the Box2D extension's words (b2kSetup, b2kAddBall, b2kPosition()…): after the stack's own externals, as an XCMD
+			result.theResult = Physics2D.run(message, params, target, memData);
+			result.ret = 0;
+			return result;
+		}
 		else if(!isFunc && (message.equalsIgnoreCase("addcolor") || message.equalsIgnoreCase("movie"))){
 			//AddColor は HyperCard 2.2 以降、Movie は HyperCard 2.4 が自前で持つ XCMD(スタック側にリソースは無い): 組み込みの実装へ
 			return UiHost.get().tXcmdCallExternalCommand(message,params, target, memData, isFunc, result);
 		}
 		else if(!isFunc && homeUserLevelHandler(message)){
 			result.ret = 0;
+		}
+		else if(!isFunc && (message.equalsIgnoreCase("preOpenStack") || message.equalsIgnoreCase("preOpenBackground") || message.equalsIgnoreCase("preOpenCard"))){
+			result.ret = 0; //OpenXTalk messages a handler passed on: nothing else takes them
 		}
 		else{
 			result = CallSystemFunction(message.toLowerCase(), params, target, memData, isFunc);
@@ -2149,10 +2429,44 @@ public class TUtil {
 		return new Color(r/256, g/256, b/256);
 	}
 
+	/** The object is in a stack made from an OpenXTalk stack (its names and ids read as OpenXTalk's) */
+	/** The name OpenXTalk gives a stack ("Ember Bricks", not stack "Ember Bricks"). */
+	static String stackPlainName(OStack st){
+		if(st.name!=null && !st.name.isEmpty()) return st.name;
+		if(st.file!=null){
+			File f = UiHost.get().stackBundleHost(st.file);
+			if(f!=null){ String n = f.getName(); int dot = n.lastIndexOf('.'); return dot>0 ? n.substring(0,dot) : n; }
+		}
+		return st.getShortName();
+	}
+	/** set the defaultStack to X: X names the open stack (its plain name, short name or path). */
+	static boolean isDefaultStackName(OStack st, String value){
+		return value.equalsIgnoreCase(st.getShortName()) || value.equalsIgnoreCase(stackPlainName(st))
+			|| value.equalsIgnoreCase(st.getLongName()) || value.equalsIgnoreCase(st.stackPathName());
+	}
+	static boolean fromOpenXTalk(OObject obj){
+		OObject up = obj;
+		for(int guard=0; up!=null && guard<8; guard++){
+			if(up instanceof OCardBase cb) return cb.stack!=null && cb.stack.oxtOrigin;
+			if(up instanceof OStack st) return st.oxtOrigin;
+			up = up.parent;
+		}
+		return false;
+	}
+
 	public static String getProperty(
 			String inProperty, OObject obj, OObject target, MemoryData memData) throws xTalkException
 	{
 		String prpty=inProperty.toLowerCase();
+		if(obj!=null){ String viaHandler = TTalk.runGetProp(obj, inProperty); if(viaHandler!=null) return viaHandler; }
+		if(prpty.equals("itemdel")){ prpty="itemdelimiter"; inProperty=prpty; } //OpenXTalk abbreviation
+		if(prpty.equals("menuhistory") && obj instanceof OButton) return Integer.toString(((OButton)obj).getSelectedLine());
+		if(prpty.equals("htmltext") && obj instanceof OField) return htmlOfText(((OField)obj).getText()); //OpenXTalk: the text as HTML paragraphs
+		if(prpty.equals("blendlevel") && !(obj instanceof OShape)) prpty="blendinglevel"; //OpenXTalk's name
+		if(EffectProperties.supports(obj) && EffectProperties.isProperty(prpty)) return EffectProperties.get(obj,prpty);
+		if(AnimationProperties.supports(obj) && AnimationProperties.isProperty(prpty)) return AnimationProperties.get(obj,prpty);
+		String presented=AnimationProperties.presented(obj,prpty);if(presented!=null)return presented;
+
 		//the short/long number of an object is its number (HyperCard J-2.3; 地雷ゲーム: short number of the target + …)
 		if(prpty.endsWith(" number") && prpty.matches("(short|long|abbr|abbrev|abbreviated) number")) prpty = "number";
 		BuiltinCommandMessage.noteProperty(prpty);
@@ -2170,12 +2484,30 @@ public class TUtil {
 			}
 		}
 		if(prpty.equals("panel") && (obj instanceof OButton || obj instanceof OField || obj instanceof OShape)) return panelOfPart(obj);
+		//the shared behavior's name (empty: none); a background part seen on another card has its background part's.
+		//An OpenXTalk stack keeps what its scripts stored that names no behavior here (an object reference), as before
+		if(prpty.equals("behavior") && obj!=null){
+			String kept = fromOpenXTalk(obj) ? obj.userProp("behavior") : null;
+			if(OBehavior.canHave(obj)){
+				String name = OBehavior.nameOf(behaviorOwner(obj));
+				return name.isEmpty() && kept!=null ? kept : name;
+			}
+			if(fromOpenXTalk(obj)) return kept==null ? "" : kept;
+		}
+		if((obj instanceof OField || obj instanceof OButton) && prpty.equals("text")) return obj.getText(); //OpenXTalk: the text of a field or button
+		if(obj instanceof OField && (prpty.equals("formattedheight") || prpty.equals("formattedwidth"))) return formattedSize((OField)obj, prpty.equals("formattedheight"));
 		//HyperCard 2.2+: the language of an object's script; a compiled AppleScript (OSA) one is kept but never run (OsaScript)
 		if(prpty.equals("scriptinglanguage") && hasScriptingLanguage(obj)) return obj.osaScript==null ? "HyperTalk" : UiHost.get().osaLanguage(obj.osaScript);
 		if(obj instanceof OShape){
 			OShape shape=(OShape)obj;
+			prpty=oxtShapeProperty(prpty);
+			if(prpty.equals("blendlevel"))return Integer.toString(100-Math.round(shape.opacity*100));
 			if(prpty.equals("number"))return Integer.toString(shape.getNumber());
-			if(prpty.equals("text"))return shape.text;
+			if(prpty.equals("text")){
+				//OpenXTalk: the text of an image is its picture's data (HyperZebra: the PNG as Base64, the form its texture property takes)
+				if(!shape.kind.equals("text") && shape.texturePng!=null) return java.util.Base64.getEncoder().encodeToString(shape.texturePng);
+				return shape.text;
+			}
 			if(prpty.equals("path"))return shape.pathData;
 			if(prpty.equals("fill"))return shape.fillColor==null?"none":String.format("#%08X",shape.fillColor.getRGB());
 			if(prpty.equals("stroke"))return shape.strokeColor==null?"none":String.format("#%08X",shape.strokeColor.getRGB());
@@ -2183,6 +2515,18 @@ public class TUtil {
 			if(prpty.equals("opacity"))return Integer.toString(Math.round(shape.opacity*100));
 			if(prpty.equals("rotation"))return OShape.num(shape.rotation);
 			String value=shape.scriptProperty(prpty);if(value!=null)return value;
+		}
+		if(obj instanceof OButton && ((OButton)obj).style==11){ //OpenXTalk scrollbar
+			OButton bar=(OButton)obj;
+			switch(prpty){
+				case "startvalue": return Integer.toString(bar.sbStart);
+				case "endvalue": return Integer.toString(bar.sbEnd);
+				case "thumbsize": return Integer.toString(bar.sbThumb);
+				case "lineinc": return Integer.toString(bar.sbLine);
+				case "pageinc": return Integer.toString(bar.sbPage);
+				case "thumbposition": return Integer.toString(bar.sbValue);
+				default: break;
+			}
 		}
 		if(obj instanceof OPanel){
 			OPanel panel=(OPanel)obj;
@@ -2198,6 +2542,19 @@ public class TUtil {
 			if(prpty.equals("topleft")) return x+","+y;
 			if(prpty.equals("rect") || prpty.equals("rectangle")) return x+","+y+","+(x+w)+","+(y+h);
 			if(prpty.equals("number")) return Integer.toString(panel.getNumber());
+			if(prpty.equals("hilitedbuttonname") || prpty.equals("hilitedbutton") || prpty.equals("hilitedbuttonid")){
+				//OpenXTalk group: the member (radio) button that is highlighted; its name, its number among the members, or its id
+				int at = 0;
+				for(OObject part : panel.members()){
+					if(!(part instanceof OButton)) continue;
+					at++;
+					if(((OButton)part).getHilite()){
+						return prpty.equals("hilitedbuttonname") ? part.name : prpty.equals("hilitedbutton") ? Integer.toString(at) : Integer.toString(part.id);
+					}
+				}
+				return prpty.equals("hilitedbuttonname") ? "" : "0";
+			}
+			if(prpty.equals("hscroll") || prpty.equals("vscroll")){ String kept=panel.userProp(prpty); return kept==null ? "0" : kept; }
 			//Panel Data: the text (like a button's contents), the named values as a dictionary, their keys
 			if(prpty.equals("text")) return panel.getText();
 			if(prpty.equals("data")) return panel.allData();
@@ -2372,6 +2729,9 @@ public class TUtil {
 		else if(0==prpty.compareTo("showname")){
 			return btn==null ? "" : Boolean.toString(btn.showName);
 		}
+		else if(0==prpty.compareTo("label") && btn!=null){
+			return btn.label==null || btn.label.isEmpty() ? btn.name : btn.label;
+		}
 		else if(0==prpty.compareTo("family")){
 			return btn==null ? "" : Integer.toString(btn.group);
 		}
@@ -2408,6 +2768,16 @@ public class TUtil {
 			//ownerはカード(所属バックグラウンド)とウィンドウにだけある(HyperCard)
 			//Scroll/FatBits too (HC J-2.3 probe Aol Owner Window List; AOL TIFF Stack asks every one of the windows)
 			if(obj==OMsg.msg || obj==OToolWindow.toolwindow || obj==OPatternWindow.patternwindow || obj instanceof OHcWindow) return "HyperCard";
+			if(obj instanceof OShape && obj.parent!=null){ //OpenXTalk: the card (or background) a control is on
+				OObject up = obj.parent;
+				return prpty.startsWith("long") ? up.getLongName() : up.getShortName();
+			}
+			if(fromOpenXTalk(obj) && !(obj instanceof OWindow)){ //OpenXTalk: the owner of a card is its stack, of a control its card or group
+				OObject up = obj instanceof OCardBase cb ? cb.stack : obj instanceof OStack ? null : obj.parent;
+				if(up==null) return "";
+				if(up instanceof OStack ust && !prpty.startsWith("long")) return stackPlainName(ust);
+				return prpty.startsWith("long") ? up.getLongName() : (up.name==null || up.name.isEmpty() ? up.getShortName() : up.name);
+			}
 			if(!(obj instanceof OCard) && !(obj instanceof OWindow)) throw new xTalkException("owner is available only for cards and windows");
 			if(obj instanceof OWindow) return windowOwner((OWindow)obj);
 			OObject owner = obj.ownerObject();
@@ -2567,15 +2937,15 @@ public class TUtil {
 		else if(0==prpty.compareTo("id")){
 			//HyperCard J-2.3: the id of this card = "card id 3001"(HyperPiece 2 は word 3 of id of this cd で番号を取る)。
 			//バックグラウンド・ボタン・フィールドは番号だけ。番号だけが欲しいときは the short id
-			if(obj instanceof OCard) return "card id "+obj.id;
+			if(obj instanceof OCard && !fromOpenXTalk(obj)) return "card id "+obj.id;
 			//the card window / the message box: the WindowPtr externals see (HyperCard answers its window's address)
 			String window = hcWindowPointer(obj);
 			if(window!=null) return window;
 			return Integer.toString(obj.id);
 		}
 		else if(0==prpty.compareTo("long id")){
-			//HyperCard J-2.3: ボタン/フィールドの long id / abbr id は番号だけ
-			if(btn!=null || fld!=null) return Integer.toString(obj.id);
+			//HyperCard J-2.3: ボタン/フィールドの long id / abbr id は番号だけ (OpenXTalk's is the whole path: button id 5 of card id 7 of stack …)
+			if((btn!=null || fld!=null) && !fromOpenXTalk(obj)) return Integer.toString(obj.id);
 			String window = hcWindowPointer(obj);
 			if(window!=null) return window;
 			return obj.getLongId();
@@ -2766,6 +3136,7 @@ public class TUtil {
 			if(obj.objectType.equals("button")){
 				Color col = ((OButton)obj).hiliteColor;
 				if(col==null) return ""; //空 = HyperCardと同じ反転
+				if(fromOpenXTalk(obj)) return col.getRed()+","+col.getGreen()+","+col.getBlue(); //OpenXTalk: 0-255
 				return col.getRed()*256+","+col.getGreen()*256+","+col.getBlue()*256;
 			}
 			else System.out.println("このオブジェクトにプロパティ"+prpty+"はありません");
@@ -2780,6 +3151,11 @@ public class TUtil {
 				return col.getRed()*256+","+col.getGreen()*256+","+col.getBlue()*256;
 			}
 			else System.out.println("このオブジェクトにプロパティ"+prpty+"はありません");
+		}
+		else if(obj instanceof OStack && (prpty.equals("filename") || prpty.equals("effective filename"))){
+			//OpenXTalk: the file of the stack (a .hzb ZIP is where it is, not its working folder)
+			File f = UiHost.get().stackBundleHost(((OStack)obj).file);
+			return f==null ? "" : f.getPath();
 		}
 		else if(0==prpty.compareTo("size")){
 			OStack sizeOf = obj instanceof OStack && ((OStack)obj).file!=null ? (OStack)obj : HZ.stack();
@@ -2796,9 +3172,19 @@ public class TUtil {
 			return Long.toString(size);
 		}
 		else {
-			System.out.println("未定義のオブジェクトプロパティ:"+prpty);
+			//a custom property (OpenXTalk: the uLevel of this stack): empty until it is set
+			String user=obj==null ? null : obj.userProp(prpty);
+			//HyperCard: a property that is not there is an error; an OpenXTalk stack reads an unset custom property as empty
+			if(user==null && (obj instanceof OCardBase || obj instanceof OStack || obj instanceof OButton || obj instanceof OField) && !fromOpenXTalk(obj)) throw new xTalkException("Cannot understand property {1} of {0}", obj.getShortName(), prpty);
+			return user==null ? "" : user;
 		}
 		return "";
+	}
+
+	/** A custom property of the object changed: the stack is changed (saved with the stack file) */
+	static void userPropertyChanged(OObject obj){
+		OStack stack=obj instanceof OStack ? (OStack)obj : HZ.stack();
+		if(stack!=null) stack.changed=true;
 	}
 	
 	private static boolean isNameForm(String prpty){
@@ -2972,6 +3358,13 @@ public class TUtil {
 	private static final java.util.Set<String> EMPTY_PROPERTY_IS_ZERO = java.util.Set.of(
 		"scroll", "width", "height", "left", "top", "right", "bottom", "textsize", "dragspeed");
 
+	/** The part whose behavior a reference reads: a background part's view on another card is the background part */
+	private static OObject behaviorOwner(OObject obj){
+		if(obj instanceof OField && ((OField)obj).viewOf!=null) return ((OField)obj).viewOf;
+		if(obj instanceof OButton && ((OButton)obj).viewOf!=null) return ((OButton)obj).viewOf;
+		return obj;
+	}
+
 	/** the panel of a button, field or shape: its panel's name (panel id N when it has none), empty when it is in none. */
 	static String panelOfPart(OObject part){
 		OPanel p = part.panel();
@@ -3001,10 +3394,12 @@ public class TUtil {
 	throws xTalkException 
 	{
 		obj = backgroundPartOfView(obj, inProperty);
+		if(TTalk.runSetProp(obj, inProperty, value)) return; //OpenXTalk setProp handler
 		//a part that moves is copied at its old place too
 		java.awt.Rectangle before = obj instanceof OButton || obj instanceof OField ? new java.awt.Rectangle(obj.left, obj.top, obj.width, obj.height) : null;
 		java.awt.Point windowWas = obj==OWindow.cdwindow ? UiHost.get().cardWindowPlace() : null;
 		setPropertyNow(obj, inProperty, value);
+		AnimationSession.modelPropertyChanged(obj,inProperty.toLowerCase(java.util.Locale.ROOT));
 		if(windowWas!=null && !windowWas.equals(UiHost.get().cardWindowPlace())) TTalk.cardWindowMoved();
 		if(REDRAWN_PART_PROPERTIES.contains(inProperty.toLowerCase(java.util.Locale.ROOT))) partChangedOnScreen(obj, before);
 		//a stack that is not open (read on the side for "stack X", or one in use) has no autosave: HyperCard writes the change
@@ -3024,10 +3419,115 @@ public class TUtil {
 	 *  group_sim_bg_part_other_card: set the textStyle of bg fld "Note" of cd "_2" changes it on every card; it changed a copy) */
 	private static OObject backgroundPartOfView(OObject obj, String property) {
 		String p = property.toLowerCase(java.util.Locale.ROOT);
+		if(AnimationProperties.isProperty(p))return obj; // runtime state belongs to the addressed card, including background views
 		if(obj instanceof OField && ((OField)obj).viewOf!=null && !p.equals("text")) return ((OField)obj).viewOf;
 		if(obj instanceof OButton && ((OButton)obj).viewOf!=null &&
 				!(p.equals("hilite") || p.equals("highlight") || p.equals("highlite") || p.equals("hilight"))) return ((OButton)obj).viewOf;
 		return obj;
+	}
+
+	/** OpenXTalk's formattedHeight / formattedWidth of a field: the room its text takes, wrapped to the field's width */
+	static String formattedSize(OField field, boolean height){
+		String text = field.getText();
+		java.awt.Font font = new java.awt.Font(field.textFont==null || field.textFont.isEmpty() ? java.awt.Font.SANS_SERIF : field.textFont, java.awt.Font.PLAIN, Math.max(1, field.textSize));
+		java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+		java.awt.Graphics2D g = image.createGraphics();
+		try{
+			java.awt.FontMetrics m = g.getFontMetrics(font);
+			int room = Math.max(1, field.getWidth()-8), lines = 0, widest = 0;
+			for(String line : text.split("\n", -1)){
+				int w = m.stringWidth(line);
+				widest = Math.max(widest, Math.min(w, room));
+				lines += Math.max(1, (w+room-1)/room);
+			}
+			return Integer.toString(height ? lines*m.getHeight()+4 : widest+8);
+		}finally{ g.dispose(); }
+	}
+
+	/** OpenXTalk's formattedTop of a char of a field: where the line it is on starts, the text wrapped to the field's width
+	 *  (a line breaks after a space, as the field wraps; a word wider than the field breaks where it must). */
+	static String formattedTopAt(OField field, int pos){
+		String text = field.getText();
+		java.awt.Font font = new java.awt.Font(field.textFont==null || field.textFont.isEmpty() ? java.awt.Font.SANS_SERIF : field.textFont, java.awt.Font.PLAIN, Math.max(1, field.textSize));
+		java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+		java.awt.Graphics2D g = image.createGraphics();
+		try{
+			java.awt.FontMetrics m = g.getFontMetrics(font);
+			int room = Math.max(1, field.getWidth()-8), line = 0, used = 0, i = 0, n = text.length();
+			pos = Math.max(0, Math.min(pos, n));
+			while(i<n && i<=pos){
+				if(text.charAt(i)=='\n'){ if(i==pos) break; line++; used = 0; i++; continue; }
+				int j = i; //a word and the spaces after it
+				while(j<n && text.charAt(j)!=' ' && text.charAt(j)!='\n') j++;
+				int wordEnd = j;
+				while(j<n && text.charAt(j)==' ') j++;
+				int wordWidth = m.stringWidth(text.substring(i, wordEnd));
+				if(used>0 && used+wordWidth>room){ line++; used = 0; }
+				if(pos<j){ //the char is in this word or its spaces
+					if(pos<wordEnd && wordWidth>room){ //a long word breaks where it must
+						int w = 0, extra = 0;
+						for(int k=i; k<=pos; k++){ int cw = m.charWidth(text.charAt(k)); if(w+cw>room){ extra++; w = 0; } w += cw; }
+						line += extra;
+					}
+					break;
+				}
+				used += m.stringWidth(text.substring(i, j));
+				if(used>room){ line += used/room; used = used%room; }
+				i = j;
+			}
+			return Integer.toString(line*m.getHeight()+2);
+		}finally{ g.dispose(); }
+	}
+
+	/** A field's text as the HTML OpenXTalk's htmlText gives: one paragraph per line, the special characters as entities */
+	static String htmlOfText(String text){
+		if(text==null || text.isEmpty()) return "";
+		StringBuilder html = new StringBuilder();
+		for(String line : text.split("\r?\n|\r", -1)){
+			html.append("<p>");
+			for(int i=0;i<line.length();i++){
+				char c = line.charAt(i);
+				if(c=='<') html.append("&lt;"); else if(c=='>') html.append("&gt;"); else if(c=='&') html.append("&amp;");
+				else if(c>126) html.append("&#").append((int)c).append(';');
+				else html.append(c);
+			}
+			html.append("</p>");
+		}
+		return html.toString();
+	}
+
+	/** The plain text of HTML: tags dropped, </p> and <br> as line ends, entities read */
+	static String textOfHtml(String html){
+		if(html==null) return "";
+		String t = html.replaceAll("(?is)<\\s*(script|style)[^>]*>.*?<\\s*/\\s*\\1\\s*>", "")
+			.replaceAll("(?i)<\\s*br\\s*/?\\s*>", "\n").replaceAll("(?i)<\\s*/\\s*(p|div|li|h[1-6]|tr)\\s*>", "\n")
+			.replaceAll("(?s)<[^>]*>", "");
+		t = t.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&nbsp;", " ").replace("&amp;", "&");
+		java.util.regex.Matcher m = java.util.regex.Pattern.compile("&#(\\d+);").matcher(t);
+		StringBuffer out = new StringBuffer();
+		while(m.find()) m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(new String(Character.toChars(Integer.parseInt(m.group(1))))));
+		m.appendTail(out);
+		t = out.toString();
+		while(t.endsWith("\n")) t = t.substring(0, t.length()-1);
+		return t;
+	}
+
+	/** The HyperTalk property for OpenXTalk's name of a part's colour, or null */
+	static String oxtColorProperty(String p){
+		switch(p){
+			case "foregroundcolor": case "forecolor": case "textcolor": return "color"; //LiveCode: textColor is the foregroundColor
+			case "backgroundcolor": return "backcolor";
+			default: return null;
+		}
+	}
+
+	/** OpenXTalk's names for a shape's colours: the background colour is the fill, the foreground colour the outline */
+	static String oxtShapeProperty(String p){
+		switch(p){
+			case "backgroundcolor": case "backcolor": return "fill";
+			case "foregroundcolor": case "forecolor": return "stroke";
+			default: return p;
+		}
 	}
 
 	private static void setPropertyNow(
@@ -3035,11 +3535,106 @@ public class TUtil {
 	throws xTalkException 
 	{
 		String prpty=inProperty.toLowerCase();
+		if(prpty.equals("itemdel")){ prpty="itemdelimiter"; inProperty=prpty; } //OpenXTalk abbreviation
+		if(prpty.equals("htmltext") && obj instanceof OField){
+			//OpenXTalk: set the htmlText of fld: the text of the HTML (tags dropped, paragraphs and breaks as lines)
+			((OField)obj).setText(textOfHtml(value));
+			return;
+		}
+		if(prpty.equals("menuhistory") && obj instanceof OButton){
+			//OpenXTalk: the chosen item of a menu button, from 1
+			((OButton)obj).setSelectedLine(Math.max(1, propertyInteger("menuHistory", value)));
+			return;
+		}
+		if(prpty.equals("layer") && (obj instanceof OShape || obj instanceof OButton || obj instanceof OField) && obj.parent instanceof OCardBase){
+			//OpenXTalk: the layer of a control is its place from the back (1 = the back), over buttons, fields and shapes together
+			OCardBase owner=(OCardBase)obj.parent;
+			ArrayList<OObject> order=owner.stacking();
+			int to=Math.max(1,Math.min(order.size(),propertyInteger("layer",value)));
+			if(order.indexOf(obj)!=to-1){ order.remove(obj); order.add(to-1,obj); owner.applyStacking(order); OCard.reloadCurrentCard(); }
+			return;
+		}
+		if(prpty.equals("blendlevel") && !(obj instanceof OShape)){ prpty="blendinglevel"; inProperty=prpty; } //OpenXTalk's name
+		//OpenXTalk's foregroundColor/backgroundColor of a button or field: "red,green,blue" of 0-255 (HyperTalk's color is 0-65535)
+		boolean oxtHilite = prpty.equals("hilitecolor") && (obj instanceof OField || obj instanceof OButton) && fromOpenXTalk(obj)
+			&& value!=null && !value.isBlank() && !value.trim().equalsIgnoreCase("none");
+		if((obj instanceof OField || obj instanceof OButton) && oxtColorProperty(prpty)!=null && fromOpenXTalk(obj) && (value==null || value.isBlank())){
+			//OpenXTalk: set the backgroundColor of … to empty: back to the inherited colour
+			boolean fore = "color".equals(oxtColorProperty(prpty));
+			if(obj instanceof OField f){ if(fore) f.setColor(Color.BLACK); else f.setBgColor(Color.WHITE); }
+			else{ OButton b=(OButton)obj; if(fore) b.setColor(Color.BLACK); else b.setBgColor(Color.WHITE); }
+			OCard.reloadCurrentCard();
+			return;
+		}
+		if((obj instanceof OField || obj instanceof OButton) && (oxtColorProperty(prpty)!=null || oxtHilite)){
+			StringBuilder scaled=new StringBuilder();
+			//OpenXTalk also takes a colour name or #RGB / #RRGGBB
+			if(value!=null && !value.contains(",") && !value.isBlank()){
+				Color named=OShape.color(value.trim());
+				if(named!=null) value=named.getRed()+","+named.getGreen()+","+named.getBlue();
+			}
+			String[] c=value.split(",");
+			if(c.length!=3) throw new xTalkException("Color must be specified as r,g,b");
+			for(int i=0;i<3;i++){ try{ scaled.append(i>0?",":"").append(Integer.parseInt(c[i].trim())*257); }catch(NumberFormatException e){ throw new xTalkException("Color must be specified as r,g,b"); } }
+			value=scaled.toString(); if(!oxtHilite) prpty=oxtColorProperty(prpty); inProperty=prpty;
+		}
+		//OpenXTalk: a stack, card or background has a backColor; HyperZebra paints these from bitmaps, so the colour is accepted and not drawn
+		if((obj instanceof OStack || obj instanceof OCard || obj instanceof OBackground) && fromOpenXTalk(obj)
+				&& (prpty.equals("backcolor") || prpty.equals("backgroundcolor") || prpty.equals("forecolor") || prpty.equals("foregroundcolor"))) return;
+		//OpenXTalk group: set the hilitedButtonName|hilitedButton|hilitedButtonId of panel highlights that member, the others go off
+		if(obj instanceof OPanel && (prpty.equals("hilitedbuttonname") || prpty.equals("hilitedbutton") || prpty.equals("hilitedbuttonid"))){
+			int at = 0;
+			for(OObject member : ((OPanel)obj).members()){
+				if(!(member instanceof OButton)) continue;
+				at++;
+				boolean on = prpty.equals("hilitedbuttonname") ? member.name.equalsIgnoreCase(value.trim())
+					: prpty.equals("hilitedbutton") ? Integer.toString(at).equals(value.trim()) : Integer.toString(member.id).equals(value.trim());
+				((OButton)member).setHilite(on);
+			}
+			return;
+		}
+		//OpenXTalk enable/disable of a group: every button and field in it
+		if(obj instanceof OPanel && prpty.equals("enabled")){
+			for(OObject member : ((OPanel)obj).members()){
+				if(member instanceof OButton) setPropertyNow(member, inProperty, value);
+			}
+			return;
+		}
+		//OpenXTalk stack window settings (style palette/modeless, visible, decorations…): the stack opens as an ordinary stack here
+		if(obj instanceof OStack){
+			switch(prpty){
+				case "style": case "visible": case "decorations": case "minimizebox": case "maximizebox": case "closebox": case "resizable":
+				case "systemwindow": case "liveresizing": case "shadow": case "metal": case "dynamicpaths":
+					return;
+				case "rect": case "rectangle":
+					if(fromOpenXTalk(obj)) return; //OpenXTalk: the stack window's rectangle; the card window keeps the card's size
+					break;
+				case "topleft":
+					if(Host.get().hasCardWindow() && obj==HZ.stack()){ setCardWindowProperty("topleft", value); }
+					return;
+				default: break;
+			}
+		}
+		if(EffectProperties.supports(obj) && EffectProperties.isProperty(prpty)) { EffectProperties.set(obj,prpty,value); return; }
+		if(AnimationProperties.supports(obj) && AnimationProperties.isProperty(prpty)) { AnimationProperties.set(obj,prpty,value); return; }
+
 		//HyperCard J-2.3 takes an empty integer as 0: set the scroll of fld 1 to indexScroll while that global is still empty
 		//(the openCard of Info-Mac XI's glossary stacks), set the height of btn 1 to empty (0), the textSize (then 1)
 		if(value!=null && value.trim().isEmpty() && EMPTY_PROPERTY_IS_ZERO.contains(prpty)) value = "0";
 		if(prpty.equals("panel") && (obj instanceof OButton || obj instanceof OField || obj instanceof OShape)){
 			setPanelOfPart(obj, value);
+			return;
+		}
+		if(prpty.equals("behavior") && obj!=null){
+			//OpenXTalk's behavior is an object reference (the long id of a button), and cards and stacks have one there: a stack
+			//made from one keeps such a value as the custom property it was before, with no behavior stage
+			boolean named = value!=null && !value.trim().isEmpty() && OBehavior.named(OBehavior.stackOf(obj), value)!=null;
+			if(fromOpenXTalk(obj) && (!OBehavior.canHave(obj) || !named && value!=null && !value.trim().isEmpty())){
+				obj.setUserProp("behavior", value);
+				return;
+			}
+			OBehavior.setByName(obj, value); //an error for cards, backgrounds and stacks, and for a name that is no behavior
+			if(obj.userProps!=null && obj.userProps.remove("behavior")!=null) userPropertyChanged(obj); //an OpenXTalk reference kept before
 			return;
 		}
 		if(prpty.equals("scriptinglanguage") && hasScriptingLanguage(obj)){
@@ -3059,21 +3654,32 @@ public class TUtil {
 		if(UiHost.get().pictureWindowGlobalProperty(obj, inProperty, value, prpty)) return;
 		if(obj instanceof OShape){
 			OShape shape=(OShape)obj;
+			prpty=oxtShapeProperty(prpty);
+			if(prpty.equals("blendlevel")){int v=propertyInteger(prpty,value);shape.setOpacityValue((100-Math.max(0,Math.min(100,v)))/100f);return;}
 			if(prpty.equals("visible")){shape.setVisible(propertyBoolean("visible",value));return;}
 			if(prpty.equals("text")){
+				if(!shape.kind.equals("text") && shape.texturePng==null && fromOpenXTalk(shape) && !value.trim().isEmpty() && !value.trim().matches("[A-Za-z0-9+/=\\s]{200,}")){
+					shape.setUserProp("label", value); return; //a plain graphic's text is its label, not a picture
+				}
+				if(!shape.kind.equals("text") && (shape.texturePng!=null || fromOpenXTalk(shape))){
+					//OpenXTalk: set the text of image X to the data of another image: the picture changes, the rect stays
+					shape.setScriptProperty("texture", value);
+					((OCardBase)shape.parent).changed=true;return;
+				}
 				if(!shape.kind.equals("text"))throw new xTalkException("text can only be set on text shapes");
 				shape.text=value;java.awt.Dimension natural=UiHost.get().shapeTextSize(shape);
 				shape.setSize(natural.width,natural.height);return;
 			}
-			if(prpty.equals("path")){shape.pathData=value;shape.kind="bezier";shape.repaintView();((OCardBase)shape.parent).changed=true;return;}
+			//the same value again (a game sets its looks every frame): nothing to draw again
+			if(prpty.equals("path")){if(value.equals(shape.pathData)&&shape.kind.equals("bezier"))return;shape.pathData=value;shape.kind="bezier";shape.repaintView();((OCardBase)shape.parent).changed=true;return;}
 			if(prpty.equals("name")){shape.name=value;((OCardBase)shape.parent).changed=true;return;}
 			if(prpty.equals("script")){shape.setScript(value);return;}
-			if(prpty.equals("rotation")){try{float v=Float.parseFloat(value.trim());if(!Float.isFinite(v))throw new NumberFormatException();shape.rotation=OShape.normalizeAngle(v);}catch(NumberFormatException e){throw new xTalkException("rotation requires a number");}shape.repaintView();((OCardBase)shape.parent).changed=true;return;}
+			if(prpty.equals("rotation")){try{float v=Float.parseFloat(value.trim());if(!Float.isFinite(v))throw new NumberFormatException();if(OShape.normalizeAngle(v)==shape.rotation)return;shape.rotation=OShape.normalizeAngle(v);}catch(NumberFormatException e){throw new xTalkException("rotation requires a number");}shape.repaintView();((OCardBase)shape.parent).changed=true;return;}
 			if(prpty.equals("opacity")){int v=propertyInteger(prpty,value);if(v<0||v>100)throw new xTalkException("opacity must be between 0 and 100");shape.setOpacityValue(v/100f);return;}
-			if(prpty.equals("fill")){shape.fillColor=OShape.color(value);shape.gradientStart=null;shape.gradientEnd=null;shape.repaintView();((OCardBase)shape.parent).changed=true;return;}
-			if(prpty.equals("stroke")){shape.strokeColor=OShape.color(value);shape.repaintView();((OCardBase)shape.parent).changed=true;return;}
+			if(prpty.equals("fill")){Color fill=OShape.color(value);if(java.util.Objects.equals(fill,shape.fillColor)&&shape.gradientStart==null&&shape.gradientEnd==null)return;shape.fillColor=fill;shape.gradientStart=null;shape.gradientEnd=null;shape.repaintView();((OCardBase)shape.parent).changed=true;return;}
+			if(prpty.equals("stroke")){Color stroke=OShape.color(value);if(java.util.Objects.equals(stroke,shape.strokeColor))return;shape.strokeColor=stroke;shape.repaintView();((OCardBase)shape.parent).changed=true;return;}
 			if(shape.setScriptProperty(prpty,value))return;
-			if(prpty.equals("strokewidth")){try{shape.strokeWidth=Float.parseFloat(value.trim());}catch(NumberFormatException e){throw new xTalkException("strokeWidth requires a number");}shape.repaintView();((OCardBase)shape.parent).changed=true;return;}
+			if(prpty.equals("strokewidth")){try{float w=Float.parseFloat(value.trim());if(w==shape.strokeWidth)return;shape.strokeWidth=w;}catch(NumberFormatException e){throw new xTalkException("strokeWidth requires a number");}shape.repaintView();((OCardBase)shape.parent).changed=true;return;}
 			if(prpty.equals("left")||prpty.equals("top")||prpty.equals("right")||prpty.equals("bottom")){
 				int v=propertyInteger(prpty,value),x=shape.left,y=shape.top;
 				if(prpty.equals("left"))x=v;else if(prpty.equals("top"))y=v;else if(prpty.equals("right"))x=v-shape.width;else y=v-shape.height;
@@ -3091,7 +3697,84 @@ public class TUtil {
 				int x=propertyInteger(prpty,p[0].trim()),y=propertyInteger(prpty,p[1].trim());
 				int right=propertyInteger(prpty,p[2].trim()),bottom=propertyInteger(prpty,p[3].trim());shape.setSize(right-x,bottom-y);shape.setTopLeft(x,y);return;
 			}
+			//OpenXTalk's graphic vocabulary
+			if(prpty.equals("style")){
+				String v=value.trim().toLowerCase(java.util.Locale.ROOT);
+				switch(v){
+					case "rectangle": case "rect": shape.setScriptProperty("kind","rectangle"); shape.roundRadius=0; break;
+					case "roundrect": case "roundrectangle": shape.setScriptProperty("kind","rectangle"); shape.roundRadius=Math.max(1,Math.min(shape.width,shape.height)/8f); break;
+					case "oval": case "ellipse": case "circle": shape.setScriptProperty("kind","ellipse"); break;
+					case "line": shape.setScriptProperty("kind","line"); break;
+					case "polygon": shape.setScriptProperty("kind","polygon"); break;
+					case "regular": case "regularpolygon": shape.setScriptProperty("kind","regularPolygon"); break;
+					case "curve": case "bezier": shape.setScriptProperty("kind","bezier"); break;
+					default: throw new xTalkException("Cannot understand this style");
+				}
+				shape.repaintView(); ((OCardBase)shape.parent).changed=true; return;
+			}
+			if(prpty.equals("filled")){
+				if(propertyBoolean("filled",value)){ if(shape.fillColor==null) shape.fillColor=Color.LIGHT_GRAY; }
+				else shape.fillColor=null;
+				shape.repaintView(); ((OCardBase)shape.parent).changed=true; return;
+			}
+			if(prpty.equals("showborder")){
+				if(propertyBoolean("showBorder",value)){ if(shape.strokeColor==null) shape.strokeColor=Color.BLACK; }
+				else shape.strokeColor=null;
+				shape.repaintView(); ((OCardBase)shape.parent).changed=true; return;
+			}
+			if(prpty.equals("points")){
+				//OpenXTalk: one "x,y" per line, in card coordinates: the shape's box becomes theirs, its path is relative to it
+				java.util.ArrayList<double[]> pts=new java.util.ArrayList<double[]>();
+				if(value.trim().matches("-?[\\d.]+(\\s*,\\s*-?[\\d.]+){3,}") ){
+					//x1,y1,x2,y2,…: the numbers of one line, two at a time
+					String[] nums=value.trim().split("\\s*,\\s*");
+					if(nums.length%2==0){
+						StringBuilder lines=new StringBuilder();
+						for(int k=0;k<nums.length;k+=2){ if(k>0) lines.append('\n'); lines.append(nums[k]).append(',').append(nums[k+1]); }
+						value=lines.toString();
+					}
+				}
+				for(String line : value.split("[\\r\\n]+")){
+					if(line.trim().isEmpty()) continue;
+					String[] xy=line.split(",");
+					if(xy.length!=2) throw new xTalkException("Coordinates are required here");
+					try{ pts.add(new double[]{Double.parseDouble(xy[0].trim()),Double.parseDouble(xy[1].trim())}); }
+					catch(NumberFormatException e){ throw new xTalkException("A number is required here"); }
+				}
+				if(pts.size()<2) throw new xTalkException("A graphic needs at least two points");
+				double minX=Double.MAX_VALUE,minY=Double.MAX_VALUE,maxX=-Double.MAX_VALUE,maxY=-Double.MAX_VALUE;
+				for(double[] pt : pts){ minX=Math.min(minX,pt[0]); minY=Math.min(minY,pt[1]); maxX=Math.max(maxX,pt[0]); maxY=Math.max(maxY,pt[1]); }
+				StringBuilder path=new StringBuilder();
+				for(int k=0;k<pts.size();k++) path.append(k==0?"M ":" L ").append(pts.get(k)[0]-minX).append(',').append(pts.get(k)[1]-minY);
+				if(shape.kind.equals("polygon")) path.append(" Z");
+				shape.pathData=path.toString();
+				shape.setSize(Math.max(1,(int)Math.ceil(maxX-minX)),Math.max(1,(int)Math.ceil(maxY-minY)));
+				shape.setTopLeft((int)Math.floor(minX),(int)Math.floor(minY));
+				shape.repaintView(); ((OCardBase)shape.parent).changed=true; return;
+			}
+			if(prpty.equals("linesize")){ shape.strokeWidth=Math.max(0,propertyInteger(prpty,value)); shape.repaintView(); ((OCardBase)shape.parent).changed=true; return; }
+			if(fromOpenXTalk(shape) && (prpty.equals("textalign") || prpty.equals("textsize") || prpty.equals("textfont") || prpty.equals("textstyle")
+					|| prpty.equals("textheight") || prpty.equals("label") || prpty.equals("showname"))){
+				shape.setUserProp(prpty, value); return; //a graphic's own text look: kept for the script, not drawn
+			}
+			if(!TTalk.propertySet.contains(prpty) && TTalk.CUSTOM_NAME.matcher(prpty).matches()){ shape.setUserProp(prpty, value); return; } //a custom property
 			throw new xTalkException("Cannot set {0} on this Shape", inProperty);
+		}
+		if(obj instanceof OButton && ((OButton)obj).style==11){ //OpenXTalk scrollbar
+			OButton bar=(OButton)obj;
+			boolean mine=true;
+			switch(prpty){
+				case "startvalue": bar.sbStart=propertyInteger(prpty,value); break;
+				case "endvalue": bar.sbEnd=propertyInteger(prpty,value); break;
+				case "thumbsize": bar.sbThumb=propertyInteger(prpty,value); break;
+				case "lineinc": bar.sbLine=propertyInteger(prpty,value); break;
+				case "pageinc": bar.sbPage=propertyInteger(prpty,value); break;
+				case "thumbposition": bar.sbValue=propertyInteger(prpty,value); break;
+				case "numberformat": case "orientation": case "showvalue": case "scrollbarmode": case "showborder": case "borderwidth":
+					bar.setUserProp(prpty, value); return; //kept for the script; the bar looks as it does
+				default: mine=false;
+			}
+			if(mine){ bar.syncScrollbar(); return; }
 		}
 		if(obj instanceof OPanel){
 			OPanel panel=(OPanel)obj;
@@ -3100,6 +3783,8 @@ public class TUtil {
 			if(prpty.equals("data")){ panel.setAllData(value); return; }
 			if(prpty.equals("name")){ panel.name=value==null ? "" : value; panel.owner.changed=true; return; }
 			if(prpty.equals("script")){ panel.setScript(value); return; }
+			if(prpty.equals("hscroll") || prpty.equals("vscroll")){ panel.setUserProp(prpty, Integer.toString(propertyInteger(prpty,value))); return; } //kept, not drawn: a panel does not scroll its members
+			if(prpty.equals("showborder") || prpty.equals("borderwidth")) return; //OpenXTalk: a group's scroll; a panel does not scroll its members
 			if(prpty.equals("left") || prpty.equals("top") || prpty.equals("right") || prpty.equals("bottom")){
 				int v=propertyInteger(prpty,value), x=panel.getLeft(), y=panel.getTop();
 				if(prpty.equals("left")) x=v;
@@ -3115,6 +3800,14 @@ public class TUtil {
 				if(!prpty.equals("topleft")){ x-=panel.getWidth()/2; y-=panel.getHeight()/2; }
 				panel.setTopLeft(x,y); return;
 			}
+			if(prpty.equals("width") || prpty.equals("height")) return; //OpenXTalk: a group's size is its members' bounds; the members are not scaled
+			if(prpty.equals("rect") || prpty.equals("rectangle")){
+				String[] r=value.split(",",-1);
+				if(r.length!=4) throw new xTalkException("A rectangle is required here");
+				panel.setTopLeft(propertyInteger(prpty,r[0].trim()),propertyInteger(prpty,r[1].trim())); return;
+			}
+			if(prpty.equals("opaque") || prpty.equals("backcolor") || prpty.equals("backgroundcolor") || prpty.equals("shadow") || prpty.equals("hilite")) return; //OpenXTalk group looks: not drawn by a panel
+			if(!TTalk.propertySet.contains(prpty) && TTalk.CUSTOM_NAME_KEYED.matcher(prpty).matches()){ panel.setUserProp(prpty, value); return; } //a custom property
 			throw new xTalkException("Cannot set {0} on this Panel", inProperty);
 		}
 		if(obj instanceof OMenuItem){
@@ -3164,6 +3857,7 @@ public class TUtil {
 			stk=(OStack)obj;*/
 		
 		if(0==prpty.compareTo("autohilite")){
+			if(btn==null && fld!=null && fromOpenXTalk(obj)) return; //OpenXTalk: a field's autoHilite (its whole-line highlight) is not drawn here
 			if(btn==null) throw new xTalkException("autoHilite can only be set on buttons");
 			btn.setAutoHilite(propertyBoolean("autoHilite", value));
 		}
@@ -3301,6 +3995,9 @@ public class TUtil {
 			btn.sharedHilite = propertyBoolean("sharedHilite", value);
 			((OCardBase)btn.parent).changed = true;
 		}
+		else if(0==prpty.compareTo("label") && btn!=null){
+			btn.setLabel(value);
+		}
 		else if(0==prpty.compareTo("showname")){
 			if(btn==null) throw new xTalkException("showName can only be set on buttons");
 			btn.setShowName(propertyBoolean("showName", value));
@@ -3355,6 +4052,7 @@ public class TUtil {
 				fld.refreshTable();
 				((OCardBase)fld.parent).changed = true;
 			}
+			else if((obj instanceof OStack || obj instanceof OCard || obj instanceof OBackground) && fromOpenXTalk(obj)){} //OpenXTalk: the default for its controls, kept by their own sizes here
 			else throw new xTalkException("textSize can only be set on buttons or fields");
 		}
 		else if(0==prpty.compareTo("textstyle")){
@@ -3505,6 +4203,11 @@ public class TUtil {
 				//the line height of painted text (Graph Maker: set textHeight to fontSize); kept for the text tool's lines
 				compatibilityProperties.put("textheight", Integer.toString(propertyInteger("textHeight", value.trim())));
 			}
+			else if(0==prpty.compareTo("defaultstack")){
+				//OpenXTalk: the stack the script talks to; HyperZebra has one open stack, so naming another is an error
+				if(HZ.stack()!=null && !value.trim().isEmpty() && !isDefaultStackName(HZ.stack(), value.trim()))
+					throw new xTalkException("No such stack: {0}", value);
+			}
 			else if(0==prpty.compareTo("itemdelimiter")){
 				if(value.length()==1) {
 					TTalk.itemDelimiter = value;
@@ -3591,6 +4294,7 @@ public class TUtil {
 			else if(0==prpty.compareTo("dragspeed")){
 				TTalk.dragspeed = propertyInteger("dragSpeed", value.trim());
 			}
+			else if((prpty.equals("screenfilter") || prpty.equals("screenoverlay")) && checkPixels()){} //(Pixel Editing: then below)
 			else if(UiHost.get().paintSetters(inProperty, value, prpty)){}
 			else if(0==prpty.compareTo("textalign")){
 				compatibilityProperties.put("textalign", textAlignName(textAlignValue(value)));
@@ -3757,7 +4461,12 @@ public class TUtil {
 			}
 			int[] pt = coordinates(value, 2, "Coordinates are required here");
 			int v1 = pt[0], v2 = pt[1];
-			if(btn!=null) btn.setTopLeft(v1-btn.getWidth()/2, v2-btn.getHeight()/2);
+			if(obj instanceof OStack && Host.get().hasCardWindow()){
+				//OpenXTalk: the loc of a stack is the centre of its window on the screen (set the loc of this stack to the screenLoc)
+				java.awt.Rectangle w = toLogicalGlobal(cardWindowRect());
+				setCardWindowProperty("topleft", (v1-w.width/2)+","+(v2-w.height/2));
+			}
+			else if(btn!=null) btn.setTopLeft(v1-btn.getWidth()/2, v2-btn.getHeight()/2);
 			else if(fld!=null) fld.setTopLeft(v1-fld.getWidth()/2, v2-fld.getHeight()/2);
 			else if(cd!=null) HZ.stack().setTopLeft(v1-HZ.stack().getWidth()/2, v2-HZ.stack().getHeight()/2);
 			else if(UiHost.get().windowSetLoc(obj, inProperty, value, prpty, btn, fld, cd, v1, v2)){}
@@ -3989,7 +4698,7 @@ public class TUtil {
 				else if(value.equalsIgnoreCase("roundrect")) btn.style=5;
 				else if(value.equalsIgnoreCase("default")) btn.style=6;
 				else if(value.equalsIgnoreCase("oval")) btn.style=7;
-				else if(value.equalsIgnoreCase("popup")) btn.style=8;
+				else if(value.equalsIgnoreCase("popup") || value.equalsIgnoreCase("menu")) btn.style=8; //OpenXTalk calls it menu
 				else if(value.equalsIgnoreCase("checkbox")) btn.style=9;
 				else if(value.equalsIgnoreCase("radio") || value.equalsIgnoreCase("radiobutton")) btn.style=10;
 				else throw new xTalkException("Cannot understand this style");
@@ -4044,9 +4753,12 @@ public class TUtil {
 			if(fld!=null) {
 				fld.setColor(new Color(r/256, g/256, b/256));
 			}
-			OCard.reloadCurrentCard();
+			//a field shown in a text view takes the colour there (setColor repaints it): no card reload, which a game that colours
+			//its text every frame cannot afford (2D Game Frameworks: card faces, damage numbers)
+			if(fld==null || fld.fld==null) OCard.reloadCurrentCard();
 		}
 		else if(prpty.equals("hilitecolor")){
+			if(btn==null && fld!=null && fromOpenXTalk(obj)) return; //OpenXTalk: a field's highlight colour is not drawn here
 			if(btn==null){
 				throw new xTalkException("Cannot understand property {1} of {0}", obj.getShortName(), prpty);
 			}
@@ -4124,6 +4836,12 @@ public class TUtil {
 				}
 			}
 			else throw new xTalkException("Cannot set scale on this object");
+		}
+		else if(obj instanceof OStack || obj instanceof OCard || obj instanceof OBackground || obj instanceof OButton ||
+				obj instanceof OField || obj instanceof OShape || obj instanceof OPanel){
+			//not a property HyperZebra knows: a custom property of the object (OpenXTalk: set the uLevel of this stack to 3)
+			if(TTalk.propertySet.contains(prpty) || prpty.equals("id") || prpty.equals("number") || !TTalk.CUSTOM_NAME_KEYED.matcher(prpty).matches()) throw new xTalkException("Cannot understand property {1} of {0}", obj.getShortName(), prpty);
+			obj.setUserProp(prpty, value);
 		}
 		else{
 			throw new xTalkException("Cannot understand property {1} of {0}", obj.getShortName(), prpty);

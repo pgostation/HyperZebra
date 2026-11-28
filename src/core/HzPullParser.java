@@ -293,6 +293,12 @@ final class HzPullParser extends XmlIn {
 	}
 
 	@Override int getAttributeCount() { return attrNames.size(); }
+	/** The element's name with its prefix (a start or end element: DOM's node name; PpcXml) */
+	String qualifiedName() { return name; }
+	/** An attribute's name with its prefix */
+	String attributeName(int index) { return attrNames.get(index); }
+	/** A processing instruction's text: its target and data */
+	String processingInstruction() { return text; }
 	@Override String getAttributeLocalName(int index) {
 		String n = attrNames.get(index);
 		int colon = n.indexOf(':');

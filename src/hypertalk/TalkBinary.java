@@ -265,6 +265,14 @@ final class TalkBinary {
 		}
 	}
 
+	// ---- encrypt / decrypt ----
+
+	/** OpenXTalk's encrypt and decrypt: with a password, OpenSSL's way (the key and iv from the password and a random salt by
+	 *  EVP_BytesToKey with MD5; the result "Salted__" + salt + data); with a key, the key as given (the iv zero). Blowfish, AES, DES, 3DES. */
+	static String crypt(boolean encrypt, String data, String cipherName, String secret, boolean password) throws java.security.GeneralSecurityException {
+		return UiHost.get().crypt(encrypt, data, cipherName, secret, password); // (the desktop's javax.crypto: TalkCrypt)
+	}
+
 	// ---- base64, compression, digests ----
 
 	/** As LiveCode: lines of 72 characters */
@@ -422,17 +430,7 @@ final class TalkBinary {
 	// ---- images ----
 
 	/** The picture in image file data (PNG, JPEG, GIF, BMP, TIFF, PICT), or null */
-	static BufferedImage image(byte[] b) {
-		try {
-			BufferedImage img = javax.imageio.ImageIO.read(new ByteArrayInputStream(b));
-			if(img != null) return img;
-		}catch(IOException | RuntimeException e){ /* try PICT */ }
-		if(b.length > 512 + 10) {
-			BufferedImage img = PictureFile.loadPICT(java.util.Arrays.copyOfRange(b, 512, b.length));//a PICT file
-			if(img != null) return img;
-		}
-		return b.length > 10 ? PictureFile.loadPICT(b) : null;//a PICT resource's data
-	}
+	static BufferedImage image(byte[] b) { return UiHost.get().decodeImage(b); } // (the desktop: ImageIO and PictureFile)
 
 	/** imageToArray(data): rows from the top, each a list of "r,g,b,a" pixels from the left (0-255), so px[y][x] */
 	static String imageToArray(String data) throws xTalkException { return UiHost.get().imageToArray(data); }

@@ -59,10 +59,20 @@ public class GFontDialog extends JDialog implements ActionListener {
 		//(フォントサイズのリストで上半分が白くなって見えなくなる不具合)。
 		//選択・スクロールを自前で再実装するのではなく、Swing標準のJListに
 		//置き換えることで、この種の不具合が起きないようにする。
-	    //macOS's hidden system families (".AppleSystemUIFont") are not for documents
-	    final String fontFamilyNames[] = java.util.Arrays.stream(GraphicsEnvironment
-	    	.getLocalGraphicsEnvironment()
-	    	.getAvailableFontFamilyNames()).filter(n -> !n.startsWith(".")).toArray(String[]::new);
+	    //macOS's hidden system families (".AppleSystemUIFont") are not for documents. As the Font menu (FontMenuOrder): the
+	    //recent and usual fonts first, a line, then every family
+	    java.util.List<String> families = new java.util.ArrayList<String>(new java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER){{
+	    	for(String n : GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames()) if(!n.startsWith(".")) add(n);
+	    }});
+	    java.util.List<String> rows = new java.util.ArrayList<String>();
+	    final java.util.Set<Integer> lineAbove = new java.util.HashSet<Integer>();
+	    for(java.util.List<String> sec : FontMenuOrder.topSections(families, International.uses("ja"))){
+	    	if(!rows.isEmpty()) lineAbove.add(rows.size());
+	    	rows.addAll(sec);
+	    }
+	    if(!rows.isEmpty()) lineAbove.add(rows.size());
+	    rows.addAll(families);
+	    final String fontFamilyNames[] = rows.toArray(new String[0]);
 		JList<String> fontList = new JList<String>(fontFamilyNames);
 		fontList.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
 		//フォーカスが外れているとLook&Feel次第では選択行がほとんど分からない
@@ -70,14 +80,25 @@ public class GFontDialog extends JDialog implements ActionListener {
 		//明示しておく(以前の自前描画のリストと同じ見た目に揃える)。
 		fontList.setSelectionBackground(SystemColor.textHighlight);
 		fontList.setSelectionForeground(SystemColor.textHighlightText);
+		fontList.setCellRenderer(new DefaultListCellRenderer(){
+			private static final long serialVersionUID = 1L;
+			@Override public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean selected, boolean focus){
+				JComponent c = (JComponent)super.getListCellRendererComponent(list, value, index, selected, focus);
+				if(lineAbove.contains(index)) c.setBorder(BorderFactory.createCompoundBorder(
+					BorderFactory.createMatteBorder(1, 0, 0, 0, Color.GRAY), c.getBorder()));
+				return c;
+			}
+		});
 		fontList.addListSelectionListener(this::fontSelectionChanged);
 		scrl.setViewportView(fontList);
 
-		//行選択
+		//行選択: the first row of the font (the top part when it is there), not the stale font of the last dialog
+		selectedFont = defaultFont;
 	    for(int i=0; i<fontFamilyNames.length;i++) {
-	    	if(defaultFont.equals(fontFamilyNames[i])){
+	    	if(defaultFont.equalsIgnoreCase(fontFamilyNames[i])){
                 fontList.setSelectedIndex(i);
                 fontList.ensureIndexIsVisible(i);
+                break;
 	    	}
 	    }
 
@@ -190,6 +211,8 @@ public class GFontDialog extends JDialog implements ActionListener {
 
 		setResizable(false);
 		setVisible(true);
+		//a font chosen here becomes one of the recent fonts (of the Font menu too)
+		if(selectedFont!=null && !selectedFont.equalsIgnoreCase(defaultFont)) FontMenuOrder.used(selectedFont);
 	}
 
 	static void setSampleBounds(MyTextArea area) {

@@ -43,7 +43,10 @@ final class HzAddColor {
 
 	/** The colour picture over the card pixels (w x h) of st, as TXcmd.AddColor.composite */
 	static void composite(int[] px, int w, int h, OStack st) {
-		HzImage add = layer(st);
+		composite(px,w,h,layer(st));
+	}
+
+	private static void composite(int[] px,int w,int h,HzImage add) {
 		if (add == null) return;
 		int aw = add.width, ah = add.height;
 		for (int y = 0; y < Math.min(h, ah); y++) {
@@ -65,11 +68,11 @@ final class HzAddColor {
 	}
 
 	/** The colour picture over the card that g holds, for CardRenderer */
-	static void composite(Gfx g, OStack st) {
-		if (layer(st) == null) return;
+	static void composite(Gfx g, HzImage add) {
+		if (add == null) return;
 		int w = g.width(), h = g.height();
 		int[] px = g.getPixels(0, 0, w, h);
-		composite(px, w, h, st);
+		composite(px, w, h, add);
 		g.putPixels(px, 0, 0, w, h);
 	}
 

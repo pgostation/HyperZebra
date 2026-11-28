@@ -14,6 +14,8 @@ final class HZ {
 	static volatile OField clickField;
 	/** The background is being edited (Edit > Background; was PaintTool's). */
 	static boolean editBackground = false;
+	/** Whether the background is being edited: the desktop's editBackground, or the player's editBkgnd property (HeadlessProps) */
+	static boolean editingBackground() { return editBackground || "true".equalsIgnoreCase(String.valueOf(HeadlessProps.get("editbkgnd")).trim()); }
 	/** The stack whose handler queued the message being run (StackGuard's; was a field of StackGuard). */
 	static volatile OStack queuedBy;
 	/** The variables of the handler that called the running external (TXcmd's; was a field of TXcmd). */
@@ -23,7 +25,15 @@ final class HZ {
 	private static International intl;
 
 	/** The stack in the card window (PCARD.pc.stack on the desktop). */
-	static OStack stack() { Mirror m = mirror; return m != null ? m.stack() : stack; }
+	static OStack stack() {
+		OStack over = stackOverride;
+		if (over != null && Thread.currentThread() == overrideThread) return over;
+		Mirror m = mirror; return m != null ? m.stack() : stack;
+	}
+	/** While a script on {@code overrideThread} resolves a reference into another stack (OpenXTalk's `fld "x" of stack "Other"`):
+	 *  the stack that thread sees as the current one. */
+	static volatile OStack stackOverride;
+	static volatile Thread overrideThread;
 	/** The user interface language catalog (PCARD.pc.intl on the desktop). */
 	static International intl() { Mirror m = mirror; return m != null ? m.intl() : intl; }
 
@@ -37,7 +47,7 @@ final class HZ {
 	// ---- moved from PCARD (the card window): state of the HyperTalk core ----
 	static OStack home;
 	static String AppName = "HyperZebra";
-	static final String longVersion="3.0.3";
+	static final String longVersion="3.0.4";
 	static final String version=longVersion.substring(0, longVersion.lastIndexOf('.'));
 	static boolean useDoubleBuffer = true;//バッファをオフにしてメモリ節約できる？
 	//HyperTalkは専用スレッド、描画はEDTで行うため、両スレッド間で必ず最新値を

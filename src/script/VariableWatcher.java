@@ -34,7 +34,7 @@ import javax.swing.table.TableCellRenderer;
  *
  * 表示の更新はスクリプトスレッドからrefresh()で依頼され、実際の作業はEDT上で行う。
  */
-public class VariableWatcher extends JDialog
+public class VariableWatcher extends JDialog implements IdeHostable
 {
 	private static final long serialVersionUID = 3795782126509780013L;
 
@@ -177,11 +177,24 @@ public class VariableWatcher extends JDialog
 		return International.t(name);
 	}
 
-	@Override
-	public void setVisible(boolean visible) {
+
+	// the single-window IDE (GIde) shows this window as one of its tabs while it is up
+	@Override public void setVisible(boolean visible){
+		if(visible && GIde.showHosted(this)){ refresh(); return; }
+		if(!visible && GIde.isHosted(this)) GIde.unhost(this);
 		super.setVisible(visible);
 		if(visible) refresh();
 	}
+	@Override public void toFront(){
+		if(GIde.showHosted(this)) return;
+		super.toFront();
+	}
+	@Override public void superSetVisible(boolean visible){ super.setVisible(visible); }
+	/** Shown as a window or as a tab of the IDE. */
+	boolean isOpen(){ return isVisible() || GIde.isHosted(this); }
+	@Override public void dispose(){ GIde.unhost(this); super.dispose(); }
+	@Override public boolean belongsTo(OStack stack){ return true; }
+
 
 	/** 表示を最新の状態にする(どのスレッドから呼んでもよい) */
 	static void refresh(){
@@ -191,7 +204,7 @@ public class VariableWatcher extends JDialog
 		ScriptDebugger.runOnEdt(new Runnable() {
 			public void run() {
 				refreshPending = false;
-				if(watcherWindow!=null && watcherWindow.isVisible()) watcherWindow.rebuild();
+				if(watcherWindow!=null && watcherWindow.isOpen()) watcherWindow.rebuild();
 			}
 		});
 	}
@@ -235,7 +248,10 @@ public class VariableWatcher extends JDialog
 			frameBox.setToolTipText(selectedFrame==null ? null : selectedFrame.title());
 			//呼び出し元(一番上の項目以外)を選んだときは、そのハンドラが次のハンドラを呼んでいる行を書く
 			if(selectedFrame!=null && selected>0 && selectedFrame.line>=0){
-				String where = selectedFrame.object==null ? "" : selectedFrame.object.getShortName();
+				//the line is in the script that ran: a behavior's, for the object it ran for
+				OObject code = selectedFrame.code!=null ? selectedFrame.code : selectedFrame.object;
+				String where = code==null ? "" : code==selectedFrame.object ? code.getShortName()
+					: code.getShortName()+" ("+selectedFrame.object.getShortName()+")";
 				frameLineLabel.setText(International.t("Calling from line {0} of {1}", selectedFrame.line+1, where));
 				frameLineLabel.setToolTipText(frameLineLabel.getText());
 				frameLineLabel.setVisible(true);

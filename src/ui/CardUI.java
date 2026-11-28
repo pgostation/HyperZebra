@@ -110,7 +110,7 @@ final class CardUI {
 	// from TTalk (instance)
 	/** Lines of TTalk.CommandExec3 (the core calls this in their place). */
 	static void playVisualEffects(TTalk self, ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException {
-				VEffect.playEffects(self.pendingVisuals);
+				if (!SwingLiveTransition.play(HZ.stack(),self.pendingVisuals)) VEffect.playEffects(self.pendingVisuals);
 	}
 
 	// from TTalk (instance)

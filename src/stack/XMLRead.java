@@ -92,6 +92,7 @@ public class XMLRead {
 		            if (eventType == XmlIn.START_ELEMENT) {
 		            	String elm = reader.getLocalName().intern();
 		            	if(elm.equals("stackfile") || elm.equals(HZ.AppName+"stack")){
+		            		if("OXT".equals(reader.getAttributeValue(null,"origin"))) inStack.oxtOrigin = true;
 		            	}else if(elm.equals("stack")){
 		            		reader = inStack.readXML(reader);
 		            	}else if(elm.equals("background")){

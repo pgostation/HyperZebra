@@ -31,6 +31,8 @@ final class WebExport {
 	/** The player with the 68K VM (P4: the stack's own 68K XCMDs and XFCNs run in the browser), copied only for a stack that
 	 *  has 68K externals and named on the page (data-wasm); a player folder may lack it */
 	static final String PLAYER_68K = "player-68k.wasm";
+	/** The official extensions' modules beside the player (extensions/box2d.wasm…), copied only for a stack that declares them */
+	static final String EXTENSIONS_FOLDER = "extensions";
 	/** HyperZebra's language catalogs beside the player (lang/<tag>.po and index.txt), copied when the player folder has them */
 	static final String LANG_FOLDER = "lang";
 	private static final Pattern EXTERNAL_68K = Pattern.compile("<externalcommand\\b[^>]*\\bplatform=\"[^\"]*68k[^\"]*\"");
@@ -66,6 +68,11 @@ final class WebExport {
 		/** The speed limit the page plays at, in million 68K instructions a second (data-mips; 0 = unlimited): null takes the
 		 *  stack's own (Individual Stack Settings: Speed, StackSpeed), as the stack runs on the desktop */
 		Double mips;
+		/** The official extensions the page carries (Extensions.java ids): null takes the ones the stack and the stacks it takes
+		 *  along declare; an extension left out costs the page nothing (no file, no download) */
+		java.util.Set<String> extensions;
+		/** Told where compiling the scripts is (another thread), or null */
+		WebAotBuild.Progress progress;
 		/** Set by the export: what compiling the scripts did (null: not tried) */
 		WebAotBuild.Outcome compiled;
 	}
@@ -143,6 +150,22 @@ final class WebExport {
 			}));
 			checks.add(get);
 		}
+		// the official extensions (Box2D…): on for one the stack declares; one its scripts seem to use without declaring it is
+		// on too and marked, so that it is not left out by mistake. The choice is the stack's declaration (Extensions.declare)
+		java.util.Map<Extensions.Info, javax.swing.JCheckBox> extensionBoxes = new java.util.LinkedHashMap<>();
+		String scripts = stackScripts(stack);
+		for (Extensions.Info info : Extensions.ALL) {
+			boolean declared = Extensions.declares(stack, info), used = Extensions.mentionedIn(scripts).contains(info), data = holdsData(stack, info);
+			if (!declared && !used && !data) continue;
+			String label = International.t("Include {0} (official extension)", info.shownName());
+			if (!declared) label += " " + intl.getDialogText(used ? "(the scripts use it)" : "(the stack uses it)");
+			javax.swing.JCheckBox box = new javax.swing.JCheckBox(label, true);
+			box.setToolTipText(intl.getDialogText(info.builtIn()
+				? "Left out, the player is smaller when the scripts are compiled, the stack's calls of it are errors in the browser and its data does nothing there"
+				: "Left out, the page is smaller and the stack's calls of it are errors in the browser"));
+			extensionBoxes.put(info, box);
+			checks.add(box);
+		}
 		accessory.add(checks, java.awt.BorderLayout.NORTH);
 		chooser.setAccessory(accessory);
 		int answer;
@@ -161,6 +184,7 @@ final class WebExport {
 		// (the keys as found: found again with the other stacks it takes along; the author's own: kept for the next export)
 		keepGamepadKeys(stack, chosen.equals(found) ? null : String.join(", ", chosen));
 		options.gamepad = chosen.equals(found) ? null : chosen;
+		for (var e : extensionBoxes.entrySet()) Extensions.declare(stack, e.getKey(), e.getValue().isSelected());
 		File out = chooser.getSelectedFile();
 		if (out == null) return;
 		if (out.exists()) {
@@ -233,22 +257,42 @@ final class WebExport {
 		else if (!cancelled[0]) javax.swing.JOptionPane.showMessageDialog(owner, problem[0], International.t("Script Compiler"), javax.swing.JOptionPane.WARNING_MESSAGE);
 	}
 
-	/** export while a window says the scripts are being compiled (TeaVM takes 15-30 s): the export runs on its own thread, the
-	 *  window is modal so nothing else is done meanwhile */
+	/** export while a window shows how far compiling the scripts is (TeaVM takes 15-30 s; the same scripts again come from
+	 *  WebAotBuild's cache at once): the export runs on its own thread, the window is modal so nothing else is done meanwhile */
 	private static List<String> exportWithProgress(OStack stack, File player, File out, Options options) throws IOException {
 		International intl = PCARD.pc.intl;
 		javax.swing.JDialog window = new javax.swing.JDialog(PCARD.pc, intl.getDialogText("Export for Web"), java.awt.Dialog.ModalityType.APPLICATION_MODAL);
 		window.setDefaultCloseOperation(javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE);
-		javax.swing.JPanel panel = new javax.swing.JPanel(new java.awt.BorderLayout(0, 10));
+		javax.swing.JPanel panel = new javax.swing.JPanel(new java.awt.BorderLayout(0, 8));
 		panel.setBorder(javax.swing.BorderFactory.createEmptyBorder(16, 20, 16, 20));
 		panel.add(new javax.swing.JLabel(intl.getDialogText("Compiling the scripts for the web…")), java.awt.BorderLayout.NORTH);
-		javax.swing.JProgressBar bar = new javax.swing.JProgressBar();
-		bar.setIndeterminate(true);
+		final int steps = 1000;
+		javax.swing.JProgressBar bar = new javax.swing.JProgressBar(0, steps);
+		bar.setPreferredSize(new java.awt.Dimension(380, bar.getPreferredSize().height));
 		panel.add(bar, java.awt.BorderLayout.CENTER);
+		javax.swing.JLabel stage = new javax.swing.JLabel(" ");
+		stage.setFont(stage.getFont().deriveFont(stage.getFont().getSize2D() - 2f));
+		panel.add(stage, java.awt.BorderLayout.SOUTH);
 		window.setContentPane(panel);
 		window.pack();
 		window.setResizable(false);
 		window.setLocationRelativeTo(PCARD.pc);
+		// what the build last said; the bar between its reports moves on with the clock, never past WebAotBuild.creepLimit
+		// (TeaVM says nothing while it writes the module)
+		double[] reported = {0};
+		String[] words = {intl.getDialogText("Preparing the stack…")};
+		double[] shown = {0};
+		options.progress = (what, done) -> { synchronized (reported) { reported[0] = Math.max(reported[0], done); if (what != null) words[0] = what; } };
+		javax.swing.Timer timer = new javax.swing.Timer(100, e -> {
+			double r; String w;
+			synchronized (reported) { r = reported[0]; w = words[0]; }
+			if (r > shown[0]) shown[0] = r;
+			else if (r > 0) shown[0] = Math.max(shown[0], Math.min(WebAotBuild.creepLimit(r), shown[0] + WebAotBuild.creepStep(r)));
+			bar.setValue((int) Math.round(shown[0] * steps));
+			if (!w.equals(stage.getText())) stage.setText(w);
+		});
+		timer.setInitialDelay(0);
+		timer.start();
 		Object[] result = new Object[1];
 		Thread t = new Thread(() -> {
 			try { result[0] = export(stack, player, out, options); }
@@ -257,6 +301,8 @@ final class WebExport {
 		}, "web-export");
 		t.start();
 		window.setVisible(true); //returns once the export has disposed of it
+		timer.stop();
+		options.progress = null;
 		try { t.join(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
 		if (result[0] instanceof IOException e) throw e;
 		if (result[0] instanceof RuntimeException e) throw e;
@@ -350,6 +396,7 @@ final class WebExport {
 			}
 			notes.addAll(addUsedIcons(stack, new File(work, stackFile)));
 			addUsedSounds(stack, new File(work, stackFile));
+			notes.addAll(LinkedMediaExport.icons(stack, new File(work, stackFile)));
 			String file = stackFileName(stack);
 			// the other stacks of the work (start using stack "X", go stack "X"): beside it, unsealed and packed as they are named
 			List<String> others = new ArrayList<>();
@@ -364,6 +411,7 @@ final class WebExport {
 					if (other.isDirectory()) copyStackFolder(other.toPath(), otherWork.toPath());
 					else unzip(other, otherWork);
 					StackProtection.unsealCopy(otherWork);
+					notes.addAll(LinkedMediaExport.icons(other, new File(otherWork, "_stack.xml")));
 					othersHave68k |= has68kExternals(new File(otherWork, "_stack.xml"));
 					powerPc.addAll(powerPcOnlyExternals(otherWork));
 					File packed = temp.resolve(place).toFile();
@@ -392,6 +440,7 @@ final class WebExport {
 					try {
 						copyStackFolder(homeFolder.toPath(), homeWork.toPath());
 						StackProtection.unsealCopy(homeWork);
+						notes.addAll(LinkedMediaExport.icons(home, new File(homeWork, "_stack.xml")));
 						StackBundle.packFolder(homeWork, temp.resolve(HOME_FILE).toFile());
 						others.add(HOME_FILE);
 					} finally {
@@ -435,13 +484,40 @@ final class WebExport {
 			addCachedTranslations(stack, work);
 			StackBundle.packFolder(work, temp.resolve(file).toFile());
 			for (String n : PLAYER_FILES) Files.copy(new File(player, n).toPath(), temp.resolve(n), StandardCopyOption.COPY_ATTRIBUTES);
+			// the official extensions the stacks declare (Box2D: extensions/box2d.wasm and its license), and only those: a page
+			// without one downloads nothing of it
+			List<String> extensionIds = new ArrayList<>();
+			// the built-in ones (Timelines, Pixel Editing) the stacks declare: the player compiled for the page has only those
+			List<Extensions.Info> builtIns = new ArrayList<>();
+			Set<Extensions.Info> declared = new LinkedHashSet<>();
+			for (String x : stackTexts) declared.addAll(Extensions.declaredIn(x));
+			for (Extensions.Info info : Extensions.ALL) {
+				boolean wanted = options.extensions != null ? options.extensions.contains(info.id()) : declared.contains(info);
+				if (!wanted) {
+					if (Extensions.mentionedIn(scriptText(String.join("\n", stackTexts))).contains(info))
+						notes.add(String.format(dialogText("The scripts use the %s extension, which this page leaves out: its words are errors in the browser."), info.shownName()));
+					else for (String x : stackTexts) if (Extensions.dataIn(x).contains(info)) {
+						notes.add(String.format(dialogText("The stack has data of the %s extension, which this page leaves out: it does nothing in the browser."), info.shownName()));
+						break;
+					}
+					continue;
+				}
+				if (info.builtIn()) { builtIns.add(info); continue; }
+				File module = new File(player, EXTENSIONS_FOLDER + "/" + info.module());
+				if (!module.isFile()) { notes.add(String.format(dialogText("The %s extension is not in this copy of HyperZebra's web player: its words are errors in the browser."), info.name())); continue; }
+				Files.createDirectories(temp.resolve(EXTENSIONS_FOLDER));
+				Files.copy(module.toPath(), temp.resolve(EXTENSIONS_FOLDER + "/" + info.module()), StandardCopyOption.COPY_ATTRIBUTES);
+				File license = new File(player, EXTENSIONS_FOLDER + "/" + info.id() + "-LICENSE.txt");
+				if (license.isFile()) Files.copy(license.toPath(), temp.resolve(EXTENSIONS_FOLDER + "/" + license.getName()), StandardCopyOption.COPY_ATTRIBUTES);
+				extensionIds.add(info.id());
+			}
 			if (with68k) Files.copy(new File(player, PLAYER_68K).toPath(), temp.resolve(PLAYER_68K), StandardCopyOption.COPY_ATTRIBUTES);
 			// the scripts compiled ahead of time into the player the page loads (the 68K one when it has that); the prebuilt one
 			// when it cannot be done
 			if (options.compileScripts && WebAotBuild.available(player, with68k)) {
 				List<String> scripts = new ArrayList<>();
 				for (String x : stackTexts) scripts.addAll(WebAotBuild.scripts(x));
-				options.compiled = WebAotBuild.build(player, scripts, with68k, temp.resolve(with68k ? PLAYER_68K : "player.wasm").toFile());
+				options.compiled = WebAotBuild.build(player, scripts, with68k, temp.resolve(with68k ? PLAYER_68K : "player.wasm").toFile(), options.progress, builtIns);
 				if (options.compiled.failure != null)
 					notes.add(String.format(dialogText("The scripts were not compiled (they run as they are, more slowly): %s"), options.compiled.failure));
 			}
@@ -464,9 +540,23 @@ final class WebExport {
 				+ (options.menuBar ? "" : " data-menubar=\"hidden\"") // (the page has no menu bar)
 				// the keys of the virtual game pad a touch screen shows, for a stack that reads held keys (gamepadKeys)
 				+ (gamepad.isEmpty() ? "" : " data-gamepad=\"" + htmlAttribute(String.join(",", gamepad)) + "\"")
-				+ (mips > 0 ? " data-mips=\"" + mipsText(mips) + "\"" : "");
+				+ (mips > 0 ? " data-mips=\"" + mipsText(mips) + "\"" : "")
+				+ (extensionIds.isEmpty() ? "" : " data-extensions=\"" + htmlAttribute(String.join(",", extensionIds)) + "\"");
 			Files.write(index, page.replaceFirst("<html( [^>]*)?>", "<html$1" + java.util.regex.Matcher.quoteReplacement(attributes) + ">").getBytes(StandardCharsets.UTF_8));
-			Files.write(temp.resolve("README.txt"), readme(stack, with68k, options.compiled != null && options.compiled.failure == null, !gamepad.isEmpty(), mips).getBytes(StandardCharsets.UTF_8));
+			String readmeText = readme(stack, with68k, options.compiled != null && options.compiled.failure == null, !gamepad.isEmpty(), mips);
+			boolean compiledPlayer = options.compiled != null && options.compiled.failure == null;
+			for (Extensions.Info info : builtIns)
+				readmeText += "- " + (with68k ? PLAYER_68K : "player.wasm") + " has the " + info.name() + " extension the stack uses (built in)\n";
+			for (Extensions.Info info : Extensions.ALL)
+				if (info.builtIn() && !builtIns.contains(info))
+					readmeText += compiledPlayer ? "- The " + info.name() + " extension, which the stack does not use, is left out of the player\n"
+						: "- The player has the " + info.name() + " extension, which the stack does not use (its scripts were not compiled at the export): the stack's calls of it are errors\n";
+			for (String id : extensionIds) {
+				Extensions.Info info = Extensions.byId(id);
+				readmeText += "- " + EXTENSIONS_FOLDER + "/" + info.module() + ": the " + info.name() + " extension the stack uses (WebAssembly; its license: "
+					+ EXTENSIONS_FOLDER + "/" + id + "-LICENSE.txt)\n";
+			}
+			Files.write(temp.resolve("README.txt"), readmeText.getBytes(StandardCharsets.UTF_8));
 			Files.move(temp, out.toPath());
 		} finally {
 			deleteTree(temp);
@@ -718,6 +808,31 @@ final class WebExport {
 		return found;
 	}
 	/** A stack file's text as scripts give names: lower case, quotes as they are */
+	/** Whether the stack holds data of a built-in extension: a timeline (of a card or of the stack), a pixel effect */
+	static boolean holdsData(OStack stack, Extensions.Info info) {
+		if (info == Extensions.TIMELINE) {
+			if (!stack.shows.isEmpty()) return true;
+			if (stack.cdCacheList != null) for (OCard c : stack.cdCacheList) if (!c.timelines.isEmpty() || !c.shows.isEmpty()) return true;
+			return false;
+		}
+		if (info == Extensions.PIXELS) return stack.pixelEffects != PixelEffects.EMPTY;
+		return false;
+	}
+	/** The scripts of the stack, its cards and backgrounds and their parts, one text (Extensions.mentionedIn) */
+	static String stackScripts(OStack stack) {
+		StringBuilder b = new StringBuilder();
+		java.util.function.Consumer<OObject> add = o -> { if (o != null && o.scriptList != null) for (String line : o.scriptList) b.append(line).append('\n'); };
+		add.accept(stack);
+		List<OCardBase> owners = new ArrayList<>();
+		if (stack.cdCacheList != null) owners.addAll(stack.cdCacheList);
+		if (stack.bgCacheList != null) owners.addAll(stack.bgCacheList);
+		for (OCardBase owner : owners) {
+			add.accept(owner);
+			if (owner.partsList != null) for (OObject p : owner.partsList) add.accept(p);
+			if (owner.shapeList != null) for (OObject p : owner.shapeList) add.accept(p);
+		}
+		return b.toString();
+	}
 	private static String scriptText(String xml) {
 		return xml.replace("&quot;", "\"").replace("&amp;", "&").toLowerCase(java.util.Locale.ROOT);
 	}

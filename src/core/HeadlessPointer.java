@@ -68,10 +68,7 @@ final class HeadlessPointer {
 			java.util.List<OObject> parts = layer.stacking();
 			for (int i = parts.size() - 1; i >= 0; i--) {
 				OObject p = parts.get(i);
-				if (!p.isShown()) continue;
-				if (p instanceof OShape) { if (((OShape) p).hitsCard(x, y)) return p; continue; }
-				if (!(p instanceof OButton) && !(p instanceof OField)) continue;
-				if (x < p.left || y < p.top || x >= p.left + p.width || y >= p.top + p.height) continue;
+				if (!stack.animations.pose(p,cd).hits(p,x,y)) continue;
 				if (p instanceof OButton && !((OButton) p).enabled) { absorbed[0] = true; return null; }
 				return p;
 			}

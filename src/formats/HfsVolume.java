@@ -65,6 +65,7 @@ final class HfsVolume {
 		int blockSize=u4(mdb,20);
 		long firstBlock=u2(mdb,28)*512L;
 		Hfs v=new Hfs(source,firstBlock,blockSize);
+		v.writeProtected=(u2(mdb,10)&0x8080)!=0;
 		v.created=u4(mdb,2);v.modified=u4(mdb,6);
 		v.name=java.util.Arrays.copyOfRange(mdb,37,37+Math.min(27,u1(mdb,36)));
 		// the extents overflow file first: the catalog's own extents may continue there
@@ -187,6 +188,7 @@ final class HfsVolume {
 		int[] map=new int[blocks];
 		for(int i=0;i<blocks;i++){int bit=i*12,o=bit/8;int v=u2(mapBytes,o);map[i]=(bit%8==0)?v>>>4:v&0xfff;}
 		Mfs v=new Mfs(source,firstBlock*512L,blockSize,map);
+		v.writeProtected=(u2(mdb,10)&0x8080)!=0;
 		v.created=u4(mdb,2);v.modified=u4(mdb,6);
 		v.name=java.util.Arrays.copyOfRange(mdb,37,37+Math.min(27,u1(mdb,36)));
 		v.root.folder=true;v.root.id=2;v.root.name=v.name;v.root.created=v.created;v.root.modified=v.modified;
@@ -265,6 +267,7 @@ final class HfsVolume {
 		int blockSize=u4(header,40);
 		if(blockSize<512||(blockSize&(blockSize-1))!=0)throw new IOException("damaged HFS Plus volume (block size)");
 		HfsPlus v=new HfsPlus(source,blockSize,u2(header,0)==DiskImage.HFSX_SIGNATURE?"HFSX":"HFS Plus");
+		v.writeProtected=(u4(header,4)&0x8000)!=0;
 		v.created=u4(header,16);v.modified=localDate(u4(header,20)); // the header's creation date alone is local time
 		PlusFork extentsFile=plusFork(header,192,3,0),catalogFile=plusFork(header,272,4,0);
 		if(extentsFile.length>source.length()||catalogFile.length<512||catalogFile.length>source.length()||catalogFile.length>Integer.MAX_VALUE-8)throw new IOException("damaged HFS Plus volume (B-tree sizes)");

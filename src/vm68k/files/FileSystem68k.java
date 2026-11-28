@@ -150,7 +150,7 @@ class FileSystem68k {
 			List<File> more=new ArrayList<File>();List<String> moreNames=new ArrayList<String>();
 			namingVolumes(more,moreNames);
 			for(int i=0;i<more.size();i++)fileManager.addVolume(more.get(i),moreNames.get(i));
-			for(DiskImages.Mounted image:DiskImages.mounted())fileManager.lockVolume(image.folder);
+			for(DiskImages.Mounted image:DiskImages.mounted())if(image.readOnly)fileManager.lockVolume(image.folder);
 			File stackFolder=fileManager.stackFolder();
 			if(stackFolder!=null){ // on no volume (-Dhz68k.bootonly): a volume of its own as before
 				if(!fileManager.onVolume(stackFolder))fileManager.addVolume(stackFolder,stackFolder.getName());
@@ -186,13 +186,15 @@ class FileSystem68k {
 			for(File v:mounted){String n=v.getName();
 				if(n.startsWith(".")||n.startsWith("com.apple.")||!v.isDirectory()||Files68k.isSymbolicLink(v)||!v.canRead()||names.contains(n))continue;
 				volumes.add(v);names.add(n);}}
-		// disk images the user mounted (DiskImages): locked volumes after the host's
-		List<File> images=new ArrayList<File>();
-		for(DiskImages.Mounted image:DiskImages.mounted())if(image.folder.isDirectory()&&!names.contains(image.name)){volumes.add(image.folder);names.add(image.name);images.add(image.folder);}
+		// Disk images the user mounted go after the host volumes.
+		List<File> lockedImages=new ArrayList<File>();
+		for(DiskImages.Mounted image:DiskImages.mounted())if(image.folder.isDirectory()&&!names.contains(image.name)){
+			volumes.add(image.folder);names.add(image.name);if(image.readOnly)lockedImages.add(image.folder);
+		}
 		try{new File(systemFolder,"Preferences").mkdirs();new File(systemFolder,"Extensions").mkdirs();new File(systemFolder,"Control Panels").mkdirs();new File(systemFolder,"Fonts").mkdirs();}catch(Exception ignored){}
 		ensureSystemFile();
 		fileManager=new FileManager68k(memory,tb.encoding,volumes,names);
-		for(File image:images)fileManager.lockVolume(image);
+		for(File image:lockedImages)fileManager.lockVolume(image);
 		fileManager.setBlessedFolder(systemFolder);
 		fileManager.setRequester(tb.name);
 		fileManager.setProgramReadsPng(PictureFile68k.readsPng(tb.app.file));
@@ -245,7 +247,7 @@ class FileSystem68k {
 				int pb=cpu.a[0],drive=(short)memory.readWord(pb+22);
 				if(addedDrives.containsKey(drive)){int[] mounted=mountAddedDrive(cpu,drive);if(mounted[1]!=0)memory.writeWord(pb+22,mounted[1]);finish(cpu,pb,mounted[0],async);return true;}
 				int onDrive=drive>0?fileManager.volumeIndexOfDrive(drive):-1;
-				if(onDrive>=0&&fileManager.volumeLocked(onDrive)){memory.writeWord(pb+22,-(onDrive+1));finish(cpu,pb,0,async);return true;}
+				if(onDrive>=0&&(fileManager.volumeLocked(onDrive)||DiskImages.containing(fileManager.volumes.get(onDrive))!=null)){memory.writeWord(pb+22,-(onDrive+1));finish(cpu,pb,0,async);return true;}
 				finish(cpu,pb,-55,async);return true;}
 			case 0x0e:{ // UnmountVol: fBsyErr, the volume stays - except a zeroed program drive (AppDisk's RAM disk at quit, "files still
 				// open" otherwise) with nothing open on it: noErr; it stays listed until the program has ended
@@ -1722,7 +1724,7 @@ class FileSystem68k {
 	}
 
 	/**
-	 * A disk image mounted while the program runs (on the emulation thread, at an event call): one more locked volume, its VCB
+	 * A disk image mounted while the program runs (on the emulation thread, at an event call): one more volume, its VCB
 	 * and drive, and a disk-inserted event (message: the drive number, result noErr in the high word) as the Disk Driver
 	 * posts when a disk goes in; the Finder puts the disk on its desktop.
 	 */
@@ -1730,7 +1732,7 @@ class FileSystem68k {
 		if(image==null||!image.folder.isDirectory())return;
 		int before=fileManager.volumes.size();
 		for(String n:fileManager.volumeNames)if(n.equalsIgnoreCase(image.name))return;
-		int index=fileManager.mountVolume(image.folder,image.name,true);
+		int index=fileManager.mountVolume(image.folder,image.name,image.readOnly);
 		if(index<before)return;
 		if(tb.app==null)return;
 		int drive=fileManager.assignImageDrive(index);

@@ -35,8 +35,12 @@ class DeletedFiles {
 		}
 	}
 
+	/** False in the classic player (ClassicPlayer.setUp): its disks are the program's own copy in the page, a delete deletes */
+	static volatile boolean keepDeleted = true;
+
 	/** Whether a delete of {@code path} keeps the file (a file the user had before, outside HyperZebra HD). */
 	static boolean keeps(File path, String requester){
+		if(!keepDeleted) return false;
 		if(Sandbox68k.isBuiltIn(path)) return false;
 		if(Sandbox68k.isCreatedBy(requester, path)) return false;
 		if(path.isDirectory()){ String[] children = path.list(); if(children!=null && children.length>0) return false; } // only empty folders are deleted anyway

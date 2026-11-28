@@ -94,6 +94,7 @@ final class ScriptLint {
 		objects.add(stack);
 		for(OBackground bg : stack.backgroundsInOrder()){ objects.add(bg); addParts(objects, bg); }
 		for(OCard cd : new ArrayList<OCard>(stack.cdCacheList)){ if(cd.stack==stack){ objects.add(cd); addParts(objects, cd); } }
+		objects.addAll(stack.behaviors); //shared behaviors (OBehavior): their handlers answer messages on the paths of the objects that have them
 		for(OObject o : objects){
 			ArrayList<String> script = o.scriptList;
 			if(script==null || script.isEmpty()) continue;
@@ -320,6 +321,8 @@ final class ScriptLint {
 	static void check(List<String> lines, Names names, Sink sink){
 		ArrayList<ArrayList<Tok>> toks = new ArrayList<ArrayList<Tok>>(lines.size());
 		for(String line : lines) toks.add(tokenize(line==null ? "" : line));
+		//OpenXTalk's "private command|function name": the handler is the one after private (visibility is not checked)
+		for(ArrayList<Tok> t : toks) if(t.size()>=3 && t.get(0).is("private") && (t.get(1).is("on") || t.get(1).is("command") || t.get(1).is("function"))) t.remove(0);
 
 		//このスクリプトのハンドラ(未知の名前の判定と重複の検査)
 		Set<String> ownCommands = new HashSet<String>();
@@ -328,7 +331,7 @@ final class ScriptLint {
 		for(int line=0; line<toks.size(); line++){
 			ArrayList<Tok> t = toks.get(line);
 			if(t.size()<2 || t.get(1).kind!=WORD) continue;
-			boolean on = t.get(0).is("on"), fn = t.get(0).is("function");
+			boolean on = t.get(0).is("on") || t.get(0).is("command"), fn = t.get(0).is("function");
 			if(!on && !fn) continue;
 			String name = t.get(1).text;
 			(on ? ownCommands : ownFunctions).add(name);
@@ -339,12 +342,49 @@ final class ScriptLint {
 			}
 		}
 
+		//start task function f: f must be a function of this script that a task can run (TaskFunction's check, with its line)
+		Set<String> checkedTaskFunctions = new HashSet<String>();
+		for(int line=0; line<toks.size(); line++){
+			ArrayList<Tok> t = toks.get(line);
+			int k = 0;
+			while(k+3<t.size() && !(t.get(k).is("start") && t.get(k+1).is("task") && t.get(k+2).is("function"))) k++;
+			if(k+3>=t.size() || t.get(k+3).kind!=WORD) continue;
+			String name = t.get(k+3).text;
+			if(!ownFunctions.contains(name)){
+				sink.report(line, false, "start task function {0}: there is no function {0} in this script", name);
+				continue;
+			}
+			if(!checkedTaskFunctions.add(name)) continue;
+			try{ TaskFunction.parse(lines, name); }
+			catch(TaskFunction.Problem p){
+				int at = p.line>0 ? p.line-1 : line;
+				//the start fails (an error there); the function's line is fine for an ordinary call (a warning there)
+				sink.report(line, false, at!=line ? "The function {0} cannot run as a task (line {1})" : "The function {0} cannot run as a task: {1}",
+					name, at!=line ? (Object)p.line : p.getMessage());
+				if(at!=line) sink.report(at, true, "The function {0} cannot run as a task: {1}", name, p.getMessage());
+			}
+		}
+
+		//create closure … end closure (TalkClosure): the form, the names, and the body's lines as a closure can run them - the
+		//same check as when the closure is made (an error there: the create fails at that line)
+		for(int line=0; line<toks.size(); line++){
+			ArrayList<Tok> t = toks.get(line);
+			if(t.size()<2 || !t.get(0).is("create") || !t.get(1).is("closure")) continue;
+			try{
+				int end = TalkClosure.endLine(lines, line, lines.size()-1);
+				TalkClosure.Template tp = TalkClosure.read(lines, line, end);
+				if(tp.problem!=null) sink.report(tp.problem.line, false, tp.problem.template(), tp.problem.templateArgs());
+			}catch(xTalkException e){
+				sink.report(line, false, e.template(), e.templateArgs());
+			}
+		}
+
 		String handler = null;
 		for(int line=0; line<toks.size(); line++){
 			ArrayList<Tok> t = toks.get(line);
 			if(t.isEmpty()) continue;
 			Tok first = t.get(0);
-			if(first.is("on") || first.is("function")){
+			if(first.is("on") || first.is("command") || first.is("function")){
 				handler = t.size()>1 ? t.get(1).text : null;
 				continue;
 			}
@@ -467,6 +507,9 @@ final class ScriptLint {
 				return;
 			}
 			switch(c){
+			case "switch": case "case": case "default": case "break": case "try": case "catch": case "finally": case "throw":
+			case "local": case "constant":
+				return; //OpenXTalk's blocks and declarations, run as written
 			case "if": case "else": case "then":
 				controlLine(t);
 				return;
@@ -544,6 +587,33 @@ final class ScriptLint {
 			case "wait":
 				if((t.get(1).is("until") || t.get(1).is("while")) && n==2)
 					error("wait {0} needs a condition.", t.get(1).text);
+				break;
+			case "start":
+				//start task <kind> with <input> [notifying <object>] [for this card] (HyperZebra, ScriptTasks)
+				if(n>1 && t.get(1).is("task")){
+					if(n>2 && t.get(2).is("function")){
+						//start task function <name> with <list> …: the function itself is checked in check() (TaskFunction)
+						if(n<4 || t.get(3).kind!=WORD || n<6 || !t.get(4).is("with"))
+							error("start task function needs the form: start task function <name> with <list> [notifying <object>] [for this card].");
+					}
+					else{
+						int with = findTop(t, 3, "with");
+						int notifying = with<0 ? -1 : findTop(t, with+1, "notifying");
+						boolean forCard = n>=4 && t.get(n-3).is("for") && t.get(n-2).is("this") && t.get(n-1).is("card");
+						int end = forCard ? n-4 : n-1;
+						if(with<0 || with>=end || notifying==with+1) error("start task needs the form: start task <kind> with <input> [notifying <object>] [for this card].");
+						else if(notifying>0 && notifying>=end) error("start task … notifying needs an object.");
+					}
+				}
+				break;
+			case "invoke":
+				//invoke closure <variable> [with <arguments>] [into <variable>] (HyperZebra, TalkClosure)
+				if(n>1 && t.get(1).is("closure")){
+					int into = findTop(t, 3, "into");
+					boolean with = n>3 && t.get(3).is("with");
+					if(n<3 || t.get(2).kind!=WORD || (n>3 && !with && into!=3) || (with && (n==4 || into==4)) || (into>=0 && into!=n-2))
+						error("invoke closure needs the form: invoke closure <variable> [with <arguments>] [into <variable>]");
+				}
 				break;
 			case "send": {
 				int to = findTop(t, 1, "to");

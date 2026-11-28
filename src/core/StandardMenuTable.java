@@ -12,6 +12,10 @@ final class StandardMenuTable {
 		"\tI Export HyperCard Stack…\n" +
 		"\tI Import SVG…\n" +
 		"\tI Export Card Image…\n" +
+		"\tI Export MP4…\n" +
+		"\tI Export GIF…\n" +
+		"\tI Record Stack…\n" +
+		"\tI Open Recording…\n" +
 		"\tI Export for Web…\n" +
 		"\tS\n" +
 		"\tI Individual Stack Settings…\n" +
@@ -45,7 +49,6 @@ final class StandardMenuTable {
 		"\tI Home\tk72\n" +
 		"\tI Help\n" +
 		"\tI Recent\n" +
-		"\tI Show Launcher\n" +
 		"\tS\n" +
 		"\tI First\tk49\n" +
 		"\tI Prev\tk50\n" +
@@ -57,6 +60,7 @@ final class StandardMenuTable {
 		"\tI Next Window\tdk76\n" +
 		"M Tool\n" +
 		"\tI Show ToolBar\tk84\n" +
+		"\tI Return to Editing\n" +
 		"\tS\n" +
 		"\tI Browse\n" +
 		"\tI Button\n" +
@@ -100,6 +104,9 @@ final class StandardMenuTable {
 		"\tI New Shape\n" +
 		"\tI New Panel\n" +
 		"\tI New Background\n" +
+		"\tS\n" +
+		"\tI Behaviors…\n" +
+		"\tI Panel Templates…\n" +
 		"#bar paint\n" +
 		"M File\td\n" +
 		"\tI Import Paint…\n" +
@@ -124,7 +131,6 @@ final class StandardMenuTable {
 		"\tI Home\tk72\n" +
 		"\tI Help\n" +
 		"\tI Recent\n" +
-		"\tI Show Launcher\n" +
 		"\tS\n" +
 		"\tI First\tk49\n" +
 		"\tI Prev\tk50\n" +
@@ -136,6 +142,7 @@ final class StandardMenuTable {
 		"\tI Next Window\tdk76\n" +
 		"M Tool\n" +
 		"\tI Show ToolBar\tk84\n" +
+		"\tI Return to Editing\n" +
 		"\tS\n" +
 		"\tI Browse\n" +
 		"\tI Button\n" +

@@ -67,6 +67,11 @@ import java.util.zip.InflaterInputStream;
 final class EditorsUI {
 	private EditorsUI(){}
 
+	private static boolean opaque(int[] argb){
+		for(int c : argb) if((c >>> 24) != 255) return false;
+		return true;
+	}
+
 	// from TTalk (instance)
 	/** Branches of TTalk.CommandExec6 (the chain asks this in their place): true when one of them matched. */
 	static boolean editorsAndPictures(TTalk self, ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException {
@@ -208,9 +213,22 @@ final class EditorsUI {
 			next++;
 			if(next>=stringList.size()) throw new xTalkException("import paint requires from file");
 			BufferedImage imported;
-			if(!stringList.get(next).equalsIgnoreCase("file") || typeAry[next]==TTalk.wordType.STRING){
+			//import paint from px: an array of pixels (imageToArray's form) as it is, without PNG data between (as the web player)
+			Object[] grid = TalkPixels.ofVariable(stringList, typeAry, next, memData);
+			if(grid != null) Extensions.check(HZ.stack(), Extensions.PIXELS); //import paint from an array of pixels: Pixel Editing
+			if(grid == null && (!stringList.get(next).equalsIgnoreCase("file") || typeAry[next]==TTalk.wordType.STRING)){
+				String data = self.Evalution(stringList, typeAry, next, stringList.size()-1, memData, object, target);
+				grid = TalkPixels.lookup(data);
+				if(grid == null) grid = new Object[]{ data };
+			}
+			int[] cells = null; //the pixels as they are when they come from an array (not to be changed)
+			if(grid != null && grid.length == 3){
+				int w = (Integer)grid[0], h = (Integer)grid[1];
+				cells = (int[])grid[2];
+				imported = TalkImage.wrap(w, h, cells);
+			}else if(grid != null){
 				//import paint from <image data> (HyperZebra): imageFilter's results, URL "binfile:…"
-				imported = TalkImage.image(self.Evalution(stringList, typeAry, next, stringList.size()-1, memData, object, target), "import paint");
+				imported = TalkImage.image((String)grid[0], "import paint");
 			}else{
 			next++;
 			if(next>=stringList.size()) throw new xTalkException("Cannot understand import paint from file");
@@ -229,7 +247,8 @@ final class EditorsUI {
 			}
 			if(Host.get().paintToolActive()){
 				//ペイントツール中はHyperCardと同じく選択範囲(浮動選択)として置く
-				final BufferedImage img = imported;
+				//(placed later on the event thread: an array's pixels are copied, the script goes on changing them)
+				final BufferedImage img = cells != null ? TalkImage.wrap(imported.getWidth(), imported.getHeight(), cells.clone()) : imported;
 				Host.get().runOnEDT(() -> { PaintTool.owner = PCARD.pc; PaintTool.pasteAsSelection(img); });
 				return true;
 			}
@@ -239,10 +258,27 @@ final class EditorsUI {
 				cdbase.pict = new BufferedImage(HZ.stack().width, HZ.stack().height, BufferedImage.TYPE_INT_ARGB);
 			}
 			cdbase.pict = PictureCache.writable(cdbase.pict);
-			Graphics2D g2 = (Graphics2D) cdbase.pict.getGraphics();
-			g2.drawImage(imported, 0, 0, null);
+			BufferedImage pict = cdbase.pict;
+			int w = imported.getWidth(), h = imported.getHeight();
+			if(cells == null && imported.getType() == BufferedImage.TYPE_INT_ARGB) cells = (int[])imported.getRaster().getDataElements(0, 0, w, h, null);
+			if(cells != null && w <= pict.getWidth() && h <= pict.getHeight() && opaque(cells)
+					&& (pict.getType() == BufferedImage.TYPE_INT_ARGB || pict.getType() == BufferedImage.TYPE_INT_RGB)){
+				//an opaque picture (each frame of an animation): its pixels go in as they are, rows copied (the picture stays managed)
+				pict.getRaster().setDataElements(0, 0, w, h, cells);
+			}else{
+				Graphics2D g2 = (Graphics2D) pict.getGraphics();
+				g2.drawImage(imported, 0, 0, null);
+				g2.dispose();
+			}
 			cdbase.changed = true;
-			PCARD.pc.mainPane.repaint();
+			//a card that had no picture has nothing that shows one: the card is built again with it (as for an external's
+			//picture, SwingUiHost.externalChangedPicture); the card's picture stayed blank while every frame was imported
+			boolean shown = HZ.stack().curCard!=null && (cdbase==HZ.stack().curCard || cdbase==HZ.stack().curCard.bg);
+			if(shown && (cdbase.label==null || cdbase.label.cd!=cdbase || cdbase.label.getParent()==null)){
+				cdbase.pictImported = true;
+				OCard.reloadCurrentCard();
+			}
+			else PCARD.pc.mainPane.repaint();
 		}
 		else return false;
 		return true;
@@ -258,11 +294,11 @@ final class EditorsUI {
 	/** Branches of TUtil.CallSystemFunction4 (the chain asks this in their place): true when one of them matched. */
 	static boolean watcherFunctions(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException {
 		if(0==message.compareTo("messagewatcher")){
-			result.theResult = Boolean.toString(MessageWatcher.watcherWindow!=null && MessageWatcher.watcherWindow.isVisible());
+			result.theResult = Boolean.toString(MessageWatcher.watcherWindow!=null && MessageWatcher.watcherWindow.isOpen());
 			result.ret = 0;
 		}
 		else if(0==message.compareTo("variablewatcher")){
-			result.theResult = Boolean.toString(VariableWatcher.watcherWindow!=null && VariableWatcher.watcherWindow.isVisible());
+			result.theResult = Boolean.toString(VariableWatcher.watcherWindow!=null && VariableWatcher.watcherWindow.isOpen());
 			result.ret = 0;
 		}
 		else if(0==message.compareTo("debugger")){
@@ -276,6 +312,7 @@ final class EditorsUI {
 	// from OStack (instance)
 	/** Lines of OStack.clean (the core calls this in their place). */
 	static void editorsAtStackClose(OStack self) {
+		ScriptFolder.stackClosed(self); //a linked scripts folder: what was saved there last comes in first
 		ScriptEditor.stackClosed(self); //the editor's tabs show this stack's objects: it goes with them
 	}
 
@@ -295,9 +332,7 @@ final class EditorsUI {
 		Object[] known = TalkPixels.lookup(array);
 		if(known != null && (f0.isEmpty() || f0.equals("png"))) { //the pixels of the array, without reading its text
 			int kw = (Integer)known[0], kh = (Integer)known[1];
-			BufferedImage img = new BufferedImage(kw, kh, BufferedImage.TYPE_INT_ARGB);
-			img.setRGB(0, 0, kw, kh, (int[])known[2], 0, kw);
-			return TalkImage.data(img);
+			return TalkImage.data(TalkImage.wrap(kw, kh, (int[])known[2]));
 		}
 		TalkCollection rows = TalkCollection.decode(array);
 		if(!rows.isArray()) throw new xTalkException("arrayToImage requires an array of rows of pixels");
@@ -452,7 +487,7 @@ final class EditorsUI {
 	// from TTalk (instance)
 	/** Lines of TTalk.ReceiveMessage (the core calls this in their place). */
 	static void showInMessageWatcher(TTalk self, String message, String[] params, OObject object, OObject target, MemoryData memData, Result result, boolean isFunc, boolean isDynamic, boolean isBgroot, int usingCnt) throws xTalkException {
-			if(MessageWatcher.watcherWindow!=null && MessageWatcher.watcherWindow.isVisible()){
+			if(MessageWatcher.watcherWindow!=null && MessageWatcher.watcherWindow.isOpen()){
 				MessageWatcher.watcherWindow.setTable(self.messageRingArray, self.objectRingArray, self.ringCnt);
 			}
 	}

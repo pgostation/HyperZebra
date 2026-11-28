@@ -92,6 +92,8 @@ final class PartInfo {
 			String[] c = button ? new String[] {"sharedHilite", "Shared Hilite"} : new String[] {"sharedText", "Shared text"};
 			sb.append("C\t").append(c[0]).append('\t').append(clean(t(c[1]))).append('\t').append(on(part, c[0]) ? '1' : '0').append('\n');
 		}
+		sb.append("E\teffects\t").append(t("Effects:")).append("\t").append(clean(get(part,"effects"))).append("\n");
+		sb.append("E\teffectStrength\t").append(t("Effect strength (%):")).append("\t").append(get(part,"effectStrength")).append("\n");
 		sb.append("B\t").append(t("Close")).append('\n');
 		return sb.toString();
 	}
@@ -111,7 +113,7 @@ final class PartInfo {
 		if (part == null || pv.length != 2) return;
 		String prop = pv[0].trim();
 		if (!java.util.Set.of("name", "style", "family", "showName", "enabled", "visible", "autoHilite", "sharedHilite", "lockText",
-			"dontWrap", "autoSelect", "multipleLines", "wideMargins", "fixedLineHeight", "showLines", "autoTab", "dontSearch", "sharedText").contains(prop)) return;
+			"dontWrap", "autoSelect", "multipleLines", "wideMargins", "fixedLineHeight", "showLines", "autoTab", "dontSearch", "sharedText", "effects", "effectStrength").contains(prop)) return;
 		try { TUtil.SetProperty(part, prop, pv[1]); }
 		catch (xTalkException | RuntimeException e) { System.out.println("Could not set the " + prop + ": " + e.getMessage()); }
 		if (part.parent instanceof OCardBase owner) owner.changed = true;

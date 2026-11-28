@@ -52,8 +52,6 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 	private JComboBox<String> speedCombo;
 	/** The dialog is a HyperZebra stack's (Individual Stack Settings): zoom, speed, keyboard and controller, access only. */
 	private final boolean stack;
-	/** One of HyperZebra's own expanders (ExtractorApps.shippedExpander): its standard speed is unlimited, not the shared one. */
-	private final boolean unlimitedStandard;
 	/** Wide file dialogs (null while the row is hidden: SHOW_WIDE_DIALOGS). */
 	private JComboBox<String> wideCombo;
 	/** Control-key shortcuts to the program (macOS only; null elsewhere). */
@@ -149,11 +147,11 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 		syncingSpeed = true;
 		try{
 			speedCombo.removeAllItems();
-			speedCombo.addItem(unlimitedStandard ? GPreferencesDialog.dialogText(STANDARD)+": "+GPreferencesDialog.dialogText("Unlimited") : GPreferencesDialog.dialogText(FOLLOW_VM)+": "+vmSpeedName(ppc));
+			speedCombo.addItem(GPreferencesDialog.dialogText(FOLLOW_VM)+": "+vmSpeedName(ppc));
 			for(String item : items) speedCombo.addItem(item);
 			probe.realSpeed = real ? Boolean.TRUE : probe.realSpeed;
 			speedCombo.setSelectedIndex(speedChoice(probe, ppc));
-			mipsSpinner.setValue(real || unlimitedStandard ? realMips(ppc) : vmRate(ppc)>0 ? vmRate(ppc) : realMips(ppc));
+			mipsSpinner.setValue(real ? realMips(ppc) : vmRate(ppc)>0 ? vmRate(ppc) : realMips(ppc));
 		}finally{ syncingSpeed = false; }
 	}
 
@@ -237,7 +235,6 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 	private GAppSettingsDialog(Frame owner, File app, LauncherStore.AppSettings current) {
 		super(owner, GPreferencesDialog.dialogText(isStack(app) ? "Individual Stack Settings" : "Application Settings")+" - "+LauncherStore.displayName(app), true);
 		stack = isStack(app);
-		unlimitedStandard = !stack && ExtractorApps.shippedExpander(app);
 		getContentPane().setLayout(new BorderLayout());
 		GridBagConstraints c = new GridBagConstraints();
 
@@ -512,9 +509,8 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 			items = java.util.Arrays.copyOfRange(items, 1, items.length);
 			speedCombo = combo(grid, c, "Speed:", STANDARD, items, GPreferencesDialog.dialogText("Unlimited"), shownIndex(speedChoice(current, false))-1, note);
 		}
-		else if(unlimitedStandard) speedCombo = combo(grid, c, "Speed:", STANDARD, items, GPreferencesDialog.dialogText("Unlimited"), speedChoice(current, speedPpc)-1, note);
 		else speedCombo = combo(grid, c, "Speed:", items, vmSpeedName(speedPpc), speedChoice(current, speedPpc)-1, note);
-		double vm = stack || unlimitedStandard ? 0 : vmRate(speedPpc);
+		double vm = stack ? 0 : vmRate(speedPpc);
 		double shown = current.mips!=null ? current.mips : Boolean.TRUE.equals(current.realSpeed) ? realMips(speedPpc) : vm>0 ? vm : realMips(speedPpc);
 		mipsSpinner = new JSpinner(new SpinnerNumberModel(Math.max(MIN_MIPS, Math.min(MAX_MIPS, shown)), MIN_MIPS, MAX_MIPS, 0.5));
 		mipsSpinner.setEditor(new JSpinner.NumberEditor(mipsSpinner, "0.0"));
@@ -525,7 +521,7 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 		speedCombo.addActionListener(e -> {
 			if(syncingSpeed) return;
 			int choice = speedChoiceShown();double[] mips = presets(speedPpc);
-			double rate = choice==SPEED_FOLLOW && !stack && !unlimitedStandard ? vmRate(speedPpc) : choice>=SPEED_PRESET && choice<SPEED_PRESET+mips.length ? mips[choice-SPEED_PRESET] : -1;
+			double rate = choice==SPEED_FOLLOW && !stack ? vmRate(speedPpc) : choice>=SPEED_PRESET && choice<SPEED_PRESET+mips.length ? mips[choice-SPEED_PRESET] : -1;
 			syncingSpeed = true;
 			try{ if(rate>0) mipsSpinner.setValue(rate); }finally{ syncingSpeed = false; }
 		});

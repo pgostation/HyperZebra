@@ -3,7 +3,6 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.Arc2D;
-import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
 
@@ -367,7 +366,7 @@ final class PpcQ3Viewer {
 				break;
 			case BUTTON_ORBIT:
 				cube(g,cx,cy,face,side,dark);
-				g.setColor(red);g.setStroke(new BasicStroke(1.6f));g.draw(new Arc2D.Float(cx-12,cy-7,24,14,200,250,Arc2D.OPEN));
+				g.setColor(red);g.setStroke(new BasicStroke(1.6f));g.draw(new Arc2D.Double(cx-12,cy-7,24,14,200,250,Arc2D.OPEN));
 				arrow(g,red,cx-10,cy+3,cx-12,cy-1,3);
 				break;
 			case BUTTON_ZOOM:
@@ -396,7 +395,7 @@ final class PpcQ3Viewer {
 		g.setColor(edge);g.drawRect(x,y,s,s);g.draw(top);g.draw(right);
 	}
 	private static void arrow(Graphics2D g,Color c,float x0,float y0,float x1,float y1,float head){
-		g.setColor(c);g.setStroke(new BasicStroke(1.6f));g.draw(new Line2D.Float(x0,y0,x1,y1));
+		g.setColor(c);g.setStroke(new BasicStroke(1.6f));Path2D shaft=new Path2D.Float();shaft.moveTo(x0,y0);shaft.lineTo(x1,y1);g.draw(shaft);
 		double a=Math.atan2(y1-y0,x1-x0);Path2D p=new Path2D.Float();p.moveTo(x1+Math.cos(a)*1.5,y1+Math.sin(a)*1.5);
 		p.lineTo(x1-Math.cos(a-0.6)*head*1.4,y1-Math.sin(a-0.6)*head*1.4);p.lineTo(x1-Math.cos(a+0.6)*head*1.4,y1-Math.sin(a+0.6)*head*1.4);p.closePath();g.fill(p);
 	}

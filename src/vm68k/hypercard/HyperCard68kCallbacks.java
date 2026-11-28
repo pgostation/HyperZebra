@@ -261,8 +261,9 @@ final class HyperCard68kCallbacks implements M68kCallbackHandler {
 		if(!name.isEmpty()){
 			java.io.File full=new java.io.File(TTalk.convertFromMacPath(name));
 			//":private:tmp:…:BGMデータ:#201" is HyperZebra's own colon form of a host path (the destination, the long name of a
-			//stack), so a leading colon names a full path when it exists (宇宙への旅's sound module plays its BGM that way)
-			if((name.indexOf(':')>0 || name.startsWith(":") && full.isAbsolute()) && full.exists()) found=full;
+			//stack), so a leading colon names a full path when it exists (宇宙への旅's sound module plays its BGM that way).
+			//An explicit host path can also be passed to an embedded external via HyperTalk's "open movie".
+			if((full.isAbsolute() || name.indexOf(':')>0) && full.exists()) found=full;
 			OStack stack=macApi.stack();
 			java.io.File stackFolder=stack!=null&&stack.file!=null?UiHost.get().stackFolderOf(stack.file):null;
 			//a Mac full path the program built from what the File Manager gave it ("Macintosh HD:…:Documents-H#70:…": long host

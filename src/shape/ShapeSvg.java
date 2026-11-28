@@ -17,13 +17,30 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 
-/** SVG の基本ベクター要素を独立 Shape に分解し、一つの Panel にまとめる。 */
+/**
+ * SVG の基本ベクター要素を独立 Shape に分解し、一つの Panel にまとめる。SMIL/CSS のアニメーションは {@link SvgAnimation}
+ * がカードのタイムラインの動き(位置・回転・拡大縮小・不透明度・表示)にする。
+ */
 final class ShapeSvg {
 	private static final Pattern NUMBER=Pattern.compile("[-+]?(?:\\d*\\.\\d+|\\d+\\.?\\d*)(?:[eE][-+]?\\d+)?");
 	private static final Pattern TRANSFORM=Pattern.compile("([A-Za-z]+)\\s*\\(([^)]*)\\)");
 	private record Gradient(Color start,Color end,boolean radial,float x1,float y1,float x2,float y2){}
 	private ShapeSvg(){}
-	static ArrayList<OShape> read(File file,OCardBase owner) throws Exception {
+	/**
+	 * What an import makes: the shapes, the motions of a card timeline that plays the SVG's animations (empty when it has
+	 * none), its length in ms, whether it repeats, and the animated attributes/properties that could not be converted.
+	 */
+	record Import(ArrayList<OShape> shapes,java.util.List<Show.Motion> motions,int lengthMs,boolean loop,Map<String,Integer> unsupported){
+		boolean animated(){return !motions.isEmpty();}
+	}
+	private record Pending(OShape shape,SvgAnimation.Layer layer,AffineTransform base,double bakedOpacity){}
+	/** What the walk carries along. */
+	private static final class Walk {
+		OCardBase owner;Map<String,Gradient> gradients;Map<String,SvgFilter> filters;Map<String,Element> definitions;ArrayList<OShape> output=new ArrayList<>();
+		SvgAnimation animation;final ArrayList<Pending> pending=new ArrayList<>();
+	}
+	static ArrayList<OShape> read(File file,OCardBase owner) throws Exception { return load(file,owner).shapes(); }
+	static Import load(File file,OCardBase owner) throws Exception {
 		DocumentBuilderFactory factory=DocumentBuilderFactory.newInstance();
 		factory.setNamespaceAware(true);
 		factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl",true);
@@ -34,12 +51,13 @@ final class ShapeSvg {
 		Element root=factory.newDocumentBuilder().parse(file).getDocumentElement();
 		String rootName=root.getLocalName()!=null?root.getLocalName():root.getTagName();
 		if(!rootName.equalsIgnoreCase("svg"))throw new IllegalArgumentException("SVGのルート要素がありません");
-		ArrayList<OShape> result=new ArrayList<>();
 		double[] view=nums(root.getAttribute("viewBox"));
 		AffineTransform transform=new AffineTransform();
+		Rectangle2D viewport=new Rectangle2D.Double(0,0,length(root.getAttribute("width"),300),length(root.getAttribute("height"),150));
 		if(view.length>=4){
 			double w=length(root.getAttribute("width"),view[2]),h=length(root.getAttribute("height"),view[3]);
 			if(w>0&&h>0&&view[2]>0&&view[3]>0){double scale=Math.min(w/view[2],h/view[3]);transform.translate((w-view[2]*scale)/2,(h-view[3]*scale)/2);transform.scale(scale,scale);transform.translate(-view[0],-view[1]);}
+			if(view[2]>0&&view[3]>0)viewport=new Rectangle2D.Double(0,0,view[2],view[3]);
 		}
 		Map<String,Gradient> gradients=gradients(root);
 		Map<String,Element> definitions=new HashMap<>();var nodes=root.getElementsByTagName("*");
@@ -49,36 +67,59 @@ final class ShapeSvg {
 			Element element=entry.getValue();String name=element.getLocalName()!=null?element.getLocalName():element.getTagName();
 			if(name.equals("filter"))filters.put(entry.getKey(),SvgFilter.fromSvg(element));
 		}
-		walk(root,owner,transform,new HashMap<>(),gradients,filters,definitions,result,0);
-		return result;
+		Walk walk=new Walk();walk.owner=owner;walk.gradients=gradients;walk.filters=filters;walk.definitions=definitions;
+		walk.animation=new SvgAnimation(root,definitions,viewport,e->geometry(e,SvgAnimation.name(e),new HashMap<>(),Map.of()),value->{
+			//a gradient stands for its first colour where a colour animation starts from it
+			if(value.startsWith("url(#")&&value.endsWith(")")){Gradient g=gradients.get(value.substring(5,value.length()-1));return g==null?null:g.start;}
+			return paint(value);
+		});
+		walk(root,walk,transform,new HashMap<>(),null,0);
+		java.util.List<Show.Motion> motions=new ArrayList<>();int length=0;boolean loop=false;
+		if(walk.animation.any()&&!walk.pending.isEmpty()){
+			SvgAnimation.Plan plan=walk.animation.plan();
+			for(Pending p:walk.pending){
+				for(Show.Motion m:walk.animation.motions(p.shape(),p.layer(),transform,p.base(),p.bakedOpacity(),plan)){if(motions.size()>=Show.MAX_MOTIONS)break;motions.add(m);}
+			}
+			if(!motions.isEmpty()){length=plan.lengthMs();loop=plan.loop();}
+		}
+		return new Import(walk.output,motions,length,loop,walk.animation.unsupported);
 	}
-	private static void walk(Element element,OCardBase owner,AffineTransform inherited,Map<String,String> inheritedStyle,Map<String,Gradient> gradients,Map<String,SvgFilter> filters,Map<String,Element> definitions,ArrayList<OShape> output,int depth){
+	private static void walk(Element element,Walk walk,AffineTransform inherited,Map<String,String> inheritedStyle,SvgAnimation.Layer parent,int depth){
 		String tag=element.getLocalName()!=null?element.getLocalName():element.getTagName();
-		AffineTransform transform=new AffineTransform(inherited);transform.concatenate(transform(element.getAttribute("transform")));
+		if(tag.equals("animate")||tag.equals("animateTransform")||tag.equals("animateMotion")||tag.equals("set")||tag.equals("animateColor")||tag.equals("mpath"))return;
+		SvgAnimation.Layer layer=walk.animation.layer(parent,element);
+		AffineTransform transform=new AffineTransform(inherited);
+		transform.concatenate(layer.local(Double.NaN));
 		Map<String,String> style=new HashMap<>(inheritedStyle);
 		for(String key:new String[]{"fill","stroke","stroke-width","fill-opacity","stroke-opacity","opacity","font-family","font-size","font-weight","display","visibility","filter"})
 			if(element.hasAttribute(key))style.put(key,element.getAttribute(key));
+		//the <style> sheets' rules (class, id, tag selectors) come between the attributes and the style attribute
+		for(var rule:walk.animation.ruleDeclarations(element).entrySet())style.put(rule.getKey(),rule.getValue());
 			String css=element.getAttribute("style");for(String item:css.split(";")){int colon=item.indexOf(':');if(colon>0)style.put(item.substring(0,colon).trim(),item.substring(colon+1).trim());}
 		if(tag.equalsIgnoreCase("use")){
 			if(depth>=8)return;
 			String href=element.getAttribute("href");if(href.isEmpty())href=element.getAttributeNS("http://www.w3.org/1999/xlink","href");
 			if(href.startsWith("#")){
-				Element target=definitions.get(href.substring(1));
-				if(target!=null){AffineTransform position=new AffineTransform(transform);position.translate(length(element.getAttribute("x"),0),length(element.getAttribute("y"),0));
+				Element target=walk.definitions.get(href.substring(1));
+				if(target!=null){AffineTransform position=new AffineTransform(inherited);position.concatenate(layer.local(Double.NaN));
 					if("symbol".equalsIgnoreCase(target.getLocalName())){
 						for(Node child=target.getFirstChild();child!=null;child=child.getNextSibling())if(child instanceof Element)
-							walk((Element)child,owner,position,style,gradients,filters,definitions,output,depth+1);
-					}else walk(target,owner,position,style,gradients,filters,definitions,output,depth+1);
+							walk((Element)child,walk,position,style,layer,depth+1);
+					}else walk(target,walk,position,style,layer,depth+1);
 				}
 			}
 			return;
 		}
 		if(tag.equalsIgnoreCase("defs")||tag.equalsIgnoreCase("filter")||tag.equalsIgnoreCase("clipPath")||tag.equalsIgnoreCase("mask")||tag.equalsIgnoreCase("pattern")||tag.equalsIgnoreCase("symbol")||tag.equalsIgnoreCase("metadata")||tag.equalsIgnoreCase("script")||tag.equalsIgnoreCase("style"))return;
-		if(!"none".equals(style.get("display")) && !"hidden".equals(style.get("visibility"))){
-			Shape raw=geometry(element,tag,style);
+		//an element hidden at first but shown by an animation (frame by frame SVGs) is imported hidden: the timeline shows it
+		boolean shown=!"none".equals(style.get("display")) && !"hidden".equals(style.get("visibility"));
+		if(layer.visibilityAnimated)shown=layer.visible(Double.NaN);
+		if(shown||layer.visibilityAnimated){
+			Shape raw=geometry(element,tag,style,layer.overrides);
 			if(raw!=null){
 				Shape shape=transform.createTransformedShape(raw);Rectangle2D bounds=shape.getBounds2D();
 				if(bounds.getWidth()>0||bounds.getHeight()>0){
+					OCardBase owner=walk.owner;ArrayList<OShape> output=walk.output;
 					int id=nextId(owner,output);
 					OShape result=new OShape(owner,id);result.name=element.getAttribute("id");result.kind="bezier";
 					result.left=(int)Math.floor(bounds.getX());result.top=(int)Math.floor(bounds.getY());
@@ -86,15 +127,17 @@ final class ShapeSvg {
 					result.pathData=ShapePath.normalized(shape,new Rectangle2D.Double(result.left,result.top,0,0));
 					String fill=style.getOrDefault("fill","black"),stroke=style.getOrDefault("stroke","none");
 					result.fillColor=paint(fill);result.strokeColor=paint(stroke);result.strokeWidth=(float)length(style.get("stroke-width"),1);
-					result.fillColor=opacity(result.fillColor,style.get("fill-opacity"),style.get("opacity"));
-					result.strokeColor=opacity(result.strokeColor,style.get("stroke-opacity"),style.get("opacity"));
+					//an animated opacity is the timeline's (its OPACITY keys are the whole product from the root)
+					String global=layer.opacityAnimated?null:style.get("opacity");
+					result.fillColor=opacity(result.fillColor,style.get("fill-opacity"),global);
+					result.strokeColor=opacity(result.strokeColor,style.get("stroke-opacity"),global);
 					String filter=style.getOrDefault("filter","").trim();
 					if(filter.startsWith("url(")&&filter.endsWith(")")){
 						String ref=filter.substring(4,filter.length()-1).trim().replace("\"","").replace("'","");
-						if(ref.startsWith("#"))result.svgFilter=filters.get(ref.substring(1));
+						if(ref.startsWith("#"))result.svgFilter=walk.filters.get(ref.substring(1));
 					}
 					if(fill.startsWith("url(#")&&fill.endsWith(")")){
-						Gradient gradient=gradients.get(fill.substring(5,fill.length()-1));
+						Gradient gradient=walk.gradients.get(fill.substring(5,fill.length()-1));
 						if(gradient!=null){result.gradientStart=gradient.start;result.gradientEnd=gradient.end;result.radialGradient=gradient.radial;result.gradientX1=gradient.x1;result.gradientY1=gradient.y1;result.gradientX2=gradient.x2;result.gradientY2=gradient.y2;}
 					}
 					if(tag.equalsIgnoreCase("image")){
@@ -102,12 +145,14 @@ final class ShapeSvg {
 						int comma=href.indexOf(',');if(href.startsWith("data:image/")&&href.substring(0,Math.max(0,comma)).contains("base64")&&comma>=0)
 							try{result.setTexture(java.util.Base64.getDecoder().decode(href.substring(comma+1)));result.stretchTexture=true;result.strokeColor=null;}catch(IllegalArgumentException ignored){}
 					}
+					if(!shown)result.setVisibleInternal(false);
 					output.add(result);
+					if(layer.animated)walk.pending.add(new Pending(result,layer,new AffineTransform(transform),global==null||global.isBlank()?1:length(global,1)));
 				}
 			}
 		}
 		for(Node child=element.getFirstChild();child!=null;child=child.getNextSibling())if(child instanceof Element)
-			walk((Element)child,owner,transform,style,gradients,filters,definitions,output,depth);
+			walk((Element)child,walk,transform,style,layer,depth);
 	}
 	private static Map<String,Gradient> gradients(Element root){
 		Map<String,Gradient> result=new HashMap<>();
@@ -132,7 +177,13 @@ final class ShapeSvg {
 	}
 	private static double fraction(String value,double fallback){if(value==null||value.isBlank())return fallback;double n=length(value,fallback);return value.contains("%")?n/100:n;}
 	private static int nextId(OCardBase owner,ArrayList<OShape> output){int id=1;while(true){boolean used=false;if(owner.shapeList!=null)for(OShape s:owner.shapeList)if(s.id==id){used=true;break;}for(OShape s:output)if(s.id==id){used=true;break;}if(!used)return id;id++;}}
-	private static Shape geometry(Element e,String tag,Map<String,String> style){
+	private static Shape geometry(Element e,String tag,Map<String,String> style,Map<String,String> overrides){
+		if(!overrides.isEmpty()){
+			//an animated size of 0 (a circle growing from nothing) is made at its largest size; the timeline scales it
+			Element copy=(Element)e.cloneNode(false);
+			for(var o:overrides.entrySet())copy.setAttribute(o.getKey(),o.getValue());
+			e=copy;
+		}
 		try{
 			switch(tag.toLowerCase()){
 			case "path":return ShapePath.parse(e.getAttribute("d"));

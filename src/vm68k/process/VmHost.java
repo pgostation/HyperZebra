@@ -21,6 +21,8 @@ interface VmHost {
 	boolean external();
 	void setQuickDraw(QuickDraw68k quickDraw);
 	void setOwner(MacApp68k owner);
+	/** The program's text encoding (the desktop's host turns typed characters into its bytes) */
+	default void setEncoding(StackTextEncoding encoding) {}
 	void setMenusUpdateOnOpening(boolean on);
 	boolean adoptDeviceWrites(int record);
 	boolean adoptDeviceWrites();
@@ -99,6 +101,8 @@ interface VmHost {
 	/** A made-up menu-bar click of the host's (EventManager68k.postMenuProbe) is over, the menu bar flushed as the program left it
 	 *  at its MenuSelect: the menu being opened shows that bar, not one the program changes after MenuSelect returned. */
 	default void menuProbeEnded() {}
+	/** The CPU's scheduler poll ran (Toolbox68k.poll, every few thousand instructions on the program's thread) */
+	default void schedulerPoll() {}
 	void setOverlay(int record,Image image);
 	void setSystemWindow(int record);
 	void setTitle(final int record,final String title);

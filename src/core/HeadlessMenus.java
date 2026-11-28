@@ -94,6 +94,7 @@ final class HeadlessMenus {
 			case "paste button": pastePart(true); break;
 			case "paste field": pastePart(false); break;
 			case "new card": if (st != null && st.curCard != null) newCard(st); break;
+			case "new background": if (st != null && st.curCard != null) newBackground(st); break;
 			// the Edit menu's Cut / Copy / Paste / Delete: the picture with a paint tool, the selected part with the button or
 			// field tool (HyperCard's Copy Button…), else the open field's text (UiHost.editSelectedText)
 			case "cut": case "copy": case "paste": case "delete": case "clear": {
@@ -342,6 +343,27 @@ final class HeadlessMenus {
 		TTalk.runExternalStatement("go cd id " + cd.id, st.curCard);
 	}
 
+	/**
+	 * GMenu's New Background: a background after this card's in the list, a card of it after this one, newBackground and
+	 * newCard there, and the background left open for editing (HyperCard J-2.3: New Field then makes a background field).
+	 * Without it the Probe's "IT New Bg Mode" deleted the card it ran on (its Delete Card meant the new one).
+	 */
+	private static void newBackground(OStack st) throws xTalkException {
+		OBackground bg = new OBackground(st);
+		bg.id = st.newCardOrBgId();
+		bg.changed = true;
+		st.AddNewBgAfter(bg, st.curCard.bgid);
+		OCard cd = new OCard(st);
+		cd.id = st.newCardOrBgId();
+		cd.bgid = bg.id;
+		cd.changed = true;
+		st.AddNewCard(st.GetNumberof(st.curCard), cd.id);
+		TTalk.sendNewBackground = true;
+		TTalk.sendNewCard = true;
+		TTalk.runExternalStatement("go cd id " + cd.id, st.curCard);
+		if (!HZ.editBackground) TTalk.doScriptforMenu("set the editbkgnd to true");
+	}
+
 	// ---------------------------------------------------------------- Copy Card / Cut Card / Paste Card (CardClipboard's)
 
 	/** what Copy Card copied: the card's XML (with its background fields' text), its background's and that one's name, the
@@ -404,6 +426,7 @@ final class HeadlessMenus {
 		try { readInto(cardXml, "card", cd::readXML); }
 		catch (Exception e) { st.cdCacheList.remove(cd); throw new xTalkException("Cannot paste card: {0}", e.getMessage()); }
 		cd.id = st.newCardOrBgId();
+		int originalBackground = cd.bgid;
 		OBackground bgHere = backgroundOf(st, cd.bgid);
 		if (bgHere == null) {
 			// another stack's card: it goes on the background of the card it follows
@@ -423,7 +446,10 @@ final class HeadlessMenus {
 			copy.changed = true;
 		}
 		pastePictures(st, cd);
+		cd.timelines = Timeline.pasted(cd.timelines,originalBackground,cd.bgid,bgHere!=null && cardFrom==st,cardFrom==st);
+		cd.shows = Show.pasted(cd.shows,originalBackground,cd.bgid,bgHere!=null && cardFrom==st,cardFrom==st);
 		cd.changed = true;
+		if (!cd.timelines.isEmpty() || !cd.shows.isEmpty()) Extensions.used(st, Extensions.TIMELINE); // (the card brings its timelines)
 		st.AddNewCard(st.GetNumberof(after), cd.id);
 		TTalk.sendNewCard = true;
 		TTalk.runExternalStatement("go cd id " + cd.id, st.curCard);

@@ -15,6 +15,27 @@ final class Files68kNio extends Files68k {
 	@Override void doCopyWithAttributes(File from, File to) throws IOException { Files.copy(from.toPath(), to.toPath(), java.nio.file.StandardCopyOption.COPY_ATTRIBUTES); }
 	@Override java.io.InputStream doIn(File f) throws IOException { return Files.newInputStream(f.toPath()); }
 	@Override java.util.List<String> doLines(File f, java.nio.charset.Charset cs) throws IOException { return Files.readAllLines(f.toPath(), cs); }
+	// (as DiskWorkingCopy.signature walked the tree itself before: java.nio.file, the change time where the host has unix's)
+	@Override void doStampTree(File folder, java.util.function.Consumer<Object> stamp) throws IOException {
+		java.nio.file.Path root = folder.toPath();
+		boolean unix = root.getFileSystem().supportedFileAttributeViews().contains("unix");
+		try (var walk = Files.walk(root)) {
+			for (java.nio.file.Path path : (Iterable<java.nio.file.Path>) walk.sorted()::iterator) {
+				if (path.getFileName().toString().equals(".DS_Store")) continue;
+				java.nio.file.attribute.BasicFileAttributes attrs = Files.readAttributes(path, java.nio.file.attribute.BasicFileAttributes.class, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+				stamp.accept(root.relativize(path));
+				if (attrs.isSymbolicLink()) stamp.accept(Files.readSymbolicLink(path));
+				else if (attrs.isDirectory()) {
+					byte[] info = FinderInfo68k.stored(path.toFile());
+					if (info != null) stamp.accept(java.util.HexFormat.of().formatHex(info));
+				} else {
+					stamp.accept(attrs.size());
+					stamp.accept(attrs.lastModifiedTime());
+					if (unix) stamp.accept(Files.getAttribute(path, "unix:ctime", java.nio.file.LinkOption.NOFOLLOW_LINKS));
+				}
+			}
+		} catch (java.io.UncheckedIOException e) { throw e.getCause(); }
+	}
 	@Override long[] doTimes(File f) throws IOException {
 		java.nio.file.attribute.BasicFileAttributes a = Files.readAttributes(f.toPath(), java.nio.file.attribute.BasicFileAttributes.class);
 		return new long[] {a.creationTime().toMillis(), a.lastModifiedTime().toMillis()};

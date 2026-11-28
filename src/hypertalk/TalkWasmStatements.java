@@ -47,14 +47,15 @@ final class TalkWasmStatements {
 
     static Result enter(TTalk talk, OObject object, OObject target, ArrayList<String> script, int line,
             MemoryData memory, ArrayList<String> words, ArrayList<TTalk.wordType> types) throws xTalkException {
-        if (TalkWasm.backend == null || memory == null || TTalk.stop || TTalk.abandonedThread() || TTalk.tracemode != 0
-                || "false".equals(System.getProperty("hz.talk.wasm")) || object != null && object.checkpoints != null
+        if (TalkWasm.backend == null || TalkWasm.loopsOnly || memory == null || TTalk.stop || TTalk.abandonedThread() || TTalk.tracemode != 0
+                || "false".equals(System.getProperty("hz.talk.wasm")) || object != null && TTalk.hasCheckpoints(object)
                 || StackSpeed.limited() || TTalk.numFormat != TTalk.DEFAULT_NUMBER_FORMAT_INSTANCE
                 || talk.sendPending() || UiHost.get().xcmd68kHasSessions()) return null;
         Cache cache;
-        if (object != null && object.scriptList == script) {
-            cache = object.wasmStatements;
-            if (cache == null || cache.script != script) object.wasmStatements = cache = new Cache(script);
+        OObject code = TTalk.codeOf(object, script);
+        if (code != null) {
+            cache = code.wasmStatements;
+            if (cache == null || cache.script != script) code.wasmStatements = cache = new Cache(script);
         } else {
             if (memory.wasmStatements == null) memory.wasmStatements = new java.util.IdentityHashMap<>();
             cache = memory.wasmStatements.get(script);
@@ -201,9 +202,18 @@ final class TalkWasmStatements {
             if(operator.equals("mod")) {
                 // Only HyperCard's integer mod (truncated remainder): a real operand or a zero divisor goes to the interpreter.
                 // Integers within 32 bits divide exactly enough here for trunc(a/c) to be the true quotient.
-                b.get(a.real).number(0).op(0x62).get(c.real).number(0).op(0x62).op(0x72).get(c.number).number(0).op(0x61).op(0x72);
+                // A value whose real flag is 0 is an integer within signed 32 bits (or -0: kind), so the remainder is i32.rem_s
+                // of the two, exactly a - trunc(a/c)*c (and INT_MIN rem -1 is 0, no trap); a divisor that is a whole literal
+                // other than 0 needs no check at all, and the engines turn rem by a constant into shifts and multiplies
+                // (3 mods by 256 in a pixel loop: 1.15 -> ms per 320 x 240 frame)
+                boolean literal = right instanceof Constant k && !k.real && k.number == Math.rint(k.number) && k.number != 0
+                        && Math.abs(k.number) <= 2147483647d;
+                b.get(a.real).number(0).op(0x62);
+                if(!literal) b.get(c.real).number(0).op(0x62).op(0x72).get(c.number).number(0).op(0x61).op(0x72);
                 e.bail();
-                b.get(a.number).get(a.number).get(c.number).op(0xa3).op(0x9d).get(c.number).op(0xa2).op(0xa1);
+                b.get(a.number).op(0xaa);
+                if(literal) i32const(b, (int)((Constant)right).number); else b.get(c.number).op(0xaa);
+                b.op(0x6f).op(0xb7);
                 b.set(out.number);
                 // Java's % keeps the dividend's sign on a zero remainder (-450 mod -3 = -0): the interpreter's text "-0"
                 b.get(out.number).number(0).op(0x61).number(1).get(a.number).op(0xa6).number(0).op(0x63).op(0x71); e.bail();
@@ -232,6 +242,131 @@ final class TalkWasmStatements {
             }
             e.kind(out);
             return out;
+        }
+    }
+    /**
+     * Whole-number expressions for a place that needs a whole number (TalkWasmLoops.whole: a pixel's components, array keys):
+     * + - * mod and negation of whole literals and variables, computed as plain f64 on the stack, without the (number, real,
+     * format) triple and the finite/kind checks every Operation emits. Where whole() takes the value, the generic path gives
+     * the pass back as soon as any step is no 32-bit integer (its real flag then reaches the end) or the end is -0 or
+     * negative; here each step whose bounds pass 32 bits checks its result and gives the pass back then, and the end is
+     * checked the same way, so the same passes run natively and every value is the same double (sums and products of
+     * integers within 2^31 are exact; a product that is not, is no 32-bit integer either). A variable is taken when its real
+     * flag is 0 and its number a whole number within 32 bits, else the pass goes back (a loop counter needs no check).
+     * mod is i32.rem_s, with the generic path's -0 rule (a zero remainder of a negative dividend).
+     */
+    static final class Ints {
+        private Ints() {}
+        static final double MIN = -2147483648d, MAX = 2147483647d;
+        /** Static bounds {low, high} of the value, or null when it is no such expression */
+        static double[] bound(Node n, java.util.function.Predicate<Node> counter) { return bound(n, counter, 0); }
+        private static double[] bound(Node n, java.util.function.Predicate<Node> counter, int depth) {
+            if (depth > 12) return null;
+            if (n instanceof Constant c) {
+                if (c.real || c.number != Math.rint(c.number) || c.number < MIN || c.number > MAX || c.number == 0 && 1 / c.number < 0) return null;
+                return new double[]{c.number, c.number};
+            }
+            if (n instanceof Input) return new double[]{MIN, MAX};
+            if (!(n instanceof Operation o)) return null;
+            double[] l = bound(o.left, counter, depth + 1);
+            if (l == null) return null;
+            if (o.right == null) return o.operator.equals("neg") ? within(new double[]{-l[1], -l[0]}) : null;
+            double[] r = bound(o.right, counter, depth + 1);
+            if (r == null) return null;
+            switch (o.operator) {
+                case "+": return within(new double[]{l[0] + r[0], l[1] + r[1]});
+                case "-": return within(new double[]{l[0] - r[1], l[1] - r[0]});
+                case "*": {
+                    double a = l[0] * r[0], b = l[0] * r[1], c = l[1] * r[0], d = l[1] * r[1];
+                    return within(new double[]{Math.min(Math.min(a, b), Math.min(c, d)), Math.max(Math.max(a, b), Math.max(c, d))});
+                }
+                case "mod": {
+                    double k = Math.max(Math.abs(r[0]), Math.abs(r[1])) - 1;
+                    return l[0] >= 0 ? new double[]{0, Math.min(l[1], k)} : l[1] <= 0 ? new double[]{-k, 0} : new double[]{-k, k};
+                }
+                default: return null;
+            }
+        }
+        /** Bounds that leave 32 bits are checked where computed: past that, the value is within them */
+        private static double[] within(double[] r) { return new double[]{Math.max(r[0], MIN), Math.min(r[1], MAX)}; }
+        private static boolean checked(double[] r) { return r[0] >= MIN && r[1] <= MAX; }
+
+        /** The value into a new local (no value is left on the stack under a check: TalkWasmJvm's blocks); {its bounds, local} */
+        static double[] emit(Emitter e, Node n, java.util.function.Predicate<Node> counter, java.util.function.ToIntFunction<Node> atEntry) {
+            TalkWasm.Bytes b = e.b;
+            int out = e.slots++;
+            if (n instanceof Constant c) { b.number(c.number).set(out); return new double[]{c.number, c.number, out}; }
+            if (n instanceof Input in) {
+                Value v = in.emit(e);
+                int checked = counter.test(n) ? -1 : atEntry.applyAsInt(n);
+                if (checked >= 0) { b.get(checked).number(0).op(0x61); e.bail(); } // a variable the loop leaves alone: checked at entry
+                else if (!counter.test(n)) {
+                    // real flag 0, a whole number (not NaN), within 32 bits
+                    b.get(v.real).number(0).op(0x62);
+                    b.get(v.number).get(v.number).op(0x9d).op(0x62).op(0x72);
+                    b.get(v.number).number(MIN).op(0x63).op(0x72);
+                    b.get(v.number).number(MAX).op(0x64).op(0x72);
+                    e.bail();
+                }
+                return new double[]{MIN, MAX, v.number};
+            }
+            Operation o = (Operation) n;
+            if (o.right == null) { // neg; -0: the generic neg's guard gives the pass back
+                double[] l = emit(e, o.left, counter, atEntry);
+                b.get((int) l[2]).op(0x9a).set(out);
+                b.get(out).number(0).op(0x61); e.bail();
+                return new double[]{-l[1], -l[0], out};
+            }
+            if (o.operator.equals("mod")) {
+                double[] l = emit(e, o.left, counter, atEntry);
+                int a = (int) l[2];
+                boolean literal = o.right instanceof Constant k && k.number != 0;
+                int c = -1;
+                if (!literal) {
+                    c = (int) emit(e, o.right, counter, atEntry)[2];
+                    b.get(c).number(0).op(0x61); e.bail(); // a zero divisor: the interpreter's error
+                }
+                b.get(a).op(0xaa);
+                if (literal) i32const(b, (int) ((Constant) o.right).number); else b.get(c).op(0xaa);
+                b.op(0x6f).op(0xb7).set(out);
+                if (l[0] < 0) { // a zero remainder of a negative dividend (or of -0) is -0 in the interpreter
+                    // (copysign(1, a) < 0: a negative or -0, as 1/a < 0 of the generic path, without a division)
+                    b.get(out).number(0).op(0x61).number(1).get(a).op(0xa6).number(0).op(0x63).op(0x71); e.bail();
+                }
+                double[] r = bound(o, counter);
+                return new double[]{r[0], r[1], out};
+            }
+            double[] l = emit(e, o.left, counter, atEntry), r = emit(e, o.right, counter, atEntry);
+            b.get((int) l[2]).get((int) r[2]);
+            double[] raw;
+            switch (o.operator) {
+                case "+": b.op(0xa0); raw = new double[]{l[0] + r[0], l[1] + r[1]}; break;
+                case "-": b.op(0xa1); raw = new double[]{l[0] - r[1], l[1] - r[0]}; break;
+                default: {
+                    b.op(0xa2);
+                    double p = l[0] * r[0], q = l[0] * r[1], s = l[1] * r[0], t = l[1] * r[1];
+                    raw = new double[]{Math.min(Math.min(p, q), Math.min(s, t)), Math.max(Math.max(p, q), Math.max(s, t))};
+                }
+            }
+            b.set(out);
+            if (!checked(raw)) { // may leave 32 bits: the generic path's real flag; the pass goes back then
+                b.get(out).number(MIN).op(0x63).get(out).number(MAX).op(0x64).op(0x72); e.bail();
+            }
+            double[] w = within(raw);
+            return new double[]{w[0], w[1], out};
+        }
+    }
+
+    /** i32.const v (signed LEB128) */
+    static void i32const(TalkWasm.Bytes b, int v) {
+        b.op(0x41);
+        long x = v;
+        while (true) {
+            int byt = (int) (x & 0x7f);
+            x >>= 7;
+            boolean done = x == 0 && (byt & 0x40) == 0 || x == -1 && (byt & 0x40) != 0;
+            b.op(done ? byt : byt | 0x80);
+            if (done) return;
         }
     }
     static final class Function implements Node {

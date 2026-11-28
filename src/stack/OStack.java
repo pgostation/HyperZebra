@@ -24,6 +24,24 @@ import javax.swing.JProgressBar;
 
 
 public class OStack extends OObject {
+	/** Stack timelines (Show), which keep playing across card changes; empty for every stack that has none. */
+	volatile java.util.List<Show.Def> shows=java.util.List.of();
+    volatile PixelEffects pixelEffects=PixelEffects.EMPTY;
+	/** The official extensions the stack uses ("box2d/1": Extensions.java), saved as <extensions>; Export for Web carries their
+	 *  modules only for a stack that declares them */
+	volatile java.util.List<String> extensions=java.util.List.of();
+	/** Made from an OpenXTalk stack (the file's origin="OXT"): its long names and ids read as OpenXTalk's (button id 5 of card id 7, no "card" before a part) */
+	boolean oxtOrigin;
+	/** The stack's shared behaviors (OBehavior), in the order they were made; replaced, never changed in place */
+	volatile ArrayList<OBehavior> behaviors = new ArrayList<OBehavior>();
+	/** The highest behavior id given out: a deleted definition's id is not given again */
+	int lastBehaviorId;
+	/** The stack's panel templates (OPanelTemplate), in the order they were saved; replaced, never changed in place */
+	volatile ArrayList<OPanelTemplate> panelTemplates = new ArrayList<OPanelTemplate>();
+	/** The highest panel template id given out (a deleted template's id is not given again) */
+	int lastPanelTemplateId;
+
+	final transient AnimationSession animations = new AnimationSession(this);
 	final AuthoringUndo authoringUndo = UiHost.get().newAuthoringUndo();
 	PCARDFrame pcard;
 	
@@ -45,6 +63,12 @@ public class OStack extends OObject {
 	Rsrc closedResources;
 	String[] Pattern = new String[40];
 	BufferedImage addColor;
+    long addColorRevision;
+
+    void updateAddColor(BufferedImage layer) {
+        addColor=layer;
+        addColorRevision++;
+    }
 	/** heap bytes AddColor install took for its offscreen buffer: the heapSpace is that much less until AddColor remove */
 	long addColorHeapBytes;
 	boolean changed;
@@ -76,7 +100,7 @@ public class OStack extends OObject {
 	int firstCard;//toc.xml
 	int userLevel;//Protect Stackの「ユーザーレベルの制限」(0/5=制限なし)。StackProtection.effectiveUserLevel
 	private boolean privateAccess;//toc.xml
-	String createdByVersion;//toc.xml
+	String createdByVersion = "";//toc.xml
 	String lastCompactedVersion;//toc.xml
 	String lastEditedVersion;//toc.xml
 	String firstEditedVersion;//toc.xml
@@ -316,6 +340,9 @@ public class OStack extends OObject {
 	public Boolean getResizeable() {return resizable;}
 
 	public void clean(){
+		ScriptTasks.stackClosed(this); //start task: the stack's tasks end and their results are dropped
+		TalkClosure.stackClosed(this); //create closure: the stack's closures expire
+		animations.clear();
 		//files opened with open file stay open when the stack is left (HC J-2.3: open file, write, go stack X, write: both
 		//writes are in the file; ACM's export goes to Radar chart meker between its writes). They close with the session
 		//(PCARD.emptyWindow) or at quit
@@ -571,6 +598,15 @@ public class OStack extends OObject {
 					null,"OK",null,null);
 			return null;
 		}
+		return afterExpansion(result);
+	}
+
+	/**
+	 * What to open after an archive was expanded (a ZIP, or a classic Mac archive by MacArchives): the stack it held, or null
+	 * when there is nothing to open - the expanded item is shown in the Finder / Explorer instead (or a dialog tells where it
+	 * went and offers to launch the application it is).
+	 */
+	static File afterExpansion(ZipExpander.Result result) {
 		File opened = result.opened;
 		//スタックと読み物だけのアーカイブ(フォルダに展開される)は、そのただ一つのスタックを開く。
 		if(opened.isDirectory()) {
@@ -696,7 +732,14 @@ public class OStack extends OObject {
 	            int eventType = reader.next();
 	            if (eventType == XmlIn.START_ELEMENT) {
 	            	String elm = reader.getLocalName().intern();
-	            	if(elm.equals("cardCount")){  }
+				if(elm.equals("effects")){ effects=VisualEffects.readXML(reader); }
+				else if(elm.equals("shows")){ shows=Show.read(reader); }
+                else if(elm.equals("pixelEffects")){ pixelEffects=PixelEffects.read(reader); }
+                else if(elm.equals("userProps")){ readUserProps(reader); }
+				else if(elm.equals("behaviors")){ OBehavior.readAll(reader, this); }
+				else if(elm.equals("panelTemplates")){ OPanelTemplate.readAll(reader, this); }
+				else if(elm.equals("extensions")){ extensions=java.util.List.copyOf(Extensions.parse(reader.getElementText())); }
+				else if(elm.equals("cardCount")){  }
 	            	else if(elm.equals("backgroundCount")){  }
 	            	else if(elm.equals("stackID")){  }
 	            	else if(elm.equals("format")){  }
@@ -950,8 +993,20 @@ public class OStack extends OObject {
 	}
 
 	
-	public void writeXML(XmlOut writer) throws XmlException {
+	public void writeXML(XmlOut writer) throws XmlException { writeXML(writer,true); }
+
+	void writeXML(XmlOut writer, boolean saving) throws XmlException {
         writer.writeStartElement("stack");
+        effects.writeXML(writer,"effects");
+        Show.write(writer,shows);
+        pixelEffects.write(writer);
+        writeUserProps(writer);
+        if(!extensions.isEmpty()){
+            writer.writeCharacters("\n\t\t");
+            writer.writeStartElement("extensions");
+            writer.writeCharacters(Extensions.format(extensions));
+            writer.writeEndElement();
+        }
         writer.writeCharacters("\n\t\t");
 
         writer.writeStartElement("stackID");
@@ -975,9 +1030,10 @@ public class OStack extends OObject {
         writer.writeCharacters("\n\t\t");
 
         //the head of the background list (bgCacheList is in that order): bkgnd 1 when the file is read again
-        if(!bgCacheList.isEmpty()) firstBg = bgCacheList.get(0).id;
+        int firstBackground=bgCacheList.isEmpty()?firstBg:bgCacheList.get(0).id;
+        if(saving) firstBg=firstBackground;
         writer.writeStartElement("firstBackgroundID");
-        writer.writeCharacters(Integer.toString(firstBg));
+        writer.writeCharacters(Integer.toString(firstBackground));
         writer.writeEndElement();
         writer.writeCharacters("\n\t\t");
 
@@ -1138,6 +1194,9 @@ public class OStack extends OObject {
         writer.writeCharacters("\n\t");
 
         if(osaScript!=null) UiHost.get().writeOsaScript(osaScript, writer, "\n\t"); //HyperCard 2.2+ compiled AppleScript, kept as is (OsaScript)
+        //last in the stack element: a reader that does not know it has read everything else by then
+        OBehavior.writeAll(writer, this);
+        OPanelTemplate.writeAll(writer, this);
 
         writer.writeEndElement();
         writer.writeCharacters("\n\t");
@@ -2007,9 +2066,8 @@ public class OStack extends OObject {
 				java.util.ArrayList<OObject> order = owner.stacking();
 				for(int i=order.size()-1;i>=0;i--){
 					OObject obj = order.get(i);
-					boolean hit = obj instanceof OShape
-						? GShape.receivesMouse() && ((OShape)obj).view!=null && ((OShape)obj).view.isVisible() && ((OShape)obj).hitsCard(x, y)
-						: x>=obj.left&&x<=obj.left+obj.width&&y>=obj.top&&y<=obj.top+obj.height&&obj.isShown()&&obj.enabled;
+					boolean hit = (obj instanceof OShape ? GShape.receivesMouse() && ((OShape)obj).view!=null : obj.enabled)
+						&& animations.pose(obj,curCard).hits(obj,x,y);
 					if(hit){
 						TTalk.CallMessage("mouseWithin","",obj,true,false);
 						return;

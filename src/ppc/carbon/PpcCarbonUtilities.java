@@ -2,10 +2,6 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.nio.charset.Charset;
-import java.text.BreakIterator;
-import java.text.CollationKey;
-import java.text.Collator;
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -259,7 +255,7 @@ final class PpcCarbonUtilities {
 		l.register(null,"p2cstrcpy",(r,c)->{int d=arg(0);byte[] b=pBytes(arg(1));memory.load(d,b);memory.writeByte(d+b.length,0);});
 		// StringCompare.h: IdenticalString considers case and diacriticals (0 = identical, 1 = different)
 		l.register(null,"IdenticalString",(r,c)->{String a=rt.toolbox.encoding.decode(pBytes(arg(0))),b=rt.toolbox.encoding.decode(pBytes(arg(1)));
-			ret(Normalizer.normalize(a,Normalizer.Form.NFC).equals(Normalizer.normalize(b,Normalizer.Form.NFC))?0:1);});
+			ret(Platform.get().normalize(a,UnicodeNorm.Form.NFC).equals(Platform.get().normalize(b,UnicodeNorm.Form.NFC))?0:1);});
 		// StringOrder(str1, str2, script1, script2, lang1, lang2) = TextOrder on the strings' characters
 		l.register(null,"StringOrder",(r,c)->{int a=arg(0),b=arg(1);
 			ret((short)rt.toolbox("TextOrder",a+1,b+1,memory.readByte(a),memory.readByte(b),(short)arg(2),(short)arg(3),(short)arg(4),(short)arg(5)));});
@@ -288,22 +284,22 @@ final class PpcCarbonUtilities {
 	/** The text as the options have the comparison see it. */
 	private static String collationText(String s,int options){
 		if((options&WIDTH_INSENSITIVE)!=0){StringBuilder sb=new StringBuilder();
-			for(int i=0;i<s.length();i++){char ch=s.charAt(i);if(ch>=0xff00&&ch<=0xffef||ch==0x3000)sb.append(Normalizer.normalize(String.valueOf(ch),Normalizer.Form.NFKC));else sb.append(ch);}
+			for(int i=0;i<s.length();i++){char ch=s.charAt(i);if(ch>=0xff00&&ch<=0xffef||ch==0x3000)sb.append(Platform.get().normalize(String.valueOf(ch),UnicodeNorm.Form.NFKC));else sb.append(ch);}
 			s=sb.toString();}
-		s=Normalizer.normalize(s,Normalizer.Form.NFD);
+		s=Platform.get().normalize(s,UnicodeNorm.Form.NFD);
 		if((options&DIACRITIC_INSENSITIVE)!=0)s=s.replaceAll("\\p{Mn}+","");
 		if((options&CASE_INSENSITIVE)!=0)s=s.toUpperCase(Locale.ROOT).toLowerCase(Locale.ROOT);
 		if((options&PUNCTUATION_SIGNIFICANT)==0)s=s.replaceAll("\\p{P}+","");
 		return s;
 	}
-	private static Collator collator(Locale locale){Collator c=Collator.getInstance(locale);c.setStrength(Collator.TERTIARY);c.setDecomposition(Collator.CANONICAL_DECOMPOSITION);return c;}
+	private static java.util.Comparator<String> collator(Locale locale){return CarbonHost.IMPL.collator(locale,CarbonHost.TERTIARY,true);}
 	/** The order (-1, 0, 1) of two texts under a locale's collation and UCCollateOptions. */
 	static int collate(Locale locale,int options,String a,String b){
 		int type=(options>>>24)&0xff;
 		if(type==1){ // kUCCollateTypeHFSExtended: HFS Plus names - case folded UTF-16 units, ignorable characters dropped
 			String x=hfsFold(a),y=hfsFold(b);return Integer.signum(x.compareTo(y));}
 		String x=collationText(a,options),y=collationText(b,options);
-		Collator c=collator(locale);
+		java.util.Comparator<String> c=collator(locale);
 		if((options&DIGITS_AS_NUMBER)==0)return Integer.signum(c.compare(x,y));
 		// digit runs compare as numbers
 		int i=0,j=0;
@@ -346,7 +342,7 @@ final class PpcCarbonUtilities {
 		l.register(null,"UCCompareTextNoLocale",(r,c)->ret(compareText(Locale.ROOT,arg(0),1)));
 		// collation keys: the Java collation key's bytes packed big-endian into UCCollationValues
 		l.register(null,"UCGetCollationKey",(r,c)->{CollatorSpec s=collators.get(arg(0));if(s==null){ret(COLLATE_INVALID_REF);return;}
-			CollationKey k=collator(s.locale).getCollationKey(collationText(uniText(arg(1),arg(2)),s.options));byte[] b=k.toByteArray();
+			byte[] b=CarbonHost.IMPL.collationKey(s.locale,collationText(uniText(arg(1),arg(2)),s.options));
 			int n=(b.length+3)/4,max=arg(3),out=arg(5);if(arg(4)!=0)memory.writeLong(arg(4),n);
 			if(n>max){ret(COLLATE_BUFFER_TOO_SMALL);return;}
 			for(int i=0;i<n;i++){int v=0;for(int j=0;j<4;j++){int at=4*i+j;v=v<<8|(at<b.length?b[at]&0xff:0);}memory.writeLong(out+4*i,v);}
@@ -374,11 +370,10 @@ final class PpcCarbonUtilities {
 		int type=arg(1),options=arg(2),text=arg(3),len=arg(4),start=arg(5),out=arg(6);
 		if(out==0||len<0||start<0||start>len||(text==0&&len>0))return PARAM_ERR;
 		int use=type&s.types;if(use==0)return UC_BREAK_MISSING_TYPE;
-		BreakIterator bi=(use&0x05)!=0?BreakIterator.getCharacterInstance(s.locale):(use&0x10)!=0?BreakIterator.getWordInstance(s.locale):BreakIterator.getLineInstance(s.locale);
-		bi.setText(uniText(text,len));
+		CarbonHost.Breaks bi=CarbonHost.IMPL.breaks((use&0x05)!=0?CarbonHost.CHARACTER:(use&0x10)!=0?CarbonHost.WORD:CarbonHost.LINE,s.locale,uniText(text,len));
 		int at;
-		if((options&2)!=0){at=start<=0?0:bi.preceding(start);if(at==BreakIterator.DONE)at=0;} // kUCTextBreakGoBackwardsMask
-		else{at=start>=len?len:bi.following(start);if(at==BreakIterator.DONE)at=len;}
+		if((options&2)!=0){at=start<=0?0:bi.preceding(start);if(at==CarbonHost.DONE)at=0;} // kUCTextBreakGoBackwardsMask
+		else{at=start>=len?len:bi.following(start);if(at==CarbonHost.DONE)at=len;}
 		memory.writeLong(out,at);return NO_ERR;
 	}
 	/** TextCommon's general category values. */
@@ -399,7 +394,7 @@ final class PpcCarbonUtilities {
 	}
 	/** TextCommon's bidirectional category values (no AL or NSM classes then: Arabic letters are R, marks ON). */
 	static int bidiCategory(int ch){
-		switch(Character.getDirectionality(ch)){
+		switch(CarbonHost.IMPL.directionality(ch)){
 			case Character.DIRECTIONALITY_LEFT_TO_RIGHT:return 1;
 			case Character.DIRECTIONALITY_RIGHT_TO_LEFT:case Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC:return 2;
 			case Character.DIRECTIONALITY_EUROPEAN_NUMBER:return 3;case Character.DIRECTIONALITY_EUROPEAN_NUMBER_SEPARATOR:return 4;
@@ -551,9 +546,9 @@ final class PpcCarbonUtilities {
 				case 14:return StackTextEncoding.JAPANESE.encodeReplacing(s);
 				case 51:return s.getBytes(Charset.forName("EUC-KR"));case 52:return s.getBytes(Charset.forName("GB2312"));case 53:return s.getBytes(Charset.forName("Big5"));
 				case 49:return s.getBytes(Charset.forName("x-MacCyrillic"));case 20:return s.getBytes(Charset.forName("x-MacGreek"));
-				default:return s.getBytes(Charset.forName("x-MacRoman"));
+				default:return s.getBytes(Platform.get().charset("MacRoman"));
 			}
-		}catch(RuntimeException e){return s.getBytes(Charset.forName("x-MacRoman"));}
+		}catch(RuntimeException e){return s.getBytes(Platform.get().charset("MacRoman"));}
 	}
 	private static String operationName(int opClass,boolean japanese){
 		if(opClass==UNICODE_COLLATION)return japanese?"Unicode 照合":"Unicode Collation";
@@ -685,7 +680,7 @@ final class PpcCarbonUtilities {
 		l.register(null,"PBWaitIOComplete",(r,c)->{int pb=arg(0);if(pb==0){ret(PARAM_ERR);return;}
 			long limit=System.nanoTime()+Math.min(durationToNanos(arg(1)==0x7fffffff?5000:arg(1)),5_000_000_000L);
 			int result=(short)memory.readWord(pb+16);
-			while(result>0&&System.nanoTime()<limit){try{Thread.sleep(1);}catch(InterruptedException e){Thread.currentThread().interrupt();break;}result=(short)memory.readWord(pb+16);}
+			while(result>0&&System.nanoTime()<limit){try{Platform.get().sleep(1);}catch(InterruptedException e){Thread.currentThread().interrupt();break;}result=(short)memory.readWord(pb+16);}
 			ret(result>0?-29296:result);}); // kMPTimeoutErr
 		// File Manager shortcuts on parameter blocks
 		l.register(null,"AllocContig",(r,c)->ret(withPb(80,pb->{memory.writeWord(pb+24,arg(0));int n=arg(1)==0?0:memory.readLong(arg(1));memory.writeLong(pb+36,n);
@@ -1182,7 +1177,7 @@ final class PpcCarbonUtilities {
 			int e=(short)rt.toolbox("FSpCreate",spec,arg(1),arg(2),arg(3)); // dupFNErr for an existing file, as FSpCreateResFile's
 			if(e==0){java.io.File f=specFile(spec);
 				if(f==null)e=FNF_ERR;
-				else if(!Sandbox.allowFile(f,Sandbox.Access.WRITE,rt.toolbox.name))e=WR_PERM_ERR;
+				else if(!Sandbox68k.allowFile(f,Sandbox68k.Access.WRITE,rt.toolbox.name))e=WR_PERM_ERR;
 				else try{ResourceFile68k.openDataFork(f).write();}catch(java.io.IOException x){e=IO_ERR;}} // an empty resource map in the data fork
 			memory.writeWord(RES_ERR,e);ret(e);});
 		// private (Resources.h's override maps, inferred as (refNum)): an override file's resources come before the others - above every

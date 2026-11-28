@@ -495,12 +495,13 @@ final class PpcDataBrowser {
 	}
 	/** A DateTime / LongDateTime (seconds since 1904, local) as the Finder's list view has it; relative, date-only, time-only, seconds flags. */
 	private String formatDate(long seconds,int flags){
-		java.time.LocalDateTime t=java.time.LocalDateTime.of(1904,1,1,0,0).plusSeconds(seconds);boolean jp=japanese();
+		long day=Math.floorDiv(seconds,86400L)+CarbonHost.days(1904,1,1),sec=Math.floorMod(seconds,86400L);int[] d=CarbonHost.date(day);boolean jp=japanese();
+		int hour=(int)(sec/3600),minute=(int)(sec/60%60),second=(int)(sec%60);
 		boolean secs=(flags&(1<<11))!=0; // kDataBrowserDateTimeSecondsToo
-		String time=(jp?t.getHour():(t.getHour()+11)%12+1)+String.format(":%02d",t.getMinute())+(secs?String.format(":%02d",t.getSecond()):"")+(jp?"":t.getHour()<12?" AM":" PM");
-		String date=jp?String.format("%d/%02d/%02d",t.getYear(),t.getMonthValue(),t.getDayOfMonth()):String.format("%d/%d/%02d",t.getMonthValue(),t.getDayOfMonth(),t.getYear()%100);
-		if((flags&(1<<8))!=0){java.time.LocalDate today=java.time.LocalDate.now(); // kDataBrowserDateTimeRelative
-			if(t.toLocalDate().equals(today))date=jp?"今日":"Today";else if(t.toLocalDate().equals(today.minusDays(1)))date=jp?"昨日":"Yesterday";}
+		String time=(jp?hour:(hour+11)%12+1)+String.format(":%02d",minute)+(secs?String.format(":%02d",second):"")+(jp?"":hour<12?" AM":" PM");
+		String date=jp?String.format("%d/%02d/%02d",d[0],d[1],d[2]):String.format("%d/%d/%02d",d[1],d[2],d[0]%100);
+		if((flags&(1<<8))!=0){long now=System.currentTimeMillis(),today=Math.floorDiv(now+java.util.TimeZone.getDefault().getOffset(now),86400000L); // kDataBrowserDateTimeRelative
+			if(day==today)date=jp?"今日":"Today";else if(day==today-1)date=jp?"昨日":"Yesterday";}
 		if((flags&(1<<9))!=0)return date;if((flags&(1<<10))!=0)return time;
 		return date+" "+time;
 	}

@@ -597,7 +597,7 @@ final class FieldTable extends MyScrollPane {
 				if(row>=0) GUI.clickLine = "line "+(row+1)+" of "+f.getShortName();
 			}
 			//locked only, as other fields: an unlocked one's click is editing and sends no mouse messages (HyperCard)
-			if(!TTalk.idle || !f.enabled) return;
+			if(!TTalk.idle || !f.locked()) return;
 			mouseDownSent = true;
 			secondClick = GUI.doublePress(e, f); //as other fields: no mouseDown, mouseDoubleClick at the release
 			if(secondClick) return;

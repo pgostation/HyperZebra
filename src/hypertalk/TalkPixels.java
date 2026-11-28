@@ -13,7 +13,7 @@ final class TalkPixels {
 	private TalkPixels() {}
 
 	/** The pixels of an array of rows (LiveNode.pixels): row y, element x is cells[y*w + x] unless text[y*w + x] is set */
-	static final class Grid {
+	static final class Grid extends TalkCells {
 		final int w, h;
 		final int[] cells;
 		/** Cells whose text is no canonical pixel (null: none so far) */
@@ -21,10 +21,12 @@ final class TalkPixels {
 		int overrides;
 		/** Some row stopped being a row of this grid (it grew, or holds a collection): only the rows' own text is right now */
 		boolean broken;
-		/** The byte address of the cells in TalkWasm.store while they are there (TalkWasmLoops), else -1; the cells the
-		 *  interpreter changed since they went there (java…), and the ones compiled loops wrote there since (wasm…) */
-		int base = -1, javaFirst = Integer.MAX_VALUE, javaLast = -1, wasmFirst = Integer.MAX_VALUE, wasmLast = -1;
 		Grid(int w, int h, int[] cells) { this.w = w; this.h = h; this.cells = cells; }
+		int length() { return cells.length; }
+		long bytes() { return ((long) cells.length * 4 + 15) & ~15L; }
+		int logWords() { return 1; }
+		void putAll(TalkWasm.Store store) { store.put(cells, 0, cells.length, base); }
+		void putChanged(TalkWasm.Store store, int first, int last) { store.put(cells, first, last - first + 1, base + first * 4); }
 
 		/** What compiled loops wrote comes back into cells (before anything here reads or changes them) */
 		void pull() {
@@ -45,7 +47,7 @@ final class TalkPixels {
 
 		void set(int i, String value) {
 			pull();
-			if (base >= 0) { if (i < javaFirst) javaFirst = i; if (i > javaLast) javaLast = i; }
+			changed(i);
 			long p = canonical(value);
 			if (p >= 0) {
 				cells[i] = (int) p;
@@ -145,6 +147,85 @@ final class TalkPixels {
 		}
 	}
 
+	/** {w, h, cells (not to be changed)} of the array of pixels in the variable named by the one word at index (import paint
+	 *  from px: the frame of an animation taken as numbers, without its text or PNG data made from it), or null */
+	static Object[] ofVariable(java.util.ArrayList<String> words, TTalk.wordType[] types, int index, MemoryData memData) {
+		if (index != words.size() - 1 || types[index] == TTalk.wordType.STRING) return null;
+		return ofVariable(words.get(index), memData);
+	}
+
+	static Object[] ofVariable(String name, MemoryData memData) {
+		try {
+			LiveNode node = TTalk.liveCollection(memData, name);
+			Grid g = node == null ? null : node.pixelGrid();
+			return g == null || !g.plain() ? null : new Object[]{g.w, g.h, g.cells()};
+		} catch (xTalkException e) { return null; }
+	}
+
+	/** import overlay from px [at x,y] [size width,height]: no evaluation/encoding of the pixel variable. */
+	static boolean importOverlay(TTalk self, java.util.ArrayList<String> words, TTalk.wordType[] types,
+			MemoryData memory, OObject object, OObject target, String command) throws xTalkException {
+		if (!command.equals("import") || words.size() < 2 || types[1] == TTalk.wordType.STRING || !words.get(1).equalsIgnoreCase("overlay")) return false;
+		Extensions.check(HZ.stack(), Extensions.PIXELS); // (Pixel Editing)
+		String usage = "import overlay from pixels [at x,y] [size width,height]";
+		if (words.size() < 4 || !words.get(2).equalsIgnoreCase("from") || types[3] == TTalk.wordType.STRING)
+			throw new xTalkException(usage);
+		Object[] grid = ofVariable(words.get(3), memory);
+		if (grid == null) throw new xTalkException("import overlay requires a variable containing rectangular RGBA pixels");
+		int w = (Integer)grid[0], h = (Integer)grid[1];
+		// Freeze the frame before evaluating placement: the script and renderer may run on different threads.
+		HzImage image = new HzImage(w, h, ((int[])grid[2]).clone());
+		int x = 0, y = 0, width = w, height = h, next = 4;
+		if (next < words.size() && words.get(next).equalsIgnoreCase("at")) {
+			int end = next + 1, depth = 0;
+			for (; end < words.size(); end++) {
+				TTalk.wordType type = types[end];
+				if (depth == 0 && type != TTalk.wordType.STRING && words.get(end).equalsIgnoreCase("size")) break;
+				if (type == TTalk.wordType.LBRACKET || type == TTalk.wordType.LFUNC) depth++;
+				if (type == TTalk.wordType.RBRACKET || type == TTalk.wordType.RFUNC) depth--;
+			}
+			int[] point = evalPair(self, words, types, next + 1, end - 1, memory, object, target, usage);
+			x = point[0]; y = point[1]; next = end;
+		}
+		if (next < words.size()) {
+			if (!words.get(next).equalsIgnoreCase("size") || next + 1 >= words.size()) throw new xTalkException(usage);
+			int[] size = evalPair(self, words, types, next + 1, words.size() - 1, memory, object, target, usage);
+			width = size[0]; height = size[1];
+		}
+		if (width < 1 || height < 1 || width > 16384 || height > 16384 || (long)width * height > 50_000_000L)
+			throw new xTalkException("import overlay: the size is too large or empty");
+		UiHost.get().presentPixels(new PixelOverlay(image, x, y, width, height));
+		return true;
+	}
+
+	private static int[] evalPair(TTalk self, java.util.ArrayList<String> words, TTalk.wordType[] types, int start, int end,
+			MemoryData memory, OObject object, OObject target, String usage) throws xTalkException {
+		if (start > end) throw new xTalkException(usage);
+		int depth = 0;
+		for (int i = start; i <= end; i++) {
+			TTalk.wordType type = types[i];
+			if (depth == 0 && (type == TTalk.wordType.COMMA || type == TTalk.wordType.COMMA_FUNC)) {
+				if (i == start || i == end) throw new xTalkException(usage);
+				String x = self.Evalution(new java.util.ArrayList<>(words), types.clone(), start, i - 1, memory, object, target);
+				String y = self.Evalution(new java.util.ArrayList<>(words), types.clone(), i + 1, end, memory, object, target);
+				return pair(x + "," + y, usage);
+			}
+			if (type == TTalk.wordType.LBRACKET || type == TTalk.wordType.LFUNC) depth++;
+			if (type == TTalk.wordType.RBRACKET || type == TTalk.wordType.RFUNC) depth--;
+		}
+		return pair(self.Evalution(new java.util.ArrayList<>(words), types.clone(), start, end, memory, object, target), usage);
+	}
+
+	private static int[] pair(String text, String usage) throws xTalkException {
+		String[] parts = text.split(",", -1);
+		if (parts.length == 2) try {
+			double x = Double.parseDouble(parts[0].trim()), y = Double.parseDouble(parts[1].trim());
+			if (Double.isFinite(x) && Double.isFinite(y) && x >= -1_000_000 && x <= 1_000_000 && y >= -1_000_000 && y <= 1_000_000)
+				return new int[]{(int)Math.round(x), (int)Math.round(y)};
+		} catch (NumberFormatException ignored) {}
+		throw new xTalkException(usage);
+	}
+
 	/** {w, h} and the cells (not to be changed) of array text remembered, or null */
 	static synchronized Object[] lookup(String text) {
 		if (text == null) return null;
@@ -201,6 +282,86 @@ final class TalkPixels {
 			b[start - 2] = (byte) (len >>> 8); b[start - 1] = (byte) len;
 		}
 		return PREFIX + base64(b, n);
+	}
+
+	/**
+	 * The array text of a whole grid of canonical pixels (LiveNode.encode of its array), the same text as encoding each row
+	 * (rowText) and then the list of rows (TalkCollection.encodeArray), made in one pass: the row texts are written as their
+	 * bytes straight into the array's, with no String, DataOutputStream or copy for each row. Each frame of an animation
+	 * handed on as a value (arrayToImage(px), a handler's parameter) made it: 17 ms of a 19 ms frame at 320 x 240 in the
+	 * browser. Null when a row would not fit TalkCollection's short form (then the general way).
+	 */
+	static String gridText(Grid g) {
+		int w = g.w, h = g.h;
+		int[] cells = g.cells();
+		int rowMax = 5 + 17 * w, rowB64 = 4 + (rowMax + 2) / 3 * 4;
+		if (rowB64 > 65535 || (long) h * (rowB64 + 2) + 5 > 1_500_000_000L) return null;
+		byte[] row = new byte[rowMax + 3];
+		byte[] all = new byte[5 + h * (rowB64 + 2)];
+		all[0] = 'A'; all[1] = (byte) (h >>> 24); all[2] = (byte) (h >>> 16); all[3] = (byte) (h >>> 8); all[4] = (byte) h;
+		int at = 5;
+		for (int y = 0; y < h; y++) {
+			row[0] = 'A'; row[1] = (byte) (w >>> 24); row[2] = (byte) (w >>> 16); row[3] = (byte) (w >>> 8); row[4] = (byte) w;
+			int n = 5, from = y * w;
+			byte[] d = DIGIT_BYTES;
+			for (int x = 0; x < w; x++) {
+				int p = cells[from + x], start = n + 2;
+				// "r,g,b,a": each component's digits from the table (up to 3 bytes, the count in the 4th)
+				int k = ((p >> 16) & 255) << 2, m = d[k + 3];
+				row[start] = d[k]; row[start + 1] = d[k + 1]; row[start + 2] = d[k + 2]; n = start + m; row[n++] = ',';
+				k = ((p >> 8) & 255) << 2; m = d[k + 3];
+				row[n] = d[k]; row[n + 1] = d[k + 1]; row[n + 2] = d[k + 2]; n += m; row[n++] = ',';
+				k = (p & 255) << 2; m = d[k + 3];
+				row[n] = d[k]; row[n + 1] = d[k + 1]; row[n + 2] = d[k + 2]; n += m; row[n++] = ',';
+				k = (p >>> 24) << 2; m = d[k + 3];
+				row[n] = d[k]; row[n + 1] = d[k + 1]; row[n + 2] = d[k + 2]; n += m;
+				int len = n - start;
+				row[start - 2] = (byte) (len >>> 8); row[start - 1] = (byte) len;
+			}
+			// writeUTF of PREFIX + base64(row): its length, then the ASCII bytes
+			int len = 4 + (n + 2) / 3 * 4;
+			all[at++] = (byte) (len >>> 8); all[at++] = (byte) len;
+			all[at++] = 0x1f; all[at++] = 'H'; all[at++] = 'Z'; all[at++] = 'C';
+			at = base64(row, n, all, at);
+		}
+		byte[] chars = new byte[4 + (at + 2) / 3 * 4];
+		chars[0] = 0x1f; chars[1] = 'H'; chars[2] = 'Z'; chars[3] = 'C';
+		base64(all, at, chars, 4);
+		return new String(chars, java.nio.charset.StandardCharsets.ISO_8859_1);
+	}
+
+	private static final byte[] B64_BYTES = new byte[64];
+	/** two base64 characters of 12 bits, low byte first */
+	private static final short[] B64_PAIRS = new short[4096];
+	/** the decimal digits of 0-255 (3 bytes, then how many count) */
+	private static final byte[] DIGIT_BYTES = new byte[1024];
+	static {
+		for (int i = 0; i < 64; i++) B64_BYTES[i] = (byte) B64[i];
+		for (int i = 0; i < 4096; i++) B64_PAIRS[i] = (short) (B64[i >>> 6] | B64[i & 63] << 8);
+		for (int v = 0; v < 256; v++) {
+			String t = Integer.toString(v);
+			for (int i = 0; i < t.length(); i++) DIGIT_BYTES[v * 4 + i] = (byte) t.charAt(i);
+			DIGIT_BYTES[v * 4 + 3] = (byte) t.length();
+		}
+	}
+	/** base64 (with padding) of b[0 … n-1] into out from at; the end */
+	private static int base64(byte[] b, int n, byte[] out, int at) {
+		byte[] t = B64_BYTES;
+		int i = 0;
+		short[] q = B64_PAIRS;
+		for (; i + 2 < n; i += 3) {
+			int v = (b[i] & 255) << 16 | (b[i + 1] & 255) << 8 | b[i + 2] & 255;
+			int hi = q[v >>> 12], lo = q[v & 4095];
+			out[at] = (byte) hi; out[at + 1] = (byte) (hi >> 8); out[at + 2] = (byte) lo; out[at + 3] = (byte) (lo >> 8);
+			at += 4;
+		}
+		if (i < n) {
+			int v = (b[i] & 255) << 16 | (i + 1 < n ? (b[i + 1] & 255) << 8 : 0);
+			out[at++] = t[v >>> 18]; out[at++] = t[(v >>> 12) & 63];
+			out[at++] = i + 1 < n ? t[(v >>> 6) & 63] : (byte) '=';
+			out[at++] = '=';
+		}
+		return at;
 	}
 
 	private static String slowRow(int[] cells, int from, int w, String[] text) {

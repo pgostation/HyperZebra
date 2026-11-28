@@ -9,6 +9,9 @@
 abstract class Platform {
 	private static volatile Platform current;
 
+	/** Runs {@code work} when the program quits (the desktop's shutdown hook); the browser and headless runs: never */
+	void atQuit(Runnable work, String name) {}
+
 	/** The platform in use: the desktop's when its class is there, else the portable one. */
 	static Platform get() {
 		Platform p = current;
@@ -96,6 +99,13 @@ abstract class Platform {
 	}
 	/** The script engine's thread object (the JVM gives it a big stack). */
 	TTalk newScriptThread() { return new TTalk("scriptEngine"); }
+	/**
+	 * Handler calls deeper than this are "Too much recursion" (TTalk.MAX_HANDLER_DEPTH). Here scripts run on the caller's
+	 * stack: the browser's worker (about 1 MB) overflowed at 166 levels of a function calling itself, run from idle (the
+	 * Probe's Run All), and Wasm cannot catch the overflow (RangeError: the player stopped). The desktop's script thread has
+	 * 256 MB (JdkPlatform: 256).
+	 */
+	int maxHandlerDepth() { return 128; }
 	long maxMemory() { return Runtime.getRuntime().totalMemory(); }
 	long freeSpace(java.io.File f) { return 1L << 30; }
 	/** Base64 that skips anything not of its alphabet (the MIME decoder). */

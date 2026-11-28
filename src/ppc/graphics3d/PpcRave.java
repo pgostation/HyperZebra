@@ -182,7 +182,7 @@ final class PpcRave {
 		l.register(lib,"QABigMemoryDelete",(r,c)->{if(arg(0)!=0)tb("DisposePtr",arg(0));});
 	}
 	private int notificationRefNum,currentEngineRefCon;
-	private void deleteImage(int ref){RaveRenderer.Texture t=textures.remove(ref);if(t!=null){noCopy.remove(t);textureFrame.remove(t);}free(ref);}
+	private void deleteImage(int ref){RaveRenderer.Texture t=textures.remove(ref);if(t!=null){noCopy.remove(t);textureFrame.remove(t);if(Gpu3d.current!=null)Gpu3d.current.forget(t);}free(ref);}
 	private static final int NOT_OURS=Integer.MIN_VALUE;
 	/** Calls a registered engine's texture/bitmap method {@code tag} with {@code object}; NOT_OURS when the engine is ours. */
 	private int foreign(int engineRef,int tag,int object) throws M68kException {
@@ -283,6 +283,7 @@ final class PpcRave {
 		Engine fe=foreignContexts.remove(ref);
 		if(fe!=null){int m=fe.method(1);if(m!=0)rt.cpu.call(m,memory.readLong(ref));free(ref);return;}
 		Context c=contexts.remove(ref);if(c==null)return;
+		c.r.dispose();
 		if(c.clipRgn!=0)tb("DisposeRgn",c.clipRgn);
 		if(c.gworld!=0)tb("DisposeGWorld",c.gworld);
 		else if(c.bufferBase!=0)free(c.bufferBase);
@@ -468,9 +469,12 @@ final class PpcRave {
 	private void exposeBuffer(Context x) throws M68kException {
 		if(!ensureBuffer(x))return;
 		RaveRenderer r=x.r;int w=r.width,h=r.height,rb=x.bufferRowBytes;
-		byte[] b=rowBytes=rowBytes.length>=rb*h?rowBytes:new byte[rb*h];
-		int[] c=r.color;
-		for(int y=0;y<h;y++){int o=y*rb,i=y*w;for(int xx=0;xx<w;xx++,o+=4){int v=c[i+xx];b[o]=(byte)(v>>>24);b[o+1]=(byte)(v>>>16);b[o+2]=(byte)(v>>>8);b[o+3]=(byte)v;}}
+		byte[] b=r.gpuFrameBytes(rb); // (the graphics card's frame, already the GWorld's bytes)
+		if(b==null){
+			b=rowBytes=rowBytes.length>=rb*h?rowBytes:new byte[rb*h];
+			int[] c=r.pixels();
+			for(int y=0;y<h;y++){int o=y*rb,i=y*w;for(int xx=0;xx<w;xx++,o+=4){int v=c[i+xx];b[o]=(byte)(v>>>24);b[o+1]=(byte)(v>>>16);b[o+2]=(byte)(v>>>8);b[o+3]=(byte)v;}}
+		}
 		memory.load(x.bufferBase,b,0,rb*h);
 	}
 	private byte[] rowBytes=new byte[0];
@@ -480,6 +484,7 @@ final class PpcRave {
 		RaveRenderer r=x.r;int w=r.width,h=r.height,rb=x.bufferRowBytes;
 		byte[] m=memory.raw();int base=memory.physical(x.bufferBase);if(base+(long)rb*h>m.length)return;
 		for(int y=0;y<h;y++){int o=base+y*rb,i=y*w;for(int xx=0;xx<w;xx++,o+=4)r.color[i+xx]=(m[o]&0xff)<<24|(m[o+1]&0xff)<<16|(m[o+2]&0xff)<<8|m[o+3]&0xff;}
+		r.pixelsChanged();
 	}
 	/** The guest image of the colour buffer; false when there is no memory for it. */
 	private boolean ensureBuffer(Context x) throws M68kException {
@@ -530,11 +535,12 @@ final class PpcRave {
 		int x0=Math.max(0,-x.left),x1=Math.min(r.width,x.memWidth-x.left),y0=Math.max(0,-x.top),y1=Math.min(r.height,x.memHeight-x.top),w=x1-x0;
 		if(w<=0||y1<=y0||x.memBase==0)return;
 		byte[] row=rowBytes=rowBytes.length>=w*bpp?rowBytes:new byte[w*bpp];
+		int[] colour=r.pixels();
 		for(int y=y0;y<y1;y++){
 			int address=x.memBase+(x.top+y)*rb+(x.left+x0)*bpp;
 			if(composite!=0)memory.read(address,row,0,w*bpp);
 			for(int i=0,o=0;i<w;i++,o+=bpp){
-				int c=r.color[y*r.width+x0+i];
+				int c=colour[y*r.width+x0+i];
 				if(composite!=0){int d=bpp==2?from16((row[o]&0xff)<<8|row[o+1]&0xff,pt==PIXEL_ARGB16):(row[o]&0xff)<<24|(row[o+1]&0xff)<<16|(row[o+2]&0xff)<<8|row[o+3]&0xff;c=composite(c,d,composite);}
 				if(bpp==2){int v=((c>>>19)&31)<<10|((c>>>11)&31)<<5|(c>>>3)&31;if(pt==PIXEL_ARGB16&&(c>>>24)>=128)v|=0x8000;row[o]=(byte)(v>>>8);row[o+1]=(byte)v;}
 				else{if(pt==PIXEL_RGB32)c&=0xffffff;row[o]=(byte)(c>>>24);row[o+1]=(byte)(c>>>16);row[o+2]=(byte)(c>>>8);row[o+3]=(byte)c;}
@@ -646,7 +652,7 @@ final class PpcRave {
 	/** QATextureNewFromDrawContext / QABitmapNewFromDrawContext: an image of the colour buffer. */
 	private int imageFromContext(Context x,int out,boolean bitmap) throws M68kCpuException {
 		if(out==0)return PARAM_ERR;
-		RaveRenderer.Texture t=new RaveRenderer.Texture(1);t.widths[0]=x.r.width;t.heights[0]=x.r.height;t.pixels[0]=x.r.color.clone();t.updateAlpha();
+		RaveRenderer.Texture t=new RaveRenderer.Texture(1);t.widths[0]=x.r.width;t.heights[0]=x.r.height;t.pixels[0]=x.r.pixels().clone();t.updateAlpha();
 		int ref=rt.allocate(8,4);textures.put(ref,t);memory.writeLong(out,ref);return NO_ERR;
 	}
 

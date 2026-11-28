@@ -300,6 +300,7 @@ class GMenuPaint implements ActionListener {
 			
 			HZ.editBackground = !HZ.editBackground;
 			GMenu.changeSelected("Edit","Background",HZ.editBackground);
+			OField.updateAllTextEditable(); //shared-text bkgnd fields are typed into only now
 
 			PCARDFrame.pc.mainPane.repaint();
 

@@ -45,6 +45,9 @@ final class ScriptWeb {
 
 	/** URL "binfile:…" (the bytes, TalkBinary) or "file:…" (text as read from file reads it) */
 	private static String readLocal(java.io.File file, boolean binary) throws xTalkException {
+		//LiveCode/OpenXTalk: URL "file:…" of a file that is not there is empty (scripts load their saved state this way and
+		//fall back to defaults); only a directory or an unreadable file is an error
+		if(!file.exists()) return "";
 		if(!file.isFile()) throw new xTalkException("No such file: {0}", file.getPath());
 		if(!Sandbox.allowFile(file, Sandbox.Access.READ, Sandbox.scriptRequester())) throw new xTalkException("File access was denied: {0}", file.getPath());
 		if(file.length() > TalkBinary.MAX_BYTES) throw new xTalkException("The file is too large: {0}", file.getPath());
@@ -66,7 +69,7 @@ final class ScriptWeb {
 		if(file.isDirectory()) throw new xTalkException("Can't create that file.");
 		java.io.File parent = file.getAbsoluteFile().getParentFile();
 		if(parent != null && !parent.isDirectory()) throw new xTalkException("Can't create that file.");
-		if(!Sandbox.allowFile(file, Sandbox.Access.WRITE, Sandbox.scriptRequester())) throw new xTalkException("File access was denied: {0}", file.getPath());
+		if(!UiHost.get().allowScriptFile(file,"WRITE")) throw new xTalkException("File access was denied: {0}", file.getPath());
 		boolean created = !file.exists();
 		byte[] b;
 		if(isBinary(address)) b = TalkBinary.bytes(value);
@@ -85,18 +88,39 @@ final class ScriptWeb {
 	static String fetch(String address) throws xTalkException {
 		java.io.File local = localFile(address);
 		if(local != null) return readLocal(local, isBinary(address));
+		try {
+			Body body = get(address, Sandbox.scriptRequester(), MAX_BYTES, Duration.ofSeconds(30), null);
+			return decode(body.bytes, body.contentType);
+		}catch(ScriptTasks.Failure f) {
+			throw f.error;
+		}
+	}
+
+	/** A response's bytes and its Content-Type */
+	static final class Body {
+		final byte[] bytes; final String contentType;
+		Body(byte[] bytes, String contentType) { this.bytes = bytes; this.contentType = contentType; }
+	}
+
+	/**
+	 * GET of an http(s) URL, following up to 5 redirects; each host (the redirects' too) must be allowed for the requester
+	 * (Sandbox). The failure's code is taskFailed's (ScriptTasks), its error get URL's. work: a task's (null: get URL), whose
+	 * cancel stops it at the next piece of the body.
+	 */
+	static Body get(String address, String requester, int maxBytes, Duration timeout, ScriptTasks.Work work) throws ScriptTasks.Failure {
 		URI uri;
 		try { uri = new URI(address.trim()); }
-		catch(NullPointerException | URISyntaxException e) { throw new xTalkException("Invalid URL"); }
+		catch(NullPointerException | URISyntaxException e) { throw new ScriptTasks.Failure(ScriptTasks.NETWORK_ERROR, new xTalkException("Invalid URL")); }
 		for(int redirects=0; redirects<=MAX_REDIRECTS; redirects++) {
-			validate(uri);
+			try { validate(uri); }
+			catch(xTalkException e) { throw new ScriptTasks.Failure(ScriptTasks.NETWORK_ERROR, e); }
 			int port=uri.getPort();
 			if(port<0) port=uri.getScheme().equalsIgnoreCase("https") ? 443 : 80;
-			if(!Sandbox.allowNetwork(Sandbox.scriptRequester(), Sandbox.NET_CONNECT, uri.getHost(), port))
-				throw new xTalkException("URL access was denied: {0}", uri.getHost());
+			if(!Sandbox.allowNetwork(requester, Sandbox.NET_CONNECT, uri.getHost(), port))
+				throw new ScriptTasks.Failure(ScriptTasks.PERMISSION_DENIED, new xTalkException("URL access was denied: {0}", uri.getHost()));
 			try {
 				HttpRequest request=HttpRequest.newBuilder(uri)
-					.timeout(Duration.ofSeconds(30))
+					.timeout(timeout)
 					.header("Accept", "text/plain, application/json, */*")
 					.GET().build();
 				HttpResponse<InputStream> response=CLIENT.send(request, HttpResponse.BodyHandlers.ofInputStream());
@@ -104,29 +128,89 @@ final class ScriptWeb {
 					int status=response.statusCode();
 					if(status==301 || status==302 || status==303 || status==307 || status==308) {
 						String location=response.headers().firstValue("Location").orElse(null);
-						if(location==null) throw new xTalkException("Missing redirect destination (HTTP {0})", status);
-						if(redirects==MAX_REDIRECTS) throw new xTalkException("Too many redirects");
+						if(location==null) throw new ScriptTasks.Failure(ScriptTasks.HTTP_ERROR, new xTalkException("Missing redirect destination (HTTP {0})", status));
+						if(redirects==MAX_REDIRECTS) throw new ScriptTasks.Failure(ScriptTasks.HTTP_ERROR, new xTalkException("Too many redirects"));
 						uri=uri.resolve(location);
 						continue;
 					}
-					if(status<200 || status>=300) throw new xTalkException("Could not fetch URL (HTTP {0})", status);
+					if(status<200 || status>=300) throw new ScriptTasks.Failure(ScriptTasks.HTTP_ERROR, new xTalkException("Could not fetch URL (HTTP {0})", status));
 					ByteArrayOutputStream bytes=new ByteArrayOutputStream();
 					byte[] buffer=new byte[8192];
 					for(int count; (count=body.read(buffer))!=-1;) {
-						if(bytes.size()+count>MAX_BYTES) throw new xTalkException("URL content is too large (16 MB limit)");
+						if(work!=null && work.cancelled) throw new InterruptedException();
+						if((long)bytes.size()+count>maxBytes)
+							throw new ScriptTasks.Failure(ScriptTasks.TOO_LARGE, maxBytes==MAX_BYTES ? new xTalkException("URL content is too large (16 MB limit)") : new xTalkException("URL content is too large ({0} bytes at most)", maxBytes)); //(ScriptTasks.tooLargeText)
 						bytes.write(buffer, 0, count);
 					}
-					return decode(bytes.toByteArray(), response.headers().firstValue("Content-Type").orElse(""));
+					return new Body(bytes.toByteArray(), response.headers().firstValue("Content-Type").orElse(""));
 				}
 			}catch(InterruptedException e) {
 				Thread.currentThread().interrupt();
-				throw new xTalkException("Fetching URL was interrupted");
+				throw new ScriptTasks.Failure(ScriptTasks.NETWORK_ERROR, new xTalkException("Fetching URL was interrupted"));
+			}catch(java.net.http.HttpTimeoutException e) {
+				throw new ScriptTasks.Failure(ScriptTasks.TIMEOUT, new xTalkException("Could not fetch URL: {0}", e.getMessage()));
 			}catch(IOException | IllegalArgumentException e) {
-				throw new xTalkException("Could not fetch URL: {0}", e.getMessage());
+				throw new ScriptTasks.Failure(ScriptTasks.NETWORK_ERROR, new xTalkException("Could not fetch URL: {0}", e.getMessage()));
 			}
 		}
-		throw new xTalkException("Too many redirects");
+		throw new ScriptTasks.Failure(ScriptTasks.HTTP_ERROR, new xTalkException("Too many redirects"));
 	}
+
+	/**
+	 * start task "fetchURL" on the desktop: each fetch on a thread of its own (ScriptTasks keeps how many run), the
+	 * requester the stack that started it (taken on the script thread, when the task starts). The time limit covers the
+	 * whole fetch: when it is up the thread is interrupted (a read of the body stops) and the task fails with timeout.
+	 */
+	static final ScriptTasks.Backend TASKS = new ScriptTasks.Backend() {
+		private final java.util.concurrent.ExecutorService threads = java.util.concurrent.Executors.newCachedThreadPool(r -> {
+			Thread t = new Thread(r, "HyperTalk task");
+			t.setDaemon(true);
+			return t;
+		});
+		private final java.util.concurrent.ScheduledExecutorService clock = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+			Thread t = new Thread(r, "HyperTalk task clock");
+			t.setDaemon(true);
+			return t;
+		});
+
+		@Override public void start(ScriptTasks.Work work) {
+			if(work.function != null) {
+				// start task function: on a thread of its own, the module (TalkWasmJvm) or the interpreter (TaskFunction.runHere)
+				work.handle = threads.submit(() -> {
+					ScriptTasks.Outcome outcome;
+					try { outcome = work.function.runHere(work.numbers, work, code -> work.running = code); }
+					catch(RuntimeException | StackOverflowError e) { outcome = ScriptTasks.Outcome.failed(TaskFunction.COMPUTATION_ERROR, String.valueOf(e)); }
+					if(outcome != null && !work.cancelled) ScriptTasks.report(work, outcome);
+				});
+				return;
+			}
+			String requester = Sandbox.scriptRequester();
+			java.util.concurrent.atomic.AtomicBoolean timedOut = new java.util.concurrent.atomic.AtomicBoolean();
+			Runnable fetch = () -> {
+				ScriptTasks.Outcome outcome;
+				try {
+					Body body = get(work.input, requester, work.maxBytes, Duration.ofMillis(work.timeoutMillis), work);
+					outcome = ScriptTasks.Outcome.done(ScriptTasks.decode(body.bytes, body.contentType));
+				}catch(ScriptTasks.Failure f) {
+					outcome = timedOut.get() ? ScriptTasks.Outcome.failed(ScriptTasks.TIMEOUT, ScriptTasks.timeoutText(work.timeoutMillis))
+						: ScriptTasks.Outcome.failed(f.code, f.getMessage());
+				}catch(RuntimeException e) {
+					outcome = ScriptTasks.Outcome.failed(ScriptTasks.NETWORK_ERROR, String.valueOf(e));
+				}
+				if(!work.cancelled) ScriptTasks.report(work, outcome);
+			};
+			java.util.concurrent.Future<?> f = threads.submit(fetch);
+			work.handle = f;
+			clock.schedule(() -> { if(!f.isDone()) { timedOut.set(true); f.cancel(true); } }, work.timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
+		}
+
+		@Override public void cancel(ScriptTasks.Work work) {
+			Object code = work.running;
+			if(code instanceof TalkWasm.Code) ((TalkWasm.Code)code).signal(TaskFunction.CANCEL, 1); // (the module stops within 65536 steps)
+			Object h = work.handle;
+			if(h instanceof java.util.concurrent.Future) ((java.util.concurrent.Future<?>)h).cancel(true);
+		}
+	};
 
 	private static void validate(URI uri) throws xTalkException {
 		String scheme=uri.getScheme();

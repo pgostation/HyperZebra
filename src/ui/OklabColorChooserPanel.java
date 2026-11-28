@@ -120,6 +120,11 @@ class OklabColorChooserPanel extends AbstractColorChooserPanel {
 		return result[0];
 	}
 
+	/** For a side pane (the IDE's paint pane): the wheel and lightness bar on top, OKLCH and # under them. */
+	private final boolean narrow;
+	OklabColorChooserPanel(){ this(false); }
+	OklabColorChooserPanel(boolean narrow){ this.narrow = narrow; }
+
 	@Override public String getDisplayName(){ return "Oklab"; }
 	@Override public Icon getSmallDisplayIcon(){ return null; }
 	@Override public Icon getLargeDisplayIcon(){ return null; }
@@ -136,6 +141,16 @@ class OklabColorChooserPanel extends AbstractColorChooserPanel {
 		gc.anchor = GridBagConstraints.CENTER;
 		row.add(wheel, gc);
 		gc.insets = new Insets(0, 0, 0, 6);
+		if(narrow){
+			wheel.setPreferredSize(new Dimension(170, 170));
+			bar.setPreferredSize(new Dimension(BAR+2*PAD, 170));
+			gc.insets = new Insets(0, 0, 0, 0);
+			row.add(bar, gc);
+			gc.gridy = 1; gc.gridx = 0; gc.gridwidth = 2; gc.insets = new Insets(4, 0, 0, 0);
+			row.add(buildFields(), gc);
+			add(row, BorderLayout.CENTER);
+			return;
+		}
 		row.add(bar, gc);
 		gc.insets = new Insets(0, 0, 0, 0);
 		row.add(buildFields(), gc);
@@ -164,9 +179,11 @@ class OklabColorChooserPanel extends AbstractColorChooserPanel {
 		y = fieldRow(p, y, "L", International.t("Lightness"), lField, "%");
 		y = fieldRow(p, y, "C", International.t("Chroma"), cField, "");
 		y = fieldRow(p, y, "h", International.t("Hue"), hField, "°");
-		y = header(p, y, "Oklab");
-		y = fieldRow(p, y, "a", International.t("Green–red axis"), aField, "");
-		y = fieldRow(p, y, "b", International.t("Blue–yellow axis"), bField, "");
+		if(!narrow){ //(narrow: a and b are kept, not shown)
+			y = header(p, y, "Oklab");
+			y = fieldRow(p, y, "a", International.t("Green–red axis"), aField, "");
+			y = fieldRow(p, y, "b", International.t("Blue–yellow axis"), bField, "");
+		}
 		y = header(p, y, "sRGB");
 		y = fieldRow(p, y, "#", null, hexField, "");
 

@@ -305,7 +305,7 @@ final class EventManager68k implements VmHostListener {
 		long now=System.nanoTime();
 		if(now-lastKeyPoll>KEY_POLLING_NANOS||now-Math.max(lastEventCall,lastQueueLook)<KEY_POLLING_NANOS||!tb.hosted())return false;
 		char c=tb.host().menuCommand(menuId,item);if(c==0)return false;
-		int code=MacAppHost.keyCodeForChar(c);if(code==0&&Character.toLowerCase(c)!='a')return false;
+		int code=KeyCodes68k.keyCodeForChar(c);if(code==0&&Character.toLowerCase(c)!='a')return false;
 		pressedEquivalents.add(new long[]{code,0,0,0});
 		if(Mac68kApi.TRACE)System.err.println("[68K] menu "+menuId+"/"+item+" pressed as Cmd-"+c+" (the program polls GetKeys)");
 		return true;

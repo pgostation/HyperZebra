@@ -32,7 +32,7 @@ final class Toolbox68kDesktopParts extends Toolbox68kParts {
 	@Override void internetConfig(Components68k components, Toolbox68k tb) { InternetConfig68k.register(components, tb); }
 	@Override void quickTimeComponents(Components68k components, Toolbox68k tb) { components.registerQuickTime(); }
 	@Override MovieData movieData(java.io.File file) { return TQTMovie.assetFor(file); }
-	@Override MovieSound68k movieSound(MovieData data) { return MovieSoundHost68k.of(data); }
+	@Override MovieSound68k movieSound(MovieData data, OStack owner) { return MovieSoundHost68k.of(data, owner); }
 	@Override int movieToMidiFile(MovieData data, java.io.File movie, java.io.File output) { return MovieSoundHost68k.writeMidi(data, movie, output); }
 
 	// ---- the host's files and process

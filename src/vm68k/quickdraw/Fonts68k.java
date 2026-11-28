@@ -522,6 +522,13 @@ final class Fonts68k {
 		if((face&32)!=0)widMax--;
 		return new int[]{ascent,descent,widMax,leading};
 	}
+	/** Whether {@code font} is a host font standing in for an uninstalled Japanese-script family at a size KanjiTalk's Osaka
+	 *  suitcase has a bitmap strike of (9, 10, 12, 14): the Font Manager draws that size from the bitmap, so IsOutline is false. */
+	static boolean japaneseStrikeStandIn(Font font){
+		Font base=font instanceof StyledFont68k?((StyledFont68k)font).base:font;
+		int size=font.getSize();
+		return japaneseFonts.contains(base)&&(size==9||size==10||size==12||size==14);
+	}
 	/** Classic FontInfo: {ascent, descent, widMax, leading}. */
 	static int[] fontInfo(Font font){
 		if(font instanceof BitmapFont68k)return ((BitmapFont68k)font).fontInfo();

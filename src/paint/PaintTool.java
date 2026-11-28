@@ -155,6 +155,7 @@ public class PaintTool {
 		if(frame==PCARD.pc && PCARD.pc.getJMenuBar()!=null){
 			GMenu.changeSelected("Paint", "FatBits", zoom>1);
 		}
+		if(frame==PCARD.pc) GIde.zoomChanged();
 	}
 
 	//表示位置(bitLeft/bitTop)を、見える範囲が画像からはみ出さない範囲に収める
@@ -1114,7 +1115,7 @@ public class PaintTool {
 			g.draw(arc);
 			g.fill(head);
 			g.dispose();
-			rotateCursor = java.awt.Toolkit.getDefaultToolkit().createCustomCursor(bi, new Point(12, 12), "rotate-cursor");
+			rotateCursor = RecordedCursor.create(java.awt.Toolkit.getDefaultToolkit(),bi, new Point(12, 12), "rotate-cursor");
 		}catch(Exception e){
 			rotateCursor = Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR);
 		}

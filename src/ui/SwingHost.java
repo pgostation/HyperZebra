@@ -3,6 +3,8 @@ final class SwingHost extends Host {
 	@Override void runOnEDT(Runnable task) { PCARD.runOnEDT(task); }
 	@Override void runOnEDTWhenShown(Runnable task) { PCARD.runOnEDTWhenShown(task); }
 	@Override void runOnEDTWhenShown(OObject part, int kind, Runnable now, Runnable latest) { PCARD.runOnEDTWhenShown(part, kind, now, latest); }
+	@Override void runOnEDTDeferred(OObject part, int kind, Runnable latest) { PCARD.runOnEDTDeferred(part, kind, latest); }
+	@Override void runDeferred() { PCARD.runDeferred(); }
 	@Override void batchOnEDT(Runnable body) { PCARD.batchOnEDT(body); }
 
 	@Override boolean paintToolActive() { return PCARD.pc!=null && PCARD.pc.tool!=null; }

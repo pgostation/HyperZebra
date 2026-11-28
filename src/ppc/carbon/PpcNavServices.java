@@ -655,7 +655,7 @@ final class PpcNavServices {
 	}
 	/** A picture file's picture: the data fork after its 512-byte header. */
 	private static byte[] pictureFile(File f){
-		try{byte[] b=java.nio.file.Files.readAllBytes(f.toPath());return b.length>522?Arrays.copyOfRange(b,512,b.length):null;}catch(java.io.IOException e){return null;}
+		try{byte[] b=Files68k.read(f);return b.length>522?Arrays.copyOfRange(b,512,b.length):null;}catch(java.io.IOException e){return null;}
 	}
 	/** DrawPicture of the preview into its area, scaled down (never up) to fit and centred; resNotFound when there is no preview. */
 	private int drawPreview(Preview p) throws M68kException {

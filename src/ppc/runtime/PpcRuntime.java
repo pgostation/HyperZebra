@@ -53,7 +53,7 @@ final class PpcRuntime implements PpcCpu.Natives,PpcCpu.Scheduler {
 	private PpcRuntime(MacApp68k app,Toolbox68k toolbox,M68kMemory memory,M68kCpu cpu68,String name,File file){
 		this.app=app;this.toolbox=toolbox;this.memory=memory;this.cpu68=cpu68;this.name=name;this.file=file;
 		cpu=new PpcCpu(memory,this);cpu.setScheduler(this);
-		jitOn=PpcJit.wanted(app==null?null:app.ppcJitOverride);cpu.useJit(jitOn);
+		jitOn=PpcHost.IMPL.jitWanted(app==null?null:app.ppcJitOverride);cpu.useJit(jitOn);
 		libraries=new PpcLibraries(this);
 	}
 
@@ -75,7 +75,7 @@ final class PpcRuntime implements PpcCpu.Natives,PpcCpu.Scheduler {
 			e.architecture=u4(c,p);e.updateLevel=c[p+7]&0xff;e.currentVersion=u4(c,p+8);e.oldDefVersion=u4(c,p+12);e.stackSize=u4(c,p+16);
 			e.usage=c[p+22]&0xff;e.where=c[p+23]&0xff;e.offset=u4(c,p+24);e.length=u4(c,p+28);e.forkKind=u4(c,p+32);
 			int size=u2(c,p+40);int n=c[p+42]&0xff;
-			e.name=new String(c,p+43,Math.min(n,Math.max(0,c.length-p-43)),java.nio.charset.Charset.forName("MacRoman"));
+			e.name=new String(c,p+43,Math.min(n,Math.max(0,c.length-p-43)),Platform.get().charset("MacRoman"));
 			list.add(e);
 			if(size<=0)break;p+=size;
 		}
@@ -90,7 +90,7 @@ final class PpcRuntime implements PpcCpu.Natives,PpcCpu.Scheduler {
 	static byte[] dataFork(File file) throws IOException {
 		ResourceFile68k.MacBinary mb=ResourceFile68k.MacBinary.read(file);
 		if(mb!=null)return mb.dataFork;
-		return java.nio.file.Files.readAllBytes(file.toPath());
+		return PpcHost.IMPL.read(file);
 	}
 	private static int u2(byte[] b,int o){return (b[o]&0xff)<<8|b[o+1]&0xff;}
 	private static int u4(byte[] b,int o){return (b[o]&0xff)<<24|(b[o+1]&0xff)<<16|(b[o+2]&0xff)<<8|b[o+3]&0xff;}
@@ -113,14 +113,17 @@ final class PpcRuntime implements PpcCpu.Natives,PpcCpu.Scheduler {
 	byte[] cBytes(int p) throws M68kCpuException {int n=0;while(memory.readByte(p+n)!=0&&n<1<<20)n++;return memory.readBytes(p,n);}
 	byte[] pBytes(int p) throws M68kCpuException {int n=memory.readByte(p);return memory.readBytes(p+1,n);}
 	/** A Pascal string as Mac Roman text (library and symbol names). */
-	String pString(int p) throws M68kCpuException {return p==0?null:new String(pBytes(p),java.nio.charset.Charset.forName("MacRoman"));}
-	void writePString(int p,String s) throws M68kCpuException {byte[] b=s.getBytes(java.nio.charset.Charset.forName("MacRoman"));int n=Math.min(255,b.length);memory.writeByte(p,n);memory.load(p+1,b,0,n);}
+	String pString(int p) throws M68kCpuException {return p==0?null:new String(pBytes(p),Platform.get().charset("MacRoman"));}
+	void writePString(int p,String s) throws M68kCpuException {byte[] b=s.getBytes(Platform.get().charset("MacRoman"));int n=Math.min(255,b.length);memory.writeByte(p,n);memory.load(p+1,b,0,n);}
 
 	// ------------------------------------------------------------------ native routines
 
 	/** A routine implemented in Java, reached from PowerPC code through a host gate. */
 	interface Native { void call(PpcRuntime rt,PpcCpu cpu) throws M68kException; }
 	private final List<Native> natives=new ArrayList<Native>();
+	/** The natives by gate index as an array: in the browser's build a list element's cast to the interface (TeaVM's
+	 *  isSupertypes) cost a third of the time of MandelBrowser's drawing, which calls a native per pixel */
+	private Native[] nativeTable=new Native[256];
 	private final List<String> nativeNames=new ArrayList<String>();
 	private int gateChunk,gateFree;
 	/** Transition vectors made for native routines, by "library/name". */
@@ -129,6 +132,7 @@ final class PpcRuntime implements PpcCpu.Natives,PpcCpu.Scheduler {
 	/** Makes a transition vector whose code is a host gate calling {@code n}; its TOC word is the native's index. */
 	int nativeVector(String name,Native n) throws M68kCpuException {
 		int index=natives.size();natives.add(n);nativeNames.add(name);
+		if(index>=nativeTable.length)nativeTable=java.util.Arrays.copyOf(nativeTable,nativeTable.length*2);nativeTable[index]=n;
 		if(gateChunk==0||gateFree+12>4096){gateChunk=allocate(4096,16);gateFree=0;}
 		int code=gateChunk+gateFree,tv=code+4;gateFree+=12;
 		memory.writeLong(code,0x04000000|index);
@@ -149,16 +153,16 @@ final class PpcRuntime implements PpcCpu.Natives,PpcCpu.Scheduler {
 		try{
 			if((name.equals("FSMakeFSSpec")&&c.r[5]!=0)||(name.startsWith("PB")&&name.contains("CatInfo")&&c.r[3]!=0&&memory.readLong(c.r[3]+18)!=0)){
 				int p=name.equals("FSMakeFSSpec")?c.r[5]:memory.readLong(c.r[3]+18);int n=memory.readByte(p);byte[] b=new byte[n];for(int i=0;i<n;i++)b[i]=(byte)memory.readByte(p+1+i);
-				return String.format(" name %s%s",new String(b,java.nio.charset.Charset.forName("Shift_JIS")),name.startsWith("PB")?String.format(" vol %d dir %d index %d",(short)memory.readWord(c.r[3]+22),memory.readLong(c.r[3]+48),(short)memory.readWord(c.r[3]+28)):"");}
+				return String.format(" name %s%s",new String(b,Platform.get().charset("Shift_JIS")),name.startsWith("PB")?String.format(" vol %d dir %d index %d",(short)memory.readWord(c.r[3]+22),memory.readLong(c.r[3]+48),(short)memory.readWord(c.r[3]+28)):"");}
 			if((name.equals("PMSetResolution")||name.equals("PMPrinterGetIndexedPrinterResolution"))&&c.r[name.equals("PMSetResolution")?4:5]!=0){int p=c.r[name.equals("PMSetResolution")?4:5];
 				return String.format(" res %08X%08X %08X%08X",memory.readLong(p),memory.readLong(p+4),memory.readLong(p+8),memory.readLong(p+12));}
 			if(name.equals("PMSessionGeneral")&&c.r[4]!=0){StringBuilder sb=new StringBuilder(" data");for(int i=0;i<32;i+=2)sb.append(String.format(" %04X",memory.readWord(c.r[4]+i)));return sb.toString();}
 			if(name.equals("CopyPascalStringToC")&&c.r[3]!=0){int p=c.r[3];int n=memory.readByte(p);byte[] b=new byte[n];for(int i=0;i<n;i++)b[i]=(byte)memory.readByte(p+1+i);
-				return " \""+new String(b,java.nio.charset.Charset.forName("Shift_JIS"))+"\"";}
+				return " \""+new String(b,Platform.get().charset("Shift_JIS"))+"\"";}
 			if(name.equals("HOpenResFile")&&c.r[5]!=0){int p=c.r[5];int n=memory.readByte(p);byte[] b=new byte[n];for(int i=0;i<n;i++)b[i]=(byte)memory.readByte(p+1+i);
-				return String.format(" name %s",new String(b,java.nio.charset.Charset.forName("Shift_JIS")));}
+				return String.format(" name %s",new String(b,Platform.get().charset("Shift_JIS")));}
 			if(name.startsWith("FSp")&&c.r[3]!=0){int p=c.r[3];int n=Math.min(63,memory.readByte(p+6));byte[] b=new byte[n];for(int i=0;i<n;i++)b[i]=(byte)memory.readByte(p+7+i);
-				return String.format(" spec %d:%d:%s",(short)memory.readWord(p),memory.readLong(p+2),new String(b,java.nio.charset.Charset.forName("Shift_JIS")));}
+				return String.format(" spec %d:%d:%s",(short)memory.readWord(p),memory.readLong(p+2),new String(b,Platform.get().charset("Shift_JIS")));}
 			if(name.equals("RGBForeColor")||name.equals("RGBBackColor")){int p=c.r[3];return String.format(" rgb %04X %04X %04X",memory.readWord(p),memory.readWord(p+2),memory.readWord(p+4));}
 			if(name.equals("SetClip")){int h=c.r[3],d=h==0?0:memory.readLong(h);if(d==0)return "";return String.format(" rgn %d,%d,%d,%d size %d",(short)memory.readWord(d+2),(short)memory.readWord(d+4),(short)memory.readWord(d+6),(short)memory.readWord(d+8),memory.readWord(d));}
 			if(name.equals("SectRect")||name.equals("UnionRect")||name.equals("EqualRect")||name.equals("InsetRect")||name.equals("OffsetRect")||name.equals("RectInRgn")||name.equals("PinRect")){
@@ -189,7 +193,7 @@ final class PpcRuntime implements PpcCpu.Natives,PpcCpu.Scheduler {
 		int shift=stackArgShift;stackArgShift=0; // a native called back from inside another one reads its own arguments
 		try{
 			if(STATS){statCall(index,c);return;}
-			natives.get(index).call(this,c);
+			nativeTable[index].call(this,c);
 		}finally{stackArgShift=shift;}
 		if(WATCH!=0)checkWatch("after",index,c);
 		if(trace&&traceOut!=0){String n=nativeNames.get(index);StringBuilder sb=new StringBuilder("[ppc]   "+n+" out");
@@ -334,6 +338,10 @@ final class PpcRuntime implements PpcCpu.Natives,PpcCpu.Scheduler {
 		int[] structCopy=null;
 		// a structure result (NumVersion, Point) comes back through a buffer whose address the caller passes first, in r3
 		boolean hiddenResult=given==null&&d.result.startsWith("s");
+		// Some compilers return a 1/2/4-byte structure in r3 itself and pass no buffer: MacMASL 1.0.3 calls
+		// SndSoundManagerVersion with r3=0 and tests the major version in r3 ("SoundManager 3.0 以降が必要です" otherwise).
+		// A buffer in low memory is never a real result buffer, so those get the value in r3 (left-justified, like by-value structs).
+		if(hiddenResult&&given==null&&(arg(0)&0xffffffffL)<0x1000L&&(d.result.equals("s1")||d.result.equals("s2")||d.result.equals("s4")))hiddenResult=false;
 		int slot=hiddenResult?1:0;
 		for(int i=0;i<n;i++){
 			String k=d.params[i];
@@ -1049,6 +1057,9 @@ final class PpcRuntime implements PpcCpu.Natives,PpcCpu.Scheduler {
 				}catch(M68kException e){throw new IOException(e.getMessage(),e);}
 			}},inPlace==0?0:inPlace+offset);
 		}finally{loadingDepth--;}
+		// code compiled ahead of time for the browser (Export for Web) enters where the same code sections were loaded
+		if(PpcAot.any())for(int i=0;i<pef.sections.length&&i<f.instance.sectionAddress.length;i++){Pef.Section s=pef.sections[i];
+			if(s.kind==Pef.KIND_CODE&&f.instance.sectionAddress[i]!=0)PpcAot.placed(memory,f.instance.sectionAddress[i],s.unpackedSize==0?s.packedSize:Math.min(s.unpackedSize,s.packedSize));}
 		for(Pef.Export e:pef.exports){
 			int v=f.instance.exportValue(e); // a re-exported import gives what it was bound to
 			f.exports.put(e.name,v);f.exportClasses.put(e.name,e.symbolClass);
@@ -1112,7 +1123,7 @@ final class PpcRuntime implements PpcCpu.Natives,PpcCpu.Scheduler {
 			try{n=length>0?length:guessContainerLength(address);data=memory.readBytes(address,n);}
 			catch(M68kCpuException e){System.err.println("[ppc] GetMemFragment("+name+" at $"+Integer.toHexString(address)+", "+length+" bytes): unreadable -> cfragFragmentFormatErr");return null;}
 			String dumpDir=System.getProperty("hzppc.dumpfrag"); // debug aid: the container as the program built it (decrypted trial wrappers)
-			if(dumpDir!=null)java.nio.file.Files.write(new java.io.File(dumpDir,name.replaceAll("[^A-Za-z0-9._-]","_")+".pef").toPath(),data);
+			if(dumpDir!=null)Files68k.write(new java.io.File(dumpDir,name.replaceAll("[^A-Za-z0-9._-]","_")+".pef"),data);
 			return loadFragment(name,null,data,0,n,0,address,n,address);
 		}catch(IOException e){System.err.println("[ppc] GetMemFragment("+name+" at $"+Integer.toHexString(address)+"): "+e.getMessage()+" -> cfragFragmentFormatErr");return null;}
 	}
@@ -1309,6 +1320,7 @@ final class PpcRuntime implements PpcCpu.Natives,PpcCpu.Scheduler {
 		// a Carbon program, or one whose own libraries are Carbon: REALbasic's stub imports only its STRuntime, which imports
 		// CarbonLib (むりやりMusic asked for CarbonLib 1.1 because 'cbon' was undefined)
 		boolean carbon=false;for(Fragment f:fragments)for(Pef.Library lib:f.pef.libraries)if(lib.name.equals("CarbonLib"))carbon=true;
+		if(carbon&&libraries.carbon==null)throw new IOException("a Carbon program: CarbonLib is not in this player");
 		if(carbon){ // CarbonLib set the Toolbox up before a Carbon program started
 			// cbon (CarbonLib 1.6, the last for Mac OS 9 - Data Rescue asks for 1.5), sysv 9.2.2 and appr: see PpcLibraries.installGestalt
 			libraries.carbon.initializeToolbox();
@@ -1339,7 +1351,7 @@ final class PpcRuntime implements PpcCpu.Natives,PpcCpu.Scheduler {
 	@Override public void poll(PpcCpu c) throws M68kException {
 		if(STATS)statPoll(c);
 		if(cpu68.abortRequested())throw new M68kAbortException(c.pc);
-		boolean jit=PpcJit.wanted(app==null?null:app.ppcJitOverride);
+		boolean jit=PpcHost.IMPL.jitWanted(app==null?null:app.ppcJitOverride);
 		if(jit!=jitOn){jitOn=jit;c.useJit(jit);}
 		long delta=c.instructions-polledInstructions;polledInstructions=c.instructions;
 		// a 68K program's pace counts 68K instructions: PowerPC code it calls (a fat library such as StuffIt Expander's
@@ -1405,7 +1417,7 @@ final class PpcRuntime implements PpcCpu.Natives,PpcCpu.Scheduler {
 	String importAt(int slot){for(Fragment f:fragments){String n=f.pef.importSlots.get(slot);if(n!=null)return f.name+" -> "+n;}return null;}
 	/** A crash report for the PowerPC side (the host shows the 68K report's first line). */
 	/** The program ended: what CarbonLib wrote back at quit (CFPreferences set but never synchronized). */
-	void shutDown(){if(libraries!=null&&libraries.coreFoundation!=null)libraries.coreFoundation.flushPreferences();}
+	void shutDown(){if(libraries!=null)PpcLibraryParts.IMPL.shutDown(libraries);} // (Core Foundation's preferences: the desktop's)
 	String describe(int at){
 		StringBuilder sb=new StringBuilder(cpu.dumpState(at));
 		for(Fragment f:fragments){

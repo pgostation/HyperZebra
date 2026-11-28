@@ -98,13 +98,13 @@ final class MacAppHost implements VmHost {
 	static final int MENU_EVENT_V=1,MENU_EVENT_H=1;
 
 
-	final class HostWindow implements VmWindow {
+	final class HostWindow extends ScreenWrites68k.Surface implements VmWindow {
 		public int record(){return record;}
 		public int procId(){return procId;}
 		public boolean decorated(){return decorated;}
 		public boolean customFrame(){return customFrame;}
 		final int record;JFrame frame;JDialog dialog;Window window;Canvas canvas;
-		int procId;boolean visible,decorated,resizable,closable;String title="";
+		int procId;boolean decorated,resizable,closable;String title="";
 		/** Created visible by the program, shown by the host in a moment (see {@link #isFrontmostVisible}). */
 		volatile boolean showPending;
 		/** The frame kind has a grow region (documentProc/zoomDocProc): the host frame becomes resizable once the program draws its grow icon. */
@@ -126,9 +126,6 @@ final class MacAppHost implements VmHost {
 		Dimension screenCut;
 		/** The window has been shown at least once (until then a backdrop is decided again when it is sized or moved). */
 		boolean everShown;
-		/** Direct screen writes are not taken into this window's buffer (the Finder's desktop: its zoom rectangles and drag
-		 *  outlines are XORed on the screen and would otherwise stay behind in pieces). */
-		boolean ignoresDeviceWrites;
 		/** An external's window sent behind HyperCard's windows (SendBehind to the back or behind the card window): the host
 		 *  keeps it under the card window (a native window this host does not stack) and never focuses it. */
 		boolean behindHyperCard;
@@ -142,10 +139,8 @@ final class MacAppHost implements VmHost {
 		boolean windoid;
 		/** Outline of a custom frame whose structure region is not a rectangle (frame-relative), else null. */
 		java.awt.Shape shape;
-		BufferedImage image;int imageBase,imageWidth,imageHeight,imageRowBytes;
-		/** Bits per pixel of the buffer: 32 (xRGB) or the indexed/16-bit depth of the hosted screen device (image is null then). */
-		int imageDepth=32;
-		int contentLeft,contentTop,width,height;boolean ignoreMoves;
+		BufferedImage image;
+		int width,height;boolean ignoreMoves;
 		/** The user put the window where it is (a native drag, or DragWindow of a frame drawn in the window): like a native frame
 		 *  it may lie anywhere on the display, beyond the program's game screen; a move by the program itself clears it. */
 		boolean userPlaced;
@@ -166,8 +161,6 @@ final class MacAppHost implements VmHost {
 		boolean insisted;
 		/** Program-initiated resizes not yet applied on the EDT; componentResized events seen meanwhile still carry the old size. */
 		volatile int resizesPending;
-		/** Memory write serial when the window was last shown: direct screen writes older than that stay under it. */
-		volatile long shownSerial;
 		/** {@link #menuVersion} of the menu bar this window carries (EDT only): a hidden window keeps a stale bar until it is shown. */
 		int menuBarVersion=-1;
 		/** The menu bar laid over the classic menu-bar band of a backdrop (EDT only; see {@link #overlaysMenuBar}), else null. */
@@ -186,12 +179,6 @@ final class MacAppHost implements VmHost {
 		int displayGamma;
 		/** Colour table buffers refilled every refresh (no allocation per tick). */
 		int[] paletteScratch,devicePaletteScratch;
-		/** Write serial of the window's own drawing per 32x32 tile of the current band (scratch for the compositor). */
-		long[] bandSerial;
-		/** Scratch of {@link #adoptDeviceWrites(HostWindow)} (emulation thread): band serials and colour tables. */
-		long[] adoptBand;int[] adoptPaletteScratch,adoptWindowPaletteScratch;long adoptedSerial;
-		/** Write serial up to which the window's own drawing was copied into the device PixMap ({@link #publishWindowDrawing}). */
-		long publishedSerial;int[] publishPaletteScratch,publishDevicePaletteScratch;
 		/** An activate event has been posted for this window and no deactivate since. */
 		boolean activePosted;
 		/** Smooth zoom (SmoothZoom, EDT only): the buffer's plane, shown instead of {@link #display}; its row versions as last shown;
@@ -508,55 +495,13 @@ final class MacAppHost implements VmHost {
 	private static final int[] RGB555=new int[32768];
 	static{for(int v=0;v<32768;v++)RGB555[v]=(v>>>10&31)*255/31<<16|(v>>>5&31)*255/31<<8|(v&31)*255/31;}
 
-	/** Byte offset and length of the device PixMap bytes under window row {@code y}, or null when the row is off the device. */
-	private int[] deviceSpan(int[] frame,HostWindow hw,int y){
-		int base=frame[0],rowBytes=frame[1],depth=frame[2],left=frame[3],top=frame[4],right=frame[5],bottom=frame[6];
-		int gy=hw.contentTop+y;if(gy<top||gy>=bottom)return null;
-		int gx0=Math.max(hw.contentLeft,left),gx1=Math.min(hw.contentLeft+hw.imageWidth,right);if(gx0>=gx1)return null;
-		int rowStart=base+(gy-top)*rowBytes,from=rowStart+((gx0-left)*depth>>>3),to=rowStart+(((gx1-left)*depth+7)>>>3);
-		return new int[]{from,Math.max(1,to-from)};
-	}
-	/** True when any device byte under the window was written after {@code since} (sampled per 32-row band). */
-	private boolean deviceChangedSince(int[] frame,HostWindow hw,long since){
-		if(memory.deviceSerial()<=since)return false; // no device write at all since then
-		for(int y=0;y<hw.imageHeight;y+=32)if(deviceBandChangedSince(frame,hw,y,since))return true;return false;
-	}
-	private boolean deviceBandChangedSince(int[] frame,HostWindow hw,int y,long since){
-		if(memory.deviceSerial()<=since)return false;
-		int top=frame[4],end=Math.min(hw.imageHeight,y+32);
-		// device tiles are 32 rows tall: sampling the band's first device row and the tile boundary inside it covers every tile under the band
-		for(int r=y;r<end;r++){int dy=hw.contentTop+r-top;if(dy<0||(r!=y&&(dy&31)!=0))continue;
-			int[] span=deviceSpan(frame,hw,r);if(span!=null&&memory.maxTileSerial(span[0],span[1])>since)return true;}
-		return false;
-	}
-	/** Write serial of the window's own pixels per 32-pixel-wide tile of the 32-row band starting at {@code bandRow}. */
-	private void windowBandSerials(HostWindow hw,int bandRow,int h){
-		long[] band=hw.bandSerial;int depth=hw.imageDepth,base=hw.imageBase,rowBytes=hw.imageRowBytes;
-		java.util.Arrays.fill(band,0);
-		for(int y=bandRow;y<Math.min(h,bandRow+32);y++){int rowStart=base+y*rowBytes;
-			for(int t=0;t<band.length;t++){int px=t<<5;int from=depth<=8?rowStart+(px*depth>>>3):depth==16?rowStart+px*2:rowStart+px*4,length=depth<=8?(32*depth+7)>>>3:depth==16?64:128;
-				long s=memory.chunkSerial(from,length);if(s>band[t])band[t]=s;}}
-	}
-	/** Replaces the pixels of window row {@code y} with the main device PixMap pixels at the same global position. */
-	private void compositeRow(int[] frame,int[] clut,HostWindow hw,int y,int[] pixels){
-		int base=frame[0],rowBytes=frame[1],depth=frame[2],left=frame[3],top=frame[4],right=frame[5],bottom=frame[6];
-		int gy=hw.contentTop+y;if(gy<top||gy>=bottom)return;int rowBase=base+(gy-top)*rowBytes;
-		byte[] raw=memory.raw();long[] bits=memory.deviceWriteBits();int deviceStart=memory.deviceStart();if(bits==null)return;
-		long shown=hw.shownSerial;long[] band=hw.bandSerial;int w=hw.imageWidth,p=y*w;
-		for(int x=0;x<w;x++){int gx=hw.contentLeft+x;if(gx<left||gx>=right)continue;int px=gx-left,rgb;
-			// Only pixels the program wrote after this window was shown, and after the window's own drawing there
-			// last changed, replace that drawing (a picture drawn over a directly cleared screen stays on top).
-			long since=shown;int t=x>>>5;if(t<band.length&&band[t]>since)since=band[t];
-			if((x&31)==0&&x+32<=w&&gx+32<=right){int bytes=depth<=8?(32*depth+7)>>>3:depth==16?64:128,o=depth<=8?rowBase+(px*depth>>>3):depth==16?rowBase+px*2:rowBase+px*4;if(memory.maxTileSerial(o,bytes)<=since){x+=31;continue;}} // the next 32 pixels untouched since then
-			if(depth<=8){int bit=px*depth,o=rowBase+(bit>>>3);if(o<0||o>=raw.length||!written(bits,deviceStart,o,since))continue;int value=(raw[o]&0xff)>>>(8-depth-(bit&7))&((1<<depth)-1);rgb=clut==null||value>=clut.length?0:clut[value];}
-			else if(depth==16){int o=rowBase+px*2;if(o+1>=raw.length||!written(bits,deviceStart,o,since))continue;int v=(raw[o]&0xff)<<8|(raw[o+1]&0xff);rgb=RGB555[v&0x7fff];}
-			else{int o=rowBase+px*4;if(o+3>=raw.length||!written(bits,deviceStart,o,since))continue;rgb=(raw[o+1]&0xff)<<16|(raw[o+2]&0xff)<<8|(raw[o+3]&0xff);}
-			pixels[p+x]=rgb;}
-	}
-	private boolean written(long[] bits,int deviceStart,int address,long since){
-		int o=address-deviceStart;if(o<0||(o>>>6)>=bits.length||(bits[o>>>6]&(1L<<(o&63)))==0)return false;
-		return memory.tileSerialAt(address)>since;
-	}
+	private int[] deviceSpan(int[] frame,HostWindow hw,int y){return screenWrites.deviceSpan(frame,hw,y);}
+	private boolean deviceChangedSince(int[] frame,HostWindow hw,long since){return screenWrites.deviceChangedSince(frame,hw,since);}
+	private boolean deviceBandChangedSince(int[] frame,HostWindow hw,int y,long since){return screenWrites.deviceBandChangedSince(frame,hw,y,since);}
+	private void windowBandSerials(HostWindow hw,int bandRow,int h){screenWrites.windowBandSerials(hw,bandRow,h);}
+	private void compositeRow(int[] frame,int[] clut,HostWindow hw,int y,int[] pixels){screenWrites.compositeRow(frame,clut,hw,y,pixels);}
+	/** The direct-screen bookkeeping shared with the browser's classic player (ScreenWrites68k) */
+	private final ScreenWrites68k screenWrites;
 
 	/**
 	 * Direct screen writes under a window become the window's own pixels. On a real Mac a window's pixels ARE the
@@ -692,161 +637,14 @@ final class MacAppHost implements VmHost {
 	public void setIgnoresDeviceWrites(int record,boolean ignore){HostWindow hw=window(record);if(hw!=null)hw.ignoresDeviceWrites=ignore;}
 	boolean adoptDeviceWrites0(HostWindow hw){
 		if(headless||hw.ignoresDeviceWrites||!hw.visible||hw.imageBase<=0||java.awt.EventQueue.isDispatchThread())return false;
-		QuickDraw68k screen=screenSource();if(screen==null)return false;
-		int[] frame;int[] deviceClut;try{frame=screen.mainDeviceFrame();deviceClut=screen.mainDevicePalette(hw.adoptPaletteScratch);}catch(M68kCpuException e){return false;}
-		if(frame==null)return false;if(deviceClut!=null)hw.adoptPaletteScratch=deviceClut;
-		int w=hw.imageWidth,h=hw.imageHeight,depth=hw.imageDepth,base=hw.imageBase,rowBytes=hw.imageRowBytes;
-		byte[] raw=memory.raw();if(base+(long)rowBytes*h>raw.length)return false;
-		long[] bits=memory.deviceWriteBits();int deviceStart=memory.deviceStart();if(bits==null)return false;
-		int deviceBase=frame[0],deviceRowBytes=frame[1],deviceDepth=frame[2],left=frame[3],top=frame[4],right=frame[5],bottom=frame[6];
-		int[] windowClut=depth<=8?devicePalette(depth,hw.adoptWindowPaletteScratch):null;if(windowClut!=null)hw.adoptWindowPaletteScratch=windowClut;
-		int tileColumns=(w+31)>>>5,bands=(h+31)>>>5;long[] band=hw.adoptBand;if(band==null||band.length!=tileColumns*bands)band=hw.adoptBand=new long[tileColumns*bands];
-		// device tiles examined by the previous pass need no second look: only writes after it can be newer than the window's drawing
-		long shown=hw.shownSerial,examined=Math.max(shown,hw.adoptedSerial);boolean any=false;
-		if(!deviceChangedSince(frame,hw,examined))return false;
-		long beforeAdoption=memory.writeSerial();hw.adoptedSerial=beforeAdoption;
-		// The window's own drawing per 32x32 tile, sampled for the whole window before anything is copied: a 256-byte
-		// chunk straddles two rows when the buffer is not chunk-aligned, so the stamp of one band's copies would
-		// otherwise make the next band's older device tiles look overdrawn.
-		// Device pixels under a visible window in front belong to that window (on a real Mac the screen memory there IS the
-		// front window): the window behind must not adopt them, or it shows the front window's content once exposed.
-		java.util.List<int[]> covers=new java.util.ArrayList<int[]>();
-		for(HostWindow front:windowsFrontToBack()){if(front==hw)break;if(front.visible&&front.imageBase>0)covers.add(new int[]{front.contentLeft,front.contentTop,front.contentLeft+front.imageWidth,front.contentTop+front.imageHeight});}
-		java.util.Arrays.fill(band,0);boolean[] bandChanged=new boolean[bands];
-		for(int b=0;b<bands;b++){int bandRow=b<<5;if(!(bandChanged[b]=deviceBandChangedSince(frame,hw,bandRow,examined)))continue;
-			for(int y=bandRow,end=Math.min(h,bandRow+32);y<end;y++){int rowStart=base+y*rowBytes;
-				for(int t=0;t<tileColumns;t++){int px=t<<5;int from=depth<=8?rowStart+(px*depth>>>3):depth==16?rowStart+px*2:rowStart+px*4,length=depth<=8?(32*depth+7)>>>3:depth==16?64:128;
-					long s=memory.chunkSerial(from,length);if(s>band[b*tileColumns+t])band[b*tileColumns+t]=s;}}}
-		for(int b=0;b<bands;b++){
-			if(!bandChanged[b])continue;
-			int bandRow=b<<5,bandEnd=Math.min(h,bandRow+32);
-			int firstRow=-1,lastRow=-1;
-			for(int t=0;t<tileColumns;t++){
-				long since=Math.max(shown,band[b*tileColumns+t]);int x0=t<<5,x1=Math.min(w,x0+32),rowEnd=Math.min(hw.contentLeft+w,right);
-				for(int y=bandRow;y<bandEnd;y++){
-					int gy=hw.contentTop+y;if(gy<top||gy>=bottom)continue;int deviceRow=deviceBase+(gy-top)*deviceRowBytes,rowStart=base+y*rowBytes;
-					int gx0=Math.max(hw.contentLeft+x0,left),gx1=Math.min(hw.contentLeft+x1,right);if(gx0>=gx1)continue;
-					int o0=deviceRow+((gx0-left)*deviceDepth>>>3),o1=deviceRow+(((gx1-left)*deviceDepth+7)>>>3);
-					long tileSerial=memory.maxTileSerial(o0,Math.max(1,o1-o0));
-					if(tileSerial<=since){if(Mac68kApi.TRACE&&tileSerial>examined&&y==bandRow)System.err.println("[host] adopt $"+Integer.toHexString(hw.record)+" band "+bandRow+" tile "+t+" kept: device "+tileSerial+" <= window "+band[b*tileColumns+t]+" shown "+shown);continue;}
-					boolean copied=false;int tileFrom=0,tileTo=0;long tileValue=0; // the device tile of the last written byte (32 bytes of this row)
-					for(int gx=gx0;gx<gx1;gx++){int px=gx-left,x=gx-hw.contentLeft;
-						int o=deviceDepth<=8?deviceRow+(px*deviceDepth>>>3):deviceDepth==16?deviceRow+px*2:deviceRow+px*4,rel=o-deviceStart;
-						if(o<0||o>=raw.length||rel<0||(rel>>>6)>=bits.length||(bits[rel>>>6]&(1L<<(rel&63)))==0)continue;
-						if(o<tileFrom||o>=tileTo){tileFrom=memory.tileStart(o);tileTo=tileFrom+32;tileValue=memory.tileSerialAt(o);}
-						if(tileValue<=since)continue;
-						if(!covers.isEmpty()&&coveredBy(covers,gx,gy))continue;
-						if(Mac68kApi.TRACE&&!copied)System.err.println("[host] adopt $"+Integer.toHexString(hw.record)+" row "+y+" from device $"+Integer.toHexString(o)+" at "+gx+","+gy+" device serial "+memory.maxTileSerial(o,4)+" > "+since);
-						// adopted: only a new write may bring these bytes back over the window's drawing. Below 8 bits a byte holds several
-						// pixels: it is forgotten with its LAST pixel, or the pixels after the first were skipped as unwritten (Bee.B.'s
-						// 16-grey screen came out as black/white stripes). A 32-pixel tile of a window that is not byte-aligned on the
-						// screen ends inside a byte, whose rest belongs to the next tile: only the window's right edge ends one early
-						// (MacPaint, its window dragged off the 8-pixel grid, lost a few pixels of every stroke each 32 - vertical stripes).
-						if(deviceDepth>=8||((px+1)*deviceDepth&7)==0||gx==rowEnd-1)memory.forgetDeviceWrites(o,deviceDepth<=8?1:deviceDepth==16?2:4);
-										if(deviceDepth==depth){
-							if(depth>=8){int n=depth>>>3,d=depth<=8?rowStart+x:depth==16?rowStart+x*2:rowStart+x*4;for(int i=0;i<n;i++)raw[d+i]=raw[o+i];}
-							else{int shift=8-depth-(px*depth&7),value=(raw[o]&0xff)>>>shift&((1<<depth)-1);putPixel(raw,rowStart,depth,x,value);}
-						}else{
-							int rgb;
-							if(deviceDepth<=8){int value=(raw[o]&0xff)>>>(8-deviceDepth-(px*deviceDepth&7))&((1<<deviceDepth)-1);rgb=deviceClut==null||value>=deviceClut.length?0:deviceClut[value];}
-							else if(deviceDepth==16){int v=(raw[o]&0xff)<<8|(raw[o+1]&0xff);rgb=RGB555[v&0x7fff];}
-							else rgb=(raw[o+1]&0xff)<<16|(raw[o+2]&0xff)<<8|(raw[o+3]&0xff);
-							if(depth==32){int d=rowStart+x*4;raw[d]=(byte)0xff;raw[d+1]=(byte)(rgb>>>16);raw[d+2]=(byte)(rgb>>>8);raw[d+3]=(byte)rgb;}
-							else if(depth==16){int v=(rgb>>>19&31)<<10|(rgb>>>11&31)<<5|(rgb>>>3&31),d=rowStart+x*2;raw[d]=(byte)(v>>>8);raw[d+1]=(byte)v;}
-							else putPixel(raw,rowStart,depth,x,nearestIndex(windowClut,rgb));
-						}
-						copied=true;}
-					if(copied){if(firstRow<0)firstRow=y;lastRow=y;}
-				}
-			}
-			if(firstRow>=0){memory.touch(base+firstRow*rowBytes,(lastRow-firstRow+1)*rowBytes);any=true;
-				if(Mac68kApi.TRACE)System.err.println("[host] adopt $"+Integer.toHexString(hw.record)+" band "+bandRow+" rows "+firstRow+".."+lastRow+" examined "+examined);}
-		}
-		// pixels adopted from the device need no publishing back into it (publishWindowDrawing); drawing still unpublished keeps its turn
-		if(any&&hw.publishedSerial>=beforeAdoption)hw.publishedSerial=memory.writeSerial();
-		return any;
+		return screenWrites.adopt(hw);
 	}
-	private static boolean coveredBy(java.util.List<int[]> rects,int gx,int gy){for(int[] r:rects)if(gx>=r[0]&&gx<r[2]&&gy>=r[1]&&gy<r[3])return true;return false;}
-	private static void putPixel(byte[] raw,int rowStart,int depth,int x,int value){
-		if(depth==8){raw[rowStart+x]=(byte)value;return;}
-		int bit=x*depth,o=rowStart+(bit>>>3),shift=8-depth-(bit&7),mask=((1<<depth)-1)<<shift;raw[o]=(byte)((raw[o]&~mask)|(value<<shift&mask));
-	}
-	private static int nearestIndex(int[] clut,int rgb){
-		if(clut==null)return 0;int best=0,bestDistance=Integer.MAX_VALUE,r=rgb>>>16&255,g=rgb>>>8&255,b=rgb&255;
-		for(int i=0;i<clut.length;i++){int c=clut[i],dr=(c>>>16&255)-r,dg=(c>>>8&255)-g,db=(c&255)-b,d=dr*dr+dg*dg+db*db;if(d<bestDistance){bestDistance=d;best=i;}}
-		return best;
-	}
+	private static boolean coveredBy(java.util.List<int[]> rects,int gx,int gy){return ScreenWrites68k.coveredBy(rects,gx,gy);}
 
-	/**
-	 * The other direction of {@link #adoptDeviceWrites}: once a program has written to the screen memory itself, the pixels
-	 * its windows get through QuickDraw are copied into the device PixMap under them as well, so that the screen memory it
-	 * reads back holds what the screen shows - on a real Mac a window's pixels ARE the screen memory. Bee.B. draws its
-	 * backdrop PICT into its window and then copies the screen memory into its own frame buffers; here the device still
-	 * held the title text it had drawn directly, and the game played over "HIGH SCORES". Called after every trap by
-	 * Toolbox68k.handle (emulation thread); rows are copied only when their 256-byte chunks were written since the last
-	 * pass, and never where a visible window in front covers them. The copies are plain array writes (no write stamps), so
-	 * the adoption pass does not take them for the program's own screen writes.
-	 */
-	/** The write serial and window layout of the last complete publishing pass. */
-	private long publishCheckedSerial=-1;private int publishCheckedLayout;
+	/** {@link ScreenWrites68k#publish}: called after every trap by Toolbox68k.handle (emulation thread) */
 	public void publishWindowDrawing(){
 		if(headless||!memory.deviceWritten()||directTransactionActive()||java.awt.EventQueue.isDispatchThread())return;
-		// Nothing tracked was written since the last pass: every window's newest chunk is already published. Without this
-		// each trap scanned the chunk serials of every visible window (a megabyte of 32-bit pixels is 5000 chunks) - most of
-		// the time ResEdit's colour pop-up spent learning its MDEF's layout.
-		long serial=memory.writeSerial();java.util.List<HostWindow> order=windowsFrontToBack();int layout=1;
-		for(HostWindow hw:order)layout=layout*31+(hw.visible?1:0)+hw.record*7+hw.imageBase*13+hw.contentLeft*17+hw.contentTop*19+hw.imageRowBytes*23+hw.imageHeight;
-		if(serial==publishCheckedSerial&&layout==publishCheckedLayout)return;
-		QuickDraw68k screen=screenSource();if(screen==null)return;
-		int[] frame;try{frame=screen.mainDeviceFrame();}catch(M68kCpuException e){return;}
-		if(frame==null||frame[0]<=0)return;
-		byte[] raw=memory.raw();int deviceBase=frame[0],deviceRowBytes=frame[1],deviceDepth=frame[2],left=frame[3],top=frame[4],right=frame[5],bottom=frame[6];
-		if(deviceBase+(long)deviceRowBytes*(bottom-top)>raw.length)return;
-		publishCheckedSerial=serial;publishCheckedLayout=layout;
-		java.util.List<HostWindow> frontToBack=order;java.util.List<int[]> covers=new java.util.ArrayList<int[]>();
-		int[] deviceClut=null;boolean deviceClutRead=false;
-		for(HostWindow hw:frontToBack){
-			if(!hw.visible||hw.imageBase<=0){continue;}
-			int w=hw.imageWidth,h=hw.imageHeight,depth=hw.imageDepth,base=hw.imageBase,rowBytes=hw.imageRowBytes;
-			if(base+(long)rowBytes*h<=raw.length){
-				long newest=memory.chunkSerial(base,rowBytes*h);
-				if(newest>hw.publishedSerial){
-					long since=hw.publishedSerial;hw.publishedSerial=memory.writeSerial();
-					int[] windowClut=depth<=8?devicePalette(depth,hw.publishPaletteScratch):null;if(windowClut!=null)hw.publishPaletteScratch=windowClut;
-					if(!deviceClutRead){deviceClutRead=true;if(deviceDepth<=8){try{deviceClut=screen.mainDevicePalette(hw.publishDevicePaletteScratch);}catch(M68kCpuException e){deviceClut=null;}if(deviceClut!=null)hw.publishDevicePaletteScratch=deviceClut;}}
-					int gx0=Math.max(hw.contentLeft,left),gx1=Math.min(hw.contentLeft+w,right);int copiedRows=0,skippedRows=0;
-					if(gx0<gx1)for(int y=0;y<h;y++){
-						int gy=hw.contentTop+y;if(gy<top||gy>=bottom)continue;
-						int rowStart=base+y*rowBytes;long rowSerial=memory.chunkSerial(rowStart,rowBytes);if(rowSerial<=since)continue;
-						int deviceRow=deviceBase+(gy-top)*deviceRowBytes;
-						// the program's own writes there since the window drew win, as they would on a real screen
-						int d0=deviceRow+((gx0-left)*deviceDepth>>>3),d1=deviceRow+(((gx1-left)*deviceDepth+7)>>>3);
-						if(memory.maxTileSerial(d0,Math.max(1,d1-d0))>rowSerial){skippedRows++;continue;}
-						copiedRows++;
-						boolean aligned=depth==deviceDepth&&depth>=8;
-						if(aligned&&covers.isEmpty()){int n=depth>>>3;System.arraycopy(raw,rowStart+(gx0-hw.contentLeft)*n,raw,deviceRow+(gx0-left)*n,(gx1-gx0)*n);continue;}
-						for(int gx=gx0;gx<gx1;gx++){
-							if(!covers.isEmpty()&&coveredBy(covers,gx,gy))continue;
-							int x=gx-hw.contentLeft,px=gx-left;
-							if(depth==deviceDepth){
-								if(depth>=8){int n=depth>>>3;System.arraycopy(raw,rowStart+x*n,raw,deviceRow+px*n,n);}
-								else{int shift=8-depth-(x*depth&7),value=(raw[rowStart+(x*depth>>>3)]&0xff)>>>shift&((1<<depth)-1);putPixel(raw,deviceRow,depth,px,value);}
-							}else{
-								int rgb;
-								if(depth<=8){int value=(raw[rowStart+(x*depth>>>3)]&0xff)>>>(8-depth-(x*depth&7))&((1<<depth)-1);rgb=windowClut==null||value>=windowClut.length?0:windowClut[value];}
-								else if(depth==16){int o=rowStart+x*2,v=(raw[o]&0xff)<<8|(raw[o+1]&0xff);rgb=RGB555[v&0x7fff];}
-								else{int o=rowStart+x*4;rgb=(raw[o+1]&0xff)<<16|(raw[o+2]&0xff)<<8|(raw[o+3]&0xff);}
-								if(deviceDepth==32){int d=deviceRow+px*4;raw[d]=(byte)0xff;raw[d+1]=(byte)(rgb>>>16);raw[d+2]=(byte)(rgb>>>8);raw[d+3]=(byte)rgb;}
-								else if(deviceDepth==16){int v=(rgb>>>19&31)<<10|(rgb>>>11&31)<<5|(rgb>>>3&31),d=deviceRow+px*2;raw[d]=(byte)(v>>>8);raw[d+1]=(byte)v;}
-								else putPixel(raw,deviceRow,deviceDepth,px,nearestIndex(deviceClut,rgb));
-							}
-						}
-					}
-					if(Mac68kApi.TRACE&&(copiedRows>0||skippedRows>0))System.err.println("[host] publish $"+Integer.toHexString(hw.record)+" rows copied "+copiedRows+" skipped "+skippedRows+" since "+since);
-				}
-			}
-			covers.add(new int[]{hw.contentLeft,hw.contentTop,hw.contentLeft+w,hw.contentTop+h});
-		}
+		screenWrites.publish();
 	}
 
 	/** Debug (commands.txt `dirty`): per window, the write serials of its buffer and of the device bytes under it. */
@@ -895,6 +693,11 @@ final class MacAppHost implements VmHost {
 	/** {@code external}: the host of a HyperCard external, whose screen is HyperCard's (see {@link #screenBounds(boolean)}). */
 	MacAppHost(VmHostListener listener,M68kMemory memory,String applicationName,boolean headless,boolean external){
 		this.listener=listener;this.memory=memory;this.applicationName=applicationName;this.headless=headless;this.external=external;
+		screenWrites=new ScreenWrites68k(memory,new ScreenWrites68k.Owner(){
+			public QuickDraw68k screenSource(){return MacAppHost.this.screenSource();}
+			public int[] devicePalette(int depth,int[] reuse){return MacAppHost.this.devicePalette(depth,reuse);}
+			public java.util.List<HostWindow> surfacesFrontToBack(){return windowsFrontToBack();}
+		});
 		if(headless){scPct=100;origin=new Point(0,0);screenRect=null;limitedExternal=false;}
 		else{
 			int pct=external?externalPercent():100;
@@ -1967,6 +1770,7 @@ final class MacAppHost implements VmHost {
 	}
 
 	StackTextEncoding encoding=StackTextEncoding.ROMAN;
+	@Override public void setEncoding(StackTextEncoding e){encoding=e;}
 
 	public HostWindow window(int record){synchronized(windows){return windows.get(record);}}
 	/** Whether the window holds the activation (its activate event was the last one posted for it). */
@@ -2249,19 +2053,7 @@ final class MacAppHost implements VmHost {
 	public void injectKey(int record,int ch,int modifiers){int code=keyCodeForChar(ch);listener.postKey(3,code,ch,modifiers);try{Thread.sleep(30);}catch(InterruptedException ignored){}listener.postKey(4,code,ch,modifiers);}
 
 	/** Virtual key code a US keyboard would send for the character (programs like HyperCard test the key code of Return/Enter/arrows, not the character). */
-	static int keyCodeForChar(int ch){
-		switch(ch){
-			case 13:return 36;case 3:return 76;case 9:return 48;case 8:return 51;case 0x7f:return 117;case 0x1b:return 53;case ' ':return 49;
-			case 0x1c:return 123;case 0x1d:return 124;case 0x1e:return 126;case 0x1f:return 125;case 1:return 115;case 4:return 119;case 0x0b:return 116;case 0x0c:return 121;
-			case ',':case '<':return 43;case '.':case '>':return 47;case '/':case '?':return 44;case ';':case ':':return 41;case '\'':case '"':return 39;
-			case '[':case '{':return 33;case ']':case '}':return 30;case '\\':case '|':return 42;case '`':case '~':return 50;case '-':case '_':return 27;case '=':case '+':return 24;
-		}
-		int upper=Character.toUpperCase(ch);
-		if(upper>='A'&&upper<='Z')return macKeyCode(KeyEvent.VK_A+(upper-'A'),KeyEvent.KEY_LOCATION_STANDARD);
-		String shifted=")!@#$%^&*(";int digit=ch>='0'&&ch<='9'?ch-'0':shifted.indexOf(ch);
-		if(digit>=0)return macKeyCode(KeyEvent.VK_0+digit,KeyEvent.KEY_LOCATION_STANDARD);
-		return 0;
-	}
+	static int keyCodeForChar(int ch){return KeyCodes68k.keyCodeForChar(ch);}
 
 	/** Debug aid (-Dhz68k.snapshot=dir): writes every visible window's pixels as PNG files named by window record. */
 	public void snapshot(java.io.File dir){
@@ -2424,7 +2216,8 @@ final class MacAppHost implements VmHost {
 	/** A titled window with no content to speak of (NewWindow with an empty rect gets a 1-pixel port) and its title bar above the
 	 *  screen's top or under the menu bar: nothing of it shows on a real Mac. AQUAZONE 1.5 opens such a "New Window" at 0,0; its
 	 *  native frame, moved onto the display, stood at the screen's corner with its own close button and took the keyboard. */
-	private boolean outOfSight(HostWindow hw){return hw.insisted&&offScreen(hw,hw.contentLeft,hw.contentTop)||hw.decorated&&!hw.backdrop&&(hw.width<=1||hw.height<=1)&&hw.contentTop<=MENU_BAR_HEIGHT||beforeScreen(hw);}
+	// A borderless sound-only movie has no structure when its controller is hidden (SizeWindow 160x0).
+	private boolean outOfSight(HostWindow hw){return !hw.decorated&&(hw.width<=0||hw.height<=0)||hw.insisted&&offScreen(hw,hw.contentLeft,hw.contentTop)||hw.decorated&&!hw.backdrop&&(hw.width<=1||hw.height<=1)&&hw.contentTop<=MENU_BAR_HEIGHT||beforeScreen(hw);}
 	/** A titled window wholly left of or above the program's one screen, where no Mac had a display: out of sight as there (macOS
 	 *  would drag its native frame partly onto the display). Battle Planets 1.5 shows a 200x200 window with an "Encounter" button
 	 *  at -1000,-1000; its frame came onto the display at the top left. Bare windows parked off the display are left where they are. */
@@ -3015,7 +2808,7 @@ final class MacAppHost implements VmHost {
 	}
 	private static Cursor blank;
 	static Cursor blankCursor(){
-		if(blank==null){BufferedImage img=new BufferedImage(16,16,BufferedImage.TYPE_INT_ARGB);blank=Toolkit.getDefaultToolkit().createCustomCursor(img,new Point(0,0),"blank");}
+		if(blank==null){BufferedImage img=new BufferedImage(16,16,BufferedImage.TYPE_INT_ARGB);blank=RecordedCursor.create(Toolkit.getDefaultToolkit(),img,new Point(0,0),"blank");}
 		return blank;
 	}
 	/** Builds a host cursor from classic CURS data (16x16 1-bit data + mask + hotspot). */
@@ -3040,7 +2833,7 @@ final class MacAppHost implements VmHost {
 				for(int x=0;x<16;x++){int bit=1<<(15-x),color=colors[y*16+x]&0xffffff;
 					if((mask&bit)!=0||color!=0xffffff)img.setRGB(x,y,0xff000000|color);else if((bits&bit)!=0)img.setRGB(x,y,0xff000000);}}
 			int hotV=(short)((data[64]&0xff)<<8|(data[65]&0xff)),hotH=(short)((data[66]&0xff)<<8|(data[67]&0xff));
-			try{c=Toolkit.getDefaultToolkit().createCustomCursor(img,new Point(Math.max(0,Math.min(15,hotH)),Math.max(0,Math.min(15,hotV))),"crsr");}catch(Exception e){c=cursorFromData(data);}
+			try{c=RecordedCursor.create(Toolkit.getDefaultToolkit(),img,new Point(Math.max(0,Math.min(15,hotH)),Math.max(0,Math.min(15,hotV))),"crsr");}catch(Exception e){c=cursorFromData(data);}
 			cursorCache.put(key.toString(),c);return c;}
 	}
 	private static Cursor buildCursor(byte[] data){
@@ -3052,7 +2845,7 @@ final class MacAppHost implements VmHost {
 			for(int x=0;x<16;x++){int bit=1<<(15-x);if((mask&bit)!=0)img.setRGB(x,y,(bits&bit)!=0?0xff000000:0xffffffff);else if((bits&bit)!=0)img.setRGB(x,y,0xff000000);}} // data outside the mask inverts the screen on a Mac; drawn black here
 		if(opaque==0)return Cursor.getDefaultCursor(); // nothing to show (a cursor read through a nil handle): the arrow beats a vanished cursor
 		int hotV=(short)((data[64]&0xff)<<8|(data[65]&0xff)),hotH=(short)((data[66]&0xff)<<8|(data[67]&0xff));
-		try{return Toolkit.getDefaultToolkit().createCustomCursor(img,new Point(Math.max(0,Math.min(15,hotH)),Math.max(0,Math.min(15,hotV))),"curs");}
+		try{return RecordedCursor.create(Toolkit.getDefaultToolkit(),img,new Point(Math.max(0,Math.min(15,hotH)),Math.max(0,Math.min(15,hotV))),"curs");}
 		catch(Exception e){return Cursor.getDefaultCursor();}
 	}
 
@@ -3076,7 +2869,7 @@ final class MacAppHost implements VmHost {
 		{java.util.List<HostWindow> backToFront=windowsFrontToBack();java.util.Collections.reverse(backToFront); // re-shown back to front so the stacking order survives
 			// Only the windows on screen are rebuilt: a hidden window gets the current bar when it is shown (updateMenuBarFor), which keeps a
 			// program with many hidden windows from building a native menu tree for each one on every menu change.
-			for(HostWindow hw:backToFront){if(hw.window==null||!hw.window.isVisible()||patchWindowBar(hw))continue;if(hw.dialog!=null&&!menuBar.isEmpty())rebuildAsFrame(hw);else applyMenuBar(hw);hw.window.revalidate();hw.window.repaint();}updateStandIn();}
+			for(HostWindow hw:backToFront){if(hw.window==null||!hw.window.isVisible()||patchWindowBar(hw))continue;if(HOST_TRACE)System.err.println("[host] rebuildMenuBars: new bar for $"+Integer.toHexString(hw.record));if(hw.dialog!=null&&!menuBar.isEmpty())rebuildAsFrame(hw);else applyMenuBar(hw);hw.window.revalidate();hw.window.repaint();}updateStandIn();}
 	}
 	/**
 	 * The program recalculated a standard window's regions for another variant of WDEF 0 (HyperCard's `hide titleBar` calls the
@@ -3256,7 +3049,7 @@ final class MacAppHost implements VmHost {
 			}
 			if(!(c instanceof JMenuItem)||c instanceof JMenu)return false;JMenuItem mi=(JMenuItem)c;
 			String text=markPrefix(item)+item.text;if(!java.util.Objects.equals(mi.getText(),text))mi.setText(text);
-			boolean on=item.enabled&&model.enabled;if(mi.isEnabled()!=on)mi.setEnabled(on);
+			boolean on=item.enabled&&model.enabled;if(mi.isEnabled()!=on){if(HOST_TRACE)System.err.println("[host] patch enable "+item.text+" "+on);mi.setEnabled(on);}
 			if(!java.util.Objects.equals(mi.getToolTipText(),item.help))mi.setToolTipText(item.help);
 		}
 		return true;
@@ -3276,7 +3069,7 @@ final class MacAppHost implements VmHost {
 		if(model.image!=null&&model.pictureItems!=null){addPictureItems(menu,model);return menu;}
 		menu.putClientProperty("hz.menuId",model.id);
 		menu.addMenuListener(new javax.swing.event.MenuListener(){
-			@Override public void menuSelected(javax.swing.event.MenuEvent e){openMenus++;
+			@Override public void menuSelected(javax.swing.event.MenuEvent e){openMenus++;if(HOST_TRACE)System.err.println("[host] menu "+model.id+" selected (menus open "+openMenus+") "+System.currentTimeMillis()%100000);
 				// a program that fills its menus when they are pulled down (Flash 4's Windows layer: WM_INITMENUPOPUP from its MBarHook)
 				// or when the menu bar is clicked gets that chance before the menu shows; its new items replace the open menu's. A menu
 				// whose items are all disabled may just be waiting for that click (Wingz disables them all at startup).
@@ -3288,7 +3081,7 @@ final class MacAppHost implements VmHost {
 						// got to it after that (App68kMenuClickSetupTest, under load)
 						List<MenuModel68k> atProbe=menusAtProbe;menusAtProbe=null;
 						refillOpenMenu(menu,model.id,atProbe!=null?atProbe:menuBar);}}}
-			@Override public void menuDeselected(javax.swing.event.MenuEvent e){menuClosed();}
+			@Override public void menuDeselected(javax.swing.event.MenuEvent e){if(HOST_TRACE)System.err.println("[host] menu "+model.id+" deselected "+System.currentTimeMillis()%100000);menuClosed();}
 			@Override public void menuCanceled(javax.swing.event.MenuEvent e){}});
 		fillMenu(menu,model);
 		return menu;
@@ -3325,7 +3118,12 @@ final class MacAppHost implements VmHost {
 	}
 	private void menuClosed(){
 		if(openMenus>0)openMenus--;
-		if(openMenus==0&&rebuildWhenClosed){rebuildWhenClosed=false;rebuildMenuBars();}
+		// Not at once: the item the user chose is delivered after the menu's deselection, and a bar replaced in between (the program
+		// changed its menus while this one was open) takes the native item with it - the click was lost (HyperCard's "Card Info..."
+		// after the script editor was closed).
+		if(openMenus==0&&rebuildWhenClosed){
+			javax.swing.Timer t=new javax.swing.Timer(300,e->{if(openMenus==0&&rebuildWhenClosed){rebuildWhenClosed=false;rebuildMenuBars();}});
+			t.setRepeats(false);t.start();}
 	}
 	/** The open menu {@code id} gets the items of the bar the program just sent ({@link #setMenuBar}). */
 	/** Whether the menu of the current bar is enabled but has no enabled item. */
@@ -3340,10 +3138,17 @@ final class MacAppHost implements VmHost {
 	private void refillOpenMenu(JMenu menu,int id,List<MenuModel68k> bar){
 		MenuModel68k current=null;for(MenuModel68k m:bar)if(m.id==id){current=m;break;}
 		if(current==null||(current.image!=null&&current.pictureItems!=null))return;
+		if(HOST_TRACE)System.err.println("[host] refill menu "+id);
+		// Same items as before: update them in place. Removing and re-adding the items of a menu that is open makes macOS drop
+		// the user's click on its (new) native items - once a program has asked for its menus to be refilled on opening
+		// (HyperCard after the script editor was closed) "Card Info..." then did nothing.
+		boolean same=current.sameLayout((MenuModel68k)menu.getClientProperty("hz.builtModel"));if(HOST_TRACE)System.err.println("[host] refill same layout "+same);
+		if(same&&patchItems(menu,current)){menu.putClientProperty("hz.builtModel",current);menu.setEnabled(current.enabled);return;}
 		menu.removeAll();menu.setEnabled(current.enabled);fillMenu(menu,current);
 		menu.revalidate();if(menu.isPopupMenuVisible())menu.getPopupMenu().pack();
 	}
 	private void fillMenu(JMenu menu,final MenuModel68k model){
+		menu.putClientProperty("hz.builtModel",model);
 		int number=model.itemBase;
 		for(final ItemModel68k item:model.items){
 			number++;final int itemNumber=number;
@@ -3359,6 +3164,7 @@ final class MacAppHost implements VmHost {
 			if(item.command!=0&&item.command!=0x1b&&item.command!=0x1c&&item.command!=0x1d&&(mask&command)!=0){
 				int keyCode=KeyEvent.getExtendedKeyCodeForChar(Character.toUpperCase(item.command));if(keyCode!=KeyEvent.VK_UNDEFINED)mi.setAccelerator(KeyStroke.getKeyStroke(keyCode,mask));}
 			mi.addActionListener(new ActionListener(){@Override public void actionPerformed(ActionEvent e){
+				if(HOST_TRACE)System.err.println("[host] menu item "+model.id+"/"+itemNumber+" chosen");
 				if(item.command!=0&&isKeyboardTriggered(e)){
 					if(ownModifierKeys()!=null&&(modifierState&0x100)==0)return; // the accelerator's key is no longer Command (the program's own modifier keys changed)
 					listener.postMenuKey(model.id,itemNumber,Character.toLowerCase(item.command),0x100|0x80);}
@@ -3800,6 +3606,10 @@ final class MacAppHost implements VmHost {
 		char c=e.getKeyChar();
 		if(c==KeyEvent.CHAR_UNDEFINED)return -1;
 		if((e.getModifiersEx()&(InputEvent.META_DOWN_MASK|InputEvent.CTRL_DOWN_MASK))!=0&&c<0x20&&e.getKeyCode()>=KeyEvent.VK_A&&e.getKeyCode()<=KeyEvent.VK_Z)c=(char)(Character.toLowerCase((char)e.getKeyCode()));
+		// Option+Command: the key table still applies Option (Cmd-Opt-1 is MacRoman '¡' = $C1, Cmd-Opt-2 '™' = $AA), as on a real Mac; the program's (JP) encoding lost them
+		if(c>=0x80&&(e.getModifiersEx()&InputEvent.META_DOWN_MASK)!=0&&(e.getModifiersEx()&InputEvent.ALT_DOWN_MASK)!=0){
+			try{byte[] mr=String.valueOf(c).getBytes(java.nio.charset.Charset.forName("x-MacRoman"));if(mr.length==1&&(mr[0]&0xff)>=0x80)return mr[0]&0xff;}catch(RuntimeException ex){}
+		}
 		if(c>=0x80){byte[] bytes=encoding.encodeReplacing(String.valueOf(c));if(bytes.length==1)return bytes[0]&0xff;return -1;}
 		return c;
 	}

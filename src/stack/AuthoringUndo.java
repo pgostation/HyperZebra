@@ -32,6 +32,7 @@ final class AuthoringUndo {
             redo.clear();
             context = card;
             restoredSelection = null;
+            typing = null;
         }
     }
 
@@ -42,13 +43,32 @@ final class AuthoringUndo {
 
     Snapshot snapshot() { return new Snapshot(this, context); }
 
-    static void commit(Snapshot before) {
+    static void commit(Snapshot before) { commit(before, null); }
+
+    /**
+     * An edit made while typing in a text field of an info window or the inspector ({@code field}): the keystrokes in a row
+     * in the same field are one step to undo (the name as it was before the typing), not one per character.
+     */
+    static void commitTyping(Snapshot before, Object field) { commit(before, field); }
+
+    /** The typing in {@code field} ended (it lost the focus): the next keystroke there starts a new step. */
+    static void endTyping(Object field) {
+        AuthoringUndo h = PCARD.pc == null || PCARD.pc.stack == null ? null : PCARD.pc.stack.authoringUndo;
+        if (h != null && h.typing == field) h.typing = null;
+    }
+
+    private static void commit(Snapshot before, Object field) {
         if (before == null || before.history != current() || before.history.context != before.card) return;
-        before.history.record(before);
+        before.history.record(before, field);
         updateMenus();
     }
 
-    void record(Snapshot before) {
+    /** The text field whose typing the newest step holds (more typing there joins it), or null. */
+    private Object typing;
+
+    void record(Snapshot before) { record(before, null); }
+
+    void record(Snapshot before, Object field) {
         if (restoring || context != before.card) return;
         Snapshot after = snapshot();
         List<Change> changes = new ArrayList<>();
@@ -58,6 +78,23 @@ final class AuthoringUndo {
                 changes.add(new Change(key, entry.getValue(), after.values.get(key)));
         }
         if (changes.isEmpty()) return; // Clicking, cancelled dialogs and boundary moves are not edits.
+        if (field != null && field == typing && !undo.isEmpty() && redo.isEmpty()) {
+            // more typing in the same field: the step keeps the values from before the typing began
+            Edit top = undo.pop();
+            List<Change> merged = new ArrayList<>(top.changes);
+            for (Change c : changes) {
+                int at = -1;
+                for (int i = 0; i < merged.size(); i++) if (merged.get(i).key.equals(c.key)) { at = i; break; }
+                if (at < 0) merged.add(c);
+                else merged.set(at, new Change(c.key, merged.get(at).before, c.after));
+            }
+            merged.removeIf(c -> Objects.equals(c.before, c.after));
+            if (!merged.isEmpty()) undo.push(new Edit(merged, top.beforeSelection, after.selection));
+            else typing = null; // typed back to what it was: no step
+            markChanged(changes);
+            return;
+        }
+        typing = field;
         undo.push(new Edit(changes, before.selection, after.selection));
         while (undo.size() > LIMIT) undo.removeLast();
         redo.clear();
@@ -71,6 +108,7 @@ final class AuthoringUndo {
         ArrayDeque<Edit> from = forward ? redo : undo;
         if (from.isEmpty()) return false;
         Edit edit = from.peek();
+        typing = null;
         restoring = true;
         try {
             for (Change c : edit.changes) c.key.set(forward ? c.after : c.before);
@@ -85,7 +123,9 @@ final class AuthoringUndo {
     private static void markChanged(List<Change> changes) {
         for (Change c : changes) {
             Object target = c.key.target;
-            if (target instanceof OCardBase) ((OCardBase) target).changed = true;
+            if (target instanceof OStack) ((OStack) target).changed = true;
+            else if (target instanceof OBehavior) ((OBehavior) target).stack.changed = true;
+            else if (target instanceof OCardBase) ((OCardBase) target).changed = true;
             else if (target instanceof OObject && ((OObject) target).parent instanceof OCardBase)
                 ((OCardBase) ((OObject) target).parent).changed = true;
             else if (target instanceof OBgFieldData) ((OBgFieldData) target).card.changed = true;
@@ -132,6 +172,7 @@ final class AuthoringUndo {
     }
 
     static void updateMenus() {
+        if (!javax.swing.SwingUtilities.isEventDispatchThread()) { javax.swing.SwingUtilities.invokeLater(AuthoringUndo::updateMenus); return; } //(a script's edit)
         AuthoringUndo h = current();
         if (PCARD.pc == null || PCARD.pc.getJMenuBar() == null) return;
         GMenu.changeEnabled("Edit", "Undo", h != null && h.canUndo());
@@ -167,6 +208,10 @@ final class AuthoringUndo {
             selection = ShapeTool.active() ? ShapeEditor.selected : AuthTool.tool instanceof ButtonTool ? ButtonGUI.gui.tgtOBtn
                 : AuthTool.tool instanceof FieldTool ? FieldGUI.gui.tgtOFld : null;
             if (card == null) return;
+            fields(card.stack,OObject.class,"effects");
+            fields(card.stack,OStack.class,"shows pixelEffects behaviors panelTemplates lastPanelTemplateId");
+            for (OBehavior b : card.stack.behaviors) fields(b, OObject.class, "name scriptList");
+            fields(card,OCard.class,"timelines shows");
             layer(card);
             if (card.bg != null) layer(card.bg);
             List<OCard> cards = new ArrayList<>(card.stack.cdCacheList);
@@ -180,21 +225,23 @@ final class AuthoringUndo {
         }
         private void layer(OCardBase layer) {
             layer.normalizeLayers();
+            fields(layer,OObject.class,"effects");
+            fields(layer,OCardBase.class,"pictureEffects");
             fields(layer, OCardBase.class, "partsList btnList fldList shapeList layeredParts panelList");
             for (OObject part : layer.partsList) {
-                fields(part, OObject.class, "name panelId text visible enabled left top width height scriptList checkpoints");
+                fields(part, OObject.class, "effects name panelId behaviorId text visible enabled left top width height scriptList checkpoints");
                 if (part instanceof OButton)
-                    fields(part, OButton.class, "color bgColor hiliteColor group check_hilite autoHilite hilite icon iconURI sharedHilite showName style textAlign textFont textHeight textSize textStyle titleWidth selectedLine scaleIcon iconAspect blendMode blendLevel");
+                    fields(part, OButton.class, "color bgColor hiliteColor group check_hilite autoHilite hilite icon iconURI media sharedHilite showName style textAlign textFont textHeight textSize textStyle titleWidth selectedLine scaleIcon iconAspect blendMode blendLevel");
                 else if (part instanceof OField)
                     fields(part, OField.class, "autoTab autoSelect dontSearch dontWrap color bgColor fixedLineHeight scroll sharedText showLines style textAlign textFont textHeight textSize textStyle wideMargins selectedLine selectedStart selectedEnd multipleLines hilite styleList");
             }
             for (OPanel panel : layer.panelList) {
-                fields(panel, OObject.class, "name text visible scriptList checkpoints");
+                fields(panel, OObject.class, "effects name behaviorId text visible scriptList checkpoints");
                 fields(panel, OPanel.class, "values");
             }
             if(layer.shapeList!=null) for(OShape shape:layer.shapeList){
-                fields(shape,OObject.class,"name panelId visible left top width height scriptList checkpoints");
-                fields(shape,OShape.class,"layer opacity rotation kind pathData text fontFamily fontSize bold sides fillColor strokeColor strokeWidth gradientStart gradientEnd radialGradient gradientX1 gradientY1 gradientX2 gradientY2 texturePng stretchTexture outlines shadows svgFilter");
+                fields(shape,OObject.class,"effects name panelId behaviorId visible left top width height scriptList checkpoints");
+                fields(shape,OShape.class,"layer opacity rotation kind pathData pathGuide text fontFamily fontSize bold sides fillColor strokeColor strokeWidth gradientStart gradientEnd radialGradient gradientX1 gradientY1 gradientX2 gradientY2 texturePng stretchTexture outlines shadows svgFilter");
             }
         }
         private void fields(Object target, Class<?> type, String names) {
@@ -263,6 +310,10 @@ final class AuthoringUndo {
                     OObject part = (OObject) target;
                     part.handlerList = null; part.handlerLineList = null; part.jit = null; HZ.scriptEpoch++;
                     part.stringList = null; part.typeList = null;
+                }
+                if (field.getName().equals("behaviorId") || field.getName().equals("behaviors")) {
+                    if (target instanceof OObject o) o.behaviorCode = null;
+                    HZ.scriptEpoch++;
                 }
             } catch (IllegalAccessException e) { throw new IllegalStateException(e); }
         }

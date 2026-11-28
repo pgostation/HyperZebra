@@ -28,6 +28,7 @@ final class StackShown {
 	/** The name a button shows */
 	static String name(OButton b, String name) {
 		if (b == null || name == null || name.isEmpty()) return name;
+		if (b.label != null && !b.label.isEmpty() && name.equals(b.name)) name = b.label; //OpenXTalk: the label is the caption
 		Map<String, String> own = own(stackOf(b.card, b.parent));
 		String s = own == null ? null : StackLanguages.lookup(own, name);
 		return s == null ? name : s;

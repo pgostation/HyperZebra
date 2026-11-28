@@ -1,9 +1,6 @@
-import java.awt.AlphaComposite;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
-import java.awt.image.ConvolveOp;
-import java.awt.image.Kernel;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -59,6 +56,25 @@ final class SvgFilter {
 		}
 		return Math.min(512,Math.max(0,(int)Math.ceil(pad+4)));
 	}
+	/** Spatial filter values are in card pixels, including when Swing draws a magnified layer. */
+	SvgFilter scaled(double scale) {
+		if(scale==1)return this;
+		SvgFilter result=new SvgFilter();
+		for(Primitive original:primitives){
+			Primitive p=new Primitive(original.type);p.attributes.putAll(original.attributes);p.mergeInputs.addAll(original.mergeInputs);
+			if(p.type.equals("feGaussianBlur")||p.type.equals("feDropShadow")){
+				double[] values=numbers(p.get("stdDeviation",p.type.equals("feDropShadow")?"2":"0"));
+				if(values.length>0)p.attributes.put("stdDeviation",(Math.max(0,Math.min(32,values[0]))*scale)+" "+(Math.max(0,Math.min(32,values.length>1?values[1]:values[0]))*scale));
+			}
+			if(p.type.equals("feOffset")||p.type.equals("feDropShadow"))for(String key:new String[]{"dx","dy"})p.attributes.put(key,Double.toString(number(p.get(key,p.type.equals("feDropShadow")?"2":"0"),0)*scale));
+			if(p.type.equals("feMorphology")){
+				double[] v=numbers(p.get("radius","0"));if(v.length>0)p.attributes.put("radius",(v[0]*scale)+" "+((v.length>1?v[1]:v[0])*scale));
+			}
+			result.primitives.add(p);
+		}
+		return result;
+	}
+
 	BufferedImage apply(BufferedImage source){
 		BufferedImage previous=source;
 		Map<String,BufferedImage> named=new LinkedHashMap<>();
@@ -66,7 +82,7 @@ final class SvgFilter {
 		for(Primitive p:primitives){
 			BufferedImage input=input(named,p.get("in",""),previous,source);
 			BufferedImage output=switch(p.type){
-				case "feGaussianBlur" -> blur(input,p.get("stdDeviation","0"));
+				case "feGaussianBlur" -> blur(input,p.get("stdDeviation","0"),p.get("edgeMode","none").equals("duplicate"));
 				case "feOffset" -> offset(input,number(p.get("dx","0"),0),number(p.get("dy","0"),0));
 				case "feFlood" -> flood(source.getWidth(),source.getHeight(),p);
 				case "feDropShadow" -> shadow(input,p);
@@ -88,34 +104,52 @@ final class SvgFilter {
 		return named.getOrDefault(ref,empty(source.getWidth(),source.getHeight()));
 	}
 	private static BufferedImage empty(int w,int h){return new BufferedImage(w,h,BufferedImage.TYPE_INT_ARGB);}
+	/** All pixels as ARGB: a raster copy for an int ARGB image (getRGB converts each pixel through the colour model) */
+	private static int[] argb(BufferedImage b){
+		int w=b.getWidth(),h=b.getHeight();
+		if(w<=0||h<=0)return new int[0];
+		if(b.getType()==BufferedImage.TYPE_INT_ARGB)return (int[])b.getRaster().getDataElements(0,0,w,h,null);
+		return b.getRGB(0,0,w,h,null,0,w);
+	}
+	private static BufferedImage image(int[] px,int w,int h){BufferedImage r=empty(w,h);if(w>0&&h>0)r.getRaster().setDataElements(0,0,w,h,px);return r;}
 	private static BufferedImage alpha(BufferedImage source){
-		BufferedImage out=empty(source.getWidth(),source.getHeight());
-		for(int y=0;y<source.getHeight();y++)for(int x=0;x<source.getWidth();x++)out.setRGB(x,y,source.getRGB(x,y)&0xff000000);
-		return out;
+		int[] in=argb(source);for(int i=0;i<in.length;i++)in[i]&=0xff000000;
+		return image(in,source.getWidth(),source.getHeight());
 	}
 	private static BufferedImage offset(BufferedImage source,float dx,float dy){
 		BufferedImage out=empty(source.getWidth(),source.getHeight());Graphics2D g=out.createGraphics();
 		g.drawImage(source,Math.round(dx),Math.round(dy),null);g.dispose();return out;
 	}
-	private static BufferedImage blur(BufferedImage source,String deviation){
+	private static BufferedImage blur(BufferedImage source,String deviation){return blur(source,deviation,false);}
+	private static BufferedImage blur(BufferedImage source,String deviation,boolean duplicate){
 		String[] pair=deviation.trim().split("[ ,]+",2);
-		float sx=Math.max(0,Math.min(32,number(pair.length>0?pair[0]:"0",0)));
-		float sy=Math.max(0,Math.min(32,pair.length>1?number(pair[1],sx):sx));
+		float sx=Math.max(0,Math.min(128,number(pair.length>0?pair[0]:"0",0)));
+		float sy=Math.max(0,Math.min(128,pair.length>1?number(pair[1],sx):sx));
 		BufferedImage current=source;
-		if(sx>0)current=convolve(current,sx,true);
-		if(sy>0)current=convolve(current,sy,false);
+		if(sx>0)current=convolve(current,sx,true,duplicate);
+		if(sy>0)current=convolve(current,sy,false,duplicate);
 		return current;
 	}
-	private static BufferedImage convolve(BufferedImage source,float sigma,boolean horizontal){
-		int radius=Math.min(96,Math.max(1,(int)Math.ceil(sigma*3)));float[] weights=new float[radius*2+1];
+	private static BufferedImage convolve(BufferedImage source,float sigma,boolean horizontal,boolean duplicate){
+		int radius=Math.min(384,Math.max(1,(int)Math.ceil(sigma*3))), w=source.getWidth(), h=source.getHeight();
+		float[] weights=new float[radius*2+1];
 		double sum=0;for(int i=-radius;i<=radius;i++){weights[i+radius]=(float)Math.exp(-i*i/(2*sigma*sigma));sum+=weights[i+radius];}
 		for(int i=0;i<weights.length;i++)weights[i]/=sum;
-		BufferedImage premultiplied=new BufferedImage(source.getWidth(),source.getHeight(),BufferedImage.TYPE_INT_ARGB_PRE);
-		Graphics2D g=premultiplied.createGraphics();g.drawImage(source,0,0,null);g.dispose();
-		Kernel kernel=new Kernel(horizontal?weights.length:1,horizontal?1:weights.length,weights);
-		BufferedImage filtered=new ConvolveOp(kernel,ConvolveOp.EDGE_ZERO_FILL,null).filter(premultiplied,null);
-		BufferedImage out=empty(source.getWidth(),source.getHeight());g=out.createGraphics();g.drawImage(filtered,0,0,null);g.dispose();return out;
+		int[] in=source.getRGB(0,0,w,h,null,0,w), out=new int[in.length];
+		for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+			double alpha=0,red=0,green=0,blue=0;
+			for(int k=-radius;k<=radius;k++){
+				int px=horizontal?x+k:x, py=horizontal?y:y+k;
+				if(duplicate){px=Math.max(0,Math.min(w-1,px));py=Math.max(0,Math.min(h-1,py));}
+				else if(px<0||py<0||px>=w||py>=h)continue;
+				int c=in[py*w+px];double a=(c>>>24)*weights[k+radius];
+				alpha+=a;red+=((c>>>16)&255)*a;green+=((c>>>8)&255)*a;blue+=(c&255)*a;
+			}
+			if(alpha>0)out[y*w+x]=(clamp((int)Math.round(alpha))<<24)|(clamp((int)Math.round(red/alpha))<<16)|(clamp((int)Math.round(green/alpha))<<8)|clamp((int)Math.round(blue/alpha));
+		}
+		BufferedImage result=empty(w,h);result.setRGB(0,0,w,h,out,0,w);return result;
 	}
+
 	private static BufferedImage flood(int w,int h,Primitive p){
 		Color color=ShapeSvg.paint(p.get("flood-color","black"));if(color==null)color=Color.BLACK;
 		float opacity=Math.max(0,Math.min(1,number(p.get("flood-opacity","1"),1)));
@@ -140,19 +174,19 @@ final class SvgFilter {
 			if(type.equals("hueRotate")){double a=Math.toRadians(value),c=Math.cos(a),s=Math.sin(a);m=new float[]{(float)(.213+.787*c-.213*s),(float)(.715-.715*c-.715*s),(float)(.072-.072*c+.928*s),0,0,(float)(.213-.213*c+.143*s),(float)(.715+.285*c+.140*s),(float)(.072-.072*c-.283*s),0,0,(float)(.213-.213*c-.787*s),(float)(.715-.715*c+.715*s),(float)(.072+.928*c+.072*s),0,0,0,0,0,1,0};}
 			else{double[] values=numbers(p.get("values",""));if(values.length!=20)return source;for(int i=0;i<20;i++)m[i]=(float)values[i];}
 		}
-		BufferedImage out=empty(source.getWidth(),source.getHeight());float[] c=new float[4];int[] v=new int[4];
-		for(int y=0;y<source.getHeight();y++)for(int x=0;x<source.getWidth();x++){
-			int argb=source.getRGB(x,y);c[0]=((argb>>>16)&255)/255f;c[1]=((argb>>>8)&255)/255f;c[2]=(argb&255)/255f;c[3]=((argb>>>24)&255)/255f;
+		int w=source.getWidth(),h=source.getHeight();int[] in=argb(source),res=new int[in.length];float[] c=new float[4];int[] v=new int[4];
+		for(int i=0;i<in.length;i++){
+			int argb=in[i];c[0]=((argb>>>16)&255)/255f;c[1]=((argb>>>8)&255)/255f;c[2]=(argb&255)/255f;c[3]=((argb>>>24)&255)/255f;
 			for(int row=0;row<4;row++)v[row]=clamp(Math.round(255*(m[row*5]*c[0]+m[row*5+1]*c[1]+m[row*5+2]*c[2]+m[row*5+3]*c[3]+m[row*5+4])));
-			out.setRGB(x,y,(v[3]<<24)|(v[0]<<16)|(v[1]<<8)|v[2]);
-		}return out;
+			res[i]=(v[3]<<24)|(v[0]<<16)|(v[1]<<8)|v[2];
+		}return image(res,w,h);
 	}
 	private static BufferedImage componentTransfer(BufferedImage source,Primitive p){
-		BufferedImage out=empty(source.getWidth(),source.getHeight());String[] channels={"feFuncR","feFuncG","feFuncB","feFuncA"};int[][] lookup=new int[4][256];
+		String[] channels={"feFuncR","feFuncG","feFuncB","feFuncA"};int[][] lookup=new int[4][256];
 		for(int channel=0;channel<4;channel++)for(int value=0;value<256;value++)lookup[channel][value]=clamp(Math.round(255*transfer(value/255f,p,channels[channel])));
-		for(int y=0;y<source.getHeight();y++)for(int x=0;x<source.getWidth();x++){
-			int argb=source.getRGB(x,y);out.setRGB(x,y,(lookup[3][(argb>>>24)&255]<<24)|(lookup[0][(argb>>>16)&255]<<16)|(lookup[1][(argb>>>8)&255]<<8)|lookup[2][argb&255]);
-		}return out;
+		int[] in=argb(source),res=new int[in.length];
+		for(int i=0;i<in.length;i++){int argb=in[i];res[i]=(lookup[3][(argb>>>24)&255]<<24)|(lookup[0][(argb>>>16)&255]<<16)|(lookup[1][(argb>>>8)&255]<<8)|lookup[2][argb&255];}
+		return image(res,source.getWidth(),source.getHeight());
 	}
 	private static BufferedImage morphology(BufferedImage source,Primitive p){
 		double[] radii=numbers(p.get("radius","0"));if(radii.length==0)return source;
@@ -209,8 +243,10 @@ final class SvgFilter {
 		}return out;
 	}
 	private static BufferedImage over(BufferedImage top,BufferedImage bottom){
-		BufferedImage out=empty(top.getWidth(),top.getHeight());Graphics2D g=out.createGraphics();g.setComposite(AlphaComposite.Src);g.drawImage(bottom,0,0,null);g.setComposite(AlphaComposite.SrcOver);g.drawImage(top,0,0,null);g.dispose();return out;
+		// Use the same premultiplied arithmetic on both hosts (Java2D SrcOver rounds translucent shadows differently).
+		return composite(top,bottom,"over");
 	}
+
 	private static BufferedImage blend(BufferedImage a,BufferedImage b,String mode){
 		if(mode.equals("normal"))return over(a,b);
 		BufferedImage out=empty(a.getWidth(),a.getHeight());int[] rgb=new int[3];
@@ -248,19 +284,41 @@ final class SvgFilter {
 	private static String escape(String s){return s.replace("&","&amp;").replace("<","&lt;").replace("\"","&quot;");}
 	/** A filter from SVG markup: a filter element, or an svg document holding one (its first). */
 	static SvgFilter fromSvgText(String markup) throws xTalkException {
-		Element root;
-		try{
-			var factory=javax.xml.parsers.DocumentBuilderFactory.newInstance();factory.setNamespaceAware(true);factory.setExpandEntityReferences(false);
-			factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl",true);
-			var builder=factory.newDocumentBuilder();builder.setErrorHandler(new org.xml.sax.helpers.DefaultHandler());
-			root=builder.parse(new org.xml.sax.InputSource(new java.io.StringReader(markup))).getDocumentElement();
-		}catch(Exception e){throw new xTalkException("Cannot read the filter SVG");}
-		Element filter=null;
-		if("filter".equals(localName(root)))filter=root;
-		else{var found=root.getElementsByTagNameNS("*","filter");if(found.getLength()==0)found=root.getElementsByTagName("filter");if(found.getLength()>0)filter=(Element)found.item(0);}
-		if(filter==null)throw new xTalkException("filter requires an SVG filter element");
-		return fromSvg(filter);
+		try {
+			XmlIn r = new HzPullParser(markup);
+			SvgFilter filter = null;
+			Primitive current = null;
+			int depth = 0, filterDepth = -1;
+			while (r.hasNext()) {
+				int event = r.next();
+				if (event == XmlIn.DTD) throw new xTalkException("Cannot read the filter SVG");
+				if (event == XmlIn.START_ELEMENT) {
+					depth++;
+					String name = r.getLocalName();
+					if (name.equals("filter") && filter == null) { filter = new SvgFilter(); filterDepth = depth; }
+					else if (filter != null && depth == filterDepth + 1 && supported(name)) {
+						current = new Primitive(name);
+						for (int i=0;i<r.getAttributeCount();i++) current.attributes.put(r.getAttributeLocalName(i),r.getAttributeValue(i));
+						for (String declaration : current.get("style", "").split(";")) {
+							int colon=declaration.indexOf(':');
+							if(colon>0) current.attributes.put(declaration.substring(0,colon).trim(),declaration.substring(colon+1).trim());
+						}
+						filter.primitives.add(current);
+					} else if (current != null && depth == filterDepth + 2) {
+						if(name.equals("feMergeNode")) current.mergeInputs.add(r.getAttributeValue(null,"in"));
+						else if(name.matches("feFunc[RGBA]")) for(int i=0;i<r.getAttributeCount();i++) current.attributes.put(name+"."+r.getAttributeLocalName(i),r.getAttributeValue(i));
+					}
+				} else if(event == XmlIn.END_ELEMENT) {
+					if(depth == filterDepth + 1) current=null;
+					if(depth == filterDepth) filterDepth=-100;
+					depth--;
+				}
+			}
+			if(filter == null) throw new xTalkException("filter requires an SVG filter element");
+			return filter;
+		} catch(XmlException e) { throw new xTalkException("Cannot read the filter SVG"); }
 	}
+
 	private static String localName(Element e){return e.getLocalName()!=null?e.getLocalName():e.getTagName();}
 	void writeXML(XmlOut writer) throws XmlException {
 		writer.writeStartElement("svgFilter");

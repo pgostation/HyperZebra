@@ -26,6 +26,9 @@ final class TalkWasm {
         /** A loop module with arrays of pixels (TalkWasmLoops): as runMemory in the shared memory (store), and a pass given
          *  back (NaN) or a trap calls the module's undo() first, so the cells and io are as at the start of that pass. */
         default double runShared(double[] io) { throw new UnsupportedOperationException(); }
+        /** Writes an f64 into the module's memory at slot index (8 bytes each) while run() may be running on another thread:
+         *  a start task function's cancel word (TaskFunction.CANCEL), which the module reads every 65536 steps */
+        default void signal(int index, double value) {}
     }
     /** The memory every loop module imports as env.mem (its io from byte 0): arrays of pixels stay in it between loops,
      *  and come back into their int[] only when the interpreter reads them (TalkPixels.Grid.pull). Null: no such memory. */
@@ -38,6 +41,9 @@ final class TalkWasm {
         void get(int[] cells, int from, int count, int address);
     }
     static Store store;
+    /** The desktop (TalkWasmJvm): only TalkWasmLoops' loops with arrays of pixels; whole functions, single statements and plain
+     *  numeric loops stay TalkJit's, which runs them as fast without crossing into a module */
+    static boolean loopsOnly;
     interface Backend { Code compile(byte[] module); }
     static Backend backend;
     static int compiled, executed, rejected, fallbacks;
@@ -52,8 +58,8 @@ final class TalkWasm {
 
     /** null means that the unmodified interpreter must execute this invocation. */
     static Result enter(TTalk talk, HandlerEntry handler, OObject object, MemoryData memory) {
-        if (backend == null || !memory.isFunction || "false".equals(System.getProperty("hz.talk.wasm"))
-                || TTalk.stop || TTalk.abandonedThread() || TTalk.tracemode != 0 || object.checkpoints != null
+        if (backend == null || loopsOnly || !memory.isFunction || "false".equals(System.getProperty("hz.talk.wasm"))
+                || TTalk.stop || TTalk.abandonedThread() || TTalk.tracemode != 0 || TTalk.hasCheckpoints(object)
                 || StackSpeed.limited() || TTalk.numFormat != TTalk.DEFAULT_NUMBER_FORMAT_INSTANCE
                 || talk.sendPending() || UiHost.get().xcmd68kHasSessions()) return null;
         Cached cached = handler.wasm;

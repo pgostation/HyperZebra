@@ -51,7 +51,7 @@ class MacApp68k implements Runnable {
 	/** A service VM (QuickTimeService's stub): no display, not listed among the running programs, failures only logged. */
 	boolean service;
 	/**
-	 * Run without the user (the expanders' installers, {@link #launchUnattended}): its dialogs are answered with their default
+	 * Run without the user ({@link #launchUnattended}, -Dhz68k.unattended): its dialogs are answered with their default
 	 * button (Return) and its Save dialogs with the offered name in the program's own folder, so nothing waits for a click.
 	 */
 	volatile boolean unattended;
@@ -226,7 +226,7 @@ class MacApp68k implements Runnable {
 	private static final List<Listener> listeners=Collections.synchronizedList(new ArrayList<Listener>());
 	static void addListener(Listener l){listeners.add(l);}
 	static void removeListener(Listener l){listeners.remove(l);}
-	private static void tell(final boolean launched,final MacApp68k app){
+	static void tell(final boolean launched,final MacApp68k app){
 		final List<Listener> all;synchronized(listeners){all=new ArrayList<Listener>(listeners);}
 		if(all.isEmpty()||java.awt.GraphicsEnvironment.isHeadless())return;
 		SwingUtilities.invokeLater(new Runnable(){@Override public void run(){for(Listener l:all){if(launched)l.applicationLaunched(app);else l.applicationFinished(app);}}});
@@ -234,9 +234,8 @@ class MacApp68k implements Runnable {
 
 	private MacApp68k(File file,ResourceFile68k resources,List<File> documents){
 		this.file=file;this.resources=resources;
-		LauncherStore.AppSettings settings=LauncherStore.enabled?LauncherStore.get().settingsFor(file):null;
-		translatedResources=ResourceTranslation.forLaunch(file,resources,settings); // in memory only: the file keeps its own
-		languageOverride=settings!=null&&settings.language!=null?settings.language:translatedResources!=null?translatedResources.systemLanguage():null; // before the name: it is decoded in the System's script
+		translatedResources=MacApp68kShell.IMPL.translatedResources(file,resources); // in memory only: the file keeps its own
+		languageOverride=MacApp68kShell.IMPL.languageOverride(file,translatedResources); // before the name: it is decoded in the System's script
 		// The name the program sees (CurApName, GetAppParms) is the Mac name: a Shift-JIS name unpacked on the host as Mac OS Roman
 		// mojibake such as "Ç«Å[Ç±Çæ..." must not become "???[?±..." because a projector-style application may look up its own file by it.
 		String n=UiHost.get().fileManager68kProgramName(Toolbox68k.applicationEncoding(resources,languageOverride),file.getName());
@@ -246,6 +245,16 @@ class MacApp68k implements Runnable {
 		name=n;
 		if(documents!=null)this.documents.addAll(documents);
 		serialNumber=newSerialNumber();
+	}
+	/** The launcher's translated resources for {@code file} (MacApp68kDesktopShell: the desktop's launcher settings) */
+	static ResourceTranslation.Overlay launcherTranslatedResources(File file,ResourceFile68k resources){
+		LauncherStore.AppSettings settings=LauncherStore.enabled?LauncherStore.get().settingsFor(file):null;
+		return ResourceTranslation.forLaunch(file,resources,settings);
+	}
+	/** The System language the launcher chose for {@code file}, else the translated resources' (MacApp68kDesktopShell) */
+	static String launcherLanguageOverride(File file,ResourceTranslation.Overlay translated){
+		LauncherStore.AppSettings settings=LauncherStore.enabled?LauncherStore.get().settingsFor(file):null;
+		return settings!=null&&settings.language!=null?settings.language:translated!=null?translated.systemLanguage():null;
 	}
 	/** The next process serial number (the low long of a ProcessSerialNumber): a program's, or one a program runs on a task of its own. */
 	static synchronized int newSerialNumber(){int serial;do serial=nextSerial++;while(Toolbox68k.standInSerial(serial));return serial;}
@@ -572,7 +581,7 @@ class MacApp68k implements Runnable {
 		rf=VirusScan68k.beforeLaunch(file,rf);
 		MacApp68k app=new MacApp68k(file,rf,documents);
 		app.unattended=UNATTENDED_LAUNCH.get()!=null||Boolean.getBoolean("hz68k.unattended"); // debug aid: -Dhz68k.unattended=true runs every program so
-		app.unpaced=UNATTENDED_LAUNCH.get()!=null||!controlPanel&&deskAccessory==null&&ExtractorApps.shippedExpander(file); // the shipped expanders and their installers
+		app.unpaced=UNATTENDED_LAUNCH.get()!=null; // a program run without the user
 		MacApp68k parent=forCurrentThread();if(parent!=null)app.launcherSerial=parent.serialNumber; // _Launch runs on the launching program's thread
 		Integer loadSegHook=LOAD_SEG_HOOK.get();if(loadSegHook!=null&&parent!=null)app.launchBridge=new LaunchHookBridge68k(parent,app,loadSegHook);
 		app.powerPC=!controlPanel&&deskAccessory==null&&runsAsPowerPc(rf,file);
@@ -623,6 +632,26 @@ class MacApp68k implements Runnable {
 		return app;
 	}
 
+	/**
+	 * A program run alone by the player (ClassicPlayer: the Web export of an application) on the calling thread, as {@link #launch}
+	 * starts one: no launcher settings, no Swing notices, no other programs. Returns once the program has quit (or failed: its
+	 * exitMessage says why).
+	 */
+	static MacApp68k runInPlayer(File file,List<File> documents) throws IOException {
+		ResourceFile68k rf=ResourceFile68k.open(file);
+		MacApp68k app=new MacApp68k(file,rf,documents);
+		// a PowerPC-only program runs its PowerPC code (the interpreter); a fat one its 68K code, unless -Dhz.classic.ppc=true
+		app.powerPC=PpcRuntime.applicationFragment(rf)!=null&&(isPowerPcOnly(rf)||Boolean.getBoolean("hz.classic.ppc"));
+		// the program's speed (the Web export's manifest "mips", the page's ?mips=): a fixed rate in its own instructions, 0 = unpaced
+		String speed=System.getProperty("hz.classic.mips");
+		if(speed!=null)try{double m=Double.parseDouble(speed);if(m>=0)app.mipsOverride=m;}catch(NumberFormatException ignored){}
+		app.thread=Thread.currentThread();
+		running.add(app);
+		activeApplication=app;finderFront=false; // (no translation: the launcher's settings are the desktop's)
+		try{app.run();}finally{running.remove(app);if(activeApplication==app)activeApplication=null;}
+		return app;
+	}
+
 	@Override public void run(){
 		Fonts68k.useSubstitution(service?null:fontSubstitution); // not the launching program's: this thread inherited those
 		try{
@@ -639,15 +668,15 @@ class MacApp68k implements Runnable {
 			exitMessage=null;
 		}catch(M68kMacApiException e){
 			exitMessage=e.getMessage();crashDump(e.pc);
-			if(ppc!=null)System.err.println(ppc.describe(ppc.cpu.lastPc()));
+			if(ppc!=null)System.err.println(Ppc68k.describeLastPc(ppc));
 		}catch(M68kCpuException e){
 			exitMessage=e.getMessage();crashDump(e.pc);cpuCrash=true;
 			System.err.println("[68K "+name+"] "+exitMessage);
 			if(Mac68kApi.TRACE)e.printStackTrace(); // which host routine raised it (e.g. a heap allocation)
-			if(ppc!=null)System.err.println(ppc.describe(ppc.cpu.lastPc()));
+			if(ppc!=null)System.err.println(Ppc68k.describeLastPc(ppc));
 			System.err.println(cpu.dumpState(e.pc));
 			System.err.println(toolbox.describeSegments());
-			retryIndexedAfterCrash();
+			MacApp68kShell.IMPL.crashed(this); // (the desktop: started again at 8 bits when it crashed early on a deeper screen)
 			if(M68kMemory.ADDR_PROBE!=null){System.err.println(memory.describeAddrRing());
 				try{StringBuilder sb=new StringBuilder("jump table entries $2100..$2140(A5):");for(int o=0x2100;o<0x2140;o+=8){sb.append(String.format("%n  $%04X(A5): %04X %04X %04X %04X",o,memory.readWord(a5+o),memory.readWord(a5+o+2),memory.readWord(a5+o+4),memory.readWord(a5+o+6)));}System.err.println(sb);}catch(Exception x){}}
 		}catch(M68kException e){
@@ -751,7 +780,7 @@ class MacApp68k implements Runnable {
 		// Mac (68K code called from it gets the 68K stack above it). It came from the heap below ApplLimit before: Director 7
 		// measures its room as SP - GetApplLimit, took the negative result for a stack overflow and silently aborted every
 		// deeper Lingo call (Last Call never got past "Click anywhere to start your shift!").
-		if(powerPC){PpcRuntime.FragmentEntry e=PpcRuntime.applicationFragment(resources);ppcStackSize=(Math.max(1024*1024,Math.min(8*1024*1024,e==null?0:e.stackSize))+0xf)&~0xf;}
+		if(powerPC)ppcStackSize=MacApp68kShell.IMPL.powerPcStackSize(resources);
 		stackBottom=(stackTop-stackSize-ppcStackSize)&~0xf;
 		memory.setHeapRange(heapBase,stackBottom);
 		// jump table: copy the CODE 0 entries after the 16-byte header
@@ -769,9 +798,9 @@ class MacApp68k implements Runnable {
 		cpu.setScheduler(toolbox);
 		toolbox.attach(cpu);
 		if(hosted!=null)installHostStub();
-		if(powerPC){memory.setBlockAlignment(16);ppc=new PpcRuntime(this);ppc.setUpStack(stackBottom,ppcStackSize);installPowerPcStub();} // heap blocks 16-byte aligned, as the PowerPC Memory Manager makes them
+		if(powerPC)MacApp68kShell.IMPL.startPowerPc(this); // heap blocks 16-byte aligned, as the PowerPC Memory Manager makes them (setUpPowerPc)
 		host=toolbox.host();
-		((MacAppHost)host).encoding=toolbox.encoding();
+		host.setEncoding(toolbox.encoding());
 		toolbox.initializeLowMemory();
 		cpu.a[5]=a5;cpu.a[7]=stackTop;cpu.a[6]=stackTop;
 		cpu.sr=0x2000;
@@ -781,7 +810,7 @@ class MacApp68k implements Runnable {
 		int[] screenBefore=null;byte[] screenPixels=null;
 		try{screenBefore=api.quickDraw().mainDeviceFrame();if(screenBefore!=null&&screenBefore[0]>0){int length=screenBefore[1]*(screenBefore[6]-screenBefore[4]);if(length>0&&screenBefore[0]+(long)length<=memory.raw().length)screenPixels=java.util.Arrays.copyOfRange(memory.raw(),screenBefore[0],screenBefore[0]+length);}}
 		catch(M68kCpuException e){screenPixels=null;}
-		toolbox.extensions.loadAll();
+		if(toolbox.extensions!=null)toolbox.extensions.loadAll(); // (none in the player: no System Folder's INITs)
 		api.quickDraw().forgetExtensionGlobals();
 		// WWExist/QDExist: $FF until the program's own InitWindows/InitGraf (0 = initialized). THINK C's console initializes the
 		// Toolbox - and marks itself ready to read the keyboard - only when WWExist says the Window Manager is not up yet; with 0
@@ -791,7 +820,7 @@ class MacApp68k implements Runnable {
 		// a control panel's INIT runs in its process before the panel opens; so it does when the panel file is launched as a program:
 		// ATM Deluxe 4.0's panel launches itself (the ATM Deluxe program in its data fork), which says "ATM Deluxe was not loaded
 		// when you last restarted" without the INIT's driver and patches
-		if(controlPanel!=null||hosted==null&&FinderInfo68k.type(file)==ResourceFile68k.fourcc("cdev"))toolbox.extensions.loadControlPanel(file);
+		if(toolbox.extensions!=null&&(controlPanel!=null||hosted==null&&FinderInfo68k.type(file)==ResourceFile68k.fourcc("cdev")))toolbox.extensions.loadControlPanel(file);
 		toolbox.resources.extensionsLoaded();
 		// start-up is over: notification responses the INITs queued get their system task time (QuickTime finishes its start-up)
 		toolbox.runNotificationResponses();
@@ -864,6 +893,10 @@ class MacApp68k implements Runnable {
 	 * The guest side of a PowerPC program: `JSR gate; _ExitToShell`. The gate loads the program's code fragment and its
 	 * libraries and calls its main routine (PpcRuntime.runApplication); the program ends there or by calling ExitToShell.
 	 */
+	/** The PowerPC side of a PowerPC program (MacApp68kDesktopShell.startPowerPc; the player has no PowerPC) */
+	void setUpPowerPc() throws M68kCpuException {memory.setBlockAlignment(16);ppc=new PpcRuntime(this);ppc.setUpStack(stackBottom,ppcStackSize);installPowerPcStub();}
+	/** The stack a PowerPC program's application fragment asks for (MacApp68kDesktopShell.powerPcStackSize) */
+	static int powerPcStackSizeOf(ResourceFile68k resources){PpcRuntime.FragmentEntry e=PpcRuntime.applicationFragment(resources);return (Math.max(1024*1024,Math.min(8*1024*1024,e==null?0:e.stackSize))+0xf)&~0xf;}
 	private void installPowerPcStub() throws M68kCpuException {
 		final PpcRuntime runtime=ppc;
 		int gate=toolbox.registerGate(new Toolbox68k.Gate(){@Override public void call(M68kCpu c) throws M68kException {
@@ -880,9 +913,9 @@ class MacApp68k implements Runnable {
 	void crashDump(int pc){
 		String dir=System.getProperty("hz68k.crashdump");if(dir==null)return;
 		try{File d=new File(dir);d.mkdirs();
-			java.nio.file.Files.write(new File(d,String.format("pc-%06X.bin",Math.max(0,pc-0x800))).toPath(),memory.readBytes(Math.max(0,pc-0x800),0x1000));
-			for(int i=0;i<7;i++){int a=cpu.a[i];if(a<=0x100||a+0x200>memory.size())continue;java.nio.file.Files.write(new File(d,String.format("a%d-%06X.bin",i,Math.max(0,a-0x100))).toPath(),memory.readBytes(Math.max(0,a-0x100),0x300));}
-			java.nio.file.Files.write(new File(d,"regs.txt").toPath(),cpu.dumpState(pc).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+			Files68k.write(new File(d,String.format("pc-%06X.bin",Math.max(0,pc-0x800))),memory.readBytes(Math.max(0,pc-0x800),0x1000));
+			for(int i=0;i<7;i++){int a=cpu.a[i];if(a<=0x100||a+0x200>memory.size())continue;Files68k.write(new File(d,String.format("a%d-%06X.bin",i,Math.max(0,a-0x100))),memory.readBytes(Math.max(0,a-0x100),0x300));}
+			Files68k.write(new File(d,"regs.txt"),cpu.dumpState(pc).getBytes(java.nio.charset.StandardCharsets.UTF_8));
 		}catch(Exception e){System.err.println("[68K debug] crash dump failed: "+e);}
 	}
 
@@ -1097,7 +1130,7 @@ class MacApp68k implements Runnable {
 	 * indexed (Space Junkie 1.2 fades in by walking the main device's colour table with the word ctSize, -1 on a direct
 	 * device, over its own code) is restarted once at 8 bits - for this session only, the launcher's per-program depth stays as it was.
 	 */
-	private void retryIndexedAfterCrash(){
+	void retryIndexedAfterCrash(){
 		if(relaunching||startDepth<=8||service||hosted!=null||java.awt.GraphicsEnvironment.isHeadless()||System.currentTimeMillis()-startedAt>INDEXED_WATCH_MILLIS)return;
 		if(toolbox!=null&&toolbox.events.quitInProgress())return; // crashed while closing down (Mactella's thread teardown): quitting must not start it again
 		if(System.getProperty("hz68k.depth")!=null||"false".equals(System.getProperty("hz68k.autodepth"))||depthOverride!=null)return;
@@ -1105,7 +1138,9 @@ class MacApp68k implements Runnable {
 	}
 	private void relaunchIndexed(String why){relaunchIndexed(why,null,true);}
 	private void relaunchIndexed(String why,String reason){relaunchIndexed(why,reason,true);}
-	private void relaunchIndexed(String why,String reason,boolean keep){
+	private void relaunchIndexed(String why,String reason,boolean keep){MacApp68kShell.IMPL.relaunchIndexed(this,why,reason,keep);}
+	/** Starts the program again at 8 bits (MacApp68kDesktopShell.relaunchIndexed: the player runs a program once) */
+	void relaunchIndexedNow(String why,String reason,boolean keep){
 		relaunching=true;
 		System.err.println(why!=null?"[68K "+name+"] asks for 256 colours on a "+startDepth+"-bit screen (\""+why+"\"): restarting it at 8 bits"
 			:"[68K "+name+"] "+reason+": restarting it at 8 bits");
@@ -1391,18 +1426,22 @@ class MacApp68k implements Runnable {
 		finished=true;
 		VMTranslation.Translator t=translator;if(t!=null)t.closed=true; // no more texts of a program that is gone
 		running.remove(this);
-		if(ppc!=null)try{ppc.shutDown();}catch(RuntimeException e){System.err.println("[ppc "+name+"] at shut-down: "+e);}
+		if(ppc!=null)try{MacApp68kShell.IMPL.shutDownPowerPc(this);}catch(RuntimeException e){System.err.println("[ppc "+name+"] at shut-down: "+e);}
 		if(toolbox!=null)toolbox.shutDown();
 		if(memory!=null)memory.releasePartition(); // in a launcher's address space: free for the next program it launches
-		if(!service)tell(false,this);
+		if(!service)MacApp68kShell.IMPL.tell(false,this);
 		if(exitMessage!=null&&(service||relaunching||toolbox!=null&&toolbox.events.quitInProgress())){System.err.println("[68K "+name+"] "+exitMessage);return;} // a program being restarted at 8 bits, or one the user asked to quit (Mactella's threads fail while it closes), may fail on its way out: no dialog
 		if(exitMessage!=null){
 			System.err.println("["+(ppc!=null?"ppc ":"68K ")+name+"] "+exitMessage);
-			final String hint=wideScreenHint();
-			final String details=exitMessage+(cpu==null?"":String.format("%n(pc=$%06X, %d instructions)",cpu.pc,cpu.instructions));
+			final String details=exitMessage+(cpu==null?"":String.format("\n(pc=$%06X, %d instructions)",cpu.pc,cpu.instructions));
 			System.err.println("[68K "+name+"] "+details.replace('\n',' '));
-			SwingUtilities.invokeLater(new Runnable(){@Override public void run(){showQuitAlert(name,hint,details);}});
+			MacApp68kShell.IMPL.quitUnexpectedly(this,details);
 		}
+	}
+	/** The desktop's "quit unexpectedly" alert (MacApp68kDesktopShell) */
+	void showQuitAlertLater(final String details){
+		final String hint=wideScreenHint();
+		SwingUtilities.invokeLater(new Runnable(){@Override public void run(){showQuitAlert(name,hint,details);}});
 	}
 
 	/**
@@ -1537,7 +1576,7 @@ class MacApp68k implements Runnable {
 	 */
 	boolean changeScreenSize(String size) throws M68kCpuException {
 		Toolbox68k tb=toolbox;
-		if(tb==null||!tb.hosted()||tb.windows==null||MacAppHost.screenSizeFixed())return false;
+		if(tb==null||!tb.hosted()||tb.windows==null||MacApp68kShell.IMPL.screenSizeFixed())return false;
 		if(java.util.Objects.equals(size,screenSizeOverride))return true;
 		if(baseScreen==null){java.awt.Rectangle now=UiHost.get().macAppHostScreenBounds();baseScreen=new int[]{now.width,now.height};baseScreenSetting=screenSizeOverride;}
 		screenSizeOverride=size;
@@ -1571,16 +1610,18 @@ class MacApp68k implements Runnable {
 		if(toolbox==null)return;
 		for(File d:files)Sandbox68k.chosenByUser(name,d,false); // the user handed them to this program: its to change (or to read, opened read-only)
 		toolbox.hostListener().postOpenDocuments(files);
-		if(LauncherStore.enabled)for(File d:files)LauncherStore.get().recordDocument(file,d);
+		for(File d:files)MacApp68kShell.IMPL.recordDocument(file,d); // (the launcher lists them under the program)
 	}
 	/** Whether a running instance takes documents (Open Documents events): only high-level-event-aware programs (SIZE flag 0x0040). */
 	boolean acceptsDocumentsWhileRunning(){return (sizeFlags()&0x0040)!=0;}
 	/** A document the user opened inside the program (its Open dialog): the launcher lists it under the program. */
-	void recordDocument(File document){if(LauncherStore.enabled&&!service)LauncherStore.get().recordDocument(file,document);}
+	void recordDocument(File document){if(!service)MacApp68kShell.IMPL.recordDocument(file,document);}
+	/** LauncherStore.recordDocument (MacApp68kDesktopShell) */
+	static void launcherRecordDocument(File program,File document){if(LauncherStore.enabled)LauncherStore.get().recordDocument(program,document);}
 	/** Raises every window of this program (the launcher's "Bring to front"). */
 	void bringToFront(){if(host!=null&&!finished)host.bringToFront();}
-	/** HyperZebra's own expanders (ExtractorApps.shippedExpander) and the installers it runs without the user: unlimited
-	 *  unless the program has a speed of its own. Nobody watches them; a slow CPU only makes the user wait for the files. */
+	/** A program run without the user ({@link #launchUnattended}): unlimited unless it has a speed of its own. Nobody watches
+	 *  it; a slow CPU only makes the user wait. */
 	boolean unpaced;
 	/** The effective CPU speed: the program's own setting, else the VM preference (Toolbox68k.mips). */
 	/**

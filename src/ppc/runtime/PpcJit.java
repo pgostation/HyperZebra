@@ -37,33 +37,23 @@ import java.util.TreeSet;
  * Code that changes under a compiled region drops the region: the memory marks the 64-byte lines holding compiled code
  * ({@link M68kMemory#setCodeListener}), and a write into a marked line, a block copy, load or fill over one, freeing or
  * allocating the block, icbi or MakeDataExecutable all end up in {@link #codeWritten}. A store by which a region drops itself
- * stops it at once ({@link CodeChanged}): the interpreter does the store again and goes on with the new code, so code that
+ * stops it at once ({@link PpcCode.Changed}): the interpreter does the store again and goes on with the new code, so code that
  * rewrites its own next instructions runs them as the interpreter does.
  *
  * Off (the interpreter alone) with the launcher's JIT setting in the Mac application settings, a program's own setting
  * ("PowerPC code" in its Application Settings), or -Dhzppc.jit=false; the debug traces (-Dhzppc.pctrace, -Dhz68k.watch,
  * ppccalls) run the interpreter too.
  */
-final class PpcJit implements M68kMemory.CodeListener {
+final class PpcJit implements M68kMemory.CodeListener, PpcCpu.Jit {
 	/** A compiled region: runs from cpu.pc (one of its entries) and returns the instructions it ran, with every register
 	 *  back in the CPU and pc where it stopped; -2-n when it stopped before an instruction the interpreter must run next
 	 *  (a failed memory access, a taken trap: compiled code there would stop at once again); -1 when cpu.pc is not one of
 	 *  its entries (nothing changed). */
-	abstract static class Code { abstract int run(PpcCpu cpu) throws M68kException; } // a class, not an interface: the call is a virtual one
+	abstract static class Code extends PpcCode {} // a class, not an interface: the call is a virtual one
 	/** The cache entry of an address without a region yet ({@link PpcCpu#executeJit} counts its heat). */
 	static final Code COLD=new Code(){@Override int run(PpcCpu cpu){return -1;}};
 	/** The cache entry of an address no region can start at (interpreted). */
 	static final Code NONE=new Code(){@Override int run(PpcCpu cpu){return -1;}};
-	/**
-	 * Thrown out of a store by which the running region dropped its own code: its fault handler stops it before the store,
-	 * and the interpreter does the store again (stores can be repeated) and runs the code as it is now.
-	 */
-	static final class CodeChanged extends RuntimeException {
-		private static final long serialVersionUID=1L;
-		static final CodeChanged INSTANCE=new CodeChanged();
-		private CodeChanged(){super("compiled code changed under the running region",null,false,false);}
-	}
-
 	// ------------------------------------------------------------------ settings
 
 	/** -Dhzppc.jit=true|false overrides the settings. */
@@ -98,6 +88,71 @@ final class PpcJit implements M68kMemory.CodeListener {
 	/** Debug: -Dhzppc.jitdump=folder writes each region's class file there (region-XXXXXXXX.class, for javap -c -p). */
 	private static final String DUMP=System.getProperty("hzppc.jitdump");
 
+	// ------------------------------------------------------------------ ahead of time (the web export)
+
+	/** While compiling ahead of time: the class name of the region being compiled, and where the section lies ([origin, aotEnd)) */
+	private String aotClass;private int origin,aotEnd;
+	/** The class file of the region compile() just made ahead of time */
+	private byte[] aotBytes;
+
+	/** A region compiled ahead of time: its class, its entries and the [start, end) pairs of its code, as offsets in the section */
+	static final class AotRegion {
+		final String name;final byte[] bytes;final int[] entries,ranges;final int instructions;
+		/** It holds a loop (a branch back to code of its own): what the export compiles first when it cannot compile everything */
+		final boolean loops;
+		/** The offsets its calls (bl) go to in the section: what it needs compiled next */
+		final int[] calls;
+		AotRegion(String name,byte[] bytes,int[] entries,int[] ranges,int instructions,boolean loops,int[] calls){this.name=name;this.bytes=bytes;this.entries=entries;this.ranges=ranges;this.instructions=instructions;this.loops=loops;this.calls=calls;}
+	}
+	/** Where a section compiled ahead of time lies while it is compiled (any address does: the code is relocated by PpcCode.base) */
+	static final int AOT_ORIGIN=0x10000;
+	/**
+	 * Compiles a whole code section ahead of time (Export for Web: the classes are built into the page's player, {@link
+	 * PpcAot} runs them): regions as the JIT makes them, from each address of the section that no region has yet, in order,
+	 * until {@code maxInstructions} are compiled. The classes extend {@link PpcCode} directly and are named {@code prefix}
+	 * followed by a number. Words that are data and not code make regions nothing enters.
+	 */
+	static List<AotRegion> compileAhead(byte[] code,String prefix,int maxInstructions){
+		int size=16<<20;while(size<AOT_ORIGIN+code.length+0x10000)size<<=1; // (a power of two of at least 16 MB)
+		M68kMemory m=new M68kMemory(size,0x1000);
+		try{m.load(AOT_ORIGIN,code);}catch(M68kCpuException e){throw new IllegalStateException(e);}
+		PpcJit j=new PpcJit(m);j.origin=AOT_ORIGIN;j.aotEnd=AOT_ORIGIN+(code.length&~3);
+		List<AotRegion> out=new ArrayList<AotRegion>();int total=0;
+		for(int pc=j.origin;pc<j.aotEnd&&total<maxInstructions;pc+=4){
+			if(j.entries.containsKey(pc)||j.covered(pc))continue; // (inside a region's code but not one of its entries: the region's block runs it)
+			j.aotClass=prefix+out.size();j.aotBytes=null;
+			Region r=j.compile(pc);
+			if(r==null||r.code==null||r.code==NONE||j.aotBytes==null)continue;
+			int[] e=r.entries.clone(),g=r.ranges.clone();for(int i=0;i<e.length;i++)e[i]-=j.origin;for(int i=0;i<g.length;i++)g[i]-=j.origin;
+			out.add(new AotRegion(j.aotClass,j.aotBytes,e,g,r.instructions,loops(r),calls(r,j.origin)));total+=r.instructions;
+		}
+		return out;
+	}
+	/** The targets of a region's relative calls (bl), as offsets from origin */
+	private static int[] calls(Region r,int origin){
+		List<Integer> l=new ArrayList<Integer>();
+		for(int i=0,k=0;i<r.ranges.length;i+=2)for(int p=r.ranges[i];p!=r.ranges[i+1];p+=4,k++){
+			int op=r.ops[k];
+			if(op>>>26==18&&(op&3)==1)l.add(p+((op<<6)>>6&~3)-origin);
+		}
+		int[] a=new int[l.size()];for(int i=0;i<a.length;i++)a[i]=l.get(i);return a;
+	}
+	/** Whether a region branches back to an address of its own */
+	private static boolean loops(Region r){
+		for(int i=0,k=0;i<r.ranges.length;i+=2)for(int p=r.ranges[i];p!=r.ranges[i+1];p+=4,k++){
+			int op=r.ops[k],primary=op>>>26;
+			if((primary!=18&&primary!=16)||(op&3)!=0)continue; // (not a plain relative branch; calls are not loops)
+			int target=p+(primary==18?((op<<6)>>6&~3):(short)(op&0xfffc));
+			if(target<=p&&r.overlaps(target&0xffffffffL,(target&0xffffffffL)+4))return true;
+		}
+		return false;
+	}
+	private boolean covered(int pc){
+		List<Region> l=byLine.get(pc>>>M68kMemory.CODE_SHIFT);
+		if(l!=null)for(Region r:l)if(r.code!=NONE&&r.overlaps(pc&0xffffffffL,(pc&0xffffffffL)+4))return true;
+		return false;
+	}
+
 	// ------------------------------------------------------------------ the regions
 
 	/** One compiled region. */
@@ -125,6 +180,47 @@ final class PpcJit implements M68kMemory.CodeListener {
 	}
 
 	static final int CACHE_BITS=16,CACHE_MASK=(1<<CACHE_BITS)-1;
+	@Override public long droppedCount(){return dropped;}
+	/**
+	 * PpcCpu.execute with the JIT (moved here from PpcCpu: the CPU reaches it through PpcCpu.Jit): compiled regions run where they exist, the rest is interpreted up to its next control
+	 * transfer (where a region may start). A region returns when it reaches the next poll, so the poll keeps its pace.
+	 */
+	@Override public boolean execute(PpcCpu cpu) throws M68kException {
+		PpcJit j=this;
+		int[] keys=j.cacheKey;PpcJit.Code[] codes=j.cacheCode;
+		cpu.jitThread=Thread.currentThread();
+		for(;;){
+			int at=cpu.pc;
+			if(at==PpcCpu.RETURN_SENTINEL)return true;
+			int slot=(at>>>2)&CACHE_MASK;
+			PpcJit.Code code=keys[slot]==at?codes[slot]:j.lookup(at);
+			if(code==COLD)code=j.warm(at)?j.lookup(at):null;
+			if(code!=null&&code!=NONE){
+				long before=cpu.instructions;
+				cpu.jitStop=PpcCpu.POLL_INTERVAL-(int)(before&(PpcCpu.POLL_INTERVAL-1));
+				cpu.pcHistory[cpu.pcHistoryPos++&(PpcCpu.PC_HISTORY-1)]=at;
+				cpu.jitRunning=code;
+				int n;
+				if(PpcCpu.JIT_STATS&&(++cpu.jitRuns&63)==0)cpu.jitEntrySamples.computeIfAbsent(at,k->new int[1])[0]++;
+				try{n=code.run(cpu);}finally{cpu.jitRunning=null;}
+				if(cpu.pc==0||(cpu.pc&3)!=0)cpu.pcHistory[cpu.pcHistoryPos++&(PpcCpu.PC_HISTORY-1)]=cpu.jitBranch; // what glueCallee looks behind
+				if(n>=0){
+					cpu.instructions+=n; // not before+n: natives the region called ran code that counted its own
+					if(((before^cpu.instructions)&-PpcCpu.POLL_INTERVAL)!=0){if(cpu.scheduler!=null)cpu.scheduler.poll(cpu);return false;}
+					continue;
+				}
+				if(n<-1){ // stopped before an instruction the interpreter runs (a failed access: it fails again, for real)
+					cpu.instructions+=-2-n;
+					boolean due=((before^cpu.instructions)&-PpcCpu.POLL_INTERVAL)!=0;
+					if(cpu.interpretBlock())return false;
+					if(due){if(cpu.scheduler!=null)cpu.scheduler.poll(cpu);return false;}
+					continue;
+				}
+			}
+			if(cpu.interpretBlock())return false;
+		}
+	}
+
 	/** Direct-mapped cache of region entries by (pc>>>2)&CACHE_MASK, read by PpcCpu without a lock: key 1 is empty. */
 	final int[] cacheKey=new int[1<<CACHE_BITS];final Code[] cacheCode=new Code[1<<CACHE_BITS];
 	private final Map<Integer,Region> entries=new HashMap<Integer,Region>();
@@ -194,12 +290,12 @@ final class PpcJit implements M68kMemory.CodeListener {
 			List<Region> list=byLine.get(line);if(list==null)continue;
 			for(Region r:list.toArray(new Region[0]))if(r.overlaps(from,to))drop(r);
 		}
-		if(runningDropped){runningDropped=false;throw CodeChanged.INSTANCE;}
+		if(runningDropped){runningDropped=false;throw PpcCode.Changed.INSTANCE;}
 	}
 	/** {@link #drop} dropped the region this thread is running (a store of its own changed its code). */
 	private boolean runningDropped;
 	/** icbi, MakeDataExecutable: the code at [address, address+length) may have changed. */
-	void invalidate(int address,int length){if(length>0)codeWritten(memory.physical(address),length);}
+	@Override public void invalidate(int address,int length){if(length>0)codeWritten(memory.physical(address),length);}
 	private void drop(Region r){
 		if(r.code==null)return;
 		Code code=r.code;r.code=null;
@@ -233,7 +329,7 @@ final class PpcJit implements M68kMemory.CodeListener {
 	}
 	private void install(Region r){
 		if(r.code==NONE)refusedCount++;
-		else{if(regionCount>=MAX_REGIONS)dropAll();regionCount++;}
+		else{if(regionCount>=MAX_REGIONS&&aotClass==null)dropAll();regionCount++;}
 		for(int e:r.entries){entries.put(e,r);int slot=(e>>>2)&CACHE_MASK;if(cacheKey[slot]==e)cacheCode[slot]=r.code;}
 		byte[] m=memory.codeMarks();
 		forEachLine(r,line->{List<Region> list=byLine.computeIfAbsent(line,k->new ArrayList<Region>(2));if(!list.contains(r))list.add(r);if(m!=null&&line<m.length)m[line]=1;});
@@ -244,10 +340,10 @@ final class PpcJit implements M68kMemory.CodeListener {
 		entries.clear();Arrays.fill(cacheKey,1);Arrays.fill(cacheCode,null);
 	}
 	/** Drops every region and forgets the retired ones (the JIT is turned off). */
-	synchronized void clear(){dropAll();for(Region r:retiredOrder)r.isRetired=false;retired.clear();retiredOrder.clear();retiredBytecode=0;}
+	@Override public synchronized void clear(){dropAll();for(Region r:retiredOrder)r.isRetired=false;retired.clear();retiredOrder.clear();retiredBytecode=0;}
 
 	/** One line of statistics (-Dhzppc.stats). */
-	synchronized String statistics(){
+	@Override public synchronized String statistics(){
 		if(PpcCpu.JIT_STATS){ // compiled instructions in all live regions against the distinct ones they cover
 			java.util.BitSet seen=new java.util.BitSet();long total=0;java.util.Set<Region> live=new HashSet<Region>(entries.values());
 			for(Region r:live){if(r.code==NONE)continue;total+=r.instructions;for(int i=0;i<r.ranges.length;i+=2)seen.set(r.ranges[i]>>>2,r.ranges[i+1]>>>2);}
@@ -275,8 +371,9 @@ final class PpcJit implements M68kMemory.CodeListener {
 				byte[] bytes=gen.generate();
 				if(bytes==null){if(limit<=8)return null;limit/=2;continue;}
 				if(DUMP!=null)try{java.nio.file.Files.write(java.nio.file.Paths.get(DUMP,String.format("region-%08X.class",pc)),bytes);}catch(java.io.IOException e){}
-				Class<?> cls=LOOKUP.defineHiddenClass(bytes,true).lookupClass();
-				Code code=(Code)cls.getDeclaredConstructor().newInstance();
+				Code code;
+				if(aotClass!=null){aotBytes=bytes;code=new Code(){@Override int run(PpcCpu cpu){return -1;}};} // (made, not run: it stands for the class in the region list)
+				else{Class<?> cls=LOOKUP.defineHiddenClass(bytes,true).lookupClass();code=(Code)cls.getDeclaredConstructor().newInstance();}
 				int[] ranges=d.ranges();
 				Region r=new Region(pc,d.entryList(),ranges,d.code.size());r.code=r.compiled=code;r.bytecode=bytes.length;
 				r.ops=new int[d.code.size()];int k=0;for(int op:d.code.values())r.ops[k++]=op;
@@ -344,13 +441,13 @@ final class PpcJit implements M68kMemory.CodeListener {
 				if(next==null)break;
 				int a=next;
 				if(code.containsKey(a)){leaders.add(a);continue;}
-				if(code.size()>=limit||!readable(a)||!compilable(word(a))||compiledElsewhere(a))continue;
+				if(code.size()>=limit||!readable(a)||!compiles(word(a))||compiledElsewhere(a))continue;
 				leaders.add(a);
 				for(int p=a;;p+=4){
 					if(p!=a&&code.containsKey(p)){leaders.add(p);break;}
 					if(code.size()>=limit||!readable(p)||p!=a&&compiledElsewhere(p))break;
 					int op=word(p);
-					if(!compilable(op))break;
+					if(!compiles(op))break;
 					code.put(p,op);
 					if(!endsBlock(op))continue;
 					int primary=op>>>26;
@@ -368,7 +465,9 @@ final class PpcJit implements M68kMemory.CodeListener {
 				}
 			}
 		}
-		private boolean readable(int p){return (p&3)==0&&memory.physical(p)==p&&p<=memory.size()-4;}
+		private boolean readable(int p){return (p&3)==0&&memory.physical(p)==p&&p<=memory.size()-4&&(aotClass==null||p>=origin&&p<aotEnd);}
+		/** Ahead-of-time code is compiled to run wherever its section lies: a branch to an absolute address (AA) is the interpreter's */
+		private boolean compiles(int op){return compilable(op)&&(aotClass==null||!((op>>>26==18||op>>>26==16)&&(op&2)!=0));}
 		/**
 		 * Code another region already enters at {@code p}: this one jumps there instead of compiling it again (every region
 		 * a program's code ends up in starts in HotSpot's bytecode interpreter and must get hot on its own). Except small
@@ -428,7 +527,7 @@ final class PpcJit implements M68kMemory.CodeListener {
 
 	// ------------------------------------------------------------------ code generation
 
-	private static final String CPU="PpcCpu",MEM="M68kMemory",JIT="PpcJit";
+	private static final String CPU="PpcCpu",MEM="M68kMemory",JIT="PpcCode";
 	private static final int CA_BIT=0x20000000;
 
 	/**
@@ -437,13 +536,13 @@ final class PpcJit implements M68kMemory.CodeListener {
 	 */
 	private final class Gen {
 		final Discovery d;final boolean dry;
-		final JitClassFile cf=new JitClassFile("PpcJitRegion","PpcJit$Code");
+		final JitClassFile cf=new JitClassFile(aotClass!=null?aotClass:"PpcJitRegion",aotClass!=null?"PpcCode":"PpcJit$Code");
 		final JitClassFile.Code c;
 		// what the code uses (filled by the dry run, copied into the real one)
 		final boolean[] gprUsed,gprWritten,fprUsed,fprWritten,crUsed,crWritten;
 		boolean lrUsed,lrWritten,ctrUsed,ctrWritten,xerUsed,xerWritten,caUsed,caWritten,fpscrUsed,fpscrWritten,fprfUsed;
 		// local slots
-		final int lCpu=1,lMem,lR,lCount,lNext,lCur,lMode,lT0,lT1,lL0;int lF=-1,lLr,lCtr,lXer,lCa,lFpscr,lFstate,lFres;
+		final int lCpu=1,lMem,lR,lCount,lNext,lCur,lMode,lT0,lT1,lL0,lBase;int lF=-1,lLr,lCtr,lXer,lCa,lFpscr,lFstate,lFres;
 		final int[] gpr=new int[32],fpr=new int[32],crf=new int[8];
 		// labels
 		final Map<Integer,JitClassFile.Label> blocks=new HashMap<Integer,JitClassFile.Label>();
@@ -459,9 +558,9 @@ final class PpcJit implements M68kMemory.CodeListener {
 			else{gprUsed=usage.gprUsed;gprWritten=usage.gprWritten;fprUsed=usage.fprUsed;fprWritten=usage.fprWritten;crUsed=usage.crUsed;crWritten=usage.crWritten;
 				lrUsed=usage.lrUsed;lrWritten=usage.lrWritten;ctrUsed=usage.ctrUsed;ctrWritten=usage.ctrWritten;xerUsed=usage.xerUsed;xerWritten=usage.xerWritten;
 				caUsed=usage.caUsed;caWritten=usage.caWritten;fpscrUsed=usage.fpscrUsed;fpscrWritten=usage.fpscrWritten;fprfUsed=usage.fprfUsed;}
-			c.objectLocal("java/lang/Object");c.objectLocal(CPU);
+			c.objectLocal(aotClass!=null?aotClass:"java/lang/Object");c.objectLocal(CPU);
 			lMem=c.objectLocal(MEM);lR=c.objectLocal("[I");
-			lCount=c.intLocal();lNext=c.intLocal();lCur=c.intLocal();lMode=c.intLocal();lT0=c.intLocal();lT1=c.intLocal();lL0=c.longLocal();
+			lCount=c.intLocal();lNext=c.intLocal();lCur=c.intLocal();lMode=c.intLocal();lT0=c.intLocal();lT1=c.intLocal();lL0=c.longLocal();lBase=c.intLocal();
 			if(dry){lLr=lCtr=lXer=lCa=lFpscr=lFstate=lFres=lT0;Arrays.fill(gpr,lT0);Arrays.fill(crf,lT0);Arrays.fill(fpr,lL0);lF=lR;}
 			else{
 				boolean anyFpr=false;for(boolean b:fprUsed)anyFpr|=b;
@@ -508,7 +607,17 @@ final class PpcJit implements M68kMemory.CodeListener {
 		void cr1(){ldFpscr();c.iconst(28);c.op(JitClassFile.IUSHR);stCr(1);}
 		/** CR0 from the result in rD (Rc=1): a compare with 0, which a following branch can test directly. */
 		void cr0(int r){ld(r);ldXer();c.invokestatic(JIT,"cr0","(II)I");stCr(0);fuseKind[0]=1;fuseA[0]=r;fuseImm[0]=true;fuseB[0]=0;}
+		/** The instruction a failed access stops before (ahead-of-time code: where it lay when compiled; see {@link #ldCur}) */
 		void setCur(int at){c.iconst(at);c.var(JitClassFile.ISTORE,lCur);}
+		/** The address set by setCur */
+		void ldCur(){c.var(JitClassFile.ILOAD,lCur);if(aotClass!=null){c.var(JitClassFile.ILOAD,lBase);op(JitClassFile.IADD);}}
+		/** Pushes the address {@code a} of the code: a constant, or for ahead-of-time code where it lies now (a + PpcCode.base) */
+		void addr(int a){c.iconst(a);if(aotClass!=null){c.var(JitClassFile.ILOAD,lBase);op(JitClassFile.IADD);}}
+		/** A lookupswitch over code addresses on the address on the stack (ahead-of-time code: less PpcCode.base, where it lay when compiled) */
+		void addressSwitch(int[] keys,JitClassFile.Label[] targets,JitClassFile.Label dflt){
+			if(aotClass!=null){c.var(JitClassFile.ILOAD,lBase);op(JitClassFile.ISUB);}
+			c.lookupswitch(keys,targets,dflt);
+		}
 		void op(int opcode){c.op(opcode);}
 		void ic(int v){c.iconst(v);}
 
@@ -558,13 +667,13 @@ final class PpcJit implements M68kMemory.CodeListener {
 			for(Map.Entry<Integer,JitClassFile.Label> e:loops.entrySet()){
 				c.bind(e.getValue());
 				c.var(JitClassFile.ILOAD,lCount);c.var(JitClassFile.ALOAD,lCpu);c.getfield(CPU,"jitStop","I");c.jump(JitClassFile.IF_ICMPLT,blocks.get(e.getKey()));
-				ic(e.getKey());c.var(JitClassFile.ISTORE,lNext);c.jump(JitClassFile.GOTO,exitLabel);
+				addr(e.getKey());c.var(JitClassFile.ISTORE,lNext);c.jump(JitClassFile.GOTO,exitLabel);
 			}
 			for(Map.Entry<Integer,JitClassFile.Label> e:new ArrayList<Map.Entry<Integer,JitClassFile.Label>>(exits.entrySet())){
-				c.bind(e.getValue());ic(e.getKey());c.var(JitClassFile.ISTORE,lNext);c.jump(JitClassFile.GOTO,exitLabel);
+				c.bind(e.getValue());addr(e.getKey());c.var(JitClassFile.ISTORE,lNext);c.jump(JitClassFile.GOTO,exitLabel);
 			}
 			for(Map.Entry<Integer,JitClassFile.Label> e:interprets.entrySet()){
-				c.bind(e.getValue());ic(e.getKey());c.var(JitClassFile.ISTORE,lNext);ic(1);c.var(JitClassFile.ISTORE,lMode);c.jump(JitClassFile.GOTO,exitLabel);
+				c.bind(e.getValue());addr(e.getKey());c.var(JitClassFile.ISTORE,lNext);ic(1);c.var(JitClassFile.ISTORE,lMode);c.jump(JitClassFile.GOTO,exitLabel);
 			}
 			c.bind(dispatchLabel);
 			List<Integer> keys=new ArrayList<Integer>();for(int site:d.returnSites)if(blocks.containsKey(site))keys.add(site);
@@ -572,21 +681,21 @@ final class PpcJit implements M68kMemory.CodeListener {
 				c.var(JitClassFile.ILOAD,lCount);c.var(JitClassFile.ALOAD,lCpu);c.getfield(CPU,"jitStop","I");c.jump(JitClassFile.IF_ICMPGE,dynamicExitLabel);
 				int[] k=new int[keys.size()];JitClassFile.Label[] t=new JitClassFile.Label[k.length];
 				for(int i=0;i<k.length;i++){k[i]=keys.get(i);t[i]=blocks.get(k[i]);}
-				c.var(JitClassFile.ILOAD,lT0);c.lookupswitch(k,t,dynamicExitLabel);
+				c.var(JitClassFile.ILOAD,lT0);addressSwitch(k,t,dynamicExitLabel);
 			}
 			// an indirect branch leaving the region: its address for the crash report of a jump to 0 (PpcCpu.glueCallee)
-			c.bind(dynamicExitLabel);c.var(JitClassFile.ALOAD,lCpu);c.var(JitClassFile.ILOAD,lCur);c.putfield(CPU,"jitBranch","I");
+			c.bind(dynamicExitLabel);c.var(JitClassFile.ALOAD,lCpu);ldCur();c.putfield(CPU,"jitBranch","I");
 			JitClassFile.Label gate=c.label();
 			if(FOLLOW_GATES){c.var(JitClassFile.ALOAD,lMem);c.var(JitClassFile.ILOAD,lT0);c.invokestatic(JIT,"isGate","(LM68kMemory;I)Z");c.jump(JitClassFile.IFNE,gate);}
 			c.var(JitClassFile.ILOAD,lT0);c.var(JitClassFile.ISTORE,lNext);c.jump(JitClassFile.GOTO,exitLabel);
 			// a failed memory access: the instruction at cur runs again in the interpreter
 			JitClassFile.Label handler=c.label();
 			c.handler(bodyStart,exitLabel,handler,"M68kCpuException");
-			c.handler(bodyStart,exitLabel,handler,"PpcJit$CodeChanged");
+			c.handler(bodyStart,exitLabel,handler,"PpcCode$Changed");
 			c.bind(exitLabel);
 			epilogue();
 			c.bindHandler(handler);
-			op(JitClassFile.POP);c.var(JitClassFile.ILOAD,lCur);c.var(JitClassFile.ISTORE,lNext);ic(1);c.var(JitClassFile.ISTORE,lMode);c.jump(JitClassFile.GOTO,exitLabel);
+			op(JitClassFile.POP);ldCur();c.var(JitClassFile.ISTORE,lNext);ic(1);c.var(JitClassFile.ISTORE,lMode);c.jump(JitClassFile.GOTO,exitLabel);
 			// an indirect branch to a host gate (a call through glue to a native routine): the native runs from here, with the
 			// registers back in the CPU, and the code goes on where it returns to (outside the handler: its exceptions are real)
 			c.bind(gate);
@@ -600,7 +709,7 @@ final class PpcJit implements M68kMemory.CodeListener {
 			if(c.pos()>CODE_LIMIT||!c.finish())return null;
 			JitClassFile.Code init=cf.method(0x0001,"<init>","()V");
 			init.objectLocal("java/lang/Object");init.maxStack=1;
-			init.var(JitClassFile.ALOAD,0);init.invokespecial("PpcJit$Code","<init>","()V");init.op(JitClassFile.RETURN);init.finish();
+			init.var(JitClassFile.ALOAD,0);init.invokespecial(aotClass!=null?"PpcCode":"PpcJit$Code","<init>","()V");init.op(JitClassFile.RETURN);init.finish();
 			return cf.toBytes();
 		}
 
@@ -610,12 +719,13 @@ final class PpcJit implements M68kMemory.CodeListener {
 			if(!dry&&lF>=0){c.var(JitClassFile.ALOAD,lCpu);c.getfield(CPU,"f","[J");c.var(JitClassFile.ASTORE,lF);}
 			ic(0);c.var(JitClassFile.ISTORE,lCount);ic(0);c.var(JitClassFile.ISTORE,lNext);ic(0);c.var(JitClassFile.ISTORE,lCur);ic(0);c.var(JitClassFile.ISTORE,lMode);
 			ic(0);c.var(JitClassFile.ISTORE,lT0);ic(0);c.var(JitClassFile.ISTORE,lT1);c.lconst(0);c.var(JitClassFile.LSTORE,lL0);
+			if(aotClass!=null){c.var(JitClassFile.ALOAD,0);c.getfield("PpcCode","base","I");}else ic(0);c.var(JitClassFile.ISTORE,lBase);
 			loadState();
 			if(entryList.length==1)c.jump(JitClassFile.GOTO,blocks.get(entryList[0]));
 			else{
 				JitClassFile.Label miss=c.label();JitClassFile.Label[] t=new JitClassFile.Label[entryList.length];
 				for(int i=0;i<t.length;i++)t[i]=blocks.get(entryList[i]);
-				c.var(JitClassFile.ALOAD,lCpu);c.getfield(CPU,"pc","I");c.lookupswitch(entryList,t,miss);
+				c.var(JitClassFile.ALOAD,lCpu);c.getfield(CPU,"pc","I");addressSwitch(entryList,t,miss);
 				c.bind(miss);ic(-1);op(JitClassFile.IRETURN);
 			}
 		}
@@ -681,15 +791,15 @@ final class PpcJit implements M68kMemory.CodeListener {
 				case 14:if(ra==0)ic(imm);else{ld(ra);if(imm!=0){ic(imm);op(JitClassFile.IADD);}}st(rd);return true; // addi
 				case 15:if(ra==0)ic(op<<16);else{ld(ra);ic(op<<16);op(JitClassFile.IADD);}st(rd);return true; // addis
 				case 16:return bc(op,at);
-				case 18:{int target=((op&2)!=0?0:at)+((op<<6)>>6&~3);if((op&1)!=0){ic(at+4);stLr();}c.jump(JitClassFile.GOTO,targetLabel(target,at));return false;} // b
+				case 18:{int target=((op&2)!=0?0:at)+((op<<6)>>6&~3);if((op&1)!=0){addr(at+4);stLr();}c.jump(JitClassFile.GOTO,targetLabel(target,at));return false;} // b
 				case 19:return op19(op,at);
-				case 20:{int sh=rb,m=mask((op>>>6)&31,(op>>>1)&31);ld(rd);rotate(sh);ic(m);op(JitClassFile.IAND);ld(ra);ic(~m);op(JitClassFile.IAND);op(JitClassFile.IOR);st(ra);if((op&1)!=0)cr0(ra);return true;} // rlwimi
-				case 21:{int sh=rb,mb=(op>>>6)&31,me=(op>>>1)&31,m=mask(mb,me);ld(rd); // rlwinm
+				case 20:{int sh=rb,m=PpcCode.mask((op>>>6)&31,(op>>>1)&31);ld(rd);rotate(sh);ic(m);op(JitClassFile.IAND);ld(ra);ic(~m);op(JitClassFile.IAND);op(JitClassFile.IOR);st(ra);if((op&1)!=0)cr0(ra);return true;} // rlwimi
+				case 21:{int sh=rb,mb=(op>>>6)&31,me=(op>>>1)&31,m=PpcCode.mask(mb,me);ld(rd); // rlwinm
 					if(sh!=0&&mb==0&&me==31-sh){ic(sh);op(JitClassFile.ISHL);} // slwi
 					else if(sh!=0&&me==31&&mb==32-sh){ic(mb);op(JitClassFile.IUSHR);} // srwi
 					else{rotate(sh);if(m!=-1){ic(m);op(JitClassFile.IAND);}}
 					st(ra);if((op&1)!=0)cr0(ra);return true;}
-				case 23:{int m=mask((op>>>6)&31,(op>>>1)&31);ld(rd);ld(rb);c.invokestatic("java/lang/Integer","rotateLeft","(II)I");if(m!=-1){ic(m);op(JitClassFile.IAND);}st(ra);if((op&1)!=0)cr0(ra);return true;} // rlwnm
+				case 23:{int m=PpcCode.mask((op>>>6)&31,(op>>>1)&31);ld(rd);ld(rb);c.invokestatic("java/lang/Integer","rotateLeft","(II)I");if(m!=-1){ic(m);op(JitClassFile.IAND);}st(ra);if((op&1)!=0)cr0(ra);return true;} // rlwnm
 				case 24:ld(rd);if((op&0xffff)!=0){ic(op&0xffff);op(JitClassFile.IOR);}st(ra);return true; // ori (nop)
 				case 25:ld(rd);ic(op<<16);op(JitClassFile.IOR);st(ra);return true; // oris
 				case 26:ld(rd);ic(op&0xffff);op(JitClassFile.IXOR);st(ra);return true; // xori
@@ -793,7 +903,7 @@ final class PpcJit implements M68kMemory.CodeListener {
 		private boolean bc(int op,int at){
 			int bo=(op>>>21)&31,bi=(op>>>16)&31;int target=((op&2)!=0?0:at)+(short)(op&0xfffc);
 			if((bo&4)==0){ldCtr();ic(-1);op(JitClassFile.IADD);stCtr();}
-			if((op&1)!=0){ic(at+4);stLr();}
+			if((op&1)!=0){addr(at+4);stLr();}
 			JitClassFile.Label to=targetLabel(target,at);
 			if((bo&0x14)==0x14){c.jump(JitClassFile.GOTO,to);return false;}
 			condition(bo,bi,false,to);
@@ -807,7 +917,7 @@ final class PpcJit implements M68kMemory.CodeListener {
 					int bo=bt;boolean toCtr=((op>>>1)&0x3ff)==528;
 					if(!toCtr&&(bo&4)==0){ldCtr();ic(-1);op(JitClassFile.IADD);stCtr();}
 					if(toCtr)ldCtr();else ldLr();ic(~3);op(JitClassFile.IAND);c.var(JitClassFile.ISTORE,lT0);setCur(at);
-					if((op&1)!=0){ic(at+4);stLr();}
+					if((op&1)!=0){addr(at+4);stLr();}
 					boolean always=toCtr?(bo&16)!=0:(bo&0x14)==0x14;
 					if(always){c.jump(JitClassFile.GOTO,dispatchLabel);return false;}
 					if(toCtr)bo|=4; // bcctr never tests CTR
@@ -983,7 +1093,7 @@ final class PpcJit implements M68kMemory.CodeListener {
 
 		private void fma(int a,int cc,int b,boolean negateB,boolean negateResult){
 			ldF(a);ldF(cc);ldF(b);if(negateB)op(JitClassFile.DNEG);
-			c.invokestatic("java/lang/Math","fma","(DDD)D");
+			if(aotClass!=null)c.invokestatic("PpcHost","fma","(DDD)D");else c.invokestatic("java/lang/Math","fma","(DDD)D");
 			if(negateResult)op(JitClassFile.DNEG);
 		}
 		private void op59(int op){
@@ -1046,46 +1156,5 @@ final class PpcJit implements M68kMemory.CodeListener {
 		}
 	}
 
-	// ------------------------------------------------------------------ helpers called by the generated code
-
-	static int mask(int mb,int me){int a=-1>>>mb,b=-1<<(31-me);return mb<=me?a&b:a|b;}
-	/** Whether {@code target} holds a host gate (compiled code calls it in place, see {@link PpcCpu#jitGate}). */
-	static boolean isGate(M68kMemory m,int target){
-		if((target&3)!=0||m.physical(target)!=target||target>m.size()-4)return false;
-		try{return m.readLong(target)>>>26==PpcCpu.GATE_OPCODE;}catch(M68kCpuException e){return false;}
-	}
-	static int cmps(int a,int b,int xer){return (a<b?8:a>b?4:2)|(xer>>>31);}
-	static int cmpu(int a,int b,int xer){int c=Integer.compareUnsigned(a,b);return (c<0?8:c>0?4:2)|(xer>>>31);}
-	static int cr0(int v,int xer){return (v<0?8:v>0?4:2)|(xer>>>31);}
-	static boolean trap(int to,int a,int b){
-		return (to&16)!=0&&a<b||(to&8)!=0&&a>b||(to&4)!=0&&a==b||(to&2)!=0&&Integer.compareUnsigned(a,b)<0||(to&1)!=0&&Integer.compareUnsigned(a,b)>0;
-	}
-	static int divw(int a,int b){boolean bad=b==0||a==Integer.MIN_VALUE&&b==-1;return bad?(a<0&&b==0?-1:0):a/b;}
-	static int divwu(int a,int b){return b==0?0:Integer.divideUnsigned(a,b);}
-	static int slw(int s,int b){int n=b&63;return n>31?0:s<<n;}
-	static int srw(int s,int b){int n=b&63;return n>31?0:s>>>n;}
-	static int sraw(int s,int b){int n=b&63;return n>31?s>>31:s>>n;}
-	static int srawCa(int s,int b){int n=b&63;return (n>31?s<0:s<0&&n>0&&(s&((1<<n)-1))!=0)?1:0;}
-	static int srawiCa(int s,int mask){return s<0&&(s&mask)!=0?1:0;}
-	static double lfs(int bits){return Double.longBitsToDouble(PpcCpu.singleToDouble(bits));}
-	static int stfs(double v){return PpcCpu.doubleToSingle(Double.doubleToRawLongBits(v));}
-	static int low(double v){return (int)Double.doubleToRawLongBits(v);}
-	static double frsp(double v){return Double.longBitsToDouble(PpcCpu.singleToDouble(PpcCpu.doubleToSingle(Double.doubleToRawLongBits(v))));}
-	static double fneg(double v){return Double.longBitsToDouble(Double.doubleToRawLongBits(v)^0x8000000000000000L);}
-	static double fabs(double v){return Double.longBitsToDouble(Double.doubleToRawLongBits(v)&0x7fffffffffffffffL);}
-	static double fnabs(double v){return Double.longBitsToDouble(Double.doubleToRawLongBits(v)|0x8000000000000000L);}
-	static double fctiw(double v,int mode){return Double.longBitsToDouble(0xfff8000000000000L|(PpcCpu.toInt(v,mode)&0xffffffffL));}
-	static double mffs(int fpscr){return Double.longBitsToDouble(0xfff8000000000000L|(fpscr&0xffffffffL));}
-	static int fcmp(double x,double y){return Double.isNaN(x)||Double.isNaN(y)?1:x<y?8:x>y?4:2;}
-	static int mtfsf(int fpscr,int fm,int v){for(int i=0;i<8;i++)if((fm&(0x80>>>i))!=0){int m=0xf0000000>>>(4*i);fpscr=(fpscr&~m)|(v&m);}return fpscr;}
-	/** FPSCR[FPRF] for the result {@code v} (PpcCpu.setFprf), when {@code pending}. */
-	static int fprfIf(int fpscr,int pending,double v){
-		if(pending==0)return fpscr;
-		int c;
-		if(Double.isNaN(v))c=0x11;else if(Double.isInfinite(v))c=v<0?0x09:0x05;
-		else if(v==0)c=(Double.doubleToRawLongBits(v)<0)?0x12:0x02;
-		else if(Math.abs(v)<Double.MIN_NORMAL)c=v<0?0x18:0x14;else c=v<0?0x08:0x04;
-		return (fpscr&~0x0001f000)|(c<<12);
-	}
-	static void icbi(PpcCpu cpu,int ea){PpcJit j=cpu.jit;if(j!=null)j.invalidate(ea&~31,32);}
+	// (the helpers the generated code calls are PpcCode's: the classes compiled ahead of time for the browser call them too)
 }

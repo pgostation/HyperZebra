@@ -261,7 +261,7 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 		Component c = e.getComponent();
 		if(pc==null || pc.mainPane==null || c==null || pc.stack==null) return;
 		if(c!=pc && !SwingUtilities.isDescendingFrom(c, pc.mainPane)) return;
-		Point p = SwingUtilities.convertPoint(c, e.getPoint(), pc.mainPane);
+		Point p = TimelineMouse.cardPoint(e,pc.mainPane);
 		if(p.x<0 || p.y<0 || p.x>=pc.mainPane.getWidth() || p.y>=pc.mainPane.getHeight()) return;
 		clickH = PCARD.toLogical(p.x);
 		clickV = PCARD.toLogical(p.y);
@@ -317,7 +317,7 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 		PCARD pc = PCARD.pc;
 		if(pc==null || pc.tool!=null || AuthTool.tool!=null) return false;
 		OField fld = e.getComponent() instanceof MyTextArea ? ((MyTextArea)e.getComponent()).fldData : null;
-		if(fld==null || fld.enabled){
+		if(fld==null || fld.locked()){
 			//the card window, a locked field or a button that kept the focus after a click: Tab and Return are the card's. Swing
 			//takes Tab to go round the parts before any listener hears it (カレンダー's tabKey)
 			if(e.getComponent() instanceof javax.swing.text.JTextComponent && fld==null) return false;
@@ -401,6 +401,7 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 			lastCommandTab = now;
 			String tool = commandTabs==1 ? "browse" : commandTabs==2 ? "button" : "field";
 			if(StackProtection.effectiveUserLevel() < StackProtection.levelForTool(tool)) return true;
+			GIde.expectUserTool(); //the user's choice: shows the IDE (or Browse the classic window)
 			try{ TTalk.doScriptforMenu("choose "+tool+" tool"); }catch(xTalkException ex){}
 			return true;
 		}
@@ -413,6 +414,7 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 		if(e.isShiftDown() && !opt && pc.tool!=null && AuthTool.tool==null && pc.pat!=null){
 			if(KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() instanceof javax.swing.text.JTextComponent) return false;
 			PatButton pat = pc.pat;
+			if(GIde.showPaintTab(IdePaintSwatches.PATTERN)) return true; //the IDE's paint pane has the pattern palette as a tab
 			if(pat.popup.isVisible()) pat.popup.setVisible(false);
 			else{
 				if(!pc.toolbar.tb.isVisible()){ try{ TTalk.doScriptforMenu("show tool window"); }catch(xTalkException ex){} }
@@ -522,9 +524,23 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
      *  the pointer going straight from one button to the next sends both. HyperZebra hears the two in one event-thread turn and the
      *  mouseLeave just queued made the mouseEnter fall away (ボタンのfield活用: a keyboard of adjacent buttons named on entering). */
     private static OObject deferredLeave, deferredEnter;
+    /** The part the pointer is over (as its card or background and id), kept until the pointer leaves it. A handler that rebuilds
+     *  the card under the pointer (go to a card of the same background, even this card) replaces the part's view without an exit,
+     *  and the new view's enter is not the pointer coming in: HyperCard sends no second mouseEnter. HyperZebra sent one, so レベル
+     *  選択's mouseEnter (go card "レベル１") rebuilt the buttons again and again, and a press landed on a view that was gone by the
+     *  release: パーフェクション・リベンジ's LEVEL buttons did nothing. */
+    private static String hoverKey;
+    private static String hoverKeyOf(OObject part){
+    	return (part.parent!=null ? (part.parent instanceof OBackground ? "bg"+part.parent.id : "cd"+part.parent.id) : "?")
+    		+"/"+part.getClass().getSimpleName()+part.id;
+    }
     static void pointerEntered(OObject part){
     	if(part==null) return;
     	synchronized(GUI.class){
+    		String key = hoverKeyOf(part);
+    		boolean sameAsBefore = key.equals(hoverKey);
+    		hoverKey = key;
+    		if(sameAsBefore) return;
     		if(TTalk.idle){ TTalk.CallMessage("mouseEnter", part); return; }
     		if(part==deferredLeave) deferredLeave = null; else deferredEnter = part;
     	}
@@ -532,6 +548,7 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
     static void pointerLeft(OObject part){
     	if(part==null) return;
     	synchronized(GUI.class){
+    		if(hoverKeyOf(part).equals(hoverKey)) hoverKey = null;
     		if(TTalk.idle){ TTalk.CallMessage("mouseLeave", part); return; }
     		if(part==deferredEnter) deferredEnter = null; else if(deferredLeave==null) deferredLeave = part;
     	}
@@ -550,16 +567,19 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 
     /** The part whose press sent mouseDown and its component: a handler can rebuild the card under the press (set the style of a
      *  field does, フィールド属性変更), and the release then reaches no listener: HyperCard still sends the part its mouseUp. */
-    private static volatile OObject pressedPart;
-    private static volatile Component pressedView;
-    static void notePressedPart(OObject part, Component view){ pressedPart = part; pressedView = view; }
+    private record PartPress(OObject part, Component view, OCard card) {}
+    private static volatile PartPress partPress;
+    static void notePressedPart(OObject part, Component view){
+        OStack stack=HZ.stack();
+        if (stack!=null) partPress=new PartPress(part,view,stack.curCard);
+    }
     private static void releaseOfRebuiltPart(MouseEvent e){
-    	OObject part = pressedPart;
-    	Component view = pressedView;
-    	pressedPart = null; pressedView = null;
-    	if(part==null || view==null || view.getParent()!=null) return;
+        PartPress press=partPress;
+        partPress=null;
+        if (press==null || press.view().getParent()!=null) return;
+        OObject part=press.part();
     	PCARD pc = PCARD.pc;
-    	if(pc==null || pc.stack==null || pc.stack.curCard==null || pc.mainPane==null) return;
+        if(pc==null || pc.stack==null || pc.stack.curCard==null || pc.stack.curCard!=press.card() || pc.mainPane==null) return;
     	OCardBase base = part.parent instanceof OBackground ? pc.stack.curCard.bg : pc.stack.curCard;
     	if(base==null) return;
     	OObject now = null;
@@ -588,7 +608,7 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
     	OField f = HZ.clickField;
     	if(f==null || f.autoSelect || f.fld==null) return;
     	int start = f.fld.getSelectionStart(), end = f.fld.getSelectionEnd();
-    	if(end<=start && !f.enabled) return; //an insertion point in a locked field goes too (HC J-2.3)
+    	if(end<=start && !f.locked()) return; //an insertion point in a locked field goes too (HC J-2.3)
     	HZ.clickField = null;
     	f.fld.setSelectionStart(end);
     	f.fld.setSelectionEnd(end);
@@ -770,8 +790,10 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
     	return p.x>=0 && p.y>=0 && p.x<pc.mainPane.getWidth() && p.y<pc.mainPane.getHeight();
     }
     public void mouseEntered(MouseEvent e) {
+    	synchronized(GUI.class){ hoverKey = null; }
     }
     public void mouseExited(MouseEvent e) {
+    	synchronized(GUI.class){ hoverKey = null; }
     }
 	public void mouseDragged(MouseEvent e) {
     	mouseH = e.getX();
@@ -886,6 +908,7 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 				char typed = e.getKeyChar();
 				if(typed!=KeyEvent.CHAR_UNDEFINED && typed>=32 && !e.isControlDown() && !e.isMetaDown() && !ownModifierHeld()) keyStr = Character.toString(typed);
 			}
+			sendRawKey("rawKeyDown", e);
 			//挿入ポイントのあるフィールド(HyperCardの keyboard command の最初の受信者)
 			OObject keyTarget = PCARD.pc.stack.curCard;
 			if(HZ.clickField!=null && HZ.clickField.fld!=null && HZ.clickField.fld.isFocusOwner() && !HZ.clickField.enabled) keyTarget = HZ.clickField;
@@ -918,7 +941,38 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 		}
 	}
 	
+	/** OpenXTalk's rawKeyDown / rawKeyUp keycode (X11 keysyms: a letter or digit by its character, space 32, Return 65293,
+	 *  Esc 65307…), sent to the card only when a script on its path has the handler */
+	private static void sendRawKey(String message, KeyEvent e){
+		try{
+			OCard card = PCARD.pc==null || PCARD.pc.stack==null ? null : PCARD.pc.stack.curCard;
+			if(card==null || TTalk.staticHandler(card, message, false)==null) return;
+			int code;
+			switch(e.getKeyCode()){
+				case KeyEvent.VK_ENTER: code = 65293; break;
+				case KeyEvent.VK_ESCAPE: code = 65307; break;
+				case KeyEvent.VK_BACK_SPACE: code = 65288; break;
+				case KeyEvent.VK_DELETE: code = 65535; break;
+				case KeyEvent.VK_TAB: code = 65289; break;
+				case KeyEvent.VK_LEFT: code = 65361; break;
+				case KeyEvent.VK_UP: code = 65362; break;
+				case KeyEvent.VK_RIGHT: code = 65363; break;
+				case KeyEvent.VK_DOWN: code = 65364; break;
+				case KeyEvent.VK_SHIFT: code = 65505; break;
+				case KeyEvent.VK_CONTROL: code = 65507; break;
+				case KeyEvent.VK_ALT: code = 65513; break;
+				default:
+					char ch = e.getKeyChar();
+					if(ch!=KeyEvent.CHAR_UNDEFINED && ch>=32 && ch<127) code = ch;
+					else if(e.getKeyCode()>=32 && e.getKeyCode()<127) code = Character.toLowerCase((char)e.getKeyCode());
+					else return;
+			}
+			TTalk.CallMessage(message, Integer.toString(code), card, false, false);
+		}catch(RuntimeException ex){ /* a key that is not for scripts */ }
+	}
+
 	public void keyReleased(KeyEvent e) {
+		sendRawKey("rawKeyUp", e);
 		//System.out.println("keyReleased:"+e.getKeyCode());
 		int k = e.getKeyCode();
 		if(k>=32 && k<128){
@@ -943,6 +997,7 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 		case KeyEvent.VK_WINDOWS: c = 16;break;
 		case KeyEvent.VK_BACK_SPACE: c = 20;break;
 		case KeyEvent.VK_DELETE: c = 21;break;
+		case KeyEvent.VK_ESCAPE: c = 22;break;
 		case KeyEvent.VK_NUMPAD0: c = 100;break;
 		case KeyEvent.VK_NUMPAD1: c = 101;break;
 		case KeyEvent.VK_NUMPAD2: c = 102;break;
@@ -1608,14 +1663,14 @@ class GField implements MouseListener, MouseMotionListener {
     	//(HyperCard J-2.3/2.4。勇者の石の［Ｘ］［○］選択は実行中のクリックの clickChunk を見る)
     	GUI.noteFieldClick(fld, e.getX(), e.getY());
 		if(TTalk.idle==true){
-			if(!fld.enabled){
+			if(!fld.locked()){
 				TTalk.openFieldByUser(fld); //openField (the field open before closes)
 				fillToClickedLine(fld, e.getY());
 			}
 	    	//ロックしたフィールドのクリックは選択も挿入ポイントも作らない(HyperCard: the selectedChunk/selectedField は空)。
 	    	//リストフィールドは下で選択行を決める
-	    	HZ.clickField = fld.enabled && !fld.autoSelect ? null : fld;
-	    	if(fld.enabled ){
+	    	HZ.clickField = fld.locked() && !fld.autoSelect ? null : fld;
+	    	if(fld.locked()){
 	    		if(fld.textHeight<fld.textSize){
 	    			fld.textHeight=fld.textSize;
 	    		}
@@ -1624,7 +1679,7 @@ class GField implements MouseListener, MouseMotionListener {
 			//locked (lockText) only: an unlocked field's click is editing and sends no mouse messages (mouseClicked)
 			doublePressed = null;
 			mouseDownSent = null;
-			if(fld.enabled){
+			if(fld.locked()){
 				if(GUI.doublePress(e, fld)) doublePressed = fld; //no mouseDown: mouseDoubleClick at the release
 				else{
 					TTalk.CallMessage("mouseDown", fld);
@@ -1720,7 +1775,7 @@ class GField implements MouseListener, MouseMotionListener {
     	mouseDownSent = null;
     	boolean sentMouseUp = false;
     	//ロックされたフィールド(lockText=enabled)は、押してから少し動いたクリックでもmouseUpにする
-    	if(fld!=null && fld.enabled && GButton.releasedInside(e)){
+    	if(fld!=null && fld.locked() && GButton.releasedInside(e)){
     		if(TTalk.idle==true){
     			TTalk.CallMessage(secondClick ? "mouseDoubleClick" : "mouseUp", fld);
     			sentMouseUp = true;
@@ -1791,8 +1846,7 @@ final class GShape implements MouseListener, MouseMotionListener {
 		if(HZ.editMode!=0 || PCARD.pc.stack==null) return;
 		GUI.reclaimFocusFromField();
 		OShape.ShapeView v = view(e);
-		GUI.clickH = PCARD.toLogical(v.getX()+e.getX());
-		GUI.clickV = PCARD.toLogical(v.getY()+e.getY());
+		GUI.noteClickLoc(e);
 		mouseDownSent = TTalk.idle;
 		if(mouseDownSent) TTalk.closeOpenFieldByUser();
 		secondClick = mouseDownSent && GUI.doublePress(e, v.shape); //as a button: mouseDoubleClick at the release, nothing now

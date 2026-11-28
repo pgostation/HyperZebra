@@ -28,6 +28,12 @@ final class LiveNode {
 	private TalkPixels.Grid rowGrid;
 	private int row;
 	private boolean pixelsTried;
+	/** An array whose rows are the rows of these numbers (TalkNumbers): items holds the row nodes */
+	TalkNumbers.Grid nums;
+	/** A row of numbers: element x is rowNums' cell numRow*w + x-1; vector: the array itself (a 1-D array, h = 1) */
+	private TalkNumbers.Grid rowNums;
+	private int numRow;
+	private boolean vector, numsTried;
 
 	private LiveNode(boolean array) {
 		items = array ? new ArrayList<>() : null;
@@ -38,11 +44,30 @@ final class LiveNode {
 		items = null; entries = null; rowGrid = grid; this.row = row;
 	}
 
+	private LiveNode(TalkNumbers.Grid grid, int row, boolean vector) {
+		items = null; entries = null; rowNums = grid; numRow = row; this.vector = vector;
+	}
+
+	private static LiveNode numArray(TalkNumbers.Grid grid) {
+		LiveNode node = new LiveNode(true);
+		node.items.ensureCapacity(grid.h);
+		for(int y=0; y<grid.h; y++) node.items.add(new LiveNode(grid, y, false));
+		node.nums = grid;
+		return node;
+	}
+
 	static LiveNode decode(String value) throws xTalkException {
 		Object[] known = TalkPixels.lookup(value);
 		if(known != null) {
 			int w = (Integer)known[0], h = (Integer)known[1];
 			LiveNode node = pixelArray(new TalkPixels.Grid(w, h, ((int[])known[2]).clone()));
+			node.encoded = value;
+			return node;
+		}
+		Object[] numbers = TalkNumbers.lookup(value);
+		if(numbers != null) {
+			TalkNumbers.Grid g = (TalkNumbers.Grid)numbers[0];
+			LiveNode node = (Boolean)numbers[1] ? new LiveNode(g, 0, true) : numArray(g);
 			node.encoded = value;
 			return node;
 		}
@@ -62,13 +87,21 @@ final class LiveNode {
 		return node;
 	}
 
-	boolean isArray() { return items != null || rowGrid != null; }
+	boolean isArray() { return items != null || rowGrid != null || rowNums != null; }
 	boolean changed() { return encoded == null; }
 	void touch() { encoded = null; }
-	int size() { return rowGrid != null ? rowGrid.w : isArray() ? items.size() : entries.size(); }
+	int size() { return rowGrid != null ? rowGrid.w : rowNums != null ? rowNums.w : isArray() ? items.size() : entries.size(); }
 
 	/** A row of pixels becomes a list of its texts (it grows, or an element becomes a collection being worked on) */
 	private void ownRow() {
+		numsTried = false;
+		if(rowNums != null) {
+			items = new ArrayList<>(rowNums.row(numRow));
+			rowNums.broken = true;
+			rowNums = null;
+			vector = false;
+			return;
+		}
 		if(rowGrid == null) return;
 		ArrayList<Object> list = new ArrayList<>(rowGrid.w + 1);
 		for(int x=0; x<rowGrid.w; x++) list.add(rowGrid.cell(row*rowGrid.w + x));
@@ -81,6 +114,7 @@ final class LiveNode {
 		if(!isArray()) { Object v = entries.get(key); return v == null ? "" : v; }
 		int index = TalkCollection.arrayIndex(key);
 		if(rowGrid != null) return index <= rowGrid.w ? rowGrid.cell(row*rowGrid.w + index-1) : "";
+		if(rowNums != null) return index <= rowNums.w ? rowNums.cell(numRow*rowNums.w + index-1) : "";
 		return index <= items.size() ? items.get(index-1) : "";
 	}
 
@@ -92,9 +126,40 @@ final class LiveNode {
 			if(index <= rowGrid.w && value instanceof String) { rowGrid.set(row*rowGrid.w + index-1, (String)value); return; }
 			ownRow();
 		}
+		if(rowNums != null) {
+			if(index <= rowNums.w && value instanceof String) { rowNums.set(numRow*rowNums.w + index-1, (String)value); return; }
+			ownRow();
+		}
 		if(pixels != null) { pixels.broken = true; pixels = null; } // a row replaced
+		if(nums != null) { nums.broken = true; nums = null; }
+		numsTried = false;
 		while(items.size() < index) items.add("");
 		items.set(index-1, value);
+	}
+
+	/**
+	 * Element index (from 1) as a computed number, when this array (a 1-D array, or a row of a grid) holds numbers
+	 * (TalkNumbers) and that cell holds no literal: what compiled code reads without making its text (TalkJit). A 1-D array
+	 * becomes that form the first time, as for compiled loops. NaN: read the element's text.
+	 */
+	double computedNumber(int index) {
+		TalkNumbers.Grid g = rowNums;
+		if(g == null) {
+			if(items == null || rowGrid != null || pixels != null || nums != null) return Double.NaN;
+			g = numVector();
+			if(g == null) return Double.NaN;
+		}
+		if(index < 1 || index > g.w) return Double.NaN;
+		return g.computed(numRow*g.w + index-1);
+	}
+	/** put the text of computed number d into element index (d = TalkNumbers.element of it), when this array holds numbers
+	 *  and index is in it; false: put its text */
+	boolean putComputed(int index, double d) {
+		TalkNumbers.Grid g = rowNums;
+		if(g == null || index < 1 || index > g.w) return false;
+		g.setComputed(numRow*g.w + index-1, d);
+		encoded = null;
+		return true;
 	}
 
 	/** The element as text */
@@ -116,8 +181,92 @@ final class LiveNode {
 
 	void put(String key, String value) throws xTalkException { store(key, value); encoded = null; }
 
-	void add(String value) { ownRow(); if(pixels != null) { pixels.broken = true; pixels = null; } items.add(value); encoded = null; }
-	void addFirst(String value) { ownRow(); if(pixels != null) { pixels.broken = true; pixels = null; } items.add(0, value); encoded = null; }
+	void add(String value) { ownRow(); dropGrids(); items.add(value); encoded = null; }
+	void addFirst(String value) { ownRow(); dropGrids(); items.add(0, value); encoded = null; }
+	private void dropGrids() {
+		if(pixels != null) { pixels.broken = true; pixels = null; }
+		if(nums != null) { nums.broken = true; nums = null; }
+		numsTried = false;
+	}
+
+	/**
+	 * This 1-D array as numbers (TalkNumbers): every element the element text of a number, made that form the first time; null
+	 * when it is no such array (asked again only after it changes).
+	 */
+	TalkNumbers.Grid numVector() {
+		if(rowNums != null) return vector && !rowNums.broken ? rowNums : null;
+		if(items == null || rowGrid != null || pixels != null || nums != null || numsTried) return null;
+		numsTried = true;
+		int n = items.size();
+		if(n == 0 || n > 50_000_000) return null;
+		double[] cells = new double[n];
+		String[] cache = new String[n];
+		int[] tags = new int[n];
+		for(int i=0; i<n; i++) {
+			Object o = items.get(i);
+			if(!(o instanceof String)) return null;
+			double d = TalkNumbers.number((String)o);
+			if(d != d) return null;
+			cells[i] = d; cache[i] = (String)o; tags[i] = TalkNumbers.literalTag((String)o);
+		}
+		TalkNumbers.Grid g = new TalkNumbers.Grid(n, 1, cells, cache, tags);
+		items = null; rowNums = g; numRow = 0; vector = true; // the same text: the encoding still holds
+		if(encoded != null) TalkNumbers.remember(encoded, g, true);
+		return g;
+	}
+
+	/** This array of rows of numbers of one length as one grid (TalkNumbers), as numVector does for a 1-D array */
+	TalkNumbers.Grid numGrid() {
+		if(nums != null) return nums.broken ? null : nums;
+		if(items == null || rowGrid != null || pixels != null || numsTried) return null;
+		numsTried = true;
+		int h = items.size(), w = -1;
+		if(h == 0 || h > TalkCollection.MAX_SIZE) return null;
+		java.util.List<?>[] rows = new java.util.List<?>[h];
+		try {
+			for(int y=0; y<h; y++) {
+				Object r = items.get(y);
+				java.util.List<?> cells;
+				if(r instanceof LiveNode) {
+					LiveNode n = (LiveNode)r;
+					if(n.rowNums != null) cells = n.rowNums.row(n.numRow);
+					else if(n.items != null && n.rowGrid == null) cells = n.items;
+					else return null;
+				} else {
+					if(!TalkCollection.isCollection((String)r)) return null;
+					TalkCollection c = TalkCollection.decode((String)r);
+					if(!c.isArray()) return null;
+					cells = c.items;
+				}
+				if(w < 0) w = cells.size();
+				if(cells.size() != w || w == 0 || (long)w * h > 50_000_000L) return null;
+				rows[y] = cells;
+			}
+		} catch(xTalkException e) { return null; }
+		double[] cells = new double[w * h];
+		String[] cache = new String[w * h];
+		int[] tags = new int[w * h];
+		for(int y=0; y<h; y++)
+			for(int x=0; x<w; x++) {
+				Object o = rows[y].get(x);
+				if(!(o instanceof String)) return null;
+				double d = TalkNumbers.number((String)o);
+				if(d != d) return null;
+				int i = y*w + x;
+				cells[i] = d; cache[i] = (String)o; tags[i] = TalkNumbers.literalTag((String)o);
+			}
+		TalkNumbers.Grid g = new TalkNumbers.Grid(w, h, cells, cache, tags);
+		for(int y=0; y<h; y++) {
+			Object r = items.get(y);
+			String text = r instanceof LiveNode ? ((LiveNode)r).encoded : (String)r;
+			LiveNode view = new LiveNode(g, y, false);
+			view.encoded = text; // the same text: the encoding still holds
+			items.set(y, view);
+		}
+		nums = g;
+		if(encoded != null) TalkNumbers.remember(encoded, g, false);
+		return g;
+	}
 
 	/**
 	 * The pixels of this array when every row is a row of canonical pixels of one length (TalkPixels), turning it into
@@ -179,10 +328,10 @@ final class LiveNode {
 	}
 
 	/** After a compiled loop wrote cells from..to (indices into the grid): the rows' and this array's text are made again */
-	void pixelsWritten(int from, int to) {
-		TalkPixels.Grid g = pixels;
-		if(g == null || from > to) return;
-		for(int y = from / g.w, last = to / g.w; y <= last; y++) ((LiveNode)items.get(y)).encoded = null;
+	void cellsWritten(int from, int to) {
+		if(from > to) return;
+		int w = pixels != null ? pixels.w : nums != null ? nums.w : -1;
+		if(w > 0) for(int y = from / w, last = to / w; y <= last; y++) ((LiveNode)items.get(y)).encoded = null;
 		encoded = null;
 	}
 
@@ -190,12 +339,25 @@ final class LiveNode {
 		if(encoded != null) return encoded;
 		if(rowGrid != null) {
 			encoded = rowGrid.rowText(row);
+		}else if(rowNums != null) {
+			encoded = TalkCollection.encodeArray(rowNums.row(numRow));
+			if(vector) TalkNumbers.remember(encoded, rowNums, true); // passed to a handler, put into another variable
 		}else if(isArray()) {
+			TalkPixels.Grid whole = pixels;
+			if(whole != null && whole.plain()) { // every row is a row of the grid: the text in one pass (TalkPixels.gridText)
+				String text = TalkPixels.gridText(whole);
+				if(text != null) {
+					encoded = text;
+					TalkPixels.remember(encoded, whole.w, whole.h, whole.cells().clone());
+					return encoded;
+				}
+			}
 			ArrayList<String> values = new ArrayList<>(items.size());
 			for(Object v : items) values.add(v instanceof LiveNode ? ((LiveNode)v).encode() : (String)v);
 			encoded = TalkCollection.encodeArray(values);
 			TalkPixels.Grid g = pixels;
 			if(g != null && g.plain()) TalkPixels.remember(encoded, g.w, g.h, g.cells().clone()); // arrayToImage / decoded again
+			if(nums != null && nums.plain()) TalkNumbers.remember(encoded, nums, false);
 		}else {
 			LinkedHashMap<String,String> values = new LinkedHashMap<>(entries.size()*2);
 			for(Map.Entry<String,Object> e : entries.entrySet())
@@ -219,8 +381,13 @@ final class ValueList extends ArrayList<String> {
 	private LiveNode[] liveNode = new LiveNode[0];
 	private int liveCount;
 
+	/** The two nodes found last (a loop reads and writes a few arrays): before the search */
+	private int last0 = -1, last1 = -1;
 	private int find(int index) {
-		for(int k=0; k<liveCount; k++) if(liveIndex[k]==index) return k;
+		int a = last0, b = last1;
+		if(a>=0 && a<liveCount && liveIndex[a]==index) return a;
+		if(b>=0 && b<liveCount && liveIndex[b]==index){ last1 = a; last0 = b; return b; }
+		for(int k=0; k<liveCount; k++) if(liveIndex[k]==index){ last1 = a; last0 = k; return k; }
 		return -1;
 	}
 

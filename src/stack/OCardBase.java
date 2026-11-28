@@ -8,9 +8,13 @@ import javax.swing.SwingUtilities;
 public class OCardBase extends OObject {
 	OStack stack;
 	BufferedImage pict;
+	/** pict was made by import paint on a card that had no picture (not saved yet): the card shows it (PartViews.buildOCard) */
+	boolean pictImported;
 	Boolean showPict = true;
 	MyLabel label;
 	OPicture picture;
+	OPicture pictureObject(){if(picture==null)picture=new OPicture(this);return picture;}
+	VisualEffects pictureEffects = VisualEffects.NONE;
 	String bitmapName;
 	//pict differs from its file: a paint tool changed it (PaintTool.toCdPict) and it has not been saved
 	boolean pictChanged;
@@ -70,7 +74,7 @@ public class OCardBase extends OObject {
 	ArrayList<OObject> partsList;
 	ArrayList<OButton> btnList;
 	ArrayList<OField> fldList;
-	ArrayList<OShape> shapeList = new ArrayList<OShape>();
+	volatile ArrayList<OShape> shapeList = new ArrayList<OShape>();
 	ArrayList<JScrollPane> paneList = new ArrayList<JScrollPane>();
 
 	@Override
@@ -98,6 +102,7 @@ public class OCardBase extends OObject {
 	/** 一つの部品の移動量を、同じ Panel の残りの部品へ適用する。 */
 	void movePanelPeers(OObject anchor, int dx, int dy){
 		if(movingPanel || (dx==0 && dy==0) || anchor.panelId==0) return;
+		if(stack!=null && stack.oxtOrigin) return; //OpenXTalk: moving a control in a group leaves the others where they are
 		movingPanel = true;
 		try{
 			ArrayList<OObject> members=new ArrayList<OObject>();
@@ -158,6 +163,9 @@ public class OCardBase extends OObject {
 	int newPartId(){
 		int id = Math.max(1, nextPartId);
 		if(partsList!=null) for(OObject p : partsList) id = Math.max(id, p.id+1);
+		//a shape's id is looked up on its own (shape id N), but a script's `the long id` is read by both: no id twice on a card
+		ArrayList<OShape> shapes = shapeList;
+		if(shapes!=null) try{ for(OShape sh : shapes.toArray(new OShape[0])) id = Math.max(id, sh.id+1); }catch(RuntimeException ignored){}
 		if(id>32767){ id = 1; while(id<32767 && GetPartbyId(id)!=null) id++; } //HyperCard's part ids are 16-bit
 		nextPartId = id+1;
 		return id;
@@ -184,6 +192,15 @@ public class OCardBase extends OObject {
 		panelList.add(p);
 		changed = true;
 		return p;
+	}
+	/** Puts a panel made elsewhere (a template's, a copy's) at the end of the list under a new id, as newPanel would give it. */
+	void adoptPanel(OPanel p){
+		int id = lastPanelId+1;
+		for(OPanel q : panelList) id = Math.max(id, q.id+1);
+		lastPanelId = id;
+		p.id = id;
+		panelList.add(p);
+		changed = true;
 	}
 	/** Deletes a panel: its members stay on the card or background, out of any panel (shown again if it was hidden). */
 	void deletePanel(OPanel panel){
@@ -247,26 +264,42 @@ public class OCardBase extends OObject {
 
 	/** Brings the shapes' layers up to date with partsList (see layeredParts). */
 	void normalizeLayers(){
-		if(partsList==null || shapeList==null) return;
-		if(layeredParts!=null && !layeredParts.equals(partsList)){
-			for(OShape shape : shapeList){
+		normalizeLayers(shapeList);
+	}
+
+	private void normalizeLayers(ArrayList<OShape> shapes){
+		if(partsList==null || shapes==null) return;
+		boolean same = layeredParts!=null && layeredParts.equals(partsList);
+		if(layeredParts!=null && !same){
+			for(OShape shape : shapes){
 				int below = Math.min(Math.max(0, shape.layer), layeredParts.size()), kept = 0;
 				for(int i=0; i<below; i++) if(partsList.contains(layeredParts.get(i))) kept++;
 				shape.layer = kept;
 			}
 		}
-		for(OShape shape : shapeList) shape.layer = Math.min(Math.max(0, shape.layer), partsList.size());
-		layeredParts = new ArrayList<OObject>(partsList);
+		int size = partsList.size();
+		for(OShape shape : shapes) shape.layer = Math.min(Math.max(0, shape.layer), size);
+		if(!same) layeredParts = new ArrayList<OObject>(partsList); //an unchanged list needs no new copy at every call
 	}
 
 	/** Buttons, fields and shapes from back to front (shapes of the same layer in shapeList order). */
 	ArrayList<OObject> stacking(){
-		ArrayList<OObject> order = new ArrayList<OObject>();
-		if(partsList==null) return order;
-		normalizeLayers();
-		int n = partsList.size();
+		if(partsList==null) return new ArrayList<OObject>();
+		// Box2D can publish a new shape list from the script thread while the EDT builds this order.
+		ArrayList<OShape> shapeSnapshot = shapeList;
+		normalizeLayers(shapeSnapshot);
+		int n = partsList.size(), shapes = shapeSnapshot==null ? 0 : shapeSnapshot.size();
+		ArrayList<OObject> order = new ArrayList<OObject>(n+shapes);
+		if(shapes==0){ order.addAll(partsList); return order; }
+		//counting sort of the shapes by layer (0..n after normalizeLayers), keeping shapeList order within a layer: O(parts+shapes)
+		int[] first = new int[n+2];
+		for(OShape shape : shapeSnapshot) first[shape.layer+1]++;
+		for(int slot=0; slot<=n; slot++) first[slot+1] += first[slot];
+		OShape[] sorted = new OShape[shapes];
+		int[] next = java.util.Arrays.copyOf(first, n+1);
+		for(OShape shape : shapeSnapshot) sorted[next[shape.layer]++] = shape;
 		for(int slot=0; slot<=n; slot++){
-			if(shapeList!=null) for(OShape shape : shapeList) if(shape.layer==slot) order.add(shape);
+			for(int i=first[slot]; i<first[slot+1]; i++) order.add(sorted[i]);
 			if(slot<n) order.add(partsList.get(slot));
 		}
 		return order;

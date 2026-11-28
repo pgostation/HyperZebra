@@ -2,7 +2,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.text.BreakIterator;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -174,11 +173,11 @@ final class PpcAtsui {
 	 */
 	private static byte[] flatten(Style s){
 		ByteArrayOutputStream out=new ByteArrayOutputStream();
-		for(Map.Entry<Integer,byte[]> e:s.attributes.entrySet()){byte[] v=e.getValue();out.writeBytes(bytes32(e.getKey()));out.writeBytes(bytes32(v.length));out.writeBytes(v);out.writeBytes(new byte[(4-v.length%4)%4]);}
+		for(Map.Entry<Integer,byte[]> e:s.attributes.entrySet()){byte[] v=e.getValue();CarbonHost.write(out,bytes32(e.getKey()));CarbonHost.write(out,bytes32(v.length));CarbonHost.write(out,v);CarbonHost.write(out,new byte[(4-v.length%4)%4]);}
 		for(Map.Entry<Integer,Integer> e:s.features.entrySet()){int type=e.getKey()>>>16,f=e.getValue();out.write(type>>>8);out.write(type);out.write(f>>>8);out.write(f);}
-		for(Map.Entry<Integer,Integer> e:s.variations.entrySet()){out.writeBytes(bytes32(e.getKey()));out.writeBytes(bytes32(e.getValue()));}
+		for(Map.Entry<Integer,Integer> e:s.variations.entrySet()){CarbonHost.write(out,bytes32(e.getKey()));CarbonHost.write(out,bytes32(e.getValue()));}
 		byte[] body=out.toByteArray();ByteArrayOutputStream all=new ByteArrayOutputStream();
-		all.writeBytes(bytes32(16+body.length));all.writeBytes(bytes32(s.attributes.size()));all.writeBytes(bytes32(s.features.size()));all.writeBytes(bytes32(s.variations.size()));all.writeBytes(body);
+		CarbonHost.write(all,bytes32(16+body.length));CarbonHost.write(all,bytes32(s.attributes.size()));CarbonHost.write(all,bytes32(s.features.size()));CarbonHost.write(all,bytes32(s.variations.size()));CarbonHost.write(all,body);
 		return all.toByteArray();
 	}
 	/** The style flattened at {@code at} (null if the data is not one). */
@@ -290,7 +289,7 @@ final class PpcAtsui {
 				if(hardBreak(c)||c<0x20&&c!=9||Character.isLowSurrogate(c))b=new byte[0];
 				else if(Character.isHighSurrogate(c)&&i+1<run[1])b=text.encode(enc,""+c+charAt(l,i+1));
 				else b=text.encode(enc,c==9?" ":String.valueOf(c));
-				m.bytes[i-start]=b;at[i-run[0]]=all.size();all.writeBytes(b);
+				m.bytes[i-start]=b;at[i-run[0]]=all.size();CarbonHost.write(all,b);
 			}
 			at[at.length-1]=all.size();byte[] b=all.toByteArray();
 			int[] locs=new int[b.length+1];
@@ -371,7 +370,7 @@ final class PpcAtsui {
 			// a stretch of kept characters of one style at their measured advances goes out in one DrawText
 			int j=i;Style s=style(l.styles[line.start+i]);boolean plain=s==null||s.intValue(266,0)==0&&s.intValue(270,0)==0&&s.intValue(267,0)==0&&s.intValue(268,0)==0;
 			ByteArrayOutputStream b=new ByteArrayOutputStream();int w=0;
-			do{b.writeBytes(line.m.bytes[j]);w+=line.x[j+1]-line.x[j];j++;}
+			do{CarbonHost.write(b,line.m.bytes[j]);w+=line.x[j+1]-line.x[j];j++;}
 			while(plain&&j<n&&keep[j]&&j!=ellipsisAt&&l.styles[line.start+j]==l.styles[line.start+i]&&line.x[j]-line.x[j-1]==line.m.advance[j-1]&&line.x[j+1]-line.x[j]==line.m.advance[j]);
 			apply(s,true);
 			drawBytes(b.toByteArray(),pen,y-(s==null?0:s.intValue(269,0)));pen+=w;i=j-1;
@@ -426,7 +425,7 @@ final class PpcAtsui {
 			char c=t.charAt(i);
 			if(hardBreak(c)){int b=start+i+1;if(c==13&&i+1<t.length()&&t.charAt(i+1)==10)b++;return new int[]{Math.min(end,b),NO_ERR};}
 			if(width>0&&pos+m.advance[i]>width&&!space(c)){
-				BreakIterator it=BreakIterator.getLineInstance();it.setText(t);int b=it.preceding(i+1);
+				CarbonHost.Breaks it=CarbonHost.IMPL.breaks(CarbonHost.LINE,null,t);int b=it.preceding(i+1);
 				if(b>0&&b<=i)return new int[]{start+b,NO_ERR};
 				return new int[]{start+Math.max(1,i),LINE_BREAK_IN_WORD};
 			}
@@ -439,12 +438,12 @@ final class PpcAtsui {
 	private int cursor(Layout l,int from,int type,boolean forward) throws M68kCpuException {
 		String t=chars(l,l.offset,l.end());int i=from-l.offset;
 		if(forward&&i>=t.length())return l.end();if(!forward&&i<=0)return l.offset;
-		BreakIterator it=type==2?BreakIterator.getWordInstance():type==1||type==3?BreakIterator.getCharacterInstance():null;
-		if(it==null){int j=forward?i+1:i-1;if(forward&&j<t.length()&&Character.isLowSurrogate(t.charAt(j)))j++;if(!forward&&j>0&&Character.isLowSurrogate(t.charAt(j)))j--;return l.offset+j;}
-		it.setText(t);int j=forward?it.following(i):it.preceding(i);
-		if(type==2&&forward)while(j!=BreakIterator.DONE&&j<t.length()&&Character.isWhitespace(t.charAt(j-1)))j=it.following(j); // to the end of the next word
-		if(type==2&&!forward)while(j!=BreakIterator.DONE&&j>0&&Character.isWhitespace(t.charAt(j)))j=it.preceding(j);
-		return l.offset+(j==BreakIterator.DONE?(forward?t.length():0):j);
+		int kind=type==2?CarbonHost.WORD:type==1||type==3?CarbonHost.CHARACTER:-1;
+		if(kind<0){int j=forward?i+1:i-1;if(forward&&j<t.length()&&Character.isLowSurrogate(t.charAt(j)))j++;if(!forward&&j>0&&Character.isLowSurrogate(t.charAt(j)))j--;return l.offset+j;}
+		CarbonHost.Breaks it=CarbonHost.IMPL.breaks(kind,null,t);int j=forward?it.following(i):it.preceding(i);
+		if(type==2&&forward)while(j!=CarbonHost.DONE&&j<t.length()&&Character.isWhitespace(t.charAt(j-1)))j=it.following(j); // to the end of the next word
+		if(type==2&&!forward)while(j!=CarbonHost.DONE&&j>0&&Character.isWhitespace(t.charAt(j)))j=it.preceding(j);
+		return l.offset+(j==CarbonHost.DONE?(forward?t.length():0):j);
 	}
 
 	/**
@@ -685,7 +684,7 @@ final class PpcAtsui {
 	/** A glyph's outline as path segments {type, x1, y1, x2, y2, x3, y3} (PathIterator types), every contour closed. */
 	private List<double[]> outline(java.awt.Font f,int id){
 		List<double[]> segments=new ArrayList<double[]>();
-		java.awt.geom.PathIterator it=glyph(f,id).getGlyphOutline(0).getPathIterator(null);double[] c=new double[6];boolean open=false;
+		java.awt.geom.PathIterator it=CarbonHost.IMPL.glyphOutline(glyph(f,id),0).getPathIterator(null);double[] c=new double[6];boolean open=false;
 		for(;!it.isDone();it.next()){
 			int type=it.currentSegment(c);
 			if(type==java.awt.geom.PathIterator.SEG_MOVETO&&open)segments.add(new double[]{java.awt.geom.PathIterator.SEG_CLOSE});
@@ -698,7 +697,7 @@ final class PpcAtsui {
 	/** kATSCubicCurveType (1) when the glyph font's outlines use cubic curves (PostScript outlines), else kATSQuadCurveType (2). */
 	private int curveType(java.awt.Font f){
 		java.awt.font.GlyphVector gv=f.createGlyphVector(GLYPH_FRC,"O@8");
-		for(int g=0;g<gv.getNumGlyphs();g++)for(java.awt.geom.PathIterator it=gv.getGlyphOutline(g).getPathIterator(null);!it.isDone();it.next())if(it.currentSegment(new double[6])==java.awt.geom.PathIterator.SEG_CUBICTO)return 1;
+		for(int g=0;g<gv.getNumGlyphs();g++)for(java.awt.geom.PathIterator it=CarbonHost.IMPL.glyphOutline(gv,g).getPathIterator(null);!it.isDone();it.next())if(it.currentSegment(new double[6])==java.awt.geom.PathIterator.SEG_CUBICTO)return 1;
 		return 2;
 	}
 	/**
@@ -763,12 +762,12 @@ final class PpcAtsui {
 				default:if(c!=null&&c.size()>1){double[] a=c.get(0),z=c.get(c.size()-1);if(z[2]==0&&a[0]==z[0]&&a[1]==z[1])c.remove(c.size()-1);}break;
 			}
 		}
-		ByteArrayOutputStream out=new ByteArrayOutputStream();out.writeBytes(bytes32(contours.size()));
+		ByteArrayOutputStream out=new ByteArrayOutputStream();CarbonHost.write(out,bytes32(contours.size()));
 		for(List<double[]> k:contours){
-			out.writeBytes(bytes32(k.size()));int[] bits=new int[(k.size()+31)/32];
+			CarbonHost.write(out,bytes32(k.size()));int[] bits=new int[(k.size()+31)/32];
 			for(int i=0;i<k.size();i++)if(k.get(i)[2]!=0)bits[i>>5]|=1<<(31-(i&31));
-			for(int b:bits)out.writeBytes(bytes32(b));
-			for(double[] v:k){out.writeBytes(bytes32(floatBits(v[0])));out.writeBytes(bytes32(floatBits(v[1])));}
+			for(int b:bits)CarbonHost.write(out,bytes32(b));
+			for(double[] v:k){CarbonHost.write(out,bytes32(floatBits(v[0])));CarbonHost.write(out,bytes32(floatBits(v[1])));}
 		}
 		return out.toByteArray();
 	}
@@ -926,10 +925,10 @@ final class PpcAtsui {
 		// stream: {version 2, size, offsetToTextLayouts 0, offsetToStyleRuns, offsetToStyleList}, runs {count, runs...}, styles {count, flattened styles...}
 		l.register(null,"ATSUFlattenStyleRunsToStream",(r,c)->{if(arg(0)!=USTL){ret(UNSUPPORTED_STREAM);return;}
 			int nRuns=arg(2),runs=arg(3),nStyles=arg(4),styles=arg(5),size=arg(6),buffer=arg(7);
-			ByteArrayOutputStream out=new ByteArrayOutputStream();out.writeBytes(new byte[20]);
-			int runsAt=out.size();out.writeBytes(bytes32(nRuns));for(int i=0;i<nRuns;i++){out.writeBytes(bytes32(memory.readLong(runs+8*i)));out.writeBytes(bytes32(memory.readLong(runs+8*i+4)));}
-			int stylesAt=out.size();out.writeBytes(bytes32(nStyles));
-			for(int i=0;i<nStyles;i++){Style s=style(memory.readLong(styles+4*i));if(s==null){ret(INVALID_STYLE);return;}out.writeBytes(flatten(s));}
+			ByteArrayOutputStream out=new ByteArrayOutputStream();CarbonHost.write(out,new byte[20]);
+			int runsAt=out.size();CarbonHost.write(out,bytes32(nRuns));for(int i=0;i<nRuns;i++){CarbonHost.write(out,bytes32(memory.readLong(runs+8*i)));CarbonHost.write(out,bytes32(memory.readLong(runs+8*i+4)));}
+			int stylesAt=out.size();CarbonHost.write(out,bytes32(nStyles));
+			for(int i=0;i<nStyles;i++){Style s=style(memory.readLong(styles+4*i));if(s==null){ret(INVALID_STYLE);return;}CarbonHost.write(out,flatten(s));}
 			byte[] b=out.toByteArray();System.arraycopy(bytes32(2),0,b,0,4);System.arraycopy(bytes32(b.length),0,b,4,4);System.arraycopy(bytes32(runsAt),0,b,12,4);System.arraycopy(bytes32(stylesAt),0,b,16,4);
 			writeLongIf(arg(8),b.length);
 			if(buffer!=0){if(size<b.length){ret(BUFFER_TOO_SMALL);return;}memory.load(buffer,b);}
@@ -1087,9 +1086,9 @@ final class PpcAtsui {
 	private int snap(Layout t,int offset,int type,boolean forward) throws M68kCpuException {
 		String s=chars(t,t.offset,t.end());int i=Math.max(0,Math.min(s.length(),offset-t.offset));
 		if(type==0){if(i>0&&i<s.length()&&Character.isLowSurrogate(s.charAt(i))&&Character.isHighSurrogate(s.charAt(i-1)))i+=forward?1:-1;return t.offset+i;}
-		BreakIterator it=type==2?BreakIterator.getWordInstance():BreakIterator.getCharacterInstance();it.setText(s);
+		CarbonHost.Breaks it=CarbonHost.IMPL.breaks(type==2?CarbonHost.WORD:CarbonHost.CHARACTER,null,s);
 		if(it.isBoundary(i))return t.offset+i;
-		int j=forward?it.following(i):it.preceding(i);return t.offset+(j==BreakIterator.DONE?(forward?s.length():0):j);
+		int j=forward?it.following(i):it.preceding(i);return t.offset+(j==CarbonHost.DONE?(forward?s.length():0):j);
 	}
 
 	private void defineDrawing(PpcLibraries l){

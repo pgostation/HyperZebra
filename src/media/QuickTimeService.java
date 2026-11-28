@@ -73,7 +73,7 @@ final class QuickTimeService {
 		deadline=System.currentTimeMillis()+10_000;
 		while(System.currentTimeMillis()<deadline&&!app.finished&&app.toolbox.notificationsPending())Thread.sleep(20);
 		Thread.sleep(300);
-		app.toolbox.idleHook=new Runnable(){@Override public void run(){try{tasks();}catch(M68kException e){System.err.println("QuickTime service: "+e.getMessage());}}};
+		app.toolbox.idleHook=new Runnable(){@Override public void run(){try{tasks();}catch(M68kException|IOException e){System.err.println("QuickTime service: "+e.getMessage());}}};
 		// EnterMovies on the VM thread; also proves the Movie Toolbox trap answers
 		Integer err=onVm(new Call<Integer>(){@Override public Integer run() throws M68kException {return movies(0x0001,2);}});
 		if(err==null||err!=0)throw new IOException("EnterMovies failed: "+err);
@@ -105,6 +105,13 @@ final class QuickTimeService {
 	// ------------------------------------------------------------------ calling the guest
 
 	interface Call<T>{T run() throws M68kException,IOException;}
+
+	private <T> T withSoundOwner(OStack owner,Call<T> call) throws M68kException,IOException {
+		OStack previous=app.toolbox.movieSoundOwner;
+		app.toolbox.movieSoundOwner=owner;
+		try{return call.run();}
+		finally{app.toolbox.movieSoundOwner=previous;}
+	}
 
 	/** Runs {@code call} on the VM thread at its next safe point and waits for the result. */
 	private <T> T onVm(final Call<T> call) throws IOException {
@@ -164,12 +171,13 @@ final class QuickTimeService {
 	/** One movie open in the service: the Movie Toolbox object, its GWorld and the latest frame copied out of it. */
 	final class GuestMovie {
 		final File file;final boolean loop;
+		final OStack owner;
 		int movie,gworld,pixMap,pixelBase,rowBytes,width,height,timeScale;long durationUnits;
 		volatile BufferedImage frame;private final BufferedImage[] ring=new BufferedImage[3];private int ringIndex;private long frameSerial=-1; // the window may still paint the previous frame while the next is written
 		volatile boolean playing,done,disposed;
 		int volume=0x0100;
 
-		GuestMovie(File file,boolean loop){this.file=file;this.loop=loop;}
+		GuestMovie(File file,boolean loop,OStack owner){this.file=file;this.loop=loop;this.owner=owner;}
 		boolean hasVideo(){return gworld!=0;}
 		long durationMillis(){return timeScale>0?durationUnits*1000L/timeScale:0;}
 
@@ -194,7 +202,7 @@ final class QuickTimeService {
 			movies(0x000c,0,l(movie));movies(0x0023,0,l(movie)); // StopMovie, DisposeMovie
 			if(gworld!=0){app.memory.untrackBuffer(pixelBase,rowBytes*height);qdExtensions(0x0004,4,0,l(gworld));} // DisposeGWorld
 			synchronized(movies){movies.remove(GuestMovie.this);}return null;}});}
-		private <T> T run(Call<T> call){try{return onVm(call);}catch(IOException e){System.err.println("QuickTime service: "+e.getMessage());return null;}}
+		private <T> T run(Call<T> call){try{return onVm(()->withSoundOwner(owner,call));}catch(IOException e){System.err.println("QuickTime service: "+e.getMessage());return null;}}
 
 		/** Copies the GWorld into a fresh frame image when its pixels changed since the last copy (VM thread). */
 		void readFrame() throws M68kCpuException {
@@ -215,10 +223,14 @@ final class QuickTimeService {
 	 * port, the first frame drawn. Returns null when QuickTime cannot open it (the caller then converts with ffmpeg).
 	 */
 	GuestMovie open(final File file,final boolean loop,final boolean startPlaying){
+		return open(file,loop,startPlaying,null);
+	}
+
+	GuestMovie open(final File file,final boolean loop,final boolean startPlaying,OStack owner){
 		if(!entered||app.finished)return null;
-		final GuestMovie gm=new GuestMovie(file,loop);
+		final GuestMovie gm=new GuestMovie(file,loop,owner);
 		try{
-			Boolean ok=onVm(new Call<Boolean>(){@Override public Boolean run() throws M68kException,IOException {
+			Boolean ok=onVm(()->withSoundOwner(owner,()->{
 				M68kMemory memory=app.memory;
 				int spec=memory.allocate(70,2),refPtr=memory.allocate(2,2),moviePtr=memory.allocate(4,2),resId=memory.allocate(2,2),changed=memory.allocate(2,2),box=memory.allocate(8,2),gwPtr=memory.allocate(4,2);
 				try{
@@ -258,24 +270,27 @@ final class QuickTimeService {
 					if(TRACE)System.err.println("QuickTime service: opened "+file.getName()+" movie $"+Integer.toHexString(gm.movie)+" "+gm.width+"x"+gm.height+" timeScale "+gm.timeScale+" duration "+gm.durationUnits+" gworld $"+Integer.toHexString(gm.gworld)+" pixels $"+Integer.toHexString(gm.pixelBase)+" rowBytes "+gm.rowBytes);
 					return true;
 				}finally{memory.free(spec);memory.free(refPtr);memory.free(moviePtr);memory.free(resId);memory.free(changed);memory.free(box);memory.free(gwPtr);}
-			}});
+			}));
 			if(ok==null||!ok){if(gm.movie!=0)gm.dispose();return null;}
 			return gm;
 		}catch(IOException e){System.err.println("QuickTime service: "+e.getMessage());return null;}
 	}
 
 	/** Idle hook (VM thread): MoviesTask for every open movie, end-of-movie handling and frame readout, at most every TASK_INTERVAL_MS. */
-	private void tasks() throws M68kException {
+	private void tasks() throws M68kException,IOException {
 		long now=System.currentTimeMillis();if(now-lastTask<TASK_INTERVAL_MS)return;lastTask=now;
 		List<GuestMovie> open;synchronized(movies){open=new ArrayList<GuestMovie>(movies);}
 		for(GuestMovie gm:open){
 			if(gm.disposed)continue;
-			movies(0x0005,0,l(gm.movie),l(0)); // MoviesTask(movie, 0)
-			if(gm.playing&&(movies(0x00dd,2,l(gm.movie))>>>8)!=0){ // IsMovieDone
-				if(gm.loop){movies(0x000d,0,l(gm.movie));movies(0x000b,0,l(gm.movie));} // GoToBeginningOfMovie, StartMovie
-				else{gm.playing=false;gm.done=true;}
-			}
-			gm.readFrame();
+			withSoundOwner(gm.owner,()->{
+				movies(0x0005,0,l(gm.movie),l(0)); // MoviesTask(movie, 0)
+				if(gm.playing&&(movies(0x00dd,2,l(gm.movie))>>>8)!=0){ // IsMovieDone
+					if(gm.loop){movies(0x000d,0,l(gm.movie));movies(0x000b,0,l(gm.movie));} // GoToBeginningOfMovie, StartMovie
+					else{gm.playing=false;gm.done=true;}
+				}
+				gm.readFrame();
+				return null;
+			});
 		}
 	}
 }

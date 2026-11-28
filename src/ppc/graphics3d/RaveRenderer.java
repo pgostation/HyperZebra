@@ -1,3 +1,5 @@
+import java.util.Arrays;
+
 /**
  * The drawing engine of {@link PpcRave}: a RAVE draw context's buffers (colour as ARGB, depth as floats) and the rasterizer
  * for its primitives, after the rules RAVE.h states - Gouraud and texture-mapped triangles (perspective-correct u/v, the
@@ -9,6 +11,10 @@
  * is covered when the point (x + 0.5, y) - the middle of the pixel's top edge - is inside the triangle, attributes are
  * sampled there, and texture v runs up from the image's bottom row. The depth kept is Z, or -1/w with kQAPerspectiveZ_On (a larger invW is nearer), so that
  * a smaller value is nearer either way and the Z functions read as RAVE states them.
+ * <p>
+ * With a graphics card ({@link Gpu3d#current}: the browser's WebGL) the same primitives and state are the card's to draw
+ * (the section at the end): {@link #color} is then only what was last read back ({@link #pixels}) and what the program
+ * writes into it is given to the card again ({@link #pixelsChanged}).
  */
 final class RaveRenderer {
 	static final int Z_NONE=0,Z_LT=1,Z_EQ=2,Z_LE=3,Z_GT=4,Z_NE=5,Z_GE=6,Z_TRUE=7,Z_FALSE=8;
@@ -58,18 +64,22 @@ final class RaveRenderer {
 
 	/** Clears a rectangle (left, top, right, bottom; clipped) of the colour buffer to the background colour. */
 	void clearColor(int l,int t,int r,int b){
-		l=Math.max(0,l);t=Math.max(0,t);r=Math.min(width,r);b=Math.min(height,b);int bg=background();
+		l=Math.max(0,l);t=Math.max(0,t);r=Math.min(width,r);b=Math.min(height,b);
+		if(gpu!=null){gpuClear(l,t,r,b,1);return;}
+		int bg=background();
 		for(int y=t;y<b;y++)java.util.Arrays.fill(color,y*width+l,y*width+r,bg);
 	}
 	/** Clears a rectangle of the depth buffer to far. */
 	void clearDepth(int l,int t,int r,int b){
 		if(depth==null)return;
 		l=Math.max(0,l);t=Math.max(0,t);r=Math.min(width,r);b=Math.min(height,b);
+		if(gpu!=null){gpuClear(l,t,r,b,2);return;}
 		for(int y=t;y<b;y++)java.util.Arrays.fill(depth,y*width+l,y*width+r,FAR);
 	}
 	/** Copies a rectangle of another context's buffers (a cache context passed to QARenderStart). */
 	void copyFrom(RaveRenderer o,int l,int t,int r,int b,boolean colour,boolean z){
 		l=Math.max(0,l);t=Math.max(0,t);r=Math.min(Math.min(width,o.width),r);b=Math.min(Math.min(height,o.height),b);
+		if(gpu!=null){gpuCopy(o,l,t,r,b,colour,z);return;}
 		for(int y=t;y<b;y++){
 			if(colour)System.arraycopy(o.color,y*o.width+l,color,y*width+l,r-l);
 			if(z&&depth!=null){if(o.depth!=null)System.arraycopy(o.depth,y*o.width+l,depth,y*width+l,r-l);else java.util.Arrays.fill(depth,y*width+l,y*width+r,FAR);}
@@ -89,7 +99,10 @@ final class RaveRenderer {
 		boolean mask;
 		Texture(int levels){pixels=new int[levels][];widths=new int[levels];heights=new int[levels];indices=new int[levels][];}
 		int levels(){return pixels.length;}
-		void updateAlpha(){alpha=partialAlpha=false;for(int[] p:pixels)if(p!=null)for(int v:p){int a=v>>>24;if(a!=255){alpha=true;if(a!=0){partialAlpha=true;return;}}}}
+		/** Counts the changes of the pixels (the graphics card's copy is made again: Gpu3d) */
+		int version;
+		/** Called after every change of the pixels: whether texels are transparent */
+		void updateAlpha(){version++;alpha=partialAlpha=false;for(int[] p:pixels)if(p!=null)for(int v:p){int a=v>>>24;if(a!=255){alpha=true;if(a!=0){partialAlpha=true;return;}}}}
 		/** Applies a colour table (CL8/CL4 entries as ARGB; entry 0 transparent when the table says so). */
 		void bind(int[] table){
 			for(int l=0;l<pixels.length;l++){int[] ix=indices[l];if(ix==null)continue;int[] p=pixels[l];
@@ -171,6 +184,7 @@ final class RaveRenderer {
 	private static final int[] GOURAUD_ATTRS={2,3,4,5,6,7}; // z invW r g b a
 	/** A Gouraud-shaded triangle of vertices at offsets a, b, c of {@code v} (TQAVGouraud layout). */
 	void triGouraud(float[] v,int a,int b,int c){
+		if(gpu!=null){gpuTriangle(v,a,b,c,false);return;}
 		if(!setUp(v,a,b,c,GOURAUD_ATTRS))return;
 		boolean opaque=v[a+7]>=1&&v[b+7]>=1&&v[c+7]>=1;
 		if(opaque&&simpleWrites())walk(v,a,b,c,gouraudOpaque);
@@ -249,6 +263,7 @@ final class RaveRenderer {
 	void triTexture(float[] v,int a,int b,int c){
 		Texture t=texture;
 		if(t==null||t.pixels[0]==null){triGouraudFromTexture(v,a,b,c);return;}
+		if(gpu!=null){gpuTriangle(v,a,b,c,true);return;}
 		if(!setUp(v,a,b,c,TEXTURE_ATTRS))return;
 		lodScale=0;
 		if(t.levels()>1){ // |det J| of (u,v) over the screen is D / invW^3 for affine u/w, v/w, 1/w: D from the planes
@@ -324,6 +339,7 @@ final class RaveRenderer {
 
 	/** A point (a square of the line width) in the colour of TQAVGouraud vertex {@code o}. */
 	void point(float[] v,int o){
+		if(gpu!=null){gpuPoint(v,o);return;}
 		float half=Math.max(0.5f,lineWidth/2);
 		int x0=Math.max(scissorLeft,(int)Math.ceil(v[o]-half)),x1=Math.min(scissorRight,(int)Math.ceil(v[o]+half));
 		int y0=Math.max(scissorTop,(int)Math.ceil(v[o+1]-half)),y1=Math.min(scissorBottom,(int)Math.ceil(v[o+1]+half));
@@ -341,6 +357,7 @@ final class RaveRenderer {
 			for(int k=0;k<4;k++){int src=k<2?a:b;System.arraycopy(v,src,q,k*GOURAUD,GOURAUD);float s=(k==0||k==3)?1:-1;q[k*GOURAUD]+=nx*s;q[k*GOURAUD+1]+=ny*s;}
 			triGouraud(q,0,GOURAUD,2*GOURAUD);triGouraud(q,0,2*GOURAUD,3*GOURAUD);return;
 		}
+		if(gpu!=null){gpuLine(v,a,b);return;}
 		int steps=(int)Math.ceil(Math.max(Math.abs(dx),Math.abs(dy)));
 		for(int s=0;s<=steps;s++){
 			float t=steps==0?0:(float)s/steps;
@@ -353,6 +370,7 @@ final class RaveRenderer {
 	/** A bitmap with its upper left corner at TQAVGouraud vertex {@code o}, scaled by the bitmap scale; 1-bit bitmaps take the vertex colour. */
 	void bitmap(float[] v,int o,Texture bm){
 		if(bm==null||bm.pixels[0]==null)return;
+		if(gpu!=null){gpuBitmap(v,o,bm);return;}
 		int w=bm.widths[0],h=bm.heights[0];int[] p=bm.pixels[0];
 		float sx=bitmapScaleX>0?bitmapScaleX:1,sy=bitmapScaleY>0?bitmapScaleY:1;
 		int x0=Math.round(v[o]),y0=Math.round(v[o+1]);int dw=Math.round(w*sx),dh=Math.round(h*sy);
@@ -366,5 +384,182 @@ final class RaveRenderer {
 				else shade(y*width+x,key,v[o+3],(c>>>16)&255,(c>>>8)&255,c&255,a*v[o+7]);
 			}
 		}
+	}
+
+	// ================================================================== drawn by the graphics card (Gpu3d)
+
+	/** The card this renderer draws with (null: the rasterizer above) */
+	final Gpu3d gpu=Gpu3d.current;
+	private int gpuTarget;
+	/** The card drew since {@link #color} was read back */
+	private boolean gpuDrawn;
+	private final int[] gpuFixed=new int[Gpu3d.FIXED],gpuUniforms=new int[Gpu3d.UNIFORMS];
+
+	/** The colour buffer as drawn so far (ARGB, row by row): read back from the card when it drew */
+	int[] pixels(){
+		if(gpu!=null&&gpuDrawn){
+			int[] p=gpu.readColor(gpuTarget,0,0,width,height,false);
+			System.arraycopy(p,0,color,0,Math.min(p.length,color.length));gpuDrawn=false;
+		}
+		return color;
+	}
+	/** {@link #color} was changed (the program drew into its image): the card gets it */
+	void pixelsChanged(){
+		if(gpu==null)return;
+		gpuUse();gpu.writeColor(gpuTarget,0,0,width,height,color,false);gpuDrawn=false;
+	}
+	/** The colour buffer as a 32-bit GWorld's bytes (rowBytes a row, alpha kept), made by the card: null without one */
+	byte[] gpuFrameBytes(int rowBytes){return gpu!=null&&gpuTarget!=0?gpu.readGWorld(gpuTarget,width,height,rowBytes,false,false):null;}
+	/** The context is gone: so are its buffers on the card */
+	void dispose(){if(gpu!=null&&gpuTarget!=0){gpu.drop(gpuTarget);gpuTarget=0;}}
+	/** The card draws into this context's buffers (made on first use; rows as here: row 0 first) */
+	private void gpuUse(){
+		if(gpuTarget==0)gpuTarget=gpu.newTarget();
+		gpu.use(gpuTarget,width,height,depth!=null?1:0);
+	}
+	/** Depth on the card: Z as it is (cleared to 1), or with kQAPerspectiveZ_On 1/w scaled by 2^-20 (larger nearer: the
+	 *  comparisons turned round, cleared to 0) - in floats either way, so the comparisons come out as they do here */
+	private float gpuFar(){return perspectiveZ?0:1;}
+	private static int glZ(int f,boolean turned){
+		switch(f){
+			case Z_LT:return turned?Gpu3d.GL_GREATER:Gpu3d.GL_LESS;case Z_EQ:return Gpu3d.GL_EQUAL;case Z_LE:return turned?Gpu3d.GL_GEQUAL:Gpu3d.GL_LEQUAL;
+			case Z_GT:return turned?Gpu3d.GL_LESS:Gpu3d.GL_GREATER;case Z_NE:return Gpu3d.GL_NOTEQUAL;case Z_GE:return turned?Gpu3d.GL_LEQUAL:Gpu3d.GL_GEQUAL;
+			case Z_FALSE:return Gpu3d.GL_NEVER;default:return Gpu3d.GL_ALWAYS;
+		}
+	}
+	/** The fixed state that only lets through a rectangle and writes every channel (clears, copies) */
+	private void gpuPlain(int l,int t,int r,int b){
+		int[] f=gpuFixed;Arrays.fill(f,0);
+		f[0]=Gpu3d.FX_SCISSOR|Gpu3d.FX_DEPTH_WRITE|Gpu3d.FX_MASK0|Gpu3d.FX_MASK1|Gpu3d.FX_MASK2|Gpu3d.FX_MASK3;
+		f[1]=Gpu3d.GL_ALWAYS;f[2]=f[4]=Gpu3d.GL_ONE;f[6]=f[7]=Gpu3d.GL_FUNC_ADD;
+		f[12]=Gpu3d.GL_ALWAYS;f[14]=f[15]=0xff;f[16]=f[17]=f[18]=Gpu3d.GL_KEEP;
+		f[19]=l;f[20]=t;f[21]=r-l;f[22]=b-t;
+		gpu.fixed(f);
+	}
+	/** mask 1: colour to the background, 2: depth to far */
+	private void gpuClear(int l,int t,int r,int b,int mask){
+		if(r<=l||b<=t)return;
+		gpuUse();gpuPlain(l,t,r,b);
+		int bg=background();
+		gpu.clear(mask,(bg&255)/255f,((bg>>>8)&255)/255f,((bg>>>16)&255)/255f,(bg>>>24)/255f,gpuFar(),0);
+		gpuDrawn=true;
+	}
+	private void gpuCopy(RaveRenderer o,int l,int t,int r,int b,boolean colour,boolean z){
+		if(r<=l||b<=t)return;
+		boolean zFrom=z&&depth!=null&&o.depth!=null&&o.gpuTarget!=0;
+		if(o.gpuTarget==0){ // (never drawn on the card: as made, cleared)
+			if(colour)gpuClear(l,t,r,b,1);
+			if(z&&depth!=null)gpuClear(l,t,r,b,2);
+			return;
+		}
+		gpuUse();gpuPlain(l,t,r,b);
+		if(colour||zFrom)gpu.blit(o.gpuTarget,l,t,r-l,b-t,(colour?1:0)|(zFrom?2:0));
+		if(z&&depth!=null&&!zFrom)gpu.clear(2,0,0,0,0,gpuFar(),0);
+		gpuDrawn=true;
+	}
+	/** The card's state for what comes next: textured (with this.texture), an image (a bitmap: texels or its mask) */
+	private void gpuState(boolean textured,Texture image,float yOffset){gpuState(textured,image,yOffset,Math.max(1f,lineWidth));}
+	private void gpuState(boolean textured,Texture image,float yOffset,float pointSize){
+		gpuUse();
+		int[] f=gpuFixed;
+		int fl=Gpu3d.FX_BLEND|Gpu3d.FX_SCISSOR;
+		// (the card keeps B G R A)
+		if((channelMask&4)!=0)fl|=Gpu3d.FX_MASK0;if((channelMask&2)!=0)fl|=Gpu3d.FX_MASK1;if((channelMask&1)!=0)fl|=Gpu3d.FX_MASK2;if((channelMask&8)!=0)fl|=Gpu3d.FX_MASK3;
+		if(depth!=null&&zFunction!=Z_NONE){fl|=Gpu3d.FX_DEPTH_TEST;if(zWrite)fl|=Gpu3d.FX_DEPTH_WRITE;}
+		f[0]=fl;f[1]=glZ(zFunction,perspectiveZ);
+		// premultiplied: c + (1-a) d; interpolated: a c + (1-a) d; alpha 1 - (1-a)(1-da) either way
+		f[2]=blend==BLEND_PREMULTIPLY?Gpu3d.GL_ONE:Gpu3d.GL_SRC_ALPHA;f[3]=Gpu3d.GL_ONE_MINUS_SRC_ALPHA;f[4]=Gpu3d.GL_ONE;f[5]=Gpu3d.GL_ONE_MINUS_SRC_ALPHA;
+		f[6]=f[7]=Gpu3d.GL_FUNC_ADD;f[8]=f[9]=f[10]=f[11]=0;
+		f[12]=Gpu3d.GL_ALWAYS;f[13]=0;f[14]=f[15]=0xff;f[16]=f[17]=f[18]=Gpu3d.GL_KEEP;
+		f[19]=scissorLeft;f[20]=scissorTop;f[21]=Math.max(0,scissorRight-scissorLeft);f[22]=Math.max(0,scissorBottom-scissorTop);f[23]=0;
+		gpu.fixed(f);
+		int[] u=gpuUniforms;
+		int flags=0;
+		if(textured)flags|=Gpu3d.U_TEX0|Gpu3d.U_RAVE_TEXTURE|(chromakey?Gpu3d.U_CHROMA:0);
+		if(image!=null)flags|=Gpu3d.U_TEX0|Gpu3d.U_IMAGE|(image.mask?Gpu3d.U_IMAGE_MASK:0);
+		if(fogRange)flags|=Gpu3d.U_FOG_RANGE;
+		u[0]=Gpu3d.bits(1f);u[1]=Gpu3d.bits(flags);u[2]=Gpu3d.bits(alphaTest>=1&&alphaTest<=6?alphaTest+1:alphaTest==ALPHA_TEST_TRUE?Gpu3d.CMP_ALWAYS:Gpu3d.CMP_NONE);
+		u[3]=Gpu3d.bits(fogMode);u[4]=Gpu3d.bits(textureOp);u[5]=u[6]=u[7]=0;
+		u[8]=Gpu3d.bits(envR);u[9]=Gpu3d.bits(envG);u[10]=Gpu3d.bits(envB);u[11]=0;
+		u[12]=u[13]=u[14]=u[15]=0;
+		u[16]=Gpu3d.bits(fogR);u[17]=Gpu3d.bits(fogG);u[18]=Gpu3d.bits(fogB);u[19]=Gpu3d.bits(fogA);
+		u[20]=Gpu3d.bits(fogStart);u[21]=Gpu3d.bits(fogEnd);u[22]=Gpu3d.bits(fogDensity);u[23]=Gpu3d.bits(fogMaxDepth);
+		// (the mipmap level: the shader takes it as the software engine did, plus the whole bias)
+		u[24]=Gpu3d.bits(alphaTestRef);u[25]=Gpu3d.bits((float)Math.round(mipmapBias));u[26]=Gpu3d.bits(perspectiveZ?1f:0f);u[27]=Gpu3d.bits(yOffset);
+		u[28]=Gpu3d.bits(pointSize);u[29]=Gpu3d.bits(chromaR);u[30]=Gpu3d.bits(chromaG);u[31]=Gpu3d.bits(chromaB);
+		gpu.uniforms(u);
+		Texture t=image!=null?image:textured?texture:null;
+		if(t==null)gpu.bind(0,0,0,0,0,0,0);
+		else{
+			int id=gpu.cached(t,t.version);
+			if(id==0)id=gpu.texture(t,t.version,t.pixels,t.widths,t.heights,t.levels());
+			int last=image!=null?0:Gpu3d.lastLevel(t.pixels,t.widths,t.heights,t.levels());
+			boolean filter=image==null&&textureFilter!=0;
+			int min=last>0?(filter?Gpu3d.GL_LINEAR_MIPMAP_NEAREST:Gpu3d.GL_NEAREST_MIPMAP_NEAREST):(filter?Gpu3d.GL_LINEAR:Gpu3d.GL_NEAREST);
+			gpu.bind(0,id,min,filter?Gpu3d.GL_LINEAR:Gpu3d.GL_NEAREST,image==null&&wrapU?Gpu3d.GL_REPEAT:Gpu3d.GL_CLAMP_TO_EDGE,image==null&&wrapV?Gpu3d.GL_REPEAT:Gpu3d.GL_CLAMP_TO_EDGE,last);
+		}
+		gpu.bind(1,0,0,0,0,0,0);
+	}
+	/** A vertex of the TQAVGouraud / TQAVTexture layout at v[p] into the stream at o[at] (x y z invW, r g b a, u/w v/w invW, kd, ks) */
+	private static void gpuVertex(int[] o,int at,float[] v,int p,boolean textured,float dx){
+		o[at]=Gpu3d.bits(v[p]+dx);o[at+1]=Gpu3d.bits(v[p+1]);o[at+2]=Gpu3d.bits(v[p+2]);o[at+3]=Gpu3d.bits(v[p+3]);
+		o[at+4]=Gpu3d.bits(v[p+4]);o[at+5]=Gpu3d.bits(v[p+5]);o[at+6]=Gpu3d.bits(v[p+6]);o[at+7]=Gpu3d.bits(v[p+7]);
+		if(textured){
+			o[at+8]=Gpu3d.bits(v[p+8]);o[at+9]=Gpu3d.bits(v[p+9]);o[at+10]=Gpu3d.bits(v[p+3]);
+			o[at+11]=Gpu3d.bits(v[p+10]);o[at+12]=Gpu3d.bits(v[p+11]);o[at+13]=Gpu3d.bits(v[p+12]);
+			o[at+14]=Gpu3d.bits(v[p+13]);o[at+15]=Gpu3d.bits(v[p+14]);o[at+16]=Gpu3d.bits(v[p+15]);
+		}else for(int k=8;k<17;k++)o[at+k]=0;
+		o[at+17]=0;
+	}
+	private void gpuTriangle(float[] v,int a,int b,int c,boolean textured){
+		float area=(v[b]-v[a])*(v[c+1]-v[a+1])-(v[c]-v[a])*(v[b+1]-v[a+1]);
+		if(area==0||area!=area)return;
+		gpuState(textured,null,0.5f); // (pixels sampled at x + 0.5, y: the card samples at y + 0.5)
+		int at=gpu.vertices(Gpu3d.TRIANGLES,3);int[] o=gpu.ops;
+		gpuVertex(o,at,v,a,textured,0);gpuVertex(o,at+Gpu3d.VERTEX,v,b,textured,0);gpuVertex(o,at+2*Gpu3d.VERTEX,v,c,textured,0);
+		gpuDrawn=true;
+	}
+	/** One pixel (x, y) through the card in the colour, key and 1/w given (a point of size 1 sampled where the rasterizer does) */
+	private void gpuPixel(int x,int y,float z,float invW,float r,float g,float b,float a){
+		int at=gpu.vertices(Gpu3d.POINTS,1);int[] o=gpu.ops;
+		o[at]=Gpu3d.bits(x+0.5f);o[at+1]=Gpu3d.bits((float)y);o[at+2]=Gpu3d.bits(z);o[at+3]=Gpu3d.bits(invW);
+		o[at+4]=Gpu3d.bits(r);o[at+5]=Gpu3d.bits(g);o[at+6]=Gpu3d.bits(b);o[at+7]=Gpu3d.bits(a);
+		for(int k=8;k<18;k++)o[at+k]=0;
+	}
+	/** A point: the pixels point covers, each through the card */
+	private void gpuPoint(float[] v,int o){
+		float half=Math.max(0.5f,lineWidth/2);
+		int x0=Math.max(scissorLeft,(int)Math.ceil(v[o]-half)),x1=Math.min(scissorRight,(int)Math.ceil(v[o]+half));
+		int y0=Math.max(scissorTop,(int)Math.ceil(v[o+1]-half)),y1=Math.min(scissorBottom,(int)Math.ceil(v[o+1]+half));
+		if(x1<=x0&&x0<scissorRight&&x0>=scissorLeft)x1=x0+1;if(y1<=y0&&y0<scissorBottom&&y0>=scissorTop)y1=y0+1;
+		gpuState(false,null,0.5f,1f);
+		for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++)gpuPixel(x,y,v[o+2],v[o+3],v[o+4],v[o+5],v[o+6],v[o+7]);
+		gpuDrawn=true;
+	}
+	/** A thin line: the pixels line steps through, each through the card */
+	private void gpuLine(float[] v,int a,int b){
+		gpuState(false,null,0.5f,1f);
+		float x0=v[a],y0=v[a+1],dx=v[b]-x0,dy=v[b+1]-y0;
+		int steps=(int)Math.ceil(Math.max(Math.abs(dx),Math.abs(dy)));
+		for(int s=0;s<=steps;s++){
+			float t=steps==0?0:(float)s/steps;
+			int x=floor(x0+dx*t),y=floor(y0+dy*t);
+			gpuPixel(x,y,v[a+2]+(v[b+2]-v[a+2])*t,v[a+3]+(v[b+3]-v[a+3])*t,v[a+4]+(v[b+4]-v[a+4])*t,v[a+5]+(v[b+5]-v[a+5])*t,v[a+6]+(v[b+6]-v[a+6])*t,v[a+7]+(v[b+7]-v[a+7])*t);
+		}
+		gpuDrawn=true;
+	}
+	private void gpuBitmap(float[] v,int o,Texture bm){
+		float sx=bitmapScaleX>0?bitmapScaleX:1,sy=bitmapScaleY>0?bitmapScaleY:1;
+		int x0=Math.round(v[o]),y0=Math.round(v[o+1]);int dw=Math.round(bm.widths[0]*sx),dh=Math.round(bm.heights[0]*sy);
+		if(dw<=0||dh<=0)return;
+		gpuState(false,bm,0);
+		int at=gpu.vertices(Gpu3d.TRIANGLES,6);int[] out=gpu.ops;
+		float[][] corners={{x0,y0,0,0},{x0+dw,y0,1,0},{x0+dw,y0+dh,1,1},{x0,y0,0,0},{x0+dw,y0+dh,1,1},{x0,y0+dh,0,1}};
+		for(int k=0;k<6;k++){
+			int p=at+k*Gpu3d.VERTEX;float[] c=corners[k];
+			gpuVertex(out,p,v,o,false,0);
+			out[p]=Gpu3d.bits(c[0]);out[p+1]=Gpu3d.bits(c[1]);out[p+8]=Gpu3d.bits(c[2]);out[p+9]=Gpu3d.bits(c[3]);out[p+10]=Gpu3d.bits(1f);
+		}
+		gpuDrawn=true;
 	}
 }

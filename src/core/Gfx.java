@@ -4,6 +4,7 @@
  * desktop). Colours are 0xAARRGGBB; shapes are filled or framed inside their rectangle, without antialiasing.
  */
 interface Gfx {
+	default Gfx offscreen(int width, int height) { throw new UnsupportedOperationException("offscreen"); }
 	int width();
 	int height();
 
@@ -11,7 +12,16 @@ interface Gfx {
 	void restore();
 	/** Drawing from now on only inside this rectangle (and the clips before it). */
 	void clip(int x, int y, int w, int h);
+	/** Drawing from now on only inside these rectangles (x, y, w, h each, card pixels), widened to whole screen pixels so
+	 *  the edges are not blended: the parts of a frame that changed (PlayerLoop.draw). Here their bounding box. */
+	default void clipRects(int[] r) {
+		int l = Integer.MAX_VALUE, t = Integer.MAX_VALUE, rr = Integer.MIN_VALUE, b = Integer.MIN_VALUE;
+		for (int k = 0; k + 3 < r.length; k += 4) { l = Math.min(l, r[k]); t = Math.min(t, r[k + 1]); rr = Math.max(rr, r[k] + r[k + 2]); b = Math.max(b, r[k + 1] + r[k + 3]); }
+		if (l < rr && t < b) clip(l, t, rr - l, b - t); else clip(0, 0, 0, 0);
+	}
 	void translate(int dx, int dy);
+	/** Concatenate a transform for drawing an already composed part. */
+	void transform(PartTransform transform);
 	/** Opacity of what is drawn from now on, 0-1. */
 	void setAlpha(float alpha);
 
@@ -51,6 +61,8 @@ interface Gfx {
 	/** Screen pixels a card pixel takes (the page's fit to the window and the display's density): pictures drawn from vectors
 	 *  (shapes) are drawn at that size to stay sharp. */
 	default double pixelScale() { return 1; }
+	/** Whether pictures may come in this Gfx's own byte order (HzImage.canvasOrder: the browser's canvas, R G B A bytes) */
+	default boolean canvasOrder() { return false; }
 
 	/** The pixels of the rectangle (ARGB), for visual effects. */
 	int[] getPixels(int x, int y, int w, int h);

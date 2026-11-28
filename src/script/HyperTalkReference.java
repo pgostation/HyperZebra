@@ -33,11 +33,15 @@ final class HyperTalkReference {
 
 	static final class Entry {
 		final String key,syntax,en;
+		/** Not in HyperCard: added by HyperZebra */
 		final boolean hz;
+		/** Added by HyperZebra and written the same in OpenXTalk (hz is true as well) */
+		final boolean oxt;
 		final List<String> cats;
 		final int order;
-		Entry(String key,String syntax,String en,boolean hz,List<String> cats,int order){
-			this.key=key;this.syntax=syntax;this.en=en;this.hz=hz;this.cats=cats;this.order=order;
+		Entry(String key,String syntax,String en,boolean hz,List<String> cats,int order){this(key,syntax,en,hz,false,cats,order);}
+		Entry(String key,String syntax,String en,boolean hz,boolean oxt,List<String> cats,int order){
+			this.key=key;this.syntax=syntax;this.en=en;this.hz=hz||oxt;this.oxt=oxt;this.cats=cats;this.order=order;
 		}
 		/** The explanation in the language in use. */
 		String description(){return International.tc(CONTEXT,en);}
@@ -62,6 +66,7 @@ final class HyperTalkReference {
 		new Category("obj","Object references"),
 		new Category("msg","Messages"),
 		new Category("prop","Properties"),
+		new Category("prop.effects","Appearance effects"),
 		new Category("prop.button","Button"),
 		new Category("prop.field","Field"),
 		new Category("prop.shape","Shape"),
@@ -98,12 +103,13 @@ final class HyperTalkReference {
 			String[] f=line.split("\\s*\\|\\|\\s*");
 			if(f.length<3||section==null)throw new IllegalArgumentException("bad reference line: "+line);
 			String key=f[0];
+			boolean oxt=key.startsWith("@"); //HyperZebra's, and OpenXTalk's too ("OXT" mark)
 			boolean hz=key.startsWith("*");
-			if(hz)key=key.substring(1);
+			if(hz||oxt)key=key.substring(1);
 			List<String> cats=new ArrayList<String>();
 			cats.add(section);
 			if(f.length>3)for(String c:f[3].split("[, ]+"))if(!c.isEmpty()&&!cats.contains(c))cats.add(c);
-			list.add(new Entry(key,f[1],f[2],hz,List.copyOf(cats),list.size()));
+			list.add(new Entry(key,f[1],f[2],hz,oxt,List.copyOf(cats),list.size()));
 		}
 		return list;
 	}
@@ -271,6 +277,9 @@ final class HyperTalkReference {
 
 	static final String DATA="""
 ## cmd
+*create folder || create folder <path> || Makes a folder (the result is empty, or why it failed)
+*animation || animation play|pause|stop|reset|status|time|error <name>  animation seek <name> to <milliseconds> || Controls a named timeline of the current card. Status, time and error are returned in the result. Seek pauses at the specified time.
+*animation of this card/stack || animation play|pause|stop|status|time|error <name> of this card|stack  animation seek <name> of this stack to <milliseconds>  animation play <name> of this stack without sound || Controls a timeline made in the Timeline editor: one of the current card, or one of the stack, which keeps playing across card changes. Stop goes back to the start and removes what the timeline showed.
 put || put <expr> [into|after|before <container>] || Puts a value into a container (the message box if omitted)
 get || get <expr> || Puts a value into it
 set || set [the] <property> [of <object>] to <value> || Sets a property || prop
@@ -380,6 +389,10 @@ copy template || copy template <name> to stack <stack> || Copies a report templa
 arrowKey || arrowKey left|right|up|down || Acts as an arrow key || msg
 tabKey || tabKey|returnKey|enterKey || Acts as Tab, Return or Enter || msg
 ## func
+*toLower || toLower(<text>) || The text in lower case
+*toUpper || toUpper(<text>) || The text in upper case
+*platform || the platform || MacOS, Win32 or Linux
+*specialFolderPath || specialFolderPath("temporary"|"home"|"documents"|"desktop"|"downloads") || The path of a special folder
 the date || the [long|short|abbrev] date || Today's date
 the time || the [long] time || The current time
 the seconds || the seconds || Seconds since 1 January 1904
@@ -419,6 +432,7 @@ clickH || the clickH|clickV || The last click's horizontal or vertical position
 clickText || the clickText || The clicked word (locked field) || chunk
 clickLine || the clickLine|clickChunk || The clicked line or chunk || chunk
 shiftKey || the shiftKey|optionKey|commandKey|controlKey || A modifier key (up or down); commandKey is also cmdKey
+*keysDown || the keysDown || Held keys' codes (LiveCode): arrows 65361-65364, space 32, letters 97-122
 foundText || the foundText|foundLine|foundChunk|foundField || What find found and where || chunk
 selectedText || the selectedText [of <field>] || The selected text || prop.field, chunk
 selectedLine || the selectedLine|selectedChunk|selectedField [of <field>] || The selected line, chunk or field || prop.field, chunk
@@ -459,7 +473,16 @@ repeat with || repeat with <var> = <start> to <end> ¶ ¶ end repeat || Counts u
 repeat down || repeat with <var> = <start> down to <end> ¶ ¶ end repeat || Counts down with a variable
 repeat while || repeat while <condition> ¶ ¶ end repeat || Repeats while a condition is true
 repeat until || repeat until <condition> ¶ ¶ end repeat || Repeats until a condition is true
+*repeat for each chunk || repeat for each line|word|item|char <var> in <text> ¶ ¶ end repeat || For each line, word, item (itemDelimiter) or character of a text, in a variable of its own; a trailing delimiter adds no empty chunk
 *repeat for each || repeat for each item|key in <collection> ¶ ¶ end repeat || For each array value (it) or dictionary key (key) || coll
+*switch || switch [<expression>] ¶ case <value> ¶ ¶ break ¶ default ¶ ¶ end switch || Compares the expression (read once, as text; none: with true) with each case and runs from the first match on until break
+*break || break || Leaves the switch
+*command || command <name> [<param>, …] ¶ ¶ end <name> || Command handler (the same as on)
+*private || private command|function <name> [<param>, …] ¶ ¶ end <name> || A handler for this script (HyperZebra does not restrict who can call it)
+*local || local <var> [= <value>] [, <var>] || In a handler: variables of its own. Before the first handler: variables shared by this script's handlers
+*constant || constant <name> = <value> [, <name> = <value>] || A name with a fixed value, in the handler or the whole script
+*create closure || create closure [<param>, …] [capturing <var>, …] into <var> ¶ return <value> ¶ end closure || Makes a closure: lines to run later, with the values the captured variables have now; its lines use only its parameters, the captured names and its own locals
+*invoke closure || invoke closure <var> [with <value>, …] [into <var>] || Runs the closure in the variable with these arguments: its return value into the variable (or it); each call starts from the captured values
 next repeat || next repeat || Goes to the next iteration
 exit repeat || exit repeat || Leaves the loop
 exit || exit <handler> || Leaves the handler
@@ -528,6 +551,7 @@ menu || menu "<name>"  menuItem <n> of menu "<name>" || A menu or menu item || p
 movie || movie <n>|"<name>" || A movie window || prop.window
 number of objects || the number of [card|bg] buttons|fields|shapes|cards|backgrounds || How many objects
 ## msg
+*animationMarker || on animationMarker <animation>, <marker>, <milliseconds> ¶ ¶ end animationMarker || Sent to the card when a playing timeline crosses a marker. The time is relative to the cycle.
 mouseUp || on mouseUp || When the mouse button is released
 mouseDown || on mouseDown || When the mouse button is pressed
 mouseStillDown || on mouseStillDown || While the button is held
@@ -536,6 +560,9 @@ mouseEnter || on mouseEnter|mouseWithin|mouseLeave || Pointer enters, stays or l
 openCard || on openCard|closeCard || A card opens or closes
 openBackground || on openBackground|closeBackground || A background opens or closes
 openStack || on openStack|closeStack || A stack opens or closes
+*taskCompleted || on taskCompleted taskID, taskName, taskValue ¶ ¶ end taskCompleted || A task ended: taskValue is what it got (fetchURL: the response body as text)
+*taskFailed || on taskFailed taskID, taskName, errorCode, errorText ¶ ¶ end taskFailed || A task failed: errorCode is httpError, networkError, timeout, permissionDenied, responseTooLarge or decodeError
+*taskCancelled || on taskCancelled taskID, taskName ¶ ¶ end taskCancelled || A task was stopped with cancel task
 suspendStack || on suspendStack|resumeStack || Leaving a stack that stays open in its window, and coming back to it
 startUp || on startUp || At start-up
 idle || on idle || Repeatedly while idle
@@ -586,9 +613,20 @@ partNumber || the partNumber of <object> || Number among all parts || prop.field
 owner || the owner of <object> || Owner (card or background) || prop.field, prop.card
 *blendingMode || the blendingMode of <button> || Blending: copy or blend (translucent)
 *blendingLevel || the blendingLevel of <button> || Translucency (0–100)
+*mediaState || set the mediaState of <button> to "playing"|"paused"|"stopped"|"rewind" || GIF/MP4 playback; stopped holds the current frame, rewind pauses at the start. MP4 can also report loading, buffering, blocked or unavailable. Does not change saved settings.
+*mediaTime || set the mediaTime of <button> to <milliseconds> || Seeks GIF/MP4; reading gives total elapsed media time across repeats. MP4 time starts at the configured in point. Does not change saved settings.
+*mediaVolume || set the mediaVolume of <button> to <0..100> || MP4 playback volume; runtime only, does not change saved settings.
+*mediaMuted || set the mediaMuted of <button> to true|false || MP4 audio mute; runtime only, does not change saved settings.
+*mediaDuration || the mediaDuration of <button> || Duration of one GIF/MP4 cycle in milliseconds; MP4 uses the configured start/end range (read-only).
+*mediaError || the mediaError of <button> || Empty when the assigned GIF/MP4 is readable; otherwise its load, decode or audio output error (read-only).
+*animationDuration || set the animationDuration of <button> to <milliseconds> || Duration of subsequent presentation moves and fades; 0 changes immediately. Runtime only.
+*animationLoc || set the animationLoc of <button> to <x,y> || Animates the displayed center without changing saved coordinates; uses animationDuration and holds the final position.
+*animationOpacity || set the animationOpacity of <button> to <0–100> || Fades the whole displayed button using animationDuration. Runtime only.
+*animationReset || set the animationReset of <button> to true || Clears the runtime position and opacity, returning to editing values.
 *color || the color|backColor of <object> || Text or back colour (r,g,b, 0–65535 each) || prop.field
 *hiliteColor || the hiliteColor of <button> || Fill colour while hilited (r,g,b; empty inverts)
 *panel prop || the panel of <object> || The panel it is in (empty takes it out) || prop.field, prop.shape, prop.panel
+*behavior || set the behavior of <object> to <name>  the behavior of <object> || The shared behavior (Objects > Behaviors…) whose handlers run after its own, with me as the object; empty: none || prop.field, prop.shape, prop.panel
 ## prop.field
 lockText || the lockText of <field> || Not editable (clicks give clickText)
 dontWrap || the dontWrap of <field> || No word wrap
@@ -640,20 +678,20 @@ chunk style || set the textStyle of <chunk> of <field> to bold|italic|underline|
 *texture || the texture of <shape> || Fill image (Base64 PNG)
 *stretchTexture || the stretchTexture of <shape> || Whether the image is stretched
 *shape textStyle || the textStyle of <shape> || A text shape's style: bold or plain only
-*filter || the filter of <shape> || Filter as SVG <filter> markup (get gives it back); empty or none removes it; unsupported primitives are dropped
-*filter example || set the filter of <shape> to "<filter><feGaussianBlur stdDeviation='4'/></filter>" || Sets a filter (attribute values in single quotes inside the HyperTalk string)
-*filter inputs || in='SourceGraphic|SourceAlpha|<name>'  in2='<name>'  result='<name>' || A primitive takes the previous one's output; in and in2 name SourceGraphic, SourceAlpha or an earlier result
-*filter steps || feGaussianBlur  feDropShadow  feColorMatrix  feComponentTransfer  feMorphology || What Shape Info's filter steps write: Blur = feGaussianBlur; Drop shadow, Glow = feDropShadow; Saturation, Grayscale, Sepia, Hue = feColorMatrix; Brightness, Contrast, Invert, Opacity = feComponentTransfer; Thicken, Thin = feMorphology
-*feGaussianBlur || <feGaussianBlur stdDeviation='<n>'/> || SVG filter: blur (one number, or x and y; up to 32)
-*feDropShadow || <feDropShadow dx='<n>' dy='<n>' stdDeviation='<n>' flood-color='<colour>' flood-opacity='<n>'/> || SVG filter: drop shadow (defaults 2, 2, 2, black, 1)
-*feOffset || <feOffset dx='<n>' dy='<n>'/> || SVG filter: moves the image
-*feFlood || <feFlood flood-color='<colour>' flood-opacity='<n>'/> || SVG filter: fills with a colour (opacity 0–1)
-*feComposite || <feComposite in2='<name>' operator='over|in|out|atop|xor'/>  <feComposite in2='<name>' operator='arithmetic' k1='<n>' k2='<n>' k3='<n>' k4='<n>'/> || SVG filter: combines in with in2 (arithmetic: k1·in·in2 + k2·in + k3·in2 + k4)
-*feMerge || <feMerge><feMergeNode in='<name>'/><feMergeNode in='<name>'/></feMerge> || SVG filter: stacks its feMergeNode inputs (the last on top)
-*feColorMatrix || <feColorMatrix type='saturate|hueRotate' values='<n>'/>  <feColorMatrix type='matrix' values='<matrix>'/>  <feColorMatrix type='luminanceToAlpha'/> || SVG filter: colour matrix (saturate: 0 grey, 1 unchanged; hueRotate: degrees; matrix: 20 numbers)
-*feComponentTransfer || <feComponentTransfer><feFuncR|feFuncG|feFuncB|feFuncA type='linear' slope='<n>' intercept='<n>'/></feComponentTransfer>  type='gamma' amplitude='<n>' exponent='<n>' offset='<n>'  type='table|discrete' tableValues='<list>' || SVG filter: changes each channel (feFuncR/G/B/A; type identity, linear, gamma, table or discrete)
-*feMorphology || <feMorphology operator='erode|dilate' radius='<n>'/> || SVG filter: thins (erode) or thickens (dilate)
-*feBlend || <feBlend in2='<name>' mode='normal|multiply|screen|darken|lighten'/> || SVG filter: blends in over in2
+*filter || the filter of <shape> || Filter as SVG <filter> markup (get gives it back); empty or none removes it; unsupported primitives are dropped || prop.effects
+*filter example || set the filter of <shape> to "<filter><feGaussianBlur stdDeviation='4'/></filter>" || Sets a filter (attribute values in single quotes inside the HyperTalk string) || prop.effects
+*filter inputs || in='SourceGraphic|SourceAlpha|<name>'  in2='<name>'  result='<name>' || A primitive takes the previous one's output; in and in2 name SourceGraphic, SourceAlpha or an earlier result || prop.effects
+*filter steps || feGaussianBlur  feDropShadow  feColorMatrix  feComponentTransfer  feMorphology || What Shape Info's filter steps write: Blur = feGaussianBlur; Drop shadow, Glow = feDropShadow; Saturation, Grayscale, Sepia, Hue = feColorMatrix; Brightness, Contrast, Invert, Opacity = feComponentTransfer; Thicken, Thin = feMorphology || prop.effects
+*feGaussianBlur || <feGaussianBlur stdDeviation='<n>'/> || SVG filter: blur (one number, or x and y; up to 32) || prop.effects
+*feDropShadow || <feDropShadow dx='<n>' dy='<n>' stdDeviation='<n>' flood-color='<colour>' flood-opacity='<n>'/> || SVG filter: drop shadow (defaults 2, 2, 2, black, 1) || prop.effects
+*feOffset || <feOffset dx='<n>' dy='<n>'/> || SVG filter: moves the image || prop.effects
+*feFlood || <feFlood flood-color='<colour>' flood-opacity='<n>'/> || SVG filter: fills with a colour (opacity 0–1) || prop.effects
+*feComposite || <feComposite in2='<name>' operator='over|in|out|atop|xor'/>  <feComposite in2='<name>' operator='arithmetic' k1='<n>' k2='<n>' k3='<n>' k4='<n>'/> || SVG filter: combines in with in2 (arithmetic: k1·in·in2 + k2·in + k3·in2 + k4) || prop.effects
+*feMerge || <feMerge><feMergeNode in='<name>'/><feMergeNode in='<name>'/></feMerge> || SVG filter: stacks its feMergeNode inputs (the last on top) || prop.effects
+*feColorMatrix || <feColorMatrix type='saturate|hueRotate' values='<n>'/>  <feColorMatrix type='matrix' values='<matrix>'/>  <feColorMatrix type='luminanceToAlpha'/> || SVG filter: colour matrix (saturate: 0 grey, 1 unchanged; hueRotate: degrees; matrix: 20 numbers) || prop.effects
+*feComponentTransfer || <feComponentTransfer><feFuncR|feFuncG|feFuncB|feFuncA type='linear' slope='<n>' intercept='<n>'/></feComponentTransfer>  type='gamma' amplitude='<n>' exponent='<n>' offset='<n>'  type='table|discrete' tableValues='<list>' || SVG filter: changes each channel (feFuncR/G/B/A; type identity, linear, gamma, table or discrete) || prop.effects
+*feMorphology || <feMorphology operator='erode|dilate' radius='<n>'/> || SVG filter: thins (erode) or thickens (dilate) || prop.effects
+*feBlend || <feBlend in2='<name>' mode='normal|multiply|screen|darken|lighten'/> || SVG filter: blends in over in2 || prop.effects
 ## prop.card
 marked || the marked of <card> || Whether it is marked
 cantDelete || the cantDelete of <card>|<background>|<stack> || Cannot be deleted || prop.bg, prop.stack
@@ -673,6 +711,7 @@ scriptingLanguage || the scriptingLanguage of <object> || Language of the script
 *hide panel || hide|show panel <panel> || Hides or shows the panel with its members || cmd
 *create panel || create panel ["<name>"] || Makes a panel (it gets newPanel) || cmd
 *delete panel || delete panel <panel> || Deletes a panel; its members stay || cmd
+*insert panel template || insert panel template "<template>" into <card> [as "<name>"] || A new panel from a template of the stack (Panel Info > Save as Template…); it = its long id || cmd
 *put panel || put <text> into panel "<name>" || Sets the panel's text || cmd
 ## prop.window
 zoomed || the zoomed of <window> || Whether it is zoomed
@@ -745,6 +784,18 @@ soundChannel || the soundChannel || The channel play uses
 printMargins || the printMargins|printTextFont|printTextSize|printTextStyle|printTextAlign|printTextHeight || Print margins and text
 dialingTime || the dialingTime|dialingVolume || Dial settings
 *systemLang || the systemLang || The system's language
+## prop.effects
+*effects || set the effects of <object> to "blur 4; grayscale 70" || Persistent appearance effects on a stack (whole visible card), card/background (own picture and parts), panel, button, field, shape or card picture. Also accepts SVG filter markup. || prop.button, prop.field, prop.shape, prop.card, prop.bg, prop.stack, prop.panel
+*effectStrength || set the effectStrength of <object> to 50  the effectStrength of <object> || Overall effect strength, 0–100 percent (default 100). Zero disables the effect while keeping its definition. Changing effects preserves this value; each step has its own amount. || prop.button, prop.field, prop.shape, prop.card, prop.bg, prop.stack, prop.panel
+*pictureEffects || set the pictureEffects of this card to "blur 3" || Affect only the card/background picture and paint layers; parts stay separate. pictureEffectStrength is 0–100 percent. || prop.card, prop.bg
+*pictureEffectStrength || set the pictureEffectStrength of this card to 40  the pictureEffectStrength of this card || Strength of pictureEffects, 0–100 percent (default 100), independent of the card/background effectStrength. Also read or set effectStrength of card picture or background picture. || prop.card, prop.bg
+*effects amounts || set the effects of <object> to "blur 4; grayscale 70; brightness 120" || Amounts: blur 0–32 card pixels; grayscale, sepia, invert, opacity 0–100; brightness, contrast, saturate 0–400 (100 unchanged); hue -360–360 degrees (0 unchanged). Omitted amount: blur 4, others 100. Steps run in order, separated by semicolons or newlines.
+*effects clear || set the effects of <object> to empty  set the effectStrength of <object> to 0 || Empty or none removes the effect definition. A strength of zero only suspends it. Settings persist in the stack, including after changing cards.
+*effects order || set the effects of panel "Dialog" to "grayscale 100" || Applied in order: part, panel, card/background, stack. A card effect excludes the background. Panels preserve stacking order and filter adjacent members together. A shape's SVG filter runs before its effects.
+*effects SVG || set the effects of <object> to "<filter><feGaussianBlur stdDeviation='4'/></filter>" || effects also accepts SVG filter markup. Desktop and Wasm use the same supported primitives; unsupported steps are ignored. The filter property remains available for a shape. See the SVG entries in this category.
+*effects Info || the effects of <object> || Choose Appearance Effects in Button, Field, Card, Background or Panel Info. In Shape Info use the Effects tab. Set stack and picture-only effects in scripts.
+*pixel filter || set the effects of <object> to "pixel <name>, 0.5, 20" || Uses a named HyperTalk pixel filter saved in Stack Info → Pixel Effects. Scripts can read time in seconds, strength from 0 to 1, and numeric arguments with param(1), param(2), etc. || prop.button, prop.field, prop.shape, prop.card, prop.bg, prop.stack, prop.panel
+*pixel transition || visual effect pixel <name> [slowly] [with <parameters>]  unlock screen with visual effect pixel <name> || Uses a two-image HyperTalk pixel effect saved in Stack Info → Pixel Effects. Scripts read progress from 0 to 1 and the incoming image with get next pixel x,y or nextRed(x,y), nextGreen, nextBlue and nextAlpha. || cmd
 ## coll
 *array || put `[1, 2, 3`] into <var> || Creates an array (counts from 1)
 *dictionary || put {name: "Taro", age: 20} into <var> || Creates a dictionary
@@ -755,6 +806,14 @@ dialingTime || the dialingTime|dialingVolume || Dial settings
 *delete key || delete key "<key>" of <var> || Removes a dictionary key || cmd
 *delete item || delete item <n> of <array> || Removes an array element
 *get URL || get URL <url> || Fetches a web page's text (into it) || cmd
+*start task || start task "fetchURL" with <url> [notifying <object>] [for this card] || Fetches a URL in the background while the stack goes on: the task's id into it; taskCompleted, taskFailed or taskCancelled comes once after the handler ends || cmd
+*start task function || start task function <name> with <list> [notifying <object>] [for this card] || Runs a function of this script on a copy of a list of numbers in the background (put, add, subtract, + - *, if comparisons, repeat with, return): its number comes as taskCompleted, an error as computationError || cmd
+@load URL || load [URL] <url> [with message <message>] || Fetches a URL into a cache that URL reads use, while the stack goes on; then sends the message with the URL and its URLStatus || cmd
+@unload URL || unload [URL] <url> || Removes a URL from the cache, or stops its loading (the result is "can't find url" when neither) || cmd
+@URLStatus || the URLStatus of <url>  URLStatus(<url>) || What load URL has done with a URL: loading, cached, error, timeout or empty || func
+@cachedURLs || the cachedURLs || The URLs load URL has cached, one a line || func
+@libURLErrorData || libURLErrorData(<url>) || Why load URL could not fetch a URL || func
+*cancel task || cancel task <taskID> || Stops a task this stack started: it is true when it was still going (taskCancelled follows), false for one that ended or an unknown id || cmd
 *put URL || put URL <url> into <container> || Fetches web text into a container || cmd
 *number of elements || the number of items|elements of <array> || How many elements an array or a dictionary has
 ## bin
@@ -783,6 +842,7 @@ dialingTime || the dialingTime|dialingVolume || Dial settings
 *screenFilter || set the screenFilter to <script> || The card window is shown through a pixel script (as imageFilter's) until it is set to empty; the stack does not change || prop.global
 *screenOverlay || set the screenOverlay to <data> || An image shown over the card window from its top left; empty removes it || prop.global
 *export to variable || export paint|card|screen to <var> || The paint picture, the card with its parts, or the card window as it looks, as PNG data || cmd
-*import paint data || import paint from <data> || Draws image data on the card picture (the background's while editing it) || cmd
+*import paint data || import paint from <data> || Draws image data, or an array of pixels as imageToArray gives (the quickest way to show each frame of an animation), on the card picture (the background's while editing it) || cmd
+*import overlay || import overlay from <pixelVariable> [at <x,y>] [size <width,height>] || Shows a snapshot of rectangular RGBA pixels without text or PNG conversion. Placement and bilinear scaling happen when drawing. Replaces the screenOverlay; set it to empty to clear. On the desktop the screenFilter also applies to this overlay. || cmd
 """;
 }

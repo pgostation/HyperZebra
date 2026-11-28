@@ -26,6 +26,12 @@ class SoundMixer68k {
 	private static final SoundMixer68k INSTANCE=new SoundMixer68k();
 	static SoundMixer68k get(){return INSTANCE;}
 
+	/** Desktop recorder tap for HyperTalk play and QuickTime service voices belonging to one stack. */
+	interface ReplaySamples { void samples(long deviceTime,long deviceFrame,byte[] pcm); }
+	record ReplayCapture(OStack owner,ReplaySamples sink) {}
+	static volatile ReplayCapture replayCapture;
+	static volatile OStack mutedReplayOwner;
+
 	/**
 	 * A voice whose samples are produced as they are needed instead of being decoded up front. The mixer calls
 	 * {@link #fill} on its own thread whenever the buffer runs out, so a synthesizer that a program keeps changing
@@ -51,6 +57,7 @@ class SoundMixer68k {
 		/** The mixer has run out of this voice and looked for its successor: too late to link one (guarded by the mixer's lock). */
 		private boolean ranOut;
 		volatile float gainLeft=1f,gainRight=1f;
+		OStack replayOwner;
 		/** Output frames of a fade-out asked for by {@link SoundMixer68k#fadeOut}; the mixer takes it over at its next chunk (tests set it directly). */
 		volatile int fadeRequest;
 		/** Output frames the voice still plays at full gain before that fade begins (a closed stack's grace, see {@link SoundMixer68k#release}). */
@@ -273,7 +280,7 @@ class SoundMixer68k {
 				pos-=n;n=k;}
 			int p=(int)pos;double frac=pos-p;int p1=p+1<n?p+1:p;
 			int sl=(int)(l[p]+(l[p1]-l[p])*frac),sr=(int)(r[p]+(r[p1]-r[p])*frac);
-			mix[i*2]+=(int)(sl*gl);mix[i*2+1]+=(int)(sr*gr);}
+			if(mix!=null){mix[i*2]+=(int)(sl*gl);mix[i*2+1]+=(int)(sr*gr);}}
 		// A streaming voice is over only when its source says so: landing exactly on the end of a buffer just means
 		// the next chunk refills it.
 		if(end<0&&v.source==null&&pos>=n)end=to;
@@ -288,14 +295,41 @@ class SoundMixer68k {
 	 * (they start then); every voice that ran out is added to {@code done}. The mixer thread's step, and a test seam.
 	 */
 	void mixChain(Voice v,int[] mix,int chunkFrames,List<Voice> done){
+		mixChain(v,mix,chunkFrames,done,null);
+	}
+
+	/** Choose the output for every linked voice. A play channel can queue sounds for different stacks. */
+	void mixChain(Voice v,int[] mix,int chunkFrames,List<Voice> done,ReplayMix replay){
 		Voice cur=v;int from=0;
 		while(true){
-			int end=mixRange(cur,mix,from,chunkFrames);
+			int end=mixRange(cur,replay==null?mix:replay.output(cur,mix),from,chunkFrames);
 			if(end<0){
 				if(cur.source==null&&!cur.nearlyEnded){double step=cur.sourceRate*cur.rateMultiplier/RATE;if(step>0&&(cur.available-cur.position)/step<=NEAR_END_FRAMES)cur.nearlyFinished();}
 				return;}
 			done.add(cur);cur=startSuccessor(cur);from=end;
 			if(cur==null||cur.paused||from>=chunkFrames)return; // (a successor starting at the chunk's end goes on in the next one)
+		}
+	}
+
+	static final class ReplayMix {
+		final int[] samples=new int[CHUNK_FRAMES*2];
+		ReplayCapture capture;
+		OStack muted;
+		boolean heard;
+
+		void begin(ReplayCapture capture,OStack muted){
+			this.capture=capture;
+			this.muted=muted;
+			heard=false;
+			if(capture!=null)java.util.Arrays.fill(samples,0);
+		}
+
+		int[] output(Voice voice,int[] live){
+			if(capture!=null && voice.replayOwner==capture.owner){
+				heard=true;
+				return samples;
+			}
+			return muted!=null && voice.replayOwner==muted?null:live;
 		}
 	}
 
@@ -324,25 +358,41 @@ class SoundMixer68k {
 				failed=true;List<Voice> pending;synchronized(lock){pending=new ArrayList<Voice>(voices);voices.clear();}for(Voice v:pending)v.finish();return;
 			}
 		}
-		int[] mix=new int[CHUNK_FRAMES*2];byte[] out=new byte[CHUNK_FRAMES*4];List<Voice> done=new ArrayList<Voice>();Voice[] active=new Voice[0];
+		int[] mix=new int[CHUNK_FRAMES*2];
+		byte[] out=new byte[CHUNK_FRAMES*4], replayPcm=new byte[out.length];
+		ReplayMix replay=new ReplayMix();
+		List<Voice> done=new ArrayList<Voice>();Voice[] active=new Voice[0];
+		long submitted=0;
 		long idleSince=0;
 		while(true){
 			synchronized(lock){active=voices.toArray(active.length==voices.size()?active:new Voice[voices.size()]);}
 			java.util.Arrays.fill(mix,0);boolean any=false;
+			ReplayCapture sink=replayCapture;
+			OStack muteOwner=mutedReplayOwner;
+			replay.begin(sink,muteOwner);
 			for(Voice v:active){
 				if(v==null)break;
 				if(v.paused||v.stopped)continue;
 				any=true;
-				mixChain(v,mix,CHUNK_FRAMES,done);
+				mixChain(v,mix,CHUNK_FRAMES,done,sink==null && muteOwner==null?null:replay);
 			}
 			int volume=outputVolume,gl=Math.min(0x100,volume&0xffff),gr=Math.min(0x100,volume>>>16); // the output volume (setSoundVol)
+			if(replay.heard){
+				for(int i=0;i<mix.length;i++){
+					if(muteOwner!=sink.owner)mix[i]+=replay.samples[i];
+					int s=Math.max(-32768,Math.min(32767,replay.samples[i]*((i&1)==0?gl:gr)>>8));
+					replayPcm[i*2]=(byte)(s>>8);replayPcm[i*2+1]=(byte)s;
+				}
+				long queued=Math.max(0,submitted-line.getLongFramePosition());
+				sink.sink.samples(System.nanoTime()+queued*1_000_000_000L/RATE,submitted,replayPcm);
+			}
 			if(gl<0x100||gr<0x100)for(int i=0;i<mix.length;i+=2){mix[i]=mix[i]*gl>>8;mix[i+1]=mix[i+1]*gr>>8;}
 			for(int i=0;i<mix.length;i++){int s=mix[i];if(s>32767)s=32767;else if(s<-32768)s=-32768;out[i*2]=(byte)(s>>8);out[i*2+1]=(byte)s;}
 			if(!done.isEmpty()){synchronized(lock){voices.removeAll(done);}for(Voice v:done)v.finish();done.clear();}
-			if(any){idleSince=0;line.write(out,0,out.length);capture(out);}
+			if(any){idleSince=0;submitted+=line.write(out,0,out.length)/4;capture(out);}
 			else{ // silence: keep the line primed a little, then just wait for work (write() would block on a full buffer anyway)
 				if(idleSince==0)idleSince=System.nanoTime();
-				if(System.nanoTime()-idleSince<200_000_000L)line.write(out,0,out.length);
+				if(System.nanoTime()-idleSince<200_000_000L)submitted+=line.write(out,0,out.length)/4;
 				else synchronized(lock){try{Platform.get().waitOn(lock,50);}catch(InterruptedException e){return;}}
 			}
 		}

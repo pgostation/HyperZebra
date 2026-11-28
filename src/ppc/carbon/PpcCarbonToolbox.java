@@ -772,7 +772,7 @@ final class PpcCarbonToolbox {
 				if(err!=0){ret(err);return;}if(a[1]!=0)memory.writeLong(a[1],rt.libraries.textServices.newCFString(rt.toolbox.readPascal(name)));ret(NO_ERR);}
 			finally{memory.free(info);memory.free(name);}});
 		l.register(null,"GetProcessBundleLocation",(r,c)->ret(-43)); // fnfErr: a CFM application is no bundle
-		l.register(null,"CreateTypeStringWithOSType",(r,c)->{int t=arg(0);ret(rt.libraries.textServices.newCFString(new String(longs(t),java.nio.charset.Charset.forName("MacRoman"))));});
+		l.register(null,"CreateTypeStringWithOSType",(r,c)->{int t=arg(0);ret(rt.libraries.textServices.newCFString(new String(longs(t),Platform.get().charset("MacRoman"))));});
 		l.register(null,"CSCopyUserName",(r,c)->{int h=rt.toolbox("GetString",-16096);int p=h==0?0:memory.readLong(h); // (useShortName): the owner name ('STR ' -16096), as CFGetUserName - never the host account's name
 			ret(rt.libraries.textServices.newCFString(p==0?"":rt.pString(p)));});
 		l.register(null,"SetDragImageWithAlpha",(r,c)->ret(NO_ERR));
@@ -800,7 +800,7 @@ final class PpcCarbonToolbox {
 	private final Map<Integer,int[]> titleIcons=new HashMap<Integer,int[]>();
 	/** Virtual key codes given as command keys (SetMenuItemCommandKey with isVirtualKey, kMenuItemDataCmdVirtualKey). */
 	private final Map<Long,Integer> virtualKeys=new HashMap<Long,Integer>();
-	private static final java.nio.charset.Charset MAC_ROMAN=java.nio.charset.Charset.forName("x-MacRoman");
+	private static final java.nio.charset.Charset MAC_ROMAN=Platform.get().charset("MacRoman");
 	/** A Mac (system font) character as a UniChar: the command, check mark, diamond and apple glyphs at $11-$14. */
 	static int uniChar(int b){b&=0xff;switch(b){case 0x11:return 0x2318;case 0x12:return 0x2713;case 0x13:return 0x25c6;case 0x14:return 0xf8ff;}return b<0x80?b:new String(new byte[]{(byte)b},MAC_ROMAN).charAt(0);}
 	static int macChar(int u){u&=0xffff;switch(u){case 0x2318:return 0x11;case 0x2713:return 0x12;case 0x25c6:return 0x13;case 0xf8ff:return 0x14;}

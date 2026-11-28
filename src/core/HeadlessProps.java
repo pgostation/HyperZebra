@@ -55,6 +55,7 @@ final class HeadlessProps {
 
 	/** Remembers a value (any name: the headless core accepts what the desktop's windows and tools take). */
 	static boolean set(String name, String value) {
+		if (name.equals("screenoverlay")) PixelOverlay.current = null;
 		if (name.equals("userlevel")) {
 			try { HZ.userLevel = Math.max(1, Math.min(5, (int) Double.parseDouble(value.trim()))); } catch (NumberFormatException e) { return false; }
 			return true;

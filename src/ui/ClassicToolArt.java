@@ -134,7 +134,7 @@ final class ClassicToolArt {
                 Point h=hotspot(tool);
                 Image image=new BaseMultiResolutionImage(cursorImage(tool,size.width,size.height),
                     cursorImage(tool,size.width*2,size.height*2),cursorImage(tool,size.width*3,size.height*3));
-                result=kit.createCustomCursor(image,new Point(Math.min(size.width-1,(int)Math.round(h.x*size.width/24.0)),
+                result=RecordedCursor.create(kit,image,new Point(Math.min(size.width-1,(int)Math.round(h.x*size.width/24.0)),
                     Math.min(size.height-1,(int)Math.round(h.y*size.height/24.0))),"classic-"+tool);
             }
         }
@@ -156,6 +156,6 @@ final class ClassicToolArt {
             shape(g,s,tool.equals("Eraser")?new Color(0xFFF7F7):null,true);
             g.dispose();images[scale-1]=image;
         }
-        return kit.createCustomCursor(new BaseMultiResolutionImage(images),new Point(size.width/2,size.height/2),"classic-"+tool);
+        return RecordedCursor.create(kit,new BaseMultiResolutionImage(images),new Point(size.width/2,size.height/2),"classic-"+tool);
     }
 }

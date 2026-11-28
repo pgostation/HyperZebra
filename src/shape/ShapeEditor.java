@@ -20,13 +20,19 @@ import javax.swing.JPanel;
 /** Shape の作成・編集とベジェ制御点エディタ。 */
 final class ShapeEditor {
 	static String currentKind="ellipse";
+	/** The IDE's shape sub-tool: a plain drag on the card (off the shapes) draws {@link #currentKind}; false: pick and move. */
+	static boolean drawing;
+	/** The kinds a shape can be (the IDE's sub-tools show them in this order). */
+	static String[] kinds(){ return KINDS.clone(); }
+	static String kindName(String kind){ for(int i=0;i<KINDS.length;i++) if(KINDS[i].equals(kind)) return kindLabel(i); return kind; }
 	static OShape selected;
-	private static final String[] KINDS={"rectangle","line","ellipse","regularPolygon","polygon","freehand","bezier","text"};
-	private static final String[] KIND_LABELS={"Rectangle","Line","Oval","Regular Polygon","Polygon","Freehand","Bézier","Text"};
+	private static final String[] KINDS={"rectangle","line","ellipse","regularPolygon","polygon","freehand","bezier","motionPath","text"};
+	private static final String[] KIND_LABELS={"Rectangle","Line","Oval","Regular Polygon","Polygon","Freehand","Bézier","Motion path","Text"};
 	private ShapeEditor(){}
 	/** 種類メニューの項目名(長方形・テキストは一般の訳、ほかはシェイプ情報の訳)。 */
 	private static String kindLabel(int i){
 		String kind=KINDS[i];
+		if(kind.equals("motionPath"))return International.t("Motion path");
 		return kind.equals("rectangle")||kind.equals("text")?International.t(KIND_LABELS[i]):International.tc("shape",KIND_LABELS[i]);
 	}
 	static void create(){
@@ -63,18 +69,51 @@ final class ShapeEditor {
 		String panel=JOptionPane.showInputDialog(PCARD.pc,International.tc("shape","Imported Panel name"),base);
 		if(panel==null)return;
 		try{
-			ArrayList<OShape> shapes=ShapeSvg.read(file,owner);
+			ShapeSvg.Import imported=ShapeSvg.load(file,owner);
+			ArrayList<OShape> shapes=imported.shapes();
 			if(shapes.isEmpty())throw new IllegalArgumentException("表示できるベクター要素がありません");
 			AuthoringUndo.Snapshot before=AuthoringUndo.capture();
 			//the imported shapes go into a new panel of that name (a panel is made like a button: Objects > New Panel)
-			OPanel group=owner.newPanel(panel.trim().isEmpty()?base:panel.trim());
+			String name=panel.trim().isEmpty()?base:panel.trim();
+			OPanel group=owner.newPanel(name);
 			for(OShape shape:shapes)shape.panelId=group.id;
-			owner.shapeList.addAll(shapes);owner.changed=true;OCard.reloadCurrentCard();
+			owner.shapeList.addAll(shapes);owner.changed=true;
+			String timeline=imported.animated()?addTimeline(PCARD.pc.stack.curCard,name,imported):null;
+			OCard.reloadCurrentCard();
 			TBButtonListener.ChangeTool("Shape",null);ShapeTool.select(shapes.get(0));PCARD.pc.mainPane.repaint();
 			AuthoringUndo.commit(before);
+			if(timeline!=null)playTimeline(timeline);
+			if(!imported.unsupported().isEmpty())
+				JOptionPane.showMessageDialog(PCARD.pc,International.tc("shape","Some animations of the SVG could not be imported (the timeline shows position, rotation, scale, opacity and visibility only): {0}",
+					String.join(", ",imported.unsupported().keySet())),International.tc("shape","Import SVG"),JOptionPane.INFORMATION_MESSAGE);
 			//as after New Panel: Panel Info shows the new panel and the shapes in it
 			AuthDialog.openAuthDialog(PCARD.pc,"panel",group);
 		}catch(Exception e){JOptionPane.showMessageDialog(PCARD.pc,International.tc("shape","Could not import SVG: ")+e.getMessage(),International.tc("shape","Import SVG"),JOptionPane.ERROR_MESSAGE);}
+	}
+	/**
+	 * The SVG's animations as a card timeline named after the panel ("Panel", "Panel 2", …) that starts when the card opens
+	 * (by hand when the card already has a timeline that does) and repeats when the SVG's animations repeat.
+	 */
+	static String addTimeline(OCard card,String panel,ShapeSvg.Import imported){
+		if(card==null||card.shows.size()>=Show.MAX_SHOWS)return null;
+		String name=panel.length()>120?panel.substring(0,120):panel;
+		for(int n=2;Show.find(card.shows,name)!=null;n++)name=(panel.length()>110?panel.substring(0,110):panel)+" "+n;
+		boolean opens=false;for(Show.Def d:card.shows)if(d.start()==Show.Start.OPEN_CARD)opens=true;
+		Show.Def def=new Show.Def(name,false,opens?Show.Start.MANUAL:Show.Start.OPEN_CARD,null,imported.loop(),Math.max(1,imported.lengthMs()),
+			null,java.util.List.of(),imported.motions(),java.util.List.of(),java.util.List.of());
+		java.util.List<Show.Def> list=new ArrayList<>(card.shows);list.add(def);
+		card.shows=java.util.List.copyOf(list);card.changed=true;
+		Extensions.used(card.stack,Extensions.TIMELINE); // (an SVG's animation: the Timelines extension)
+		return name;
+	}
+	/** Plays the new timeline in the card window, as the Timeline editor's Try in the Card Window does. */
+	private static void playTimeline(String name){
+		TTalk.runOnScriptThread(()->{
+			OStack st=HZ.stack();
+			if(st==null||st.curCard==null)return;
+			try{st.animations.show(st.curCard,name,false,"play",0,false);UiHost.get().animationChanged(st);}
+			catch(xTalkException ignored){/* The card was left: it plays when the card opens again. */}
+		});
 	}
 	static void deleteSelected(){if(!active(selected))return;AuthoringUndo.Snapshot before=AuthoringUndo.capture();OCardBase owner=(OCardBase)selected.parent;owner.shapeList.remove(selected);owner.changed=true;if(selected.view!=null&&selected.view.getParent()!=null)selected.view.getParent().remove(selected.view);ShapeTool.select(null);PCARD.pc.mainPane.repaint();AuthoringUndo.commit(before);}
 	static boolean active(OShape shape){if(shape==null||PCARD.pc==null||PCARD.pc.stack==null||PCARD.pc.stack.curCard==null||!(shape.parent instanceof OCardBase))return false;OCard card=PCARD.pc.stack.curCard;return (shape.parent==card&&!HZ.editBackground||shape.parent==card.getBg())&&((OCardBase)shape.parent).shapeList.contains(shape);}
@@ -124,6 +163,7 @@ final class ShapeEditor {
 			if(editor.pathEditRequested)editBezier(shape);
 		}finally{AuthoringUndo.commit(before);}
 		if(editor.scriptRequested)ScriptEditor.openScriptEditor(PCARD.pc,shape);
+		if(editor.timelineRequested)TimelineEditor.open(PCARD.pc,shape,false);
 		if(editor.panelInfoRequested&&shape.panel()!=null)AuthDialog.openAuthDialog(PCARD.pc,"panel",shape.panel());
 		return true;
 	}
@@ -134,7 +174,7 @@ final class ShapeEditor {
 		int result=JOptionPane.showConfirmDialog(PCARD.pc,panel,International.tc("shape","Bézier editor: drag anchor and control points"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE);
 		if(result==JOptionPane.OK_OPTION){Shape path=canvas.path();Rectangle2D b=path.getBounds2D();if(!b.isEmpty()){
 			int bx=(int)Math.floor(b.getX()),by=(int)Math.floor(b.getY());shape.left+=bx;shape.top+=by;shape.width=Math.max(1,(int)Math.ceil(b.getMaxX())-bx);shape.height=Math.max(1,(int)Math.ceil(b.getMaxY())-by);
-			shape.pathData=ShapePath.normalized(path,new Rectangle2D.Double(bx,by,0,0));shape.kind="bezier";shape.repaintView();((OCardBase)shape.parent).changed=true;
+			shape.pathData=ShapePath.normalized(path,new Rectangle2D.Double(bx,by,0,0));if(!shape.kind.equals("motionPath"))shape.kind="bezier";shape.repaintView();((OCardBase)shape.parent).changed=true;
 		}}else shape.pathData=before;
 	}
 	private static final class Segment{int type;double[] p;Segment(int type,double[] p){this.type=type;this.p=p;}}

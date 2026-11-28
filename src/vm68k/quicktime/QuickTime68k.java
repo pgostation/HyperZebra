@@ -935,7 +935,7 @@ class QuickTime68k {
 
 	private void openAudio(Movie m){
 		if(m.asset==null)return;
-		m.audio=Toolbox68k.PARTS.movieSound(m.asset);
+		m.audio=Toolbox68k.PARTS.movieSound(m.asset,tb.stack);
 		applyVolume(m);
 	}
 	private void startAudio(Movie m){

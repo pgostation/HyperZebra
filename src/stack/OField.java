@@ -36,7 +36,10 @@ public class OField extends OObject implements Cloneable {
 	OBackground bkgd = null;
 	MyTextArea fld = null;
 	/** The view the core reads and sets the text selection through (the desktop's MyTextArea; the headless core's own). */
-	FieldView view(){ return UiHost.get().fieldView(this); }
+	FieldView view(){ syncView(); return UiHost.get().fieldView(this); }
+	/** Gives the component the text a hidden field was given since (setText queues it: Host.runOnEDTDeferred), before
+	 *  anyone reads the component (selection, hit boxes, the text it shows). */
+	void syncView(){ if((queuedEdt & Host.EDT_TEXT)!=0) Host.get().runDeferred(); }
 	MyScrollPane scrollPane = null;
 	
 	//プロパティ
@@ -230,6 +233,7 @@ public class OField extends OObject implements Cloneable {
 	 *  (typedRuns), not as a script's put. Read once by the next setText. */
 	static void typedChangeForNextText(int start, int oldEnd, int insLen){ exactChange.set(new int[]{start, oldEnd, insLen, 1}); }
 	public void setText(String in) {
+		StackLanguages.record(in);
 		UiHost.get().gUIDropSelectedRange();
 		TTalk.putIntoField(this); //a script's put closes this field if it is open
 		Integer edit = putEdit.get();
@@ -256,6 +260,7 @@ public class OField extends OObject implements Cloneable {
 		setText2(in);
 		UiHost.get().setTextView284(this, in);
 		((OCardBase)parent).changed = true;
+		TTalk.noteForeignWrite(this, in); //a field of another stack a script read in (OpenXTalk): the stack gets it when it opens
 	}
 	public void setText2(String in) {
 		//表示・getText()用のテキストは常にフィールド自身に持つ
@@ -850,7 +855,8 @@ public class OField extends OObject implements Cloneable {
 	            int eventType = reader.next();
 	            if (eventType == XmlIn.START_ELEMENT) {
 	            	String elm = reader.getLocalName().intern();
-	            	if(elm.equals("id")){ this.id = Integer.valueOf(reader.getElementText()); }
+				if(elm.equals("effects")){ effects=VisualEffects.readXML(reader); }
+				else if(elm.equals("id")){ this.id = Integer.valueOf(reader.getElementText()); }
 	            	else if(elm.equals("visible")){ this.setVisible(XMLRead.bool(reader));reader.next(); }
 	            	else if(elm.equals("dontWrap")){ this.dontWrap = XMLRead.bool(reader);reader.next(); }
 	            	else if(elm.equals("dontSearch")){ this.dontSearch = XMLRead.bool(reader);reader.next(); }
@@ -1003,7 +1009,9 @@ public class OField extends OObject implements Cloneable {
 	            		name = reader.getElementText();
 	            	}
 				else if(elm.equals("panel")){ panelId = XMLRead.panelId(reader.getElementText()); }
+				else if(elm.equals("behavior")){ behaviorId = XMLRead.panelId(reader.getElementText()); }
 	            	else if(elm.equals("osaScript")) osaScript = UiHost.get().readOsaScript(reader);
+	            	else if(elm.equals("userProps")) readUserProps(reader);
 	            	else if(elm.equals("script"))
 	            	{
 	            		String scrStr = reader.getElementText();
@@ -1057,6 +1065,7 @@ public class OField extends OObject implements Cloneable {
         writer.writeEndElement();
         writer.writeCharacters("\n\t\t\t");
 
+        effects.writeXML(writer,"effects");
         writer.writeStartElement("visible");
         writer.writeCharacters(" ");
         writer.writeEmptyElement(Boolean.toString(getVisible())+" ");
@@ -1393,7 +1402,14 @@ public class OField extends OObject implements Cloneable {
 			writer.writeEndElement();
 			writer.writeCharacters("\n\t\t\t");
 		}
+		if(behaviorId!=0){
+			writer.writeStartElement("behavior");
+			writer.writeCharacters(Integer.toString(behaviorId));
+			writer.writeEndElement();
+			writer.writeCharacters("\n\t\t\t");
+		}
 
+        writeUserProps(writer);
         writer.writeStartElement("script");
         for(int i=0; i<scriptList.size(); i++){
         	writer.writeCharacters(scriptList.get(i));
@@ -1547,14 +1563,20 @@ public class OField extends OObject implements Cloneable {
     void updateTextEditable(){ UiHost.get().updateTextEditable(this); }
     /** Whether a table's cells or an outline's items can be typed into now: unlocked, the browse tool (no paint tool either),
      *  user level 2 or more (HyperCard: level 1 types nothing). */
+    /** Whether the text is locked now: lockText, or a shared-text background field while the background is not being edited
+     *  (HyperCard: shared text is typed into only in background editing; in browse it is clicked as a locked field, so
+     *  mouseDown and the clickText reach its script. G'S LAIR's password keyboard ENT_CHR is such a field). */
+    public boolean locked(){
+		return enabled || sharedText && card!=null && "background".equals(card.objectType) && !HZ.editBackground;
+	}
     boolean textEditable(){
-		return !enabled && HZ.editMode==0 && !Host.get().authToolActive() && (!Host.get().hasCardWindow() || !Host.get().paintToolActive())
+		return !locked() && HZ.editMode==0 && !Host.get().authToolActive() && (!Host.get().hasCardWindow() || !Host.get().paintToolActive())
 			&& UiHost.get().stackProtectionEffectiveUserLevel()>=2;
 	}
 
     //現在のカードと背景の全フィールドに、上のルールを適用し直す。
     //ツールの切り替え時とピークの開始・終了時に呼ぶ。
-    static void updateAllTextEditable(){
+    public static void updateAllTextEditable(){
 		if(!Host.get().hasCardWindow() || HZ.stack()==null || HZ.stack().curCard==null) return;
 		for(int i=0; i<HZ.stack().curCard.fldList.size(); i++){
 			HZ.stack().curCard.fldList.get(i).updateTextEditable();
@@ -2026,8 +2048,51 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
 			drawUnsmoothed((Graphics2D)g, str, x, y);
 			return;
 		}
+		if(g instanceof Graphics2D g2 && rasterizesLargeText(g2)){
+			drawLargeScreenText(g2, str, x, y);
+			return;
+		}
 		g.drawString(str, x, y);
 	}
+	/** Include large logical text when Swing's back-buffer transform is 1x. Image-backed painting must use the same
+	 * workaround as native surfaces; excluding image surfaces left buffered window painting with missing glyphs. */
+	private static boolean rasterizesLargeText(Graphics2D g){
+		java.awt.geom.AffineTransform tx=g.getTransform();
+		return GMenu.isMacOSX() && (g.getFont().getSize2D()>=24 ||
+			g.getFont().getSize2D()*Math.hypot(tx.getShearX(),tx.getScaleY())>48);
+	}
+
+	/** Rasterize large text outlines at device resolution, bypassing the glyph cache with the same fallback-font layout
+	 * (Pixel Effects Lab's / Color and the o/r in Distortion disappeared on the accelerated Retina surface). */
+	private static void drawLargeScreenText(Graphics2D g, String text, int x, int y){
+		if(text.isEmpty()) return;
+		java.awt.geom.AffineTransform tx=g.getTransform();
+		double sx=Math.hypot(tx.getScaleX(),tx.getShearY()), sy=Math.hypot(tx.getShearX(),tx.getScaleY());
+		java.awt.font.TextLayout layout=new java.awt.font.TextLayout(text,g.getFont(),g.getFontRenderContext());
+		java.awt.Shape outline=layout.getOutline(null);
+		Rectangle bounds=outline.getBounds();bounds.grow(2,2);
+		Rectangle clip=g.getClipBounds();
+		if(clip!=null){clip.translate(-x,-y);bounds=bounds.intersection(clip);}
+		if(bounds.isEmpty()) return;
+		// Limit temporary storage even for very long lines or a large display magnification.
+		int tile=Math.max(1,(int)(1024/Math.max(sx,sy)));
+		for(int top=bounds.y;top<bounds.y+bounds.height;top+=tile){
+			int h=Math.min(tile,bounds.y+bounds.height-top);
+			for(int left=bounds.x;left<bounds.x+bounds.width;left+=tile){
+				int w=Math.min(tile,bounds.x+bounds.width-left);
+				BufferedImage image=new BufferedImage((int)Math.ceil(w*sx),(int)Math.ceil(h*sy),BufferedImage.TYPE_INT_ARGB);
+				Graphics2D ig=image.createGraphics();
+				try{
+					ig.setRenderingHints(g.getRenderingHints());ig.scale(sx,sy);ig.translate(-left,-top);
+					ig.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
+					ig.setColor(g.getColor());ig.fill(outline);
+				}finally{ig.dispose();}
+				java.awt.geom.AffineTransform place=java.awt.geom.AffineTransform.getTranslateInstance(x+left,y+top);
+				place.scale(1/sx,1/sy);g.drawImage(image,place,null);
+			}
+		}
+	}
+
 	/** Unsmoothed text (the paint text tool with Antialias off): every device pixel the glyphs cover at least 80/255 of is the
 	 *  colour, the others are left (closest to HyperCard J-2.3's Geneva 9-10 bitmaps: 96 lost bold E's middle bar, 64 ran
 	 *  the letters together). Filling the outlines without antialiasing (pixel centres) broke Geneva 9-10 up, as its

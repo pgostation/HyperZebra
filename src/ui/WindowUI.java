@@ -84,6 +84,7 @@ final class WindowUI {
 		if(PCARD.pc==null) return;
 		Host.get().runOnEDT(() -> {
 			if(PCARD.pc.isUndecorated()==!visible) return;
+			GIde.leaveForScript(); //the window is made again round the card: the IDE's layout goes first
 			//飾りの有無でinsetsが変わるので、フレームではなくコンテンツ領域の画面位置と
 			//サイズを保つ(フレームのboundsをそのまま戻すと、タイトルバーを隠したときに
 			//その高さぶんカードウインドウが縦に伸びていた)。
@@ -133,6 +134,8 @@ final class WindowUI {
 
 	// from TUtil
 	static java.awt.Rectangle cardWindowRect() {
+		java.awt.Rectangle classic = GIde.classicCardRect(); //the IDE is shown: scripts see the classic window
+		if(classic!=null) return classic;
 		Point origin = getCardOriginOnScreen();
 		if(PCARD.pc.mainPane!=null){
 			//a window smaller than the card shows it from its scroll: the window starts that far into the card
@@ -156,7 +159,7 @@ final class WindowUI {
 	// from TUtil
 	static void setCardWindowRect(java.awt.Rectangle r) {
 		java.awt.Rectangle now = cardWindowRect();
-		java.awt.Rectangle frame = PCARD.pc.getBounds();
+		java.awt.Rectangle frame = GIde.scriptFrameBounds(PCARD.pc);
 		int chromeW = frame.width-now.width, chromeH = frame.height-now.height;
 		int w = Math.max(1, r.width), h = Math.max(1, r.height);
 		OStack st = HZ.stack();
@@ -753,10 +756,17 @@ final class WindowUI {
 				}
 			}
 			else if(0==obj.objectType.compareTo("tool window")){
-				if(HZ.stack()!=null && PCARD.pc.toolbar!=null){
+				if(HZ.stack()!=null && PCARD.pc.toolbar!=null && PCARD.pc.toolbar.setHeldVisible(value.equalsIgnoreCase("true"))){
+					//the IDE is shown: the palette comes back (or not) when it is left
+				}
+				else if(HZ.stack()!=null && PCARD.pc.toolbar!=null){
 					//スクリプトが loc を決めた(show tool window at h,v)ときはその位置のまま
-					if(!TUtil.toolWindowPlaced) PCARD.pc.toolbar.tb.setBounds(Math.max(0,PCARD.pc.getX()-GToolBar.WINDOW_WIDTH-2),
-						PCARD.pc.getY()+24,GToolBar.WINDOW_WIDTH,GToolBar.WINDOW_HEIGHT);
+					//a long row where the IDE's tool strip comes (GIde.toolPaletteTopLeft)
+					if(!TUtil.toolWindowPlaced){
+						int w = PCARD.pc.toolbar.windowWidth();
+						Point at = GIde.toolPaletteTopLeft(w, GToolBar.WINDOW_HEIGHT);
+						PCARD.pc.toolbar.tb.setBounds(at.x, at.y, w, GToolBar.WINDOW_HEIGHT);
+					}
 					TUtil.toolWindowPlaced = false;
 					PCARD.pc.toolbar.tb.setVisible(value.equalsIgnoreCase("true"));
 				}
@@ -835,22 +845,23 @@ final class WindowUI {
 
 	// from OStack (instance)
     static void setNewBounds(OStack self) {
-    	Rectangle r = HZ.stack().pcard.getBounds();
+    	Rectangle r = GIde.scriptFrameBounds(HZ.stack().pcard);
 		//Windows/Linuxではメニューバーがウインドウ内(カードの上)にあるので、その高さも足す(足りないとカードの下端が欠ける)
-		HZ.stack().pcard.setBounds(r.x, r.y, Host.get().toPhysical(self.windowWidth())+PCARD.pc.toolbar.getTWidth()+self.pcard.chromeWidth(), Host.get().toPhysical(self.windowHeight())+PCARD.pc.toolbar.getTHeight()+self.pcard.chromeTop()+self.pcard.chromeBottom());
+		//at the classic window's zoom (the IDE may show the card at its Fit zoom meanwhile)
+		HZ.stack().pcard.setBounds(r.x, r.y, PCARD.usualPhysical(self.windowWidth())+PCARD.pc.toolbar.getTWidth()+self.pcard.chromeWidth(), PCARD.usualPhysical(self.windowHeight())+PCARD.pc.toolbar.getTHeight()+self.pcard.chromeTop()+self.pcard.chromeBottom());
     }
 
 	// from OStack (instance)
 	/** Lines of OStack.setRect (the core calls this in their place). */
 	static void cardWindowToCardSize(OStack self, int v1, int v2, int v3, int v4) {
 		Host.get().runOnEDT(() -> {
-			java.awt.Rectangle r = self.pcard.getBounds();
+			java.awt.Rectangle r = GIde.scriptFrameBounds(self.pcard);
 			int extraW = 0, extraH = 0;
 			if(PCARD.pc!=null && PCARD.pc.toolbar!=null && PCARD.pc.toolbar.tb!=null){ extraW = PCARD.pc.toolbar.getTWidth(); extraH = PCARD.pc.toolbar.getTHeight(); }
-			int w = Host.get().toPhysical(self.windowWidth())+extraW+self.pcard.chromeWidth();
-			int h = Host.get().toPhysical(self.windowHeight())+extraH+self.pcard.chromeTop()+self.pcard.chromeBottom();
+			int w = PCARD.usualPhysical(self.windowWidth())+extraW+self.pcard.chromeWidth();
+			int h = PCARD.usualPhysical(self.windowHeight())+extraH+self.pcard.chromeTop()+self.pcard.chromeBottom();
 			int x = r.x+r.width/2-w/2, y = r.y+r.height/2-h/2;
-			if(self.pcard.isShowing()){
+			if(self.pcard.isShowing() && !GIde.active){
 				java.awt.GraphicsConfiguration gc = self.pcard.getGraphicsConfiguration();
 				if(gc!=null){
 					java.awt.Rectangle sb = gc.getBounds();
@@ -950,6 +961,8 @@ final class WindowUI {
 
 	// from TUtil
 	static Point windowOrigin() {
+		Point classic = GIde.classicOrigin();
+		if(classic!=null) return classic;
 		return new Point(PCARD.pc.getX()+PCARD.pc.getInsets().left, PCARD.pc.getY()+PCARD.pc.chromeTop());
 	}
 
@@ -1183,10 +1196,11 @@ final class WindowUI {
 				if(!fileName.isEmpty()) windowName = fileName;
 			}
 			if(bi!=null){
+				OStack stack = HZ.stack();
 				//the text in the picture translated (PictureTranslation) when the stack is
-				if(!typeStr.equalsIgnoreCase("clipboard")) bi = UiHost.get().pictureTranslationShown(HZ.stack(), bi);
+				if(!typeStr.equalsIgnoreCase("clipboard")) bi = UiHost.get().pictureTranslationShown(stack, bi);
 				GPictWindow gpw = new GPictWindow(PCARD.pc, windowName, bi, windowType, visible);
-				gpw.enablePictureMessages();
+				gpw.enablePictureMessages(stack);
 				new OWindow(gpw);
 				//openPicture <window name> before the next statement (HyperCard J-2.3 measured; Express Yourself keeps the name
 				//its on openPicture is given and moves that window right after the picture command)

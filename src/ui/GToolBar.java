@@ -41,10 +41,24 @@ public class GToolBar {
 	//ツールパレット(IconEditor.java)はウインドウ自体にタイトルバーがある
 	//ので不要。cell()にincludeHeaderを渡して切り替える。
 	static final int TOP_BAR_HEIGHT = GWindoidBar.HEIGHT;
-	static final int COLUMNS = 4;
-	static final int ROWS = 7;
-	static final int WINDOW_WIDTH = gridWidth(COLUMNS);
-	static final int WINDOW_HEIGHT = gridHeight(ROWS, true);
+	// The floating palette is one long row in the IDE's order (Browse, the card tools | the paint tools | colours and
+	// patterns), so that the IDE's tool strip comes where the palette was when the user picks an editing tool.
+	/** Buttons in each group of the row; a separator between groups. */
+	static final int[] ROW_GROUPS = {4, 19, 5};
+	static final int ROW_GAP = 2;
+	static final int ROW_SEPARATOR = 9; //as GIde's separator
+	static final int ROW_MARGIN = 6;
+	static final int WINDOW_WIDTH = rowWidth();
+	static final int WINDOW_HEIGHT = TOP_BAR_HEIGHT + ROW_MARGIN*2 + BUTTON_SIZE;
+	/** Where the Button tool is in the palette, from its left edge (GIde lines it up with the IDE's Button tool). */
+	static final int BUTTON_TOOL_X = ROW_MARGIN + BUTTON_SIZE + ROW_GAP;
+	static final int BUTTONS_Y = TOP_BAR_HEIGHT + ROW_MARGIN;
+
+	private static int rowWidth(){
+		int n = 0;
+		for(int g : ROW_GROUPS) n += g;
+		return ROW_MARGIN*2 + n*BUTTON_SIZE + (n-ROW_GROUPS.length)*ROW_GAP + (ROW_GROUPS.length-1)*ROW_SEPARATOR;
+	}
 
 	static int gridWidth(int columns){
 		return MARGIN*2 + columns*BUTTON_SIZE + (columns-1)*GAP;
@@ -85,6 +99,8 @@ public class GToolBar {
         	private static final long serialVersionUID = 1L;
         	@Override protected void paintComponent(Graphics g) {
         		GWindoidBar.paintWindowBody((Graphics2D)g, getWidth(), getHeight(), new Color(0xE8,0xE8,0xE8));
+        		g.setColor(new Color(0xB4,0xB4,0xB4));
+        		for(int x : separatorXs) g.drawLine(x, BUTTONS_Y+2, x, BUTTONS_Y+BUTTON_SIZE-3);
         	}
         };
         body.setOpaque(true);
@@ -108,10 +124,8 @@ public class GToolBar {
         TBButtonListener listener = new TBButtonListener();
 
         //タイトルバー: メッセージボックスと共通のGWindoidBar(ドラッグで移動、赤丸で閉じる)
-        tb.add(new GWindoidBar(tb, () -> tb.setVisible(false)) {
-        	private static final long serialVersionUID = 1L;
-        	{ setBounds(0,0,WINDOW_WIDTH,TOP_BAR_HEIGHT); }
-        });
+        GWindoidBar titleBar = new GWindoidBar(tb, () -> tb.setVisible(false));
+        tb.add(titleBar);
         
         // The first row selects the card interaction mode; following rows are paint tools.
         String[] tools={"Browse","Button","Field","Shape","Select","Lasso","MagicWand","Pencil",
@@ -122,6 +136,7 @@ public class GToolBar {
             grp.add(btn);btn.addActionListener(listener);btn.addMouseListener(listener);
             if(tools[i].equals("Browse"))btn.setSelected(true);
             if(tools[i].equals("Select"))selectToolButton=btn;
+            if(i>=4) paintTools.put(tools[i], btn);
         }
         tb.add(owner.trans=new TransButton(PCARD.pc.intl.getToolText("Transparency"),5,3));
         owner.trans.addActionListener(listener);owner.trans.addMouseListener(listener);
@@ -129,16 +144,93 @@ public class GToolBar {
         tb.add(owner.back=new CPButton(Color.WHITE,6,1,true));
         tb.add(owner.pat=new PatButton(11,6,2));owner.pat.frame=owner;
         tb.add(owner.grad=new GradButton(Color.BLACK,Color.WHITE,6,3));
+        Component[] swatches = {owner.fore, owner.back, owner.pat, owner.grad, owner.trans};
+        if(compact){
+        	//with the IDE, the palette is shown only while browsing: five tools (the paint tools, colours and patterns are
+        	//the IDE's, which every editing tool opens). The paint tool buttons and swatches stay, hidden: the menus,
+        	//scripts and the highlight still find them; Paint presses the last paint tool's button.
+        	for(TBButton t : paintTools.values()) t.setVisible(false);
+        	for(Component c : swatches) c.setVisible(false);
+        	paintButton = new JToggleButton(ClassicToolArt.icon("Brush", false));
+        	paintButton.setSelectedIcon(ClassicToolArt.icon("Brush", true));
+        	paintButton.setName("Paint");
+        	paintButton.setToolTipText(PCARD.pc.intl.getToolText("Paint"));
+        	paintButton.setMargin(new Insets(0,0,0,0));
+        	paintButton.setFocusable(false);
+        	paintButton.setRolloverEnabled(true);
+        	paintButton.setContentAreaFilled(false);
+        	paintButton.setBorderPainted(false);
+        	paintButton.addActionListener(e -> {
+        		TBButton last = paintTools.get(GIde.lastPaintTool());
+        		if(last==null) last = paintTools.get("Pencil");
+        		paintButton.setSelected(false); //(the highlight follows the tool chosen: ChangeTool → syncPaint)
+        		last.doClick();
+        	});
+        	tb.add(paintButton);
+        	java.util.ArrayList<Component> order = new java.util.ArrayList<Component>();
+        	for(Component c : tb.getContentPane().getComponents()) if(c instanceof TBButton && c.isVisible()) order.add(c);
+        	order.add(paintButton);
+        	layoutRow(order, new int[]{order.size()});
+        }
+        else{
+        	java.util.ArrayList<Component> order = new java.util.ArrayList<Component>();
+        	for(Component c : tb.getContentPane().getComponents()) if(c instanceof TBButton) order.add(c);
+        	for(Component c : swatches) order.add(c);
+        	layoutRow(order, ROW_GROUPS);
+        }
 
+        titleBar.setBounds(0, 0, rowWidth, TOP_BAR_HEIGHT);
         //panel.setPreferredSize(new Dimension(80,80));
         //panel.setSize(new Dimension(80,80));
         
         tb.addComponentListener(toolBarListener);
+        tb.addComponentListener(new java.awt.event.ComponentAdapter(){
+        	@Override public void componentShown(java.awt.event.ComponentEvent e){ hiddenByDeactivate = false; }
+        });
+        if(Boolean.getBoolean("hz.debug.palette")) tb.addComponentListener(new java.awt.event.ComponentAdapter(){
+        	@Override public void componentHidden(java.awt.event.ComponentEvent e){
+        		new Throwable("tool palette hidden (IDE "+GIde.active+", held "+heldByIde+", gvisible "+gvisible+")").printStackTrace();
+        	}
+        });
 
         //tb.pack();
         tb.setVisible(false);
         //owner.add(tb, BorderLayout.WEST);
     }
+
+	private final java.util.ArrayList<Integer> separatorXs = new java.util.ArrayList<Integer>();
+
+	/** With the IDE: five tools only (Browse, Button, Field, Shape, Paint). Without it (-Dhz.ide=false): every tool and swatch. */
+	final boolean compact = GIde.enabled;
+	private JToggleButton paintButton;
+	/** The paint tools' buttons by English name (hidden in the compact palette). */
+	private final java.util.LinkedHashMap<String,TBButton> paintTools = new java.util.LinkedHashMap<String,TBButton>();
+	private int rowWidth = WINDOW_WIDTH;
+
+	/** The palette window's width (the compact one is shorter). */
+	int windowWidth(){ return rowWidth; }
+
+	/** The tool chosen is {@code english}: the compact palette's Paint is highlighted for any paint tool. */
+	void syncPaint(String english){
+		if(paintButton==null) return;
+		boolean on = english!=null && paintTools.containsKey(english);
+		if(paintButton.isSelected()!=on) paintButton.setSelected(on);
+		if(!on){ paintButton.getModel().setPressed(false); paintButton.getModel().setArmed(false); paintButton.getModel().setRollover(false); }
+	}
+
+	/** The buttons in one row, {@code groups} of them between separators. */
+	private void layoutRow(java.util.List<Component> order, int[] groups){
+		int x = ROW_MARGIN, i = 0;
+		separatorXs.clear();
+		for(int g = 0; g<groups.length; g++){
+			if(g>0){ separatorXs.add(x-ROW_GAP+ROW_SEPARATOR/2); x += ROW_SEPARATOR-ROW_GAP; }
+			for(int k = 0; k<groups[g] && i<order.size(); k++, i++){
+				order.get(i).setBounds(x, BUTTONS_Y, BUTTON_SIZE, BUTTON_SIZE);
+				x += BUTTON_SIZE+ROW_GAP;
+			}
+		}
+		rowWidth = x-ROW_GAP+ROW_MARGIN;
+	}
 
 	int getTWidth(){
 		return 0;
@@ -159,16 +251,73 @@ public class GToolBar {
 		return r.height;*/
 	}
 	
+	/** Put away while the IDE is shown (it has the tools in its own strip); gvisible says whether it comes back. Window
+	 *  (de)activation does not change gvisible meanwhile: a deactivation arriving as the IDE was left lost the palette. */
+	private boolean heldByIde;
+
+	/** Hidden only because the card window was deactivated (it comes back on activation). On macOS pressing a tool on the
+	 *  palette deactivates the card window for a moment: the button tool chosen then opened the IDE with the palette
+	 *  hidden, and the IDE remembered it as closed. */
+	private boolean hiddenByDeactivate;
+
 	void activate(){
+		if(GIde.active || heldByIde) return; //the IDE has the tools in its own strip
+		//only what deactivation hid comes back: a palette left shown (the message box was in front) stays shown
+		if(!hiddenByDeactivate) return;
+		hiddenByDeactivate = false;
 		tb.setVisible(gvisible);
 	}
+	/** The window made active instead of the card window is one of its own floating ones (the message box, the palettes):
+	 *  the palettes stay, as HyperCard's do while you type in the message box. */
+	static boolean keepsPalettes(java.awt.Window opposite){
+		if(opposite==null) return false;
+		if(opposite==GMsg.msg) return true;
+		if(PCARD.pc!=null && PCARD.pc.toolbar!=null && opposite==PCARD.pc.toolbar.tb) return true;
+		return GLayerPalette.isPaletteWindow(opposite);
+	}
 	void deactivate(){
-		gvisible = tb.isVisible();
+		if(heldByIde) return; //keeps what the classic window had
+		if(tb.isVisible()){ gvisible = true; hiddenByDeactivate = true; tb.setVisible(false); }
+		else if(!hiddenByDeactivate) gvisible = false;
+	}
+	/** The IDE is shown: the palette goes, remembering whether it was shown. */
+	void holdForIde(){
+		if(heldByIde) return;
+		gvisible = tb.isVisible() || (hiddenByDeactivate && gvisible);
+		hiddenByDeactivate = false;
+		heldByIde = true;
 		tb.setVisible(false);
+	}
+	/** The IDE was left: the palette comes back as it was (hidden again if the card window is not the active one). */
+	void releaseFromIde(){
+		if(!heldByIde) return;
+		heldByIde = false;
+		if(!gvisible) return;
+		tb.setVisible(true);
+		//the window is re-laid out as the IDE goes (size, resizable, content): a deactivation then with no activation after
+		//it left the palette hidden. Once things settle, it is shown again while the card window is the active one.
+		for(int delay : new int[]{300, 1000}){
+			javax.swing.Timer t = new javax.swing.Timer(delay, e -> {
+				if(!heldByIde && !GIde.active && !tb.isVisible() && PCARD.pc!=null && PCARD.pc.isActive() && PCARD.pc.stack!=null){
+					gvisible = true;
+					tb.setVisible(true);
+				}
+			});
+			t.setRepeats(false);
+			t.start();
+		}
+	}
+	/** show/hide tool window while the IDE holds the palette: what it is when the IDE is left. */
+	boolean setHeldVisible(boolean show){
+		if(!heldByIde) return false;
+		gvisible = show;
+		return true;
 	}
 	/** No stack open any more: hidden, and not brought back when the card window is next activated. */
 	void hideForNoStack(){
 		gvisible = false;
+		hiddenByDeactivate = false;
+		heldByIde = false;
 		if(tb!=null) tb.setVisible(false);
 	}
 }
@@ -390,11 +539,14 @@ class TBButtonListener implements ActionListener, MouseListener {
 			TTalk.closeOpenFieldByUser(); //the open field closes (a script's choose closed it already)
 		}
 		String before = toolInUse();
-		try{ return changeTool(cmd, ae); }
+		boolean changed = false;
+		try{ changed = changeTool(cmd, ae); return changed; }
 		finally{
 			//HyperCard redraws the card window when the tool changes: what a 68K external drew over the card goes
 			//(UxMaruPeke's ○/× are erased by "choosing another tool", its documentation says)
 			if(!before.equals(toolInUse())) CardWindow68k.cardCopied();
+			//the user's choice of an editing tool shows the IDE, Browse the classic window (a script's choose leaves them)
+			if(changed) GIde.toolChanged(cmd, GIde.takeUserTool(!scriptChange));
 		}
 	}
 
@@ -405,6 +557,7 @@ class TBButtonListener implements ActionListener, MouseListener {
 	 * close paths have saved the paint pictures already. On the EDT, while the card window is still shown.
 	 */
 	static void resetForNoStack() {
+		GIde.stackClosed();
 		if(PCARD.pc.tool!=null){
 			PCARD.pc.tool.end();
 			PCARD.pc.tool = null;
@@ -463,17 +616,32 @@ class TBButtonListener implements ActionListener, MouseListener {
 		GMenu.updateAuthoringMenus();
 		//ツールバーのハイライトを変更
 		if(PCARD.pc.stack!=null){
-			for(int i=0; i<PCARD.pc.toolbar.tb.getContentPane().getComponentCount(); i++){
-				JComponent component = (JComponent)PCARD.pc.toolbar.tb.getContentPane().getComponent(i);
-				if(component.getClass()==TBButton.class){
-					if(component.getName().equalsIgnoreCase(PCARD.pc.intl.getToolEngText(cmd))){
-						((TBButton)component).setSelected(true);
+			String engName = PCARD.pc.intl.getToolEngText(cmd);
+			java.awt.Container bar = PCARD.pc.toolbar.tb.getContentPane();
+			java.awt.Container clicked = ae!=null && ae.getSource() instanceof Component
+					? ((Component)ae.getSource()).getParent() : null;
+			for(java.awt.Container c : new java.awt.Container[]{bar, clicked}){
+				if(c==null || (c==clicked && c==bar)) continue;
+				for(Component component : c.getComponents()){
+					if(component.getClass()!=TBButton.class) continue;
+					TBButton b = (TBButton)component;
+					boolean on = b.getName().equalsIgnoreCase(engName);
+					if(!on){
+						//選択を外す。マウスが乗ったままの状態(rollover/armed/pressed)も消さないと
+						//前のボタンが選択風の見た目のまま残る
+						b.getModel().setPressed(false);
+						b.getModel().setArmed(false);
+						b.getModel().setRollover(false);
 					}
-					else{
-						((TBButton)component).setSelected(false);
-					}
+					b.setSelected(on);
+					b.repaint();
 				}
 			}
+			PCARD.pc.toolbar.syncPaint(engName);
+			//ツール切り替え中(カードの再構成と重なる間)に出した再描画が画面に届かず、前のボタンが選択色のまま
+			//残ることがあるので、切り替えが済んだあとでパレット全体を描き直す
+			final java.awt.Container[] bars = {bar, clicked};
+			SwingUtilities.invokeLater(() -> { for(java.awt.Container c : bars) if(c!=null) c.repaint(); });
 		}
 		
 		if(isNonPaintTool(cmd))
@@ -582,8 +750,7 @@ class TBButtonListener implements ActionListener, MouseListener {
 			return true;
 		}
 		else if("Shape".equalsIgnoreCase(PCARD.pc.intl.getToolEngText(cmd))){
-			if(AuthDialog.authDialog!=null)AuthDialog.authDialog.dispose();
-			AuthDialog.authDialog=null;
+			//the info window stays, as between the button and field tools: it lists and edits shapes too
 			ShapeTool tool=new ShapeTool();AuthTool.tool=tool;
 			GUI.removeAllListener();OField.updateAllTextEditable();
 			tool.install();TBCursor.changeCursor(PCARD.pc);
@@ -854,7 +1021,7 @@ class TBCursor{
 			Point hotSpot = new Point(16, 16);
 			String name  = "brush-cursor";
 			Toolkit kit = Toolkit.getDefaultToolkit();
-			Cursor cr = kit.createCustomCursor(bi, hotSpot, name);
+			Cursor cr = RecordedCursor.create(kit,bi, hotSpot, name);
 			frame.mainPane.setCursor(cr);
 			((BrushTool)frame.tool).cursor = cr;
 		}
@@ -897,7 +1064,7 @@ class TBCursor{
 			Point hotSpot = new Point(16, 16);
 			String name  = "eraser-cursor";
 			Toolkit kit = Toolkit.getDefaultToolkit();
-			Cursor cr = kit.createCustomCursor(bi, hotSpot, name);
+			Cursor cr = RecordedCursor.create(kit,bi, hotSpot, name);
 			frame.mainPane.setCursor(cr);
 			((EraserTool)frame.tool).cursor = cr;
 		}
@@ -920,7 +1087,7 @@ class TBCursor{
 
 			Point hotSpot = new Point(16, 16);
 			Toolkit kit = Toolkit.getDefaultToolkit();
-			Cursor cr = kit.createCustomCursor(bi, hotSpot, "spray-cursor");
+			Cursor cr = RecordedCursor.create(kit,bi, hotSpot, "spray-cursor");
 			frame.mainPane.setCursor(cr);
 		}
 		else if(frame.tool.getClass()==RegPolyTool.class || frame.tool.getClass()==PolyTool.class){

@@ -492,8 +492,8 @@ final class PpcPrinting {
 		int a=arg(0),b=arg(1);boolean urlFirst=cf().url(a)!=null;int url=urlFirst?a:b,out=urlFirst?b:a;
 		if(cf().url(url)==null||out==0)return kPMInvalidParameter;writeLong(out,0);
 		java.io.File f=cf().fileOf(cf().url(url));if(f==null||!f.isFile())return -43; // fnfErr
-		if(!Sandbox.allowFile(f,Sandbox.Access.READ,rt.toolbox.name))return -54; // permErr
-		byte[] bytes;try{bytes=java.nio.file.Files.readAllBytes(f.toPath());}catch(IOException e){return -36;} // ioErr
+		if(!Sandbox68k.allowFile(f,Sandbox68k.Access.READ,rt.toolbox.name))return -54; // permErr
+		byte[] bytes;try{bytes=Files68k.read(f);}catch(IOException e){return -36;} // ioErr
 		if(!propertyList){writeLong(out,cf().newData(bytes,false));return 0;}
 		Object v=PpcCoreFoundation.parsePropertyList(bytes);if(v==null)return kPMGeneralError;
 		writeLong(out,cf().toCF(v,true));return 0;
@@ -506,8 +506,8 @@ final class PpcPrinting {
 		if(propertyList){Object v=cf().toJava(value);if(v==null)return kPMInvalidParameter;bytes=PpcCoreFoundation.writePropertyList(v);}
 		else{PpcCoreFoundation.CFData d=cf().object(value,PpcCoreFoundation.CFData.class);if(d==null)return kPMInvalidParameter;bytes=d.bytes(cf());}
 		java.io.File f=cf().fileOf(cf().url(url));if(f==null||f.getParentFile()==null||!f.getParentFile().isDirectory())return -120; // dirNFErr
-		if(!Sandbox.allowFile(f,Sandbox.Access.WRITE,rt.toolbox.name))return -54;
-		try{java.nio.file.Files.write(f.toPath(),bytes);}catch(IOException e){return -36;}
+		if(!Sandbox68k.allowFile(f,Sandbox68k.Access.WRITE,rt.toolbox.name))return -54;
+		try{Files68k.write(f,bytes);}catch(IOException e){return -36;}
 		return 0;
 	}
 

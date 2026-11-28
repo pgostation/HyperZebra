@@ -451,7 +451,7 @@ final class PpcCarbon {
 		l.register(null,"FSPathMakeRef",(r,c)->{ // (path, *ref, *isDirectory)
 			int p=arg(0);if(p==0){ret(-50);return;}int n=0;while(n<4096&&memory.readByte(p+n)!=0)n++;
 			java.io.File f=new java.io.File(new String(memory.readBytes(p,n),java.nio.charset.StandardCharsets.UTF_8));
-			if(!f.isAbsolute()||!f.exists()||!Sandbox.allowFile(f,Sandbox.Access.READ,rt.toolbox.name)){ret(-43);return;} // fnfErr
+			if(!f.isAbsolute()||!f.exists()||!Sandbox68k.allowFile(f,Sandbox68k.Access.READ,rt.toolbox.name)){ret(-43);return;} // fnfErr
 			writeFSRef(arg(1),f);if(arg(2)!=0)memory.writeByte(arg(2),f.isDirectory()?1:0);ret(0);});
 		l.register(null,"FSRefMakePath",(r,c)->{ // (ref, path, maxPathSize)
 			java.io.File f=fsRefFile(arg(0));int out=arg(1),max=arg(2);
@@ -570,8 +570,8 @@ final class PpcCarbon {
 			String url=new String(memory.readBytes(data+start,end-start),java.nio.charset.StandardCharsets.ISO_8859_1).trim();
 			if(url.startsWith("<")&&url.endsWith(">"))url=url.substring(1,url.length()-1);if(url.startsWith("URL:"))url=url.substring(4);
 			try{java.net.URI uri=new java.net.URI(url);
-				if(uri.getScheme()==null||!Sandbox.allowOther(rt.toolbox.name,Sandbox.OPEN_URL,url)||!java.awt.Desktop.isDesktopSupported()){ret(-666);return;}
-				java.awt.Desktop.getDesktop().browse(uri);ret(0);}catch(Exception e){ret(-666);}});
+				if(uri.getScheme()==null||!Sandbox68k.allowOther(rt.toolbox.name,Sandbox68k.OPEN_URL,url)){ret(-666);return;}
+				String failed=UiHost.get().browseUrl(uri);ret(failed==null||failed.isEmpty()?0:-666);}catch(Exception e){ret(-666);}});
 		// ---- Scrap Manager (Carbon): one scrap, the desk scrap
 		l.register(null,"GetCurrentScrap",(r,c)->{memory.writeLong(arg(0),SCRAP);ret(0);});
 		l.register(null,"ClearCurrentScrap",(r,c)->ret(rt.toolbox("ZeroScrap")));
@@ -1179,11 +1179,11 @@ final class PpcCarbon {
 	}
 	/** A descriptor tree as bytes: type, kind (0 plain, 1 list, 2 record), then the data or the items (records with their keywords). */
 	private void flatten(int desc,java.io.ByteArrayOutputStream out) throws M68kException {
-		int type=memory.readLong(desc),kind=descKind(desc);out.writeBytes(longs(type));out.write(kind);
-		if(kind==0){int h=memory.readLong(desc+4);int n=h==0?0:rt.toolbox("GetHandleSize",h);out.writeBytes(longs(n));if(n>0)out.writeBytes(memory.readBytes(memory.readLong(h),n));return;}
-		int count=rt.allocate(4,4);rt.toolbox("AECountItems",desc,count);int n=memory.readLong(count);memory.free(count);out.writeBytes(longs(n));
+		int type=memory.readLong(desc),kind=descKind(desc);CarbonHost.write(out,longs(type));out.write(kind);
+		if(kind==0){int h=memory.readLong(desc+4);int n=h==0?0:rt.toolbox("GetHandleSize",h);CarbonHost.write(out,longs(n));if(n>0)CarbonHost.write(out,memory.readBytes(memory.readLong(h),n));return;}
+		int count=rt.allocate(4,4);rt.toolbox("AECountItems",desc,count);int n=memory.readLong(count);memory.free(count);CarbonHost.write(out,longs(n));
 		int item=rt.allocate(8,4),key=rt.allocate(4,4),actual=0;
-		try{for(int i=1;i<=n;i++){if((short)rt.toolbox("AEGetNthDesc",desc,i,0x2a2a2a2a,key,item)!=0)break;if(kind==2)out.writeBytes(longs(memory.readLong(key)));flatten(item,out);rt.toolbox("AEDisposeDesc",item);}}
+		try{for(int i=1;i<=n;i++){if((short)rt.toolbox("AEGetNthDesc",desc,i,0x2a2a2a2a,key,item)!=0)break;if(kind==2)CarbonHost.write(out,longs(memory.readLong(key)));flatten(item,out);rt.toolbox("AEDisposeDesc",item);}}
 		finally{memory.free(item);memory.free(key);}
 	}
 	/** Rebuilds a descriptor flattened by {@link #flatten} into {@code desc}; returns the OSErr. */
@@ -1281,14 +1281,14 @@ final class PpcCarbon {
 		return launch(app,all,launchedRef);
 	}
 	private int launch(java.io.File app,List<java.io.File> docs,int launchedRef) throws M68kException {
-		if(!Sandbox.allowFile(app,Sandbox.Access.EXECUTE,rt.toolbox.name))return -54; // permErr
-		try{MacApp68k.launch(app,docs);}catch(java.io.IOException e){return -43;}
+		if(!Sandbox68k.allowFile(app,Sandbox68k.Access.EXECUTE,rt.toolbox.name))return -54; // permErr
+		try{if(Toolbox68k.PARTS.launch(app,docs)==null)return -43;}catch(java.io.IOException e){return -43;} // (the browser's player: no other program)
 		if(launchedRef!=0)writeFSRef(launchedRef,app);return 0;
 	}
 	private int openURL(String url){
 		try{java.net.URI uri=new java.net.URI(url);
-			if(uri.getScheme()==null||!Sandbox.allowOther(rt.toolbox.name,Sandbox.OPEN_URL,url)||!java.awt.Desktop.isDesktopSupported())return LS_APPLICATION_NOT_FOUND;
-			java.awt.Desktop.getDesktop().browse(uri);return 0;}catch(Exception e){return LS_APPLICATION_NOT_FOUND;}
+			if(uri.getScheme()==null||!Sandbox68k.allowOther(rt.toolbox.name,Sandbox68k.OPEN_URL,url))return LS_APPLICATION_NOT_FOUND;
+			String failed=UiHost.get().browseUrl(uri);return failed==null||failed.isEmpty()?0:LS_APPLICATION_NOT_FOUND;}catch(Exception e){return LS_APPLICATION_NOT_FOUND;}
 	}
 	/** The application with a creator code on the mounted volumes (the running program first), or null. */
 	private java.io.File applicationFor(int creator){
@@ -1732,13 +1732,13 @@ final class PpcCarbon {
 	/** The pen end last seen near (0: none), for kEventTabletProximity; the last pressure (a pressed pen between samples). */
 	private int tabletPointer;
 	private float tabletPressure;
-	private static boolean tabletOn(){return TabletInput.available&&!"false".equals(System.getProperty("hz68k.tablet"));}
+	private static boolean tabletOn(){return UiHost.get().tabletAvailable()&&!"false".equals(System.getProperty("hz68k.tablet"));}
 	/** The tablet parameters of a mouse event while the pen is near ({@code pressed}: the tip on the tablet). */
 	private void tabletPoint(Event e,int where,boolean pressed){
-		if(!tabletOn()||!TabletInput.penNear)return;
+		if(!tabletOn()||!UiHost.get().tabletPenNear())return;
 		float p=0;
-		if(pressed){p=TabletInput.latest();if(Float.isNaN(p))p=tabletPressure;else tabletPressure=p;}
-		float[] tilt=TabletInput.latestTilt();
+		if(pressed){p=UiHost.get().tabletInputLatest();if(Float.isNaN(p))p=tabletPressure;else tabletPressure=p;}
+		float[] tilt=UiHost.get().tabletInputLatestTilt();
 		byte[] b=new byte[32];
 		System.arraycopy(longs((short)where,where>>16,0),0,b,0,12);                                      // absX, absY, absZ
 		System.arraycopy(word(pressed?1:0),0,b,12,2);                                                     // buttons: the tip
@@ -1751,7 +1751,7 @@ final class PpcCarbon {
 	private static int scaledTilt(float degrees){return Math.round(Math.max(-1f,Math.min(1f,degrees/FULL_TILT))*32767);}
 	/** The pen came near, left or turned round since the last look: kEventTabletProximity events into the queue. */
 	private void tabletProximity() throws M68kCpuException {
-		int pointer=tabletOn()&&TabletInput.penNear?TabletInput.penNearEraser?POINTER_ERASER:POINTER_PEN:0;
+		int pointer=tabletOn()&&UiHost.get().tabletPenNear()?UiHost.get().tabletPenNearEraser()?POINTER_ERASER:POINTER_PEN:0;
 		if(pointer==tabletPointer)return;
 		if(tabletPointer!=0)queue.add(proximityEvent(tabletPointer,false));
 		if(pointer!=0)queue.add(proximityEvent(pointer,true));
@@ -1973,7 +1973,7 @@ final class PpcCarbon {
 				if(p!=start)return new int[]{p,5,modifiers()};
 				int m=modifiers();if(m!=startMods)return new int[]{p,6,m};
 				if(now()>=end)return new int[]{p,8,m};
-				try{Thread.sleep(8);}catch(InterruptedException ex){Thread.currentThread().interrupt();return new int[]{p,7,m};}
+				try{Platform.get().sleep(8);}catch(InterruptedException ex){Thread.currentThread().interrupt();return new int[]{p,7,m};}
 			}
 		}finally{rt.toolbox("SetPort",memory.readLong(saved));memory.free(saved);memory.free(pt);}
 	}

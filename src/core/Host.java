@@ -21,7 +21,7 @@ abstract class Host {
 	}
 
 	/** The kinds of part update runOnEDTWhenShown merges under lock screen. */
-	static final int EDT_VISIBLE = 1, EDT_BOUNDS = 2;
+	static final int EDT_VISIBLE = 1, EDT_BOUNDS = 2, EDT_TEXT = 4;
 
 	// ---- the event thread (PCARD.runOnEDT...) ----
 	/** Runs a change of the shown parts where the display does it (the EDT), waiting for it. */
@@ -30,6 +30,11 @@ abstract class Host {
 	abstract void runOnEDTWhenShown(Runnable task);
 	/** The same for one kind of update of one part (at most one queued per part and kind). */
 	abstract void runOnEDTWhenShown(OObject part, int kind, Runnable now, Runnable latest);
+	/** Queues one kind of update of one part that nobody sees now (a hidden field's text): at most one per part and kind,
+	 *  run with the part's values by the next runOnEDT or {@link #runDeferred} - whichever comes first. */
+	abstract void runOnEDTDeferred(OObject part, int kind, Runnable latest);
+	/** Runs the queued updates now (from any thread). */
+	abstract void runDeferred();
 	/** Runs body here, collecting the event-thread tasks it makes into one. */
 	abstract void batchOnEDT(Runnable body);
 

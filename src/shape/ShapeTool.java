@@ -35,6 +35,7 @@ final class ShapeTool implements authtoolInterface {
     private Rectangle original;
     private int handle = -1;
     private boolean creating;
+    private boolean drawnBySubTool;
 
     static boolean active() { return AuthTool.tool instanceof ShapeTool; }
     static void refresh() {
@@ -221,8 +222,11 @@ final class ShapeTool implements authtoolInterface {
                         GUI.endPeek();
                         if (peek) { if (shape != null) { select(shape); ScriptEditor.openScriptEditor(PCARD.pc, shape); } return; }
                     }
+                    // "part tools follow the click": a button or field in front of the shapes here takes its own tool
+                    if (PartToolSwitch.redirect(e)) return;
                     handle = handleAt(exact(e));
-                    creating = e.isMetaDown() || e.isControlDown();
+                    drawnBySubTool = !e.isMetaDown() && !e.isControlDown() && ShapeEditor.drawing && handle < 0 && hit(p) == null;
+                    creating = e.isMetaDown() || e.isControlDown() || drawnBySubTool;
                     if (creating) {
                         before = AuthoringUndo.capture();
                         ShapeEditor.selected = ShapeEditor.add(ShapeEditor.currentKind, p.x, p.y, 1, 1);
@@ -255,7 +259,24 @@ final class ShapeTool implements authtoolInterface {
                     else s.setTopLeft(original.x + dx, original.y + dy);
                     repaint();
                 }
-                @Override public void mouseReleased(MouseEvent e) { finish(); GMenu.updateAuthoringMenus(); repaint(); }
+                @Override public void mouseReleased(MouseEvent e) {
+                    boolean pressed = start != null;
+                    if (creating && ShapeEditor.drawing && ShapeEditor.active(ShapeEditor.selected)) {
+                        OShape s = ShapeEditor.selected;
+                        if (drawnBySubTool && s.width < 4 && s.height < 4) { //a click, not a drag: nothing is drawn
+                            OCardBase owner = (OCardBase) s.parent;
+                            owner.shapeList.remove(s);
+                            if (s.view != null && s.view.getParent() != null) s.view.getParent().remove(s.view);
+                            select(null);
+                            PCARD.pc.mainPane.repaint();
+                        }
+                        else { ShapeEditor.drawing = false; GIde.subToolUsed(); }
+                    }
+                    drawnBySubTool = false;
+                    finish(); GMenu.updateAuthoringMenus(); repaint();
+                    // an open info window follows the shape chosen (and shows where it was dragged), as with the button tool
+                    if (pressed && SwingUtilities.isLeftMouseButton(e) && ShapeEditor.selected != null) AuthDialog.showSelection(ShapeEditor.selected);
+                }
                 @Override public void mouseClicked(MouseEvent e) {
                     if (SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 2 && !e.isMetaDown() && !e.isControlDown()) {
                         OShape shape = hit(point(e));

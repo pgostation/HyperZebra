@@ -141,7 +141,7 @@ final class ListManager68k {
 	/** Scrolls by whole rows (arrow keys / page keys). */
 	void scrollRows(int handle,int delta) throws M68kCpuException {ListState s=lists.get(handle);if(s==null)return;s.scrollRow=Math.max(0,Math.min(Math.max(0,s.rows-visibleRows(s)),s.scrollRow+delta));syncScroll(s);draw(s);}
 	/** Redraws the cells and the scroll bar (after the dialog erased its window). */
-	void drawList(int handle) throws M68kCpuException {ListState s=lists.get(handle);if(s==null)return;draw(s);syncScroll(s);if(scrollBar(s)!=0){Graphics2D g=tb.quickDraw.windowSurface(s.window);if(g!=null){try{g.setColor(Color.BLACK);g.drawRect(s.view[1]-1,s.view[0]-1,s.view[3]-s.view[1]+1+(s.hasVScroll?16:0),s.view[2]-s.view[0]+1);}finally{g.dispose();}}}}
+	void drawList(int handle) throws M68kCpuException {ListState s=lists.get(handle);if(s==null)return;draw(s);syncScroll(s);if(scrollBar(s)!=0){Graphics2D g=tb.quickDraw.imageSurface(s.window,null);if(g!=null){try{g.setColor(Color.BLACK);g.drawRect(s.view[1]-1,s.view[0]-1,s.view[3]-s.view[1]+1+(s.hasVScroll?16:0),s.view[2]-s.view[0]+1);}finally{g.dispose();}}}}
 	void disposeList(int handle) throws M68kCpuException {ListState s=lists.remove(handle);if(s!=null)dispose(s);}
 
 	/**
@@ -274,7 +274,7 @@ final class ListManager68k {
 		int top=(short)memory.readWord(rect),left=(short)memory.readWord(rect+2),bottom=(short)memory.readWord(rect+4),right=(short)memory.readWord(rect+6);
 		int cells=guestCellsHandle(s),data=cells==0?0:memory.readLong(cells);
 		byte[] text=data==0||length==0?new byte[0]:memory.readBytes(data+offset,Math.min(length,Math.max(0,tb.api.handleSize(cells)-offset)));
-		Graphics2D g=tb.quickDraw.windowSurface(s.window);if(g==null)return;
+		Graphics2D g=tb.quickDraw.imageSurface(s.window,null);if(g==null)return;
 		try{g.setClip(Math.max(left,s.view[1]),Math.max(top,s.view[0]),Math.min(right,s.view[3])-Math.max(left,s.view[1]),Math.min(bottom,s.view[2])-Math.max(top,s.view[0]));
 			g.setColor(selected?(s.active?SELECTION:new Color(0xe0,0xe0,0xe0)):Color.WHITE);g.fillRect(left,top,right-left,bottom-top);
 			Font font=cellFont(s);g.setFont(font);FontMetrics fm=Fonts68k.metrics(font);g.setColor(Color.BLACK);
@@ -335,7 +335,7 @@ final class ListManager68k {
 			int bottom=s.view[0],right=s.view[1];
 			for(int row=s.scrollRow;row<s.rows&&(row-s.scrollRow)*s.cellHeight<s.view[2]-s.view[0];row++)for(int col=s.scrollColumn;col<s.columns&&(col-s.scrollColumn)*s.cellWidth<s.view[3]-s.view[1];col++){
 				int[] r=cellRect(s,row,col);if(inUpdateArea(r))callDefProc(s,L_DRAW,s.selected.contains(key(row,col)),r,row,col);bottom=Math.max(bottom,r[2]);right=Math.max(right,r[3]);}
-			Graphics2D g=tb.quickDraw.windowSurface(s.window);if(g==null)return;
+			Graphics2D g=tb.quickDraw.imageSurface(s.window,null);if(g==null)return;
 			try{g.setClip(s.view[1],s.view[0],s.view[3]-s.view[1],s.view[2]-s.view[0]);g.setColor(Color.WHITE);
 				if(bottom<s.view[2])g.fillRect(s.view[1],bottom,s.view[3]-s.view[1],s.view[2]-bottom);
 				if(right<s.view[3])g.fillRect(right,s.view[0],s.view[3]-right,s.view[2]-s.view[0]);
@@ -414,7 +414,7 @@ final class ListManager68k {
 		if(!s.drawIt)return;
 		followDefProc(s);
 		if(s.ldef!=0){drawGuest(s);return;}
-		Graphics2D g=tb.quickDraw.windowSurface(s.window);if(g==null)return;
+		Graphics2D g=tb.quickDraw.imageSurface(s.window,null);if(g==null)return;
 		try{g.setClip(s.view[1],s.view[0],s.view[3]-s.view[1],s.view[2]-s.view[0]);g.setColor(Color.WHITE);g.fillRect(s.view[1],s.view[0],s.view[3]-s.view[1],s.view[2]-s.view[0]);
 			Font font=cellFont(s);g.setFont(font);FontMetrics fm=Fonts68k.metrics(font);
 			for(int row=s.scrollRow;row<s.rows&&(row-s.scrollRow)*s.cellHeight<s.view[2]-s.view[0];row++)for(int col=s.scrollColumn;col<s.columns;col++)paintCell(g,s,row,col,fm);
@@ -424,7 +424,7 @@ final class ListManager68k {
 		if(!s.drawIt)return;
 		followDefProc(s);
 		if(s.ldef!=0){drawGuestCell(s,row,col);return;}
-		Graphics2D g=tb.quickDraw.windowSurface(s.window);if(g==null)return;
+		Graphics2D g=tb.quickDraw.imageSurface(s.window,null);if(g==null)return;
 		try{g.setClip(s.view[1],s.view[0],s.view[3]-s.view[1],s.view[2]-s.view[0]);Font font=cellFont(s);g.setFont(font);paintCell(g,s,row,col,Fonts68k.metrics(font));}finally{g.dispose();}
 	}
 	private Font cellFont(ListState s) throws M68kCpuException {return tb.windows.isWindow(s.window)?Fonts68k.font(memory.readWord(s.window+68),Math.max(9,memory.readWord(s.window+74)),memory.readWord(s.window+70)):Fonts68k.font(0,12,0);}

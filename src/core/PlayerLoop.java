@@ -13,7 +13,7 @@
  *     commandKeyDown to the card</li>
  * <li>idle every 100 ms while nothing runs (1/60 s while an idle handler has run in the last second); mouseEnter and
  *     mouseLeave when the part under the pointer changes, mouseWithin to it with each idle</li>
- * <li>the card drawn after each run, and while a handler runs at most every 16 ms (at its waits and every 256 statements);
+ * <li>the card drawn after each run, and while a handler runs at most once a screen refresh (at its waits and every 256 statements);
  *     not while the screen is locked</li>
  * <li>Command-period: the running handlers stop (TTalk.requestUserAbort)</li>
  * </ul>
@@ -23,8 +23,9 @@ final class PlayerLoop {
 	final PlayerHost host;
 	private Gfx gfx;
 	private long lastFrame, lastIdle, idleHandlerAt = -1_000_000_000_000L;
-	/** The least time between two frames a turn draws without input (step) */
-	static final long FRAME_PACE = 16_000_000L;
+	/** The least time between two frames a turn draws without input (step): a little under the screen's refresh period
+	 *  (PlayerHost.framePeriodNanos; 16 ms at 60 Hz, 8 ms at 120 Hz) so no refresh is missed */
+	private long framePace() { return Math.max(4_000_000L, host.framePeriodNanos() * 24 / 25); }
 	private boolean busy;
 	private OObject pressed;          // the part the press went to (mouseDown sent), or the card
 	private OButton popupOpen;        // the pop-up button whose menu the page shows (mouseUp when a line is chosen)
@@ -45,13 +46,26 @@ final class PlayerLoop {
 	/** what the last frame drew (FrameKey), when draw drew it and nothing else drew on the screen since (frameKeyed) */
 	private long frameKey, lastFullFrame;
 	private boolean frameKeyed;
+	/** the last frame's key part by part (FrameKey.damage: only where parts changed is drawn again), when it was drawn whole
+	 *  last (at least once a second), and the next frame drawn whole (the page asked for the card again) */
+	private FrameKey framePartsKey;
+	private long lastWholeFrame;
+	private boolean wholeNext = true;
+	/** -Dhz.player.partial=false (?prop=…): every frame drawn whole. hz.player.partialcheck=true: each frame drawn in parts is
+	 *  drawn whole again and the pixels compared (printed: "partial frame differs …") */
+	private static final boolean PARTIAL = !"false".equals(System.getProperty("hz.player.partial"));
+	private static final boolean PARTIAL_CHECK = "true".equals(System.getProperty("hz.player.partialcheck"));
+	/** frames drawn in parts, whole, and (partialcheck) in parts that came out different from whole */
+	static int partialFrames, wholeFrames, partialMismatches;
+	private int checkedFrames;
+	private final java.util.Map<String, Integer> whyCounts = new java.util.TreeMap<>();
 	static PlayerLoop current;
 	/** When set (the web player's ?trace), each input event and what it went to. */
 	static java.util.function.Consumer<String> trace;
 
 	final PlayerSound sound;
 	PlayerLoop(PlayerHost host) {
-		this.host = host; this.sound = new PlayerSound(host); host.redrawer(this::draw);
+		this.host = host; this.sound = new PlayerSound(host); host.redrawer(() -> { wholeNext = true; draw(); });
 		host.dialogIdler(() -> { // a dialog open: the 68K VMs' sound goes on (the music of MusicBox behind an answer)
 			Externals68k x = Externals68k.Runner.current;
 			if (x == null) return false;
@@ -152,24 +166,28 @@ final class PlayerLoop {
 		if (TTalk.idle && TTalk.messageList.isEmpty()) PlayerSaving.idle(host, now, now - idleHandlerAt < 2_000_000_000L);
 		if (busyPosted && TTalk.idle && TTalk.messageList.isEmpty()) { busyPosted = false; host.post("busy", "false"); }
 		if (MovieWindows.tick()) dirty = true; // the Movie XCMD's movies: their frames now
-		if (host.redrawWanted()) dirty = true; // the page shows the card at another size
+		boolean animating=HZ.stack()!=null&&HZ.stack().animations.tick();
+		if(animating)dirty=true;
+		if (host.redrawWanted()) { dirty = true; wholeNext = true; } // the page shows the card at another size
 		boolean ants = HzAuthTool.selection() != null; // the selected part's marching ants move every 80 ms
 		if (ants && now - antsAt >= 80_000_000L) { antsAt = now; dirty = true; }
-		// a frame at most every FRAME_PACE unless input came: a message that ran is drawn at the next frame (dirty). A button
+		// a frame at most every framePace() unless input came: a message that ran is drawn at the next frame (dirty). A button
 		// held down sends mouseStillDown at every turn without a pause, as HyperCard does, and each drew and sent a frame:
 		// thousands a second in the browser, whose card canvas then came empty again and again (3DCar: BEGIN held over
 		// PgColorX's picture, the card black or gone)
+		long pace = framePace();
 		if (ran || input || dirty) {
-			if (input || host.nanoTime() - lastFrame >= FRAME_PACE) draw(); else dirty = true;
+			if (input || host.nanoTime() - lastFrame >= pace) draw(); else dirty = true;
 		}
 		if (!TTalk.messageList.isEmpty()) return 0;
 		long next = Math.max(1_000_000L, Math.min(period - (host.nanoTime() - lastIdle), 100_000_000L));
-		if (dirty) next = Math.min(next, Math.max(1_000_000L, FRAME_PACE - (host.nanoTime() - lastFrame)));
+		if (dirty) next = Math.min(next, Math.max(1_000_000L, pace - (host.nanoTime() - lastFrame)));
 		if (kept) next = Math.min(next, 15_000_000L);
 		if (streaming) next = Math.min(next, 20_000_000L);
-		if (MovieWindows.playing()) next = Math.min(next, 16_000_000L);
+		if (MovieWindows.playing()) next = Math.min(next, pace);
+		if (animating || HZ.stack()!=null && HZ.stack().animations.showsRunning()) next = Math.min(next, pace);
 		if (ants) next = Math.min(next, 80_000_000L);
-		return tracking != null || pressed != null || selecting != null || scrolling != null || painting || authoring ? Math.min(next, 16_000_000L) : next;
+		return tracking != null || pressed != null || selecting != null || scrolling != null || painting || authoring ? Math.min(next, pace) : next;
 	}
 
 	/** The page was told a handler is running (busy: it greys its menu bar, whose choices are dropped then) */
@@ -186,7 +204,11 @@ final class PlayerLoop {
 			Externals68k x = Externals68k.Runner.current;
 			if (x != null) x.audio(); // the 68K VMs' sound goes on while a handler runs
 			MovieWindows.tick(); // and the movies (wait until the currTime of movie 1 …)
-			if (host.nanoTime() - lastFrame >= 16_000_000L) draw();
+			if (host.nanoTime() - lastFrame >= framePace()) {
+				OStack stack=HZ.stack();
+				if (stack!=null && stack.animations.transitionSource()==null && stack.animations.tick()) dirty=true;
+				draw();
+			}
 		} finally { busy = false; }
 	}
 
@@ -197,7 +219,7 @@ final class PlayerLoop {
 			tick();
 			long left = end - host.nanoTime();
 			if (left <= 0 || TTalk.stop) break;
-			host.sleep(Math.min(left, 16_000_000L));
+			host.sleep(Math.min(left, framePace()));
 		} while (true);
 	}
 
@@ -218,6 +240,10 @@ final class PlayerLoop {
 		PictureWindows.underModal = PictureWindows.floating && CardOverlay.modalShown();
 		sendFloating(); // (palettes are windows of their own: lock screen leaves them be)
 		if (st == null || HZ.lockedScreen) return;
+		// (the key's pass and the drawing at one instant of the timelines: the parts are where the key saw them)
+		st.animations.paintFrame(() -> drawFrame(st));
+	}
+	private void drawFrame(OStack st) {
 		Gfx was = gfx;
 		gfx = host.canvas(Math.max(1, st.width), Math.max(1, st.height));
 		// the same card as the last frame (an idle handler's lock, show what shows, unlock): nothing drawn or sent. A new
@@ -228,21 +254,68 @@ final class PlayerLoop {
 		boolean keyable = CardOverlay.held == null && CardOverlay.source == null;
 		long key = 0;
 		boolean sure = false;
+		FrameKey k = null;
 		if (keyable) {
-			FrameKey k = new FrameKey(gfx);
+			k = new FrameKey(gfx);
 			CardRenderer.screen(k, st);
 			key = k.key(); sure = !k.unsure;
-			if (sure && gfx == was && frameKeyed && key == frameKey && now - lastFullFrame < 1_000_000_000L) { lastFrame = now; dirty = false; sendMenus(); return; }
+			if (sure && gfx == was && frameKeyed && key == frameKey && now - lastFullFrame < 1_000_000_000L) { lastFrame = now; dirty = false; sendMenusSoon(); return; }
 		}
-		frameKey = key; frameKeyed = keyable;
+		// only where parts changed, came or went, when the canvas still has the last frame this drew (the same canvas, nothing
+		// else drawn on it since) and nothing but parts changed: the rest of the card is left as it is. At least once a second
+		// whole
+		int[] damage = null;
+		if (PARTIAL && k != null && !wholeNext && gfx == was && frameKeyed && framePartsKey != null && now - lastWholeFrame < 1_000_000_000L
+				&& st.animations.transitionSource() == null)
+			damage = k.damage(framePartsKey);
+		if (PARTIAL_CHECK) {
+			String why = damage != null ? "parts" : k == null ? "no key" : wholeNext ? "asked whole" : gfx != was ? "new canvas" : !frameKeyed ? "drawn elsewhere"
+				: framePartsKey == null ? "no last key" : now - lastWholeFrame >= 1_000_000_000L ? "a second" : st.animations.transitionSource() != null ? "transition" : k.why;
+			whyCounts.merge(String.valueOf(why), 1, Integer::sum);
+			if (++checkedFrames % 120 == 0) { System.out.println("partial why " + whyCounts); whyCounts.clear(); }
+		}
+		frameKey = key; frameKeyed = keyable; framePartsKey = k;
 		lastFullFrame = now;
 		HzImage held = CardOverlay.held;
 		if (held != null && held.width == gfx.width() && held.height == gfx.height()) gfx.putPixels(held.argb, 0, 0, held.width, held.height);
-		else { CardRenderer.screen(gfx, st); CardOverlay.throughGamma(gfx, gfx.width(), gfx.height()); }
+		else if (damage != null) {
+			partialFrames++;
+			if (damage.length > 0) { gfx.save(); gfx.clipRects(damage); CardRenderer.screen(gfx, st); gfx.restore(); }
+			if (PARTIAL_CHECK) checkPartial(st, damage);
+		}
+		else { CardRenderer.screen(gfx, st); CardOverlay.throughGamma(gfx, gfx.width(), gfx.height()); wholeFrames++; lastWholeFrame = now; wholeNext = false; }
 		host.present();
+        st.animations.forgetInterruptedFrame();
 		lastFrame = host.nanoTime();
 		dirty = false;
-		sendMenus();
+		sendMenusSoon();
+	}
+
+	/** partialcheck: the card drawn whole over the frame just drawn in parts, the pixels compared */
+	private void checkPartial(OStack st, int[] damage) {
+		int w = gfx.width(), h = gfx.height();
+		int[] parts = gfx.getPixels(0, 0, w, h);
+		CardRenderer.screen(gfx, st);
+		int[] whole = gfx.getPixels(0, 0, w, h);
+		int differ = 0, first = -1;
+		int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, maxX = -1, maxY = -1;
+		for (int i = 0; i < parts.length && i < whole.length; i++) if (parts[i] != whole[i]) {
+			if (first < 0) first = i;
+			differ++;
+			int px = i % w, py = i / w;
+			minX = Math.min(minX, px); minY = Math.min(minY, py); maxX = Math.max(maxX, px); maxY = Math.max(maxY, py);
+		}
+		if (differ > 0) {
+			partialMismatches++;
+			int fx = first % w, fy = first / w;
+			StringBuilder at = new StringBuilder();
+			if (st.curCard != null) for (OCardBase owner : new OCardBase[]{st.curCard.bg, st.curCard}) if (owner != null) for (OObject o : owner.stacking())
+				if (fx >= o.left && fx < o.left + o.width && fy >= o.top && fy < o.top + o.height) at.append(' ').append(o.getClass().getSimpleName()).append(' ').append(o.id).append(" ").append(o.name).append(" rect ").append(o.left).append(',').append(o.top).append(',').append(o.width).append('x').append(o.height).append(o instanceof OButton ob ? " style " + ob.style : "");
+			StringBuilder rects = new StringBuilder();
+			rects.append(" diff box ").append(minX).append(',').append(minY).append('-').append(maxX).append(',').append(maxY).append(" card ").append(st.curCard == null ? "" : st.curCard.name).append(';');
+			for (int q = 0; q + 3 < damage.length; q += 4) rects.append(' ').append(damage[q]).append(',').append(damage[q + 1]).append(',').append(damage[q + 2]).append('x').append(damage[q + 3]);
+			System.out.println("partial frame differs: " + differ + " pixels, first at " + fx + "," + fy + " parts " + Integer.toHexString(parts[first]) + " whole " + Integer.toHexString(whole[first]) + " (" + damage.length / 4 + " rects:" + rects + ") under" + at);
+		}
 	}
 
 	/** what was last sent of the floating palettes: ids and places; the palettes in that list */
@@ -291,8 +364,21 @@ final class PlayerLoop {
 	boolean menuBarShown = true;
 	private String menusSent;
 
+	/** when the menu bar was last read for a frame (sendMenusSoon), and whether input came since */
+	private long menusReadAt;
+	private boolean menusInput = true;
+	/** A frame's menu bar: read again (menuText walks every item) at most every 200 ms, or after input; a script's own change
+	 *  of the menus (setMenuBarVisible, enforceUserLevel…) goes at once through sendMenus */
+	private void sendMenusSoon() {
+		long now = host.nanoTime();
+		if (!menusInput && now - menusReadAt < 200_000_000L) return;
+		sendMenus();
+	}
+
 	/** The card's menu bar to the host when it changed: "menus" with menuText */
 	void sendMenus() {
+		menusReadAt = host.nanoTime();
+		menusInput = false;
 		String s = menuText();
 		if (s.equals(menusSent)) return;
 		menusSent = s;
@@ -393,9 +479,9 @@ final class PlayerLoop {
 	/** lock screen (VEffect.setOldOff / lockLazily): what shows now is finished first, then it stays until the unlock */
 	void lockScreen(boolean keepPicture) {
 		boolean was = HZ.lockedScreen;
-		if (!was) draw();
-		HZ.lockedScreen = true;
 		OStack st = HZ.stack();
+		if (!was && (st==null || !st.animations.hasInterruptedFrame())) draw();
+		HZ.lockedScreen = true;
 		if (keepPicture && st != null) { oldW = Math.max(1, st.width); oldH = Math.max(1, st.height); oldPicture = screen(oldW, oldH); }
 		// with 68K externals: the picture the locked screen shows, which their drawing goes over meanwhile (externalDrew)
 		if (!was && st != null && CardOverlay.source != null) {
@@ -513,12 +599,17 @@ final class PlayerLoop {
 	}
 
 	/** The effects visual effect queued for a go, in turn (VEffect.playEffects); none: the card shows at once */
-	void playEffects(java.util.List<int[]> effects) {
+	void playEffects(java.util.List<CardVisualEffect> effects) {
 		if (effects == null || effects.isEmpty()) { effect(0, 0, 3, true); return; }
+        OStack stack = HZ.stack();
+        if (stack != null && stack.animations.transitionSource() != null) {
+            liveEffect(stack, effects);
+            return;
+        }
 		for (int i = 0; i < effects.size(); i++) {
-			int[] e = effects.get(i);
-			if (e[0] == 0 && e.length > 3 && e[3] != 0) holdPlain(e[2]);
-			effect(e[0], e[1], e[2], i == effects.size() - 1);
+            CardVisualEffect stage=effects.get(i);
+            if (stage.timedCut()) holdPlain(stage.speed());
+            effect(stage,i==effects.size()-1);
 		}
 	}
 
@@ -528,6 +619,11 @@ final class PlayerLoop {
 	/** One effect from the picture the screen had to the card (or black, white, gray, inverse) in HyperCard's time; with
 	 *  finish the screen unlocks on the card, otherwise the end picture stays for the next effect */
 	void effect(int effect, int toEffect, int speed, boolean finish) {
+        effect(new CardVisualEffect(effect,toEffect,speed,false,null),finish);
+    }
+
+    void effect(CardVisualEffect stage,boolean finish) {
+        int effect=stage.effect(), toEffect=stage.target();
 		OStack st = HZ.stack();
 		// the card goes back into the window (unlock screen, go): what a 68K external drew over it is not in the new picture
 		// (VEffect.visualEffect: UxMaruPeke's "unlock screen with dissolve" erases its ○×)
@@ -556,13 +652,15 @@ final class PlayerLoop {
 		int[] neu = HzEffects.target(toEffect, g.getPixels(0, 0, w, h), w, h);
 		HZ.lockedScreen = true; // nothing else draws meanwhile (tick)
 		int[] out = new int[w * h];
-		long ms = HzEffects.duration(effect, speed), start = host.nanoTime(), end = start + ms * 1_000_000L;
+		long ms=stage.durationMillis(), start=host.nanoTime(), end=start+ms*1_000_000L;
 		int frames = 0;
 		for (long now = start; now < end && !TTalk.stop; now = host.nanoTime(), frames++) {
-			HzEffects.frame(effect, old, neu, out, w, h, (double) (now - start) / (end - start));
+            double progress=(double)(now-start)/(end-start);
+            if (stage.pixel()!=null) stage.pixelFrame(st,old,neu,out,w,h,(now-start)/1_000_000_000.0,progress);
+            else HzEffects.frame(effect,old,neu,out,w,h,progress);
 			g.putPixels(out, 0, 0, w, h);
 			host.present();
-			park(16_666_667L);
+			park(host.framePeriodNanos());
 		}
 		g.putPixels(neu, 0, 0, w, h); // the last frame is the whole end picture
 		host.present();
@@ -577,6 +675,39 @@ final class PlayerLoop {
 		if (toEffect == 0) dirty = false; else draw();
 		if (trace != null) trace.accept("effect " + effect + " to " + toEffect + " in " + ms + " ms, " + frames + " frames" + (wasLocked ? " (unlock)" : ""));
 	}
+
+    private void liveEffect(OStack stack, java.util.List<CardVisualEffect> effects) {
+        int w = stack.width, h = stack.height;
+        try {
+            // A release from the previous card cannot become an incoming card event, even with a shared background.
+            pressed = null;
+            tracking = null;
+            selecting = scrolling = listPicking = null;
+            CardRenderer.pressed = null;
+            Externals68k x = Externals68k.Runner.current;
+            if (x != null) x.cardCopied();
+            Gfx source = host.offscreen(w, h), target = host.offscreen(w, h), display = host.canvas(w, h);
+            gfx = display;
+            frameKeyed = false;
+            LiveCardTransition transition = new LiveCardTransition(stack, effects, host.nanoTime());
+            while (transition.valid()) {
+                if (TTalk.stop) {
+                    transition.interrupt();
+                    break;
+                }
+                boolean complete = transition.frame(source, target, display, host.nanoTime());
+                CardOverlay.throughGamma(display, w, h);
+                host.present();
+                lastFrame = host.nanoTime();
+                if (complete) break;
+                park(host.framePeriodNanos());
+            }
+        } finally {
+            oldPicture = lockPicture = lockBare = null;
+            HZ.lockedScreen = false;
+            dirty = true;
+        }
+    }
 
 	/**
 	 * An AddColor effect (VEffect.visualEffectIn): from old to the card as it is now, only inside area (null: the whole card),
@@ -602,7 +733,7 @@ final class PlayerLoop {
 			else HzEffects.frameIn(effect, old, neu, out, w, h, area.x, area.y, area.width, area.height, t);
 			g.putPixels(out, 0, 0, w, h);
 			host.present();
-			park(16_666_667L);
+			park(host.framePeriodNanos());
 		}
 		g.putPixels(neu, 0, 0, w, h);
 		host.present();
@@ -637,7 +768,9 @@ final class PlayerLoop {
 	// ---------------------------------------------------------------- input
 
 	private void event(int[] e, boolean whileBusy) {
+		menusInput = true; // (what the input does may change the menus: the next frame reads them)
 		int type = e[0], x = e[1], y = e[2];
+		if (type == PlayerHost.NET) { PlayerNet.event(host, e); return; } // a fetch of start task (not input)
 		PlayerInput.note(e); // what a 68K external polls
 		// a key the page's input method took (Japanese input on): held for the externals that poll keys, no keyDown (the text
 		// comes when the input method gives it)
@@ -685,21 +818,29 @@ final class PlayerLoop {
 				if (absorbed[0]) return;
 				doubleClick = e[6] >= 2;
 				// a scrolling field's scroll bar: its thumb dragged, a page up or down beside it; no messages (PointerUI.scrollBarClick)
-				if (part instanceof OField sf && sf.style == 5 && x >= sf.left + sf.width - 17) { scrollBarPress(sf, y); return; }
+				if (part instanceof OField sf && sf.style == 5) {
+					PartTransform transform = st.animations.pose(sf,cd).transform;
+					if (transform.inverseX(x,y) >= sf.left + sf.width - 17) {
+						scrollBarPress(sf,(int)Math.floor(transform.inverseY(x,y))); return;
+					}
+				}
 				noteClick(part, x, y, st);
 				listPicking = part instanceof OField lf && lf.isListField() && !lf.multipleLines ? lf : null;
-				if (part instanceof OField f && !f.enabled) {
+				if (part instanceof OField f && !f.locked()) {
 					// an unlocked field: it opens with the insertion point where the click is; a drag selects from there, a
 					// double click the word, Shift extends the selection the field has. openField comes after the click has put
 					// the insertion point (HyperCard: TextEdit tracks the click first), so what its handler selects stays: Living
 					// Labyrinth's Slow down field ("on openField select text of me") had its typing added to the old value
 					boolean wasOpen = TTalk.openField == f;
 					HZ.clickField = f;
-					int at = CardRenderer.hitText(gfx(), f, st, x - f.left, y - f.top);
+					PartTransform transform = st.animations.pose(f,cd).transform;
+					int localX = (int)Math.floor(transform.inverseX(x,y))-f.left;
+					int localY = (int)Math.floor(transform.inverseY(x,y))-f.top;
+					int at = CardRenderer.hitText(gfx(), f, st, localX, localY);
 					int from = at, to = at;
 					if (doubleClick) {
 						String text = f.getText() == null ? "" : f.getText().replace("\r\n", "\n").replace('\r', '\n');
-						int[] r = TUtil.clickedTextRange(f, text, CardRenderer.hitClick(gfx(), f, st, x - f.left, y - f.top), true);
+						int[] r = TUtil.clickedTextRange(f, text, CardRenderer.hitClick(gfx(), f, st, localX, localY), true);
 						if (r != null && r.length == 2) { from = r[0]; to = Math.min(r[1], text.length()); }
 						selectAnchor = from;
 					} else if (wasOpen && (e[3] & PlayerHost.SHIFT) != 0) {
@@ -749,7 +890,7 @@ final class PlayerLoop {
 				// a card press: mouseUp only when let go inside the card window, as the desktop (GUI.releasedInCard; HyperCard);
 				// DancingButton4: pressed on the card, dragged to the screen's edge and let go there started the dance again
 				boolean inside = target instanceof OCard ? x >= 0 && y >= 0 && x < st.width && y < st.height
-					: x >= target.left && y >= target.top && x < target.left + target.width && y < target.top + target.height;
+					: st.animations.pose(target,cd).hits(target,x,y);
 				if (!inside || cancelled) return;
 				if (target instanceof OButton b && b.getAutoHilite() && (b.style == 9 || b.style == 10)) {
 					b.setHilite(b.style == 10 || !b.getHilite());
@@ -861,7 +1002,8 @@ final class PlayerLoop {
 		int[] t = CardRenderer.scrollThumb(f);
 		if (t == null) return;
 		int room = t[2] - t[1];
-		int at = host.mouseY() - f.top - scrollGrab - CardRenderer.SCROLL_TRACK_TOP;
+		int at = (int)Math.floor(HZ.stack().animations.pose(f,HZ.stack().curCard).transform.inverseY(host.mouseX(),host.mouseY()))
+			- f.top - scrollGrab - CardRenderer.SCROLL_TRACK_TOP;
 		scrollTo(f, room <= 0 ? 0 : (int) Math.round((double) at * t[3] / room), t[3]);
 	}
 	private void scrollTo(OField f, int v, int max) {
@@ -872,10 +1014,12 @@ final class PlayerLoop {
 	 *  field it scrolls a line at a time (every 50 ms) */
 	private void dragSelect(OField f) {
 		OStack st = HZ.stack();
-		if (st == null || TTalk.openField != f || !f.isShown()) { selecting = null; return; }
+		if (st == null || TTalk.openField != f || !st.animations.pose(f,st.curCard).visible) { selecting = null; return; }
 		// a handler (openField's select text of me) chose the selection since: it stays, the press selects no more
 		if (f.view().getSelectionStart() != selectedFrom || f.view().getSelectionEnd() != selectedTo) { selecting = null; return; }
-		int mx = host.mouseX(), my = host.mouseY();
+		PartTransform transform = st.animations.pose(f,st.curCard).transform;
+		int mx = (int)Math.floor(transform.inverseX(host.mouseX(),host.mouseY()));
+		int my = (int)Math.floor(transform.inverseY(host.mouseX(),host.mouseY()));
 		if (f.style == 5 && (my < f.top || my >= f.top + f.height)) {
 			long now = host.nanoTime();
 			int[] t = CardRenderer.scrollThumb(f);
@@ -900,8 +1044,11 @@ final class PlayerLoop {
 	 *  in the browser it stayed the pressed line, so no line ever moved. */
 	private void pickListLine(OField f, int x, int y) {
 		OStack st = HZ.stack();
-		if (st == null || st.curCard == null || !f.isShown() || !f.isListField()
+		if (st == null || st.curCard == null || !st.animations.pose(f,st.curCard).visible || !f.isListField()
 			|| !st.curCard.fldList.contains(f) && (st.curCard.bg == null || !st.curCard.bg.fldList.contains(f))) { listPicking = null; return; }
+		PartTransform transform = st.animations.pose(f,st.curCard).transform;
+		int mx = (int)Math.floor(transform.inverseX(x,y)), my = (int)Math.floor(transform.inverseY(x,y));
+		x = mx; y = my;
 		int right = f.left + f.width - (f.style == 5 ? 16 : 1);
 		if (x < f.left + 1 || x >= right || y < f.top + 1 || y >= f.top + f.height - 1) return;
 		String text = f.getText() == null ? "" : f.getText().replace("\r\n", "\n").replace('\r', '\n');
@@ -921,14 +1068,17 @@ final class PlayerLoop {
 		clickCard = st.curCard;
 		if (part instanceof OField f && !f.outlineStyle && !f.tableStyle) {
 			String text = f.getText() == null ? "" : f.getText().replace("\r\n", "\n").replace('\r', '\n');
-			int[] hit = CardRenderer.hitClick(gfx(), f, st, x - f.left, y - f.top);
-			line = TUtil.clickedLineRef(f, text, hit, false, y - f.top);
+			PartTransform transform = st.animations.pose(f,st.curCard).transform;
+			int localX = (int)Math.floor(transform.inverseX(x,y))-f.left;
+			int localY = (int)Math.floor(transform.inverseY(x,y))-f.top;
+			int[] hit = CardRenderer.hitClick(gfx(), f, st, localX, localY);
+			line = TUtil.clickedLineRef(f, text, hit, false, localY);
 			int[] r = TUtil.clickedTextRange(f, text, hit, true);
 			if (r != null) {
 				chunk = "char " + (r[0] + 1) + " to " + r[1] + " of " + TUtil.fieldNumberRef(f);
 				if (r.length == 2) word = text.substring(r[0], Math.min(r[1], text.length()));
 			}
-			if (f.enabled && f.autoSelect && f.dontWrap) {
+			if (f.locked() && f.autoSelect && f.dontWrap) {
 				int lines = OField.textLineCount(text);
 				if (lines > 0 && hit[0] >= 0) {
 					int n = 1;

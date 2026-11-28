@@ -32,6 +32,8 @@ final class StandardMenus {
 			// and Redo Paint: HzPaint's undo), and what it cannot do (off)
 			if (text.equals("Save a Copy…") || text.equals("Undo Paint") || text.equals("Redo Paint")) flags = flags.replace("d", "");
 			if (kind != 'S' && !(kind == 'M' && depth == 0) && !playerDoes(top, text) && flags.indexOf('d') < 0) flags += "d";
+			// Keep these desktop commands in the File menu for script numbering without listing them in the browser.
+			if (top.equals("File") && DESKTOP_RECORDING.contains(text) && flags.indexOf('h') < 0) flags += "h";
 			boolean checked = kind == 'C' && text.startsWith("+");
 			if (checked) text = text.substring(1);
 			text = translate(text);
@@ -70,11 +72,12 @@ final class StandardMenus {
 	 *  commands: HzPaint.menu; the Options menu's settings HzPaint reads); the rest is greyed (the desktop's editors and
 	 *  windows: Icon…, Resource…, the info windows of cards and stacks, the launcher, printing, submenus…) */
 	private static final java.util.Set<String> FILE = java.util.Set.of("Save a Copy…", "Close Stack");
+	private static final java.util.Set<String> DESKTOP_RECORDING = java.util.Set.of("Export MP4…", "Export GIF…", "Record Stack…", "Open Recording…");
 	private static final java.util.Set<String> EDIT = java.util.Set.of("Undo", "Redo", "Cut", "Copy", "Paste", "Delete", "New Card",
 		"Delete Card", "Copy Card", "Background", "Undo Paint", "Redo Paint", "Cut Picture", "Copy Picture", "Paste Picture", "Clear Selection");
 	private static final java.util.Set<String> GO = java.util.Set.of("Back", "Home", "First", "Prev", "Next", "Last", "Find…", "Message");
 	private static final java.util.Set<String> OBJECTS = java.util.Set.of("Button Info…", "Field Info…", "Bring Closer", "Send Farther",
-		"New Button", "New Field");
+		"New Button", "New Field", "New Background");
 	private static final java.util.Set<String> TOOLS = java.util.Set.of("Browse", "Button", "Field", "Select", "Lasso", "Pencil",
 		"Brush", "Eraser", "Line", "SprayCan", "Rect", "RoundRect", "PaintBucket", "Oval", "Curve", "Type", "Polygon", "FreePolygon");
 	private static final java.util.Set<String> PAINT = java.util.Set.of("Select", "Select All", "Fill", "Invert", "Darken", "Lighten",

@@ -64,6 +64,12 @@ class ImageCompression68k {
 			int err=CODEC_UNIMP_ERR;
 			if(selector==0x6e||selector==0x84){ // GetGraphicsImporterForFile(file, VAR gi) / ...WithFlags(file, VAR gi, flags)
 				int at=selector==0x84?4:0;err=importerForFile(memory.readLong(sp+at+4),memory.readLong(sp+at));
+			}else if(selector==0x7a){ // MakeImageDescriptionForPixMap(pixmap, VAR idh)
+				err=makeDescriptionForPixMap(memory.readLong(sp+4),memory.readLong(sp));
+			}else if(selector==0x47){ // DecompressSequenceFrameS(seqID, data, dataSize, inFlags, VAR outFlags, completion)
+				int id=memory.readLong(sp+18);
+				if(sequences().has(id))err=sequences().frame(id,memory.readLong(sp+14),memory.readWord(sp+8),memory.readLong(sp+4));
+				else if(ownCodecSequences.containsKey(id))err=frameOwn(cpu,id,memory.readLong(sp+14),memory.readLong(sp+10),memory.readLong(sp+4));
 			}else if(selector==0x77||selector==0x85){ // GetGraphicsImporterForDataRef(dataRef, dataRefType, VAR gi) / ...WithFlags(..., flags)
 				int at=selector==0x85?4:0;err=importerForDataRef(memory.readLong(sp+at+8),memory.readLong(sp+at+4),memory.readLong(sp+at));
 			}
@@ -74,11 +80,16 @@ class ImageCompression68k {
 		switch(selector){
 			case 0x0d:{ // DecompressSequenceBegin(VAR seqID, desc, port, gdh, srcRect, matrix, mode, mask, flags, accuracy, codec)
 				int r=sequences().begin(memory.readLong(sp+36),memory.readLong(sp+32),memory.readLong(sp+28),memory.readLong(sp+24),memory.readLong(sp+20),memory.readLong(sp+16),(short)memory.readWord(sp+14),memory.readLong(sp+10),memory.readLong(sp+4),memory.readLong(sp));
+				if(r==CODEC_UNIMP_ERR)r=beginOwn(memory.readLong(sp+36),memory.readLong(sp+32),memory.readLong(sp+28),memory.readLong(sp+20),memory.readLong(sp+16),(short)memory.readWord(sp+14),memory.readLong(sp+10));
 				err=r;break;}
 			case 0x0e:{ // DecompressSequenceFrame(seqID, data, inFlags, VAR outFlags, completion)
 				int id=memory.readLong(sp+14);
-				if(sequences().has(id))err=sequences().frame(id,memory.readLong(sp+10),memory.readWord(sp+8),memory.readLong(sp+4));break;}
-			case 0x1b:{int id=memory.readLong(sp);if(sequences().has(id))err=sequences().end(id);else if(compressions.remove(id)!=null)err=0;break;} // CDSequenceEnd
+				if(sequences().has(id))err=sequences().frame(id,memory.readLong(sp+10),memory.readWord(sp+8),memory.readLong(sp+4));
+				else if(ownCodecSequences.containsKey(id))err=frameOwn(cpu,id,memory.readLong(sp+10),0,memory.readLong(sp+4));break;}
+			case 0x10:{OwnCodecSequence q=ownCodecSequences.get(memory.readLong(sp+4));if(q!=null){int m=memory.readLong(sp);q.matrix=m==0?null:readMatrix(m);err=0;}break;} // SetDSequenceMatrix(seqID, matrix)
+			case 0x12:{OwnCodecSequence q=ownCodecSequences.get(memory.readLong(sp+4));if(q!=null){q.mask=memory.readLong(sp);err=0;}break;} // SetDSequenceMask(seqID, mask)
+			case 0x13:{OwnCodecSequence q=ownCodecSequences.get(memory.readLong(sp+6));if(q!=null){q.mode=(short)memory.readWord(sp+4);int c=memory.readLong(sp);if(c!=0)q.opColor=new int[]{memory.readWord(c),memory.readWord(c+2),memory.readWord(c+4)};err=0;}break;} // SetDSequenceTransferMode(seqID, mode, opColor)
+			case 0x1b:{int id=memory.readLong(sp);if(sequences().has(id))err=sequences().end(id);else if(ownCodecSequences.remove(id)!=null||compressions.remove(id)!=null)err=0;break;} // CDSequenceEnd
 			case 0x04:{ // GetMaxCompressionSize(src, srcRect, colorDepth, quality, cType, codec, VAR size)
 				int sizePtr=memory.readLong(sp),cType=memory.readLong(sp+8);int[] r=rect(memory.readLong(sp+18));
 				if(!ImageCodecs68k.supported(cType))break;
@@ -115,6 +126,21 @@ class ImageCompression68k {
 		}
 		cpu.a[7]+=Math.abs(size);
 		if(size>0)memory.writeWord(cpu.a[7],err);
+		return true;
+	}
+
+	/**
+	 * The Image Compression Manager where the player has none (the classic player: no codecs in the browser's build): the
+	 * Standard File calls with a preview (SFGetFilePreview…CustomGetFilePreview) are Pack3's dialogs as handle gives them
+	 * (SimpleText's Open), every other call returns codecUnimpErr with its arguments taken off the stack.
+	 */
+	static boolean withoutCodecs(Toolbox68k tb,M68kCpu cpu) throws M68kException {
+		int selector=cpu.d[0]&0xff;
+		if(selector>=0x41&&selector<=0x44){cpu.a[7]-=2;tb.memory.writeWord(cpu.a[7],new int[]{2,4,6,8}[selector-0x41]);return tb.standardFile.pack3(cpu);}
+		Integer size=ARGS.get(selector);
+		if(size==null){int argBytes=cpu.d[0]>>>16;if(argBytes==0||(argBytes&1)!=0)throw new M68kMacApiException(cpu.pc,0xaaa3,String.format("Image Compression Manager selector $%02X (no codecs here)",selector));size=argBytes;}
+		cpu.a[7]+=Math.abs(size);
+		if(size>0)tb.memory.writeWord(cpu.a[7],CODEC_UNIMP_ERR);
 		return true;
 	}
 
@@ -167,25 +193,130 @@ class ImageCompression68k {
 	 */
 	private int decompressImage(M68kCpu cpu,int data,int desc,int dst,int srcRect,int matrix,int dstRect,int mode,int mask) throws M68kException {
 		byte[] description=desc==0?null:tb.api.handleContents(desc);
+		return decompressImage(cpu,data,description,0,dst,srcRect,matrix,dstRect,mode,mask,null);
+	}
+	private int decompressImage(M68kCpu cpu,int data,byte[] description,int dataSize,int dst,int srcRect,int matrix,int dstRect,int mode,int mask,int[] opColor) throws M68kException {
 		if(description==null||description.length<86||data==0||dst==0||memory.readLong(dst)==0)return PictureCompression68k.PARAM_ERR;
 		int width=MacApp68k.u2(description,32),height=MacApp68k.u2(description,34),depth=(short)MacApp68k.u2(description,82),bits=depth>32?depth-32:depth;
 		if(width<=0||height<=0||(long)width*height>16L*1024*1024)return PictureCompression68k.PARAM_ERR;
-		int size=MacApp68k.u4(description,44);
+		int size=dataSize>0?dataSize:MacApp68k.u4(description,44);
 		if(size<=0)size=(bits>=8?width*((bits+7)/8):(width*Math.max(1,bits)+7)/8)*height; // a description made by hand for 'raw ' rows often leaves dataSize 0
 		int[] argb=QuickTimeImage68k.decode(description,memory.readBytes(data,Math.min(size,64*1024*1024)));
-		if(Mac68kApi.TRACE||QuickTime68k.QT_TRACE)System.err.println("[icm] DecompressImage '"+QuickTimeImage68k.codecName(description)+"' "+width+"x"+height+" depth "+depth+(argb==null?" not decodable":""));
+		if(Mac68kApi.TRACE||QuickTime68k.QT_TRACE)System.err.println("[icm] DecompressImage '"+QuickTimeImage68k.codecName(description)+"' "+width+"x"+height+" depth "+depth+" data $"+Integer.toHexString(data)+" size "+size+" srcRect "+(srcRect==0?"-":java.util.Arrays.toString(rect(srcRect)))+" dstRect "+(dstRect==0?"-":java.util.Arrays.toString(rect(dstRect)))+" dst $"+Integer.toHexString(dst)+" port $"+Integer.toHexString(tb.api.currentQuickDrawPort())+" mode "+mode+" matrix "+(matrix==0?"-":Integer.toHexString(memory.readLong(matrix))+","+(memory.readLong(matrix+24)>>16)+","+(memory.readLong(matrix+28)>>16))+(argb==null?" not decodable":""));
 		if(argb==null)return CODEC_UNIMP_ERR;
 		int[] whole={0,0,height,width},from=srcRect!=0?rect(srcRect):whole,to=dstRect!=0?rect(dstRect):mapped(from,matrix);
-		int pixels=memory.allocate(width*height*4,4),map=memory.allocate(50,4);
+		int[] alpha=alphaOf(description,data,size,argb,width,height,depth,mode,opColor);
+		if(mode>=256)mode=0; // QuickTime's graphics modes (alpha, blend): the alpha goes through a deep mask below, the copy itself is srcCopy
+		int pixels=memory.allocate(width*height*4,4),map=pixMap(pixels,width,height),maskPixels=0,maskMap=0;
 		try{
 			for(int i=0;i<argb.length;i++)memory.writeLong(pixels+i*4,argb[i]&0xffffff);
-			memory.fill(map,50,0);memory.writeLong(map,pixels);memory.writeWord(map+4,0x8000|width*4);memory.writeWord(map+10,height);memory.writeWord(map+12,width);
-			memory.writeLong(map+22,0x00480000);memory.writeLong(map+26,0x00480000);memory.writeWord(map+30,16);memory.writeWord(map+32,32);memory.writeWord(map+34,3);memory.writeWord(map+36,8);
 			// the current port's own PixMap goes as the port's portBits, so the blit is clipped and reaches the screen as the port's drawing does
 			int port=tb.api.currentQuickDrawPort(),target=memory.readLong(dst);
 			if(port!=0&&(memory.readWord(port+6)&0xc000)==0xc000&&memory.readLong(port+2)==dst)target=port+2;
-			blit(cpu,map,target,from,to,mode,mask);
-		}finally{memory.free(map);memory.free(pixels);}
+			if(alpha==null)blit(cpu,map,target,from,to,mode,mask);
+			else{ // a deep mask: black copies the source, white keeps the destination, greys blend by the alpha
+				maskPixels=memory.allocate(width*height*4,4);maskMap=pixMap(maskPixels,width,height);
+				for(int i=0;i<alpha.length;i++){int k=255-alpha[i];memory.writeLong(maskPixels+i*4,k<<16|k<<8|k);}
+				if(from[2]>from[0]&&from[3]>from[1]&&to[2]>to[0]&&to[3]>to[1]){
+					int rects=memory.allocate(16,4);
+					try{for(int i=0;i<4;i++){memory.writeWord(rects+i*2,from[i]);memory.writeWord(rects+8+i*2,to[i]);}
+						tb.api.quickDraw().copyDeepMaskFrom(cpu,map,maskMap,target,rects,rects,rects+8,mode,mask);}
+					finally{memory.free(rects);}
+				}
+			}
+		}finally{memory.free(map);memory.free(pixels);if(maskMap!=0)memory.free(maskMap);if(maskPixels!=0)memory.free(maskPixels);}
+		return 0;
+	}
+	/** A 32-bit PixMap record (50 bytes) over {@code pixels}. */
+	private int pixMap(int pixels,int width,int height) throws M68kException {
+		int map=memory.allocate(50,4);
+		memory.fill(map,50,0);memory.writeLong(map,pixels);memory.writeWord(map+4,0x8000|width*4);memory.writeWord(map+10,height);memory.writeWord(map+12,width);
+		memory.writeLong(map+22,0x00480000);memory.writeLong(map+26,0x00480000);memory.writeWord(map+30,16);memory.writeWord(map+32,32);memory.writeWord(map+34,3);memory.writeWord(map+36,8);
+		return map;
+	}
+	/**
+	 * The per-pixel alpha (0..255) a QuickTime alpha mode draws a 32-bit 'raw ' image with: graphicsModeStraightAlpha (256),
+	 * the premultiplied PreWhite (257) / PreBlack (258), whose colours are un-premultiplied in {@code argb} here, and
+	 * StraightAlphaBlend (260), whose alpha is also scaled by the op colour's red. Null: no alpha mode, or every pixel opaque.
+	 */
+	private int[] alphaOf(byte[] description,int data,int size,int[] argb,int width,int height,int depth,int mode,int[] opColor) throws M68kException {
+		if(mode!=256&&mode!=257&&mode!=258&&mode!=260)return null;
+		if(MacApp68k.u4(description,4)!=0x72617720||depth!=32)return null;
+		int rowBytes=width*4;if(size%height==0&&size/height>rowBytes)rowBytes=size/height;
+		byte[] raw=memory.readBytes(data,Math.min(size,rowBytes*height));
+		int scale=mode==260&&opColor!=null?opColor[0]:0xffff;
+		int[] alpha=new int[width*height];boolean any=false;
+		for(int y=0;y<height;y++)for(int x=0;x<width;x++){int o=y*rowBytes+x*4,i=y*width+x;
+			int a=o<raw.length?raw[o]&0xff:255;
+			if(mode==257||mode==258){int c=argb[i];int r=c>>16&0xff,g=c>>8&0xff,b=c&0xff;
+				if(a==0)r=g=b=0;
+				else if(mode==258){r=Math.min(255,r*255/a);g=Math.min(255,g*255/a);b=Math.min(255,b*255/a);}
+				else{r=Math.max(0,Math.min(255,(r-255+a)*255/a));g=Math.max(0,Math.min(255,(g-255+a)*255/a));b=Math.max(0,Math.min(255,(b-255+a)*255/a));}
+				argb[i]=0xff000000|r<<16|g<<8|b;}
+			if(scale!=0xffff)a=a*scale/0xffff;
+			alpha[i]=a;if(a!=255)any=true;}
+		return any?alpha:null;
+	}
+	/**
+	 * Decompression sequences of QuickTime's own codecs ('raw ', 'rle ', 'smc ', 'jpeg'... whatever {@link QuickTimeImage68k}
+	 * decodes): every frame is a DecompressImage into the sequence's port through the sequence's matrix, mode and mask. The
+	 * description is copied at Begin, as the ICM does - Anima+ 1.0 disposes it right after. Anima+ stamps every brush dab so:
+	 * a 32-bit 'raw ' GWorld, a new matrix per dab (SetDSequenceMatrix), DecompressSequenceFrameS of the GWorld's pixels.
+	 */
+	private static final class OwnCodecSequence{byte[] description;int port,mask,mode;int[] src,matrix,opColor;}
+	private final Map<Integer,OwnCodecSequence> ownCodecSequences=new HashMap<Integer,OwnCodecSequence>();
+	private int beginOwn(int seqPtr,int desc,int port,int srcRect,int matrix,int mode,int mask) throws M68kException {
+		byte[] description=desc==0?null:tb.api.handleContents(desc);
+		if(description==null||description.length<86)return PictureCompression68k.PARAM_ERR;
+		int width=MacApp68k.u2(description,32),height=MacApp68k.u2(description,34),depth=(short)MacApp68k.u2(description,82);
+		if(width<=0||height<=0||QuickTimeImage68k.decode(description,new byte[Math.max(1,rawSize(width,height,depth))])==null)return CODEC_UNIMP_ERR;
+		OwnCodecSequence q=new OwnCodecSequence();q.description=description;q.port=port!=0?port:tb.api.currentQuickDrawPort();
+		q.src=srcRect!=0?rect(srcRect):null;q.matrix=matrix==0?null:readMatrix(matrix);q.mode=mode;q.mask=mask;
+		int id=nextSequence++;ownCodecSequences.put(id,q);if(seqPtr!=0)memory.writeLong(seqPtr,id);
+		if(Mac68kApi.TRACE||QuickTime68k.QT_TRACE)System.err.println(String.format("[icm] DecompressSequenceBegin '%s' %dx%d depth %d mode %d mask $%X: sequence $%X",QuickTimeImage68k.codecName(description),width,height,depth,mode,mask,id));
+		return 0;
+	}
+	private int frameOwn(M68kCpu cpu,int id,int data,int dataSize,int outFlags) throws M68kException {
+		OwnCodecSequence q=ownCodecSequences.get(id);if(q==null)return -2012;
+		if(outFlags!=0)memory.writeWord(outFlags,0);
+		int saved=tb.api.currentQuickDrawPort(),sp=cpu.a[7];
+		int matrix=0;
+		try{
+			if(q.matrix!=null){matrix=memory.allocate(36,4);for(int i=0;i<9;i++)memory.writeLong(matrix+i*4,q.matrix[i]);}
+			if(q.port!=saved){cpu.a[7]-=4;memory.writeLong(cpu.a[7],q.port);tb.api.quickDraw().handle(cpu,0x873);cpu.a[7]=sp;} // SetPort: drawn and clipped as the port draws
+			int target=(memory.readWord(q.port+6)&0xc000)==0xc000?memory.readLong(q.port+2):0;
+			int srcRect=0;
+			if(q.src!=null){srcRect=memory.allocate(8,2);for(int i=0;i<4;i++)memory.writeWord(srcRect+i*2,q.src[i]);}
+			try{return target==0?PictureCompression68k.PARAM_ERR:decompressImage(cpu,data,q.description,dataSize,target,srcRect,matrix,0,q.mode,q.mask,q.opColor);}
+			finally{if(srcRect!=0)memory.free(srcRect);}
+		}finally{
+			if(matrix!=0)memory.free(matrix);
+			if(q.port!=saved&&saved!=0){cpu.a[7]-=4;memory.writeLong(cpu.a[7],saved);tb.api.quickDraw().handle(cpu,0x873);cpu.a[7]=sp;}
+		}
+	}
+	private int[] readMatrix(int a) throws M68kCpuException {int[] m=new int[9];for(int i=0;i<9;i++)m[i]=memory.readLong(a+i*4);return m;}
+	private static int rawSize(int width,int height,int depth){int bits=depth>32?depth-32:depth;return (bits>=8?width*((bits+7)/8):(width*Math.max(1,bits)+7)/8)*height;}
+	/**
+	 * MakeImageDescriptionForPixMap(pixmap, VAR idh): an uncompressed ('raw ') description of the PixMap - its size, resolution
+	 * and depth, and for an indexed one its colour table after the 86 bytes (clutID 0), as QuickTime 3 makes it.
+	 */
+	private int makeDescriptionForPixMap(int pixMapHandle,int idhPtr) throws M68kException {
+		int pm=pixMapHandle==0?0:memory.readLong(pixMapHandle);if(pm==0||idhPtr==0)return PictureCompression68k.PARAM_ERR;
+		int top=(short)memory.readWord(pm+6),left=(short)memory.readWord(pm+8),bottom=(short)memory.readWord(pm+10),right=(short)memory.readWord(pm+12);
+		boolean color=(memory.readWord(pm+4)&0x8000)!=0;
+		int depth=color?memory.readWord(pm+32):1,hRes=color?memory.readLong(pm+22):0x00480000,vRes=color?memory.readLong(pm+26):0x00480000;
+		byte[] table=null;
+		if(depth<=8&&color){int ct=memory.readLong(pm+42),cp=ct==0?0:memory.readLong(ct);
+			if(cp!=0){int n=memory.readWord(cp+6)+1;table=memory.readBytes(cp,8+8*Math.max(0,Math.min(n,256)));}}
+		int size=86+(table==null?0:table.length);
+		int h=tb.api.newHandleBlock(size),d=memory.readLong(h);memory.fill(d,size,0);
+		memory.writeLong(d,size);memory.writeLong(d+4,0x72617720);memory.writeLong(d+16,0x6170706c); // 'raw ', vendor 'appl'
+		memory.writeLong(d+24,0x200);memory.writeWord(d+32,right-left);memory.writeWord(d+34,bottom-top); // spatial quality codecNormalQuality
+		memory.writeLong(d+36,hRes==0?0x00480000:hRes);memory.writeLong(d+40,vRes==0?0x00480000:vRes);memory.writeWord(d+48,1);
+		memory.writeLong(d+44,(memory.readWord(pm+4)&0x3fff)*(bottom-top)); // dataSize: the rows as the PixMap pads them
+		memory.writeWord(d+82,depth);memory.writeWord(d+84,table==null?-1:0);
+		if(table!=null)memory.load(d+86,table);
+		memory.writeLong(idhPtr,h);
 		return 0;
 	}
 	/** CopyBits from the PixMap/BitMap {@code src} to {@code dst} with rectangles given as {top,left,bottom,right}. */

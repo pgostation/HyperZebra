@@ -102,6 +102,10 @@ public class OCard extends OCardBase {
 	}
 	
 
+	java.util.List<Timeline.Clip> timelines = java.util.List.of();
+	/** The card's own timelines (Show): empty unless one was made in the Timeline editor. */
+	java.util.List<Show.Def> shows = java.util.List.of();
+
 	@SuppressWarnings("unchecked")
 	public XmlIn readXML(XmlIn reader) throws Exception {
         while (reader.hasNext()) {
@@ -109,7 +113,11 @@ public class OCard extends OCardBase {
 	            int eventType = reader.next();
 	            if (eventType == XmlIn.START_ELEMENT) {
 	            	String elm = reader.getLocalName().intern();
-	            	if(elm.equals("id")){ id = Integer.valueOf(reader.getElementText()); }
+				if(elm.equals("effects")){ effects=VisualEffects.readXML(reader); }
+				else if(elm.equals("timelines")){ timelines=Timeline.read(reader); }
+				else if(elm.equals("shows")){ shows=Show.read(reader); }
+				else if(elm.equals("pictureEffects")){ pictureEffects=VisualEffects.readXML(reader); }
+				else if(elm.equals("id")){ id = Integer.valueOf(reader.getElementText()); }
 	            	else if(elm.equals("filler1")){ filler1 = reader.getElementText(); } //markedかな？
 	            	else if(elm.equals("bitmap")){ bitmapName = reader.getElementText(); }
 	            	else if(elm.equals("paintLayer")){ { PaintLayer layer = UiHost.get().readPaintLayer(reader); if(layer!=null) layers.add(layer); } }
@@ -128,6 +136,7 @@ public class OCard extends OCardBase {
 	            		name = reader.getElementText();
 	            	}
 	            	else if(elm.equals("osaScript")) osaScript = UiHost.get().readOsaScript(reader);
+	            	else if(elm.equals("userProps")) readUserProps(reader);
 	            	else if(elm.equals("script"))
 	            	{
 	            		String scrStr = reader.getElementText();
@@ -277,6 +286,10 @@ public class OCard extends OCardBase {
 	
 	public void writeXML(XmlOut writer) throws XmlException {
         writer.writeStartElement("card");
+        effects.writeXML(writer,"effects");
+        Timeline.write(writer,timelines);
+        Show.write(writer,shows);
+        pictureEffects.writeXML(writer,"pictureEffects");
         writer.writeCharacters("\n\t\t");
 
         writer.writeStartElement("id");
@@ -472,6 +485,7 @@ public class OCard extends OCardBase {
         writer.writeEndElement();
         writer.writeCharacters("\n\t\t");
         
+        writeUserProps(writer);
         writer.writeStartElement("script");
         for(int i=0; i<scriptList.size(); i++){
         	writer.writeCharacters(scriptList.get(i));

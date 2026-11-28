@@ -58,8 +58,59 @@ import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingUtilities;
 
 
-public class IconEditor extends PCARDFrame {
+public class IconEditor extends PCARDFrame implements IdeHostable {
 	private static final long serialVersionUID = 1L;
+
+	// the single-window IDE (GIde) shows the editor as one of its tabs. The constructor shows the window before its canvas
+	// is built, so the tab is made once the constructor has finished
+	private boolean hostPending;
+	@Override public void setVisible(boolean visible){
+		if(visible && GIde.active && !java.awt.GraphicsEnvironment.isHeadless()){
+			if(GIde.isHosted(this)){ GIde.showHosted(this); return; }
+			if(!hostPending){
+				hostPending = true;
+				javax.swing.SwingUtilities.invokeLater(() -> { hostPending = false; if(rsrc!=null && !GIde.showHosted(this)) super.setVisible(true); });
+			}
+			return;
+		}
+		if(!visible && GIde.isHosted(this)) GIde.unhost(this);
+		super.setVisible(visible);
+	}
+	@Override public void toFront(){
+		if(GIde.isHosted(this) && GIde.showHosted(this)) return;
+		if(hostPending) return;
+		super.toFront();
+	}
+	@Override public void superSetVisible(boolean visible){ super.setVisible(visible); }
+	@Override public boolean belongsTo(OStack stack){ return rsrc!=null && rsrc.ownerstack==stack; }
+	/** The picture as edited goes into the resource editor's working copy (Save Stack writes it to the stack). */
+	@Override public void applyDraft(){ if(rsrc!=null && !draftDropped) save(); }
+	private boolean draftDropped;
+	/** The picture differs from what the working copy has (the IDE's close question lists it). */
+	boolean hasDraft(){
+		if(rsrc==null || draftDropped || mainImg==null) return false;
+		return keptPixels==null || !samePixels(mainImg, keptPixels);
+	}
+	/** The picture as it was opened or last written into the working copy (a resource saved in fewer colours than it is
+	 *  painted with reads back differently, so the file is no measure). */
+	private BufferedImage keptPixels;
+	private static BufferedImage copyOf(BufferedImage img){
+		if(img==null) return null;
+		BufferedImage c = new BufferedImage(img.getWidth(), img.getHeight(), BufferedImage.TYPE_INT_ARGB);
+		java.awt.Graphics2D g = c.createGraphics(); g.drawImage(img, 0, 0, null); g.dispose();
+		return c;
+	}
+	/** Don't Save in the IDE's close question: the picture is not written into the working copy. */
+	void dropDraft(){ draftDropped = true; }
+	/** The editor paints: tool changes, menus and keys act on it (a tab chosen, not a window activated). */
+	@Override public void hostedShown(){ PaintTool.owner = this; }
+	/** In the IDE the tab reads like the resource list: ICON  #128  “star” (the window's title is the file's name). */
+	@Override public String tabTitle(){
+		String name = rsrc==null ? null : rsrc.getName1(rsrcid, type);
+		return type+"  #"+rsrcid+(name==null || name.isEmpty() ? "" : "  “"+name+"”");
+	}
+	/** Its own tools (and colours) at the left: the IDE's tool strip stays out of its tab. */
+	@Override public boolean ownTools(){ return true; }
 	IconEditor iconeditor;
 	Rsrc rsrc;
 	int rsrcid; //現在のid。可変。
@@ -169,6 +220,9 @@ public class IconEditor extends PCARDFrame {
 		java.awt.Rectangle screenBounds = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
 		int maxW = (int)(screenBounds.width*0.9);
 		int maxH = (int)(screenBounds.height*0.9);
+		//in the IDE the editor becomes a tab: the picture is enlarged to what the tab shows whole, not to the screen
+		java.awt.Dimension room = GIde.tabRoom();
+		if(room!=null && room.width>0 && room.height>0){ maxW = Math.min(maxW, room.width); maxH = Math.min(maxH, room.height); }
 		while(bit<MAX_ZOOM_BIT && width*(bit*2)+180<=maxW && height*(bit*2)+45<=maxH){
 			bit *= 2;
 		}
@@ -533,6 +587,7 @@ public class IconEditor extends PCARDFrame {
         addKeyListener(new IEKeyListener());
 		// The initial activation can precede listener registration.
 		PaintTool.owner = this;
+		keptPixels = copyOf(mainImg);
         
 		System.gc();
 	}
@@ -580,6 +635,7 @@ public class IconEditor extends PCARDFrame {
 	//画像ドロップ、スクリプトからのカード移動など)が閉じたエディタへ描いてしまう。
 	@Override
 	public void dispose(){
+		GIde.unhost(this);
 		if(PaintTool.owner == this) PaintTool.owner = PCARDFrame.pc;
 		super.dispose();
 	}
@@ -724,6 +780,11 @@ public class IconEditor extends PCARDFrame {
 	}
 
 	boolean save(){
+		boolean ok = save0();
+		if(ok) keptPixels = copyOf(mainImg);
+		return ok;
+	}
+	private boolean save0(){
 		if(this.rsrc==null) return true;
 		PaintTool.owner = this;
 		

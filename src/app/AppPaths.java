@@ -49,6 +49,7 @@ final class AppPaths {
 		if(stateDirectory!=null)return stateDirectory;
 		String override=System.getProperty("hz.state.dir");
 		if(override!=null&&!override.trim().isEmpty())stateDirectory=new File(override.trim());
+		else if(PortableProgram.activeHd()!=null)stateDirectory=PortableProgram.activeHd(); // a portable program's run: its own HyperZebra HD
 		else stateDirectory=platformDirectory();
 		if(!stateDirectory.isDirectory()&&!stateDirectory.mkdirs())
 			System.err.println("Could not create HyperZebra state directory: "+stateDirectory.getAbsolutePath());
@@ -97,6 +98,8 @@ final class AppPaths {
 	 * there moves that folder's contents here.
 	 */
 	static File bootVolumeDirectory(){
+		File portable=PortableProgram.activeHd();
+		if(portable!=null)return portable; // a portable program's run starts from the HyperZebra HD in its folder
 		File dir=platformDirectory();
 		if(os().contains("windows")||os().contains("linux")){
 			String key=home().getAbsolutePath();

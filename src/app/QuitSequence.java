@@ -75,6 +75,7 @@ final class QuitSequence {
 			for(MacApp68k app: MacApp68k.runningApplications()) if(!app.finished && app.service) quitService(app);
 			closeWindow();
 			TTalk.closeAllOpenFiles(); //files a script left open: cut at what was written, as close file does
+			if(!DiskImages.confirmQuit()){stop(text("You stopped quitting HyperZebra."));return;}
 			exitAction.run();
 		}catch(RuntimeException e){
 			e.printStackTrace();
@@ -94,7 +95,7 @@ final class QuitSequence {
 		final AtomicBoolean started = new AtomicBoolean();
 		TTalk.runOnScriptThread(new Runnable(){ public void run(){
 			if(!started.compareAndSet(false, true)) return; //間に合わなかった: こちら側で保存済み
-			try{ done.complete(PCARD.prepareStackClose(StackSaving.Purpose.QUIT)); }
+			try{ done.complete(PCARD.closeParkedStacksForQuit() && PCARD.prepareStackClose(StackSaving.Purpose.QUIT)); }
 			catch(Throwable e){ e.printStackTrace(); done.complete(StackSaving.ensureSaved(pc.stack, StackSaving.Purpose.QUIT)); }
 		}});
 		try{

@@ -25,7 +25,7 @@ import javax.swing.SwingUtilities;
  */
 final class StackSaving {
 	/** Why the stack is being written. */
-	enum Purpose { AUTOSAVE, CLOSE, QUIT, LEAVE }
+	enum Purpose { AUTOSAVE, CLOSE, QUIT, LEAVE, SAVE }
 	/** The user's answer to a failed write. */
 	enum Choice { RETRY, SAVE_ELSEWHERE, STOP }
 
@@ -113,7 +113,7 @@ final class StackSaving {
 		message.append("\n\n").append(text(purpose==Purpose.AUTOSAVE
 			? "Your changes are kept in memory but are not on disk yet. HyperZebra keeps trying; you can also save the stack somewhere else."
 			: "Your changes are not on disk yet. Try again, save the stack somewhere else, or keep it open."));
-		String stop = text(purpose==Purpose.AUTOSAVE ? "Later" : purpose==Purpose.QUIT ? "Don't Quit" : purpose==Purpose.LEAVE ? "Stay Here" : "Don't Close");
+		String stop = text(purpose==Purpose.AUTOSAVE ? "Later" : purpose==Purpose.QUIT ? "Don't Quit" : purpose==Purpose.LEAVE ? "Stay Here" : purpose==Purpose.SAVE ? "Later" : "Don't Close");
 		boolean elsewhere = canSaveElsewhere(stack);
 		String[] options = elsewhere ? new String[]{ text("Try Again"), text("Save Elsewhere…"), stop } : new String[]{ text("Try Again"), stop };
 		Component owner = PCARD.pc!=null && PCARD.pc.isVisible() ? PCARD.pc : GLauncher.instance;

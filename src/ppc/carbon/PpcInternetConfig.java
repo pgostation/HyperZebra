@@ -48,7 +48,7 @@ final class PpcInternetConfig {
 	}
 	int set(String key,int attr,byte[] value){
 		File f=file();if(f==null)return PARAM_ERR;
-		if(!Sandbox.allowFile(f,Sandbox.Access.WRITE,rt.toolbox.name))return -54; // permErr
+		if(!Sandbox68k.allowFile(f,Sandbox68k.Access.WRITE,rt.toolbox.name))return -54; // permErr
 		try{
 			boolean created=!f.exists();if(created&&!f.createNewFile())return -36;
 			ResourceFile68k rf=created?new ResourceFile68k(f):ResourceFile68k.open(f);

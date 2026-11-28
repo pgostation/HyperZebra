@@ -37,26 +37,38 @@ final class PpcCpu {
 	long instructions;
 	final M68kMemory memory;
 	private final Natives natives;
-	private Scheduler scheduler;
+	Scheduler scheduler;
 	private int nesting;
 	/** The lwarx reservation (compiled code reads and clears it too). */
 	boolean reservation;
 	/** The JIT compiler of this address space, while compiled code runs (null: every instruction is interpreted). */
-	PpcJit jit;
+	/** The JIT (PpcJit) when it is on, through an interface: the browser's build, which never makes one, compiles none of it */
+	Jit jit;
+	/** What the CPU asks of its JIT (PpcJit) */
+	interface Jit {
+		/** execute() with compiled regions (PpcJit.execute) */
+		boolean execute(PpcCpu cpu) throws M68kException;
+		void clear();
+		/** Code at address was written (MakeDataExecutable): regions over it are dropped */
+		void invalidate(int address,int length);
+		String statistics();
+		/** Regions dropped so far (jitGate: whether the one running is still there) */
+		long droppedCount();
+	}
 	/** For compiled code: the instructions a region may run before it must return for the next scheduler poll (PpcJit). */
 	int jitStop;
 	/** The indirect branch (bclr, bcctr) by which compiled code last left its region. */
 	int jitBranch;
 	/** The region running now and its thread (PpcJit: a store of its own that changes its code stops it). */
-	PpcJit.Code jitRunning;Thread jitThread;
+	PpcCode jitRunning;Thread jitThread;
 	/** -Dhzppc.stats: compiled region runs, instructions interpreted in JIT mode, and region entries by address (sampled). */
 	static final boolean JIT_STATS=Boolean.getBoolean("hzppc.stats");
 	long jitRuns,jitInterpreted;final java.util.HashMap<Integer,int[]> jitEntrySamples=JIT_STATS?new java.util.HashMap<Integer,int[]>():null;
-	private static final int POLL_INTERVAL=4096;
+	static final int POLL_INTERVAL=4096;
 	/** Ring buffer of recent instruction addresses for crash dumps (-Dhzppc.pchistory=n, a power of two). */
-	private static final int PC_HISTORY=Integer.getInteger("hzppc.pchistory",256);
-	private final int[] pcHistory=new int[PC_HISTORY];
-	private int pcHistoryPos;
+	static final int PC_HISTORY=Integer.getInteger("hzppc.pchistory",256);
+	final int[] pcHistory=new int[PC_HISTORY];
+	int pcHistoryPos;
 	/** Debug aid: -Dhzppc.pctrace=start-end[,start-end...] (hex) prints every instruction executed in those ranges (and the
 	 *  callers at each range's first address). */
 	private static final int TRACE_START,TRACE_END;private static final int[] TRACE_RANGES;
@@ -175,7 +187,7 @@ final class PpcCpu {
 	 * instead of 300 for the rest of its life.
 	 */
 	private boolean execute() throws M68kException {
-		if(jit!=null&&!CALL_TRACE)return executeJit();
+		if(jit!=null&&!CALL_TRACE)return jit.execute(this);
 		for(;;){
 			if(pc==RETURN_SENTINEL)return true;
 			int at=pc;
@@ -196,70 +208,100 @@ final class PpcCpu {
 		}
 	}
 
+	/**
+	 * execute() over decoded blocks (PpcBlocks: the browser's player, which has no JIT): each block's words are run with
+	 * {@link #step} as execute() runs them, without fetching them again; a block ends early where control goes elsewhere, at
+	 * a poll, or after a store that changed cached code (the next instructions are decoded anew).
+	 */
+	boolean executeBlocks(PpcBlocks blocks) throws M68kException {
+		final int[] history=pcHistory;
+		for(;;){
+			try{
+				for(;;){
+					int at=pc;
+					if(at==RETURN_SENTINEL)return true;
+					int[] ops=blocks.block(at);
+					if(ops==null){
+						if((at&3)!=0||at==0)throw new M68kCpuException(at,at==0?"PowerPC code jumped to address 0 ("+glueCallee("a NIL function pointer or an unresolved import")+")":"PowerPC code jumped to an unaligned address"+glueCallee(""));
+						if(interpretBlock())return false; // (code outside the cacheable memory: the plain interpreter, up to its next transfer)
+						continue;
+					}
+					// the block's instructions up to the next poll (POLL_INTERVAL - the count since the last one; at least 1)
+					int changes=blocks.changes,run=Math.min(ops.length,POLL_INTERVAL-(int)(instructions&(POLL_INTERVAL-1))),i=0;
+					history[pcHistoryPos++&(PC_HISTORY-1)]=at;
+					for(;;){
+						pc=at+4;
+						step(ops[i++],at);
+						if(pc!=at+4||i==run||blocks.changes!=changes)break;
+						at+=4;
+					}
+					if(i>1)history[pcHistoryPos++&(PC_HISTORY-1)]=at; // (the block's last instruction: the branch glueCallee looks behind)
+					instructions+=i;
+					if((instructions&(POLL_INTERVAL-1))==0){if(scheduler!=null)scheduler.poll(this);return false;}
+				}
+			}
+			// (the instructions of the block before the failing one are not counted: the counts only pace the polls)
+			catch(IllegalInstruction e){if(e.level!=nesting||e.pc!=pc-4||!deliverException(ILLEGAL_INSTRUCTION_EXCEPTION,e.pc,0))throw e;}
+			catch(ProtectionFault e){if(e.level!=nesting||!deliverException(READ_ONLY_MEMORY_EXCEPTION,pc-4,e.address))throw e;}
+		}
+	}
+
+	/**
+	 * One decoded block from pc (PpcAot: code no compiled region enters), as {@link #executeBlocks} runs it; true when a
+	 * scheduler poll was made.
+	 */
+	boolean blockStep(PpcBlocks blocks) throws M68kException {
+		int at=pc;
+		if(at==RETURN_SENTINEL)return false;
+		int[] ops=blocks.block(at);
+		if(ops==null){
+			if((at&3)!=0||at==0)throw new M68kCpuException(at,at==0?"PowerPC code jumped to address 0 ("+glueCallee("a NIL function pointer or an unresolved import")+")":"PowerPC code jumped to an unaligned address"+glueCallee(""));
+			return interpretBlock();
+		}
+		final int[] history=pcHistory;
+		int changes=blocks.changes,run=Math.min(ops.length,POLL_INTERVAL-(int)(instructions&(POLL_INTERVAL-1))),i=0;
+		history[pcHistoryPos++&(PC_HISTORY-1)]=at;
+		try{
+			for(;;){
+				pc=at+4;
+				step(ops[i++],at);
+				if(pc!=at+4||i==run||blocks.changes!=changes)break;
+				at+=4;
+			}
+		}
+		catch(IllegalInstruction e){if(e.level!=nesting||e.pc!=pc-4||!deliverException(ILLEGAL_INSTRUCTION_EXCEPTION,e.pc,0))throw e;return false;}
+		catch(ProtectionFault e){if(e.level!=nesting||!deliverException(READ_ONLY_MEMORY_EXCEPTION,pc-4,e.address))throw e;return false;}
+		if(i>1)history[pcHistoryPos++&(PC_HISTORY-1)]=at;
+		instructions+=i;
+		if((instructions&(POLL_INTERVAL-1))==0){if(scheduler!=null)scheduler.poll(this);return true;}
+		return false;
+	}
+
 	/** Turns the JIT on or off (at the next scheduler poll); the debug traces keep the interpreter. */
 	void useJit(boolean on){
 		if(on&&(TRACE_RANGES.length>0||WATCH)){if(!jitBlockedTold){jitBlockedTold=true;System.err.println("[ppc] JIT off while -Dhzppc.pctrace / -Dhz68k.watch trace instructions");}on=false;}
 		if(!on&&jit!=null)jit.clear(); // the interpreter only from now on: the compiled classes can go
-		jit=on?PpcJit.attach(memory,this):null;
+		jit=on?PpcHost.IMPL.attachJit(memory,this):null; // (none in the browser's player)
 	}
 	private static boolean jitBlockedTold;
 
-	/**
-	 * {@link #execute} with the JIT: compiled regions run where they exist, the rest is interpreted up to its next control
-	 * transfer (where a region may start). A region returns when it reaches the next poll, so the poll keeps its pace.
-	 */
-	private boolean executeJit() throws M68kException {
-		PpcJit j=jit;
-		int[] keys=j.cacheKey;PpcJit.Code[] codes=j.cacheCode;
-		jitThread=Thread.currentThread();
-		for(;;){
-			int at=pc;
-			if(at==RETURN_SENTINEL)return true;
-			int slot=(at>>>2)&PpcJit.CACHE_MASK;
-			PpcJit.Code code=keys[slot]==at?codes[slot]:j.lookup(at);
-			if(code==PpcJit.COLD)code=j.warm(at)?j.lookup(at):null;
-			if(code!=null&&code!=PpcJit.NONE){
-				long before=instructions;
-				jitStop=POLL_INTERVAL-(int)(before&(POLL_INTERVAL-1));
-				pcHistory[pcHistoryPos++&(PC_HISTORY-1)]=at;
-				jitRunning=code;
-				int n;
-				if(JIT_STATS&&(++jitRuns&63)==0)jitEntrySamples.computeIfAbsent(at,k->new int[1])[0]++;
-				try{n=code.run(this);}finally{jitRunning=null;}
-				if(pc==0||(pc&3)!=0)pcHistory[pcHistoryPos++&(PC_HISTORY-1)]=jitBranch; // what glueCallee looks behind
-				if(n>=0){
-					instructions+=n; // not before+n: natives the region called ran code that counted its own
-					if(((before^instructions)&-POLL_INTERVAL)!=0){if(scheduler!=null)scheduler.poll(this);return false;}
-					continue;
-				}
-				if(n<-1){ // stopped before an instruction the interpreter runs (a failed access: it fails again, for real)
-					instructions+=-2-n;
-					boolean due=((before^instructions)&-POLL_INTERVAL)!=0;
-					if(interpretBlock())return false;
-					if(due){if(scheduler!=null)scheduler.poll(this);return false;}
-					continue;
-				}
-			}
-			if(interpretBlock())return false;
-		}
-	}
 	/**
 	 * A host gate that compiled code reached through an indirect branch (glue calling a native routine), with the registers
 	 * back in the CPU: runs it as {@link #step} does. False when the code must not go on from where it returns to (a region was
 	 * dropped meanwhile, maybe that one: code the native loaded over it; the JIT was turned off).
 	 */
 	boolean jitGate(int at) throws M68kException {
-		PpcJit j=jit;PpcJit.Code running=jitRunning;int stop=jitStop;long drops=j.dropped;
+		Jit j=jit;PpcCode running=jitRunning;int stop=jitStop;long drops=j.droppedCount();
 		int op=memory.readLong(at);
 		pcHistory[pcHistoryPos++&(PC_HISTORY-1)]=at;
 		pc=at+4;jitRunning=null; // PowerPC code the native runs is not the region's own
 		try{natives.call(this,op&0x03ffffff);}finally{jitRunning=running;}
 		if(pc==at+4)pc=lr&~3;
 		jitStop=stop; // a nested run set its own
-		return jit==j&&j.dropped==drops;
+		return jit==j&&j.droppedCount()==drops;
 	}
 	/** Interprets from pc up to the next control transfer (JIT mode, code without a region); true when a scheduler poll was made. */
-	private boolean interpretBlock() throws M68kException {
+	boolean interpretBlock() throws M68kException {
 		for(;;){
 			int at=pc;
 			if(at==RETURN_SENTINEL)return false;
@@ -629,10 +671,10 @@ final class PpcCpu {
 			case 22:setS(d,Math.sqrt(fd(b)),rc);return; // fsqrts
 			case 24:setS(d,1.0/fd(b),rc);return; // fres
 			case 25:setS(d,fd(a)*fd(c),rc);return; // fmuls
-			case 28:setS(d,Math.fma(fd(a),fd(c),-fd(b)),rc);return; // fmsubs
-			case 29:setS(d,Math.fma(fd(a),fd(c),fd(b)),rc);return; // fmadds
-			case 30:setS(d,-Math.fma(fd(a),fd(c),-fd(b)),rc);return; // fnmsubs
-			case 31:setS(d,-Math.fma(fd(a),fd(c),fd(b)),rc);return; // fnmadds
+			case 28:setS(d,PpcHost.fma(fd(a),fd(c),-fd(b)),rc);return; // fmsubs
+			case 29:setS(d,PpcHost.fma(fd(a),fd(c),fd(b)),rc);return; // fmadds
+			case 30:setS(d,-PpcHost.fma(fd(a),fd(c),-fd(b)),rc);return; // fnmsubs
+			case 31:setS(d,-PpcHost.fma(fd(a),fd(c),fd(b)),rc);return; // fnmadds
 			default:throw illegal(at,op);
 		}
 	}
@@ -647,10 +689,10 @@ final class PpcCpu {
 			case 23:{double v=fd(a);f[d]=v>=0.0?f[c]:f[b];if(rc)cr1();return;} // fsel (NaN selects frB)
 			case 25:setF(d,fd(a)*fd(c),rc);return; // fmul
 			case 26:setF(d,1.0/Math.sqrt(fd(b)),rc);return; // frsqrte
-			case 28:setF(d,Math.fma(fd(a),fd(c),-fd(b)),rc);return; // fmsub
-			case 29:setF(d,Math.fma(fd(a),fd(c),fd(b)),rc);return; // fmadd
-			case 30:setF(d,-Math.fma(fd(a),fd(c),-fd(b)),rc);return; // fnmsub
-			case 31:setF(d,-Math.fma(fd(a),fd(c),fd(b)),rc);return; // fnmadd
+			case 28:setF(d,PpcHost.fma(fd(a),fd(c),-fd(b)),rc);return; // fmsub
+			case 29:setF(d,PpcHost.fma(fd(a),fd(c),fd(b)),rc);return; // fmadd
+			case 30:setF(d,-PpcHost.fma(fd(a),fd(c),-fd(b)),rc);return; // fnmsub
+			case 31:setF(d,-PpcHost.fma(fd(a),fd(c),fd(b)),rc);return; // fnmadd
 			default:break;
 		}
 		switch((op>>>1)&0x3ff){ // X-form

@@ -45,7 +45,19 @@ final class CardRenderer {
 	/** The card as the screen shows it: with the Picture and Palette windows over it (PictureWindows), and an external's
 	 *  modal dialog over those */
 	static void screen(Gfx g, OStack st) {
+        PixelEffects.paint(st,()->screenWithEffects(g,st));
+    }
+    private static void screenWithEffects(Gfx g,OStack st) {
+		if(st!=null && st.effects.active()) {
+			g.setAlpha(1);g.setColor(WHITE);g.fillRect(0,0,g.width(),g.height());
+			st.effects.draw(g,st.curCard,layer -> screenPlain(layer,st)); return;
+		}
+		screenPlain(g,st);
+	}
+	private static void screenPlain(Gfx g, OStack st) {
 		draw(g, st, true, true);
+		PixelOverlay frame = PixelOverlay.of(st);
+		if (frame != null) g.drawImage(frame.image, frame.x, frame.y, frame.width, frame.height, true);
 		if (st != null && st.curCard != null) selectionAnts(g, st.curCard);
 		if (st != null && st.curCard != null) HzAuthTool.draw(g, st.curCard, Platform.get().nanoTime()); // the button / field tool's frames
 		if (st != null && st.curCard != null) for (CardOverlay.Window w : PictureWindows.shown()) window(g, w);
@@ -99,27 +111,115 @@ final class CardRenderer {
 		g.drawImage(w.pixels, w.x, w.y);
 	}
 	private static void card(Gfx g, OStack st) {
+		OCard cd=st==null?null:st.curCard;
+		if(cd==null){card(g,null,HzAddColor.layer(st),WHITE,HzLayers::picture);return;}
+		st.animations.paintFrame(()->card(g,cd,HzAddColor.layer(st),WHITE,HzLayers::picture));
+	}
+	/** A live go can render either card without changing the stack's current card or sending messages. */
+	static void transitionCard(Gfx g,OStack st,OCard cd,HzImage addColor) {
+		cardWithEffects(g,st,cd,addColor,WHITE,HzLayers::picture);
+	}
+    static void exportCard(Gfx g,OCard card,HzImage addColor,int background,java.util.function.Function<OCardBase,HzImage> pictures) {
+        cardWithEffects(g,card.stack,card,addColor,background,pictures);
+    }
+    private static void cardWithEffects(Gfx g,OStack stack,OCard card,HzImage addColor,int background,
+            java.util.function.Function<OCardBase,HzImage> pictures) {
+        if (stack.effects.active()) stack.effects.draw(g,card,layer->card(layer,card,addColor,background,pictures));
+        else card(g,card,addColor,background,pictures);
+    }
+	private static void card(Gfx g,OCard cd,HzImage addColor,int background,
+            java.util.function.Function<OCardBase,HzImage> pictures) {
 		g.setAlpha(1);
-		g.setColor(WHITE);
-		g.fillRect(0, 0, g.width(), g.height());
-		if (st == null || st.curCard == null) return;
-		OCard cd = st.curCard;
-		OBackground bg = cd.bg;
-		if (bg != null) {
-			if (bg.showPict == null || bg.showPict) { HzImage p = HzLayers.picture(bg); if (p != null) g.drawImage(p, 0, 0); } // (with its paint layers)
-			parts(g, bg, cd);
-		}
-		if (cd.showPict == null || cd.showPict) { HzImage p = HzLayers.picture(cd); if (p != null) g.drawImage(p, 0, 0); }
-		parts(g, cd, cd);
-		HzAddColor.composite(g, st); // AddColor's colours over it all, the card's black on top
+		g.setColor(background);
+		g.fillRect(0,0,g.width(),g.height());
+		if(cd==null)return;
+		OBackground bg=cd.bg;
+		if(bg!=null)bg.effects.draw(g,cd,layer->layer(layer,bg,cd,pictures));
+		cd.effects.draw(g,cd,layer->layer(layer,cd,cd,pictures));
+		HzAddColor.composite(g,addColor);
 	}
 
+	private static void layer(Gfx g,OCardBase owner,OCard cd,java.util.function.Function<OCardBase,HzImage> pictures) {
+		if(owner.showPict==null || owner.showPict) {
+			HzImage p=pictures.apply(owner);
+			if(p!=null) owner.pictureEffects.draw(g,cd,layer -> layer.drawImage(p,0,0));
+		}
+		parts(g,owner,cd);
+	}
+	private static void part(Gfx g,OObject o,OCard cd) {
+		int pad=o instanceof OShape?((OShape)o).padding():0;
+		AnimationSession.Pose pose=cd.stack.animations.pose(o,cd);
+		float alpha=cd.stack.animations.localOpacity(o,cd);
+		if (!pose.visible || alpha<=0) return;
+		PartTransform transform=pose.transform;
+		// (the frame key: this part's calls and ink on their own, so the player draws again only where parts changed)
+		FrameKey key=g instanceof FrameKey k?k:null;
+		if(key!=null){
+			int ip=pad+(o.effects.active()?o.effects.padding():0);
+			int[] ink=transform.bounds(o.left-ip,o.top-ip,o.left+o.width+ip,o.top+o.height+ip);
+			key.beginItem(o,ink[0],ink[1],ink[2],ink[3],o instanceof OShape && !o.effects.active() && transform.translatedOnly(),!(o instanceof OShape));
+		}
+		try { partPosed(g,o,cd,pad,alpha,transform); }
+		finally { if(key!=null) key.endItem(); }
+	}
+	private static void partPosed(Gfx g,OObject o,OCard cd,int pad,float alpha,PartTransform transform) {
+		g.save();
+		if (transform.translatedOnly()) g.translate((int)transform.x(),(int)transform.y());
+		else g.transform(transform);
+		if(o instanceof OShape s && !o.effects.active() && !(g instanceof FrameKey)) {
+			// HzShapes keeps a shape's picture (flattened, so fading it as a whole is fading that picture): drawn straight under
+			// the pose, an animated shape costs one draw of an image already uploaded, not a new offscreen picture each frame.
+			g.setAlpha(alpha);HzShapes.draw(g,s,alpha);
+		}
+		else if((alpha<1 || !transform.translatedOnly()) && !(g instanceof FrameKey)) {
+			pad+=o.effects.padding();int w=o.width+2*pad,h=o.height+2*pad,x=o.left-pad,y=o.top-pad;
+			if(w>0&&h>0&&(long)w*h<=FrameAnimation.MAX_PIXELS){
+				Gfx surface=g.offscreen(w,h);surface.save();surface.translate(-x,-y);partContents(surface,o,cd);surface.restore();
+				g.setAlpha(alpha);g.drawImage(new HzImage(w,h,surface.getPixels(0,0,w,h)),x,y);
+			}
+		}else {g.setAlpha(alpha);partContents(g,o,cd);}
+		g.restore();
+	}
+	private static void partContents(Gfx g,OObject o,OCard cd) {
+		int pad=o instanceof OShape?((OShape)o).padding():0;
+		o.effects.drawObject(g,o.left-pad,o.top-pad,o.width+2*pad,o.height+2*pad,1,cd, layer -> {
+			layer.save();
+			try {
+				if(o instanceof OButton)button(layer,((OButton)o).forCard(cd),cd.stack,cd);
+				else if(o instanceof OField)field(layer,((OField)o).forCard(cd),cd.stack);
+				else if(o instanceof OShape)HzShapes.draw(layer,(OShape)o);
+			} finally {layer.restore();}
+		});
+	}
 	private static void parts(Gfx g, OCardBase owner, OCard cd) {
-		for (OObject o : owner.stacking()) {
-			if (!o.isShown()) continue;
-			if (o instanceof OButton b) { g.save(); button(g, b.forCard(cd), owner.stack); g.restore(); }
-			else if (o instanceof OField f) { g.save(); field(g, f, owner.stack); g.restore(); }
-			else if (o instanceof OShape s) HzShapes.draw(g, s); // (in the parts' order: OShape.layer)
+		java.util.List<OObject> objects=new java.util.ArrayList<>();
+		for(OObject o:owner.stacking())
+			if(!(o instanceof OShape s && s.pathGuide)&&cd.stack.animations.pose(o,cd).visible)objects.add(o);
+		for(int i=0;i<objects.size();i++) {
+			OObject o=objects.get(i);OPanel panel=o.panel();
+			float opacity=panel==null?1:cd.stack.animations.localOpacity(panel,cd);
+			if(panel==null || !panel.effects.active()&&opacity==1){part(g,o,cd);continue;}
+			// Panels are logical groups: preserve interleaved parts' stacking and hit order.
+			// Adjacent members are filtered together, with a new layer after any unrelated part.
+			int end=i+1;
+			while(end<objects.size()&&objects.get(end).panel()==panel)end++;
+			final int first=i,last=end;
+			int l=Integer.MAX_VALUE,t=Integer.MAX_VALUE,r=Integer.MIN_VALUE,b=Integer.MIN_VALUE;
+			for(int k=first;k<last;k++){
+				OObject member=objects.get(k);int pad=member instanceof OShape?((OShape)member).padding():0;
+				pad+=member.effects.active()?member.effects.padding():0;
+				AnimationSession.Pose pose=cd.stack.animations.pose(member,cd);
+				int[] ink=pose.transform.bounds(member.left-pad,member.top-pad,member.left+member.width+pad,member.top+member.height+pad);
+				l=Math.min(l,ink[0]);t=Math.min(t,ink[1]);r=Math.max(r,ink[2]);b=Math.max(b,ink[3]);
+			}
+			FrameKey key=g instanceof FrameKey fk?fk:null;
+			if(key!=null){int pp=panel.effects.padding();key.beginItem(panel,l-pp,t-pp,r+pp,b+pp);}
+			try {
+				panel.effects.drawObject(g,l,t,r-l,b-t,opacity,cd,layer -> {
+					for(int k=first;k<last;k++)part(layer,objects.get(k),cd);
+				});
+			} finally { if(key!=null) key.endItem(); }
+			i=end-1;
 		}
 	}
 
@@ -128,6 +228,9 @@ final class CardRenderer {
 	static int argb(java.awt.Color c, int fallback) { return c == null ? fallback : 0xFF000000 | (c.getRGB() & 0xFFFFFF); }
 
 	static void button(Gfx g, OButton b, OStack st) {
+		button(g,b,st,AnimationSession.displayedCard(b));
+	}
+	private static void button(Gfx g,OButton b,OStack st,OCard cd) {
 		int x = b.left, y = b.top, w = b.width, h = b.height;
 		if (w <= 0 || h <= 0) return;
 		// (a check box or radio button held is not hilited: its mark gets a thick frame, toggle)
@@ -142,6 +245,17 @@ final class CardRenderer {
 			: pictButton ? HzAddColor.pictNamed(st, b.name) : null;
 		g.translate(x, y);
 		g.clip(0, 0, w, h);
+		if(b.media.active()&&b.style<8) {
+			if(b.style!=1){g.setColor(bgc);g.fillRect(0,0,w,h);}
+			HzImage media=st.animations.frame(b,cd);
+			boolean bar=b.media.showsController(w,h);int picture=bar?h-ButtonMedia.CONTROLLER_HEIGHT:h;
+			if(media!=null){g.save();g.clip(0,0,w,picture);int[] r=ButtonMedia.bounds(media.width,media.height,w,picture,b.media.fit);g.drawImage(media,r[0],r[1],r[2],r[3],true);g.restore();}
+			if(bar&&cd!=null)controller(g,w,h,st.animations.mediaState(b,cd).equals("playing"),st.animations.mediaTime(b,cd),st.animations.mediaDuration(b,cd));
+			frame(g,b,w,h,fg,16);
+			if(b.showName)name(g,b,st,w,h,h-4,fg,false);
+			if(!enabled){g.setColor(WHITE);g.fillCheckerboard(0,0,w,h);}
+			return;
+		}
 		// scaleIcon (HyperZebra's "scale icon" with "keep aspect ratio", OButton.paintScaledIcon): the icon fills the button's
 		// rectangle (fitted into it when iconAspect), drawn alone - an opaque or rectangle style's body under it, no name, no
 		// hilite. Mosslight RPG Engine's 144-pixel object and character pictures in tile-sized buttons showed their middles.
@@ -200,6 +314,26 @@ final class CardRenderer {
 
 	/** The frame of a button style: rectangle, shadow (two pixels right and down), roundRect (with its shadow), standard
 	 *  and default (a rounded frame; default with a thick ring outside it). */
+	/** A movie button's controller bar (QuickTime's movie controller): the play/pause box at the left, then the
+	 *  position track with its thumb, along the button's bottom 16 pixels. AnimationSession.controllerClick hits the
+	 *  same parts. */
+	private static void controller(Gfx g,int w,int h,boolean playing,long timeUs,long durationUs){
+		int c=ButtonMedia.CONTROLLER_HEIGHT,top=h-c;
+		g.setColor(0xFFDDDDDD);g.fillRect(0,top,w,c);
+		g.setColor(0xFF777777);g.fillRect(0,top,w,1);g.fillRect(c,top,1,c);
+		g.setColor(BLACK);
+		if(playing){g.fillRect(5,top+4,2,8);g.fillRect(9,top+4,2,8);}
+		else for(int i=0;i<5;i++)g.fillRect(5+i,top+3+i,1,10-2*i);
+		int[] t=controllerTrack(w);int ty=top+c/2;
+		g.setColor(0xFF999999);g.fillRect(t[0],ty-2,t[1],4);g.setColor(0xFFFFFFFF);g.fillRect(t[0]+1,ty-1,Math.max(0,t[1]-2),2);
+		// the position within the current pass; a finished movie (stopped on a pass's end) shows its thumb at the end
+		long local=durationUs<=0?0:!playing&&timeUs>0&&timeUs%durationUs==0?durationUs:timeUs%durationUs;
+		double f=durationUs<=0?0:(double)local/durationUs;
+		int tx=t[0]+(int)Math.round(f*t[1]);
+		g.setColor(0xFF555555);g.fillRect(tx-3,top+3,6,c-6);g.setColor(0xFFF2F2F2);g.fillRect(tx-2,top+4,4,c-8);
+	}
+	/** the controller's position track: {left, width} in button pixels */
+	static int[] controllerTrack(int w){int c=ButtonMedia.CONTROLLER_HEIGHT,left=c+6;return new int[]{left,Math.max(1,w-left-6)};}
 	private static void frame(Gfx g, OButton b, int w, int h, int fg, int arc) {
 		g.setColor(fg);
 		switch (b.style) {
@@ -780,6 +914,57 @@ final class CardRenderer {
 	 * host fonts are wider than the classic ones); the runs' own sizes stay
 	 */
 	static List<Line> fittedLayout(Gfx g, OField f, OStack st, String text, int width, int top, int h) {
+		// (laid out again only when something it is made of changed: a frame of a still card measured every field's text)
+		if (!KEEP_LAYOUTS) {
+			FrameKey k = g instanceof FrameKey fk ? fk : null;
+			if (k != null) k.quiet(true);
+			try { return fittedLayout0(g, f, st, text, width, top, h); }
+			finally { if (k != null) k.quiet(false); }
+		}
+		LayoutKey key = new LayoutKey(g, f, st, text, width, top, h);
+		synchronized (LAYOUTS) {
+			KeptLayout k = LAYOUTS.get(f);
+			if (k != null && k.key.equals(key) && System.nanoTime() - k.at < LAYOUT_KEEP_NANOS) return k.lines;
+		}
+		List<Line> lines;
+		FrameKey quiet = g instanceof FrameKey k ? k : null;
+		if (quiet != null) quiet.quiet(true);
+		try { lines = fittedLayout0(g, f, st, text, width, top, h); }
+		finally { if (quiet != null) quiet.quiet(false); }
+		synchronized (LAYOUTS) { LAYOUTS.put(f, new KeptLayout(key, lines, System.nanoTime())); }
+		return lines;
+	}
+	/** -Dhz.player.keeplayouts=false (?prop=…): every field laid out at each draw */
+	private static final boolean KEEP_LAYOUTS = !"false".equals(System.getProperty("hz.player.keeplayouts"));
+	/** A field's lines are kept this long at most: a font the page loads later measures differently (laid out again then) */
+	static final long LAYOUT_KEEP_NANOS = 1_000_000_000L;
+	/** The lines laid out last, by field (callers only read them). Nothing in them refers to the stack (its number in the key):
+	 *  a value that did kept a closed stack alive (HeadlessStacks holds them weakly, PlayerSaving wrote it back) */
+	private static final java.util.Map<OField, KeptLayout> LAYOUTS = new java.util.WeakHashMap<>();
+	private record KeptLayout(LayoutKey key, List<Line> lines, long at) {}
+	/** Everything fittedLayout reads: the text, the place, the field's own text properties and style runs, the stack's styles
+	 *  and fonts, and how text is measured (the Gfx's kind: a FrameKey measures with its real one) */
+	private record LayoutKey(Class<?> measurer, int st, String text, int width, int top, int h, String font, int size, int style, int color,
+			int fieldStyle, int textHeight, boolean fixed, String createdBy, long runs, long styles) {
+		LayoutKey(Gfx g, OField f, OStack st, String text, int width, int top, int h) {
+			this(g instanceof FrameKey k ? k.realClass() : g.getClass(), System.identityHashCode(st), text, width, top, h, f.textFont, f.textSize, f.textStyle, argb(f.color, BLACK),
+				f.style, f.textHeight, f.fixedLineHeight, st == null ? null : st.createdByVersion, runsPrint(runsOf(f)), stylesPrint(st));
+		}
+	}
+	private static long runsPrint(ArrayList<styleClass> runs) {
+		if (runs == null) return 0;
+		long h = 1 + runs.size();
+		for (styleClass r : runs) h = h * 31 + ((long) r.textPosition << 20 ^ r.styleId);
+		return h;
+	}
+	private static long stylesPrint(OStack st) {
+		if (st == null) return 0;
+		long h = 7;
+		if (st.styleList != null) for (OStack.styleClass e : st.styleList) h = h * 131 + (((long) e.id * 31 + e.style) * 31 + e.size) * 31 * 31 + (long) e.color * 31 + e.font;
+		if (st.fontList != null) for (OStack.fontClass fc : st.fontList) h = h * 131 + fc.id * 31L + (fc.name == null ? 0 : fc.name.hashCode());
+		return h;
+	}
+	private static List<Line> fittedLayout0(Gfx g, OField f, OStack st, String text, int width, int top, int h) {
 		List<Line> lines = layout(g, f, st, text, width, 0);
 		// (not for a stack's own strike: its metrics are HyperCard's, OField skips it too)
 		if (f.style == 5 || f.textSize <= 6 || HzStrikeFont.has(f.textFont) || st == null || st.createdByVersion == null || !st.createdByVersion.startsWith("2")) return lines;

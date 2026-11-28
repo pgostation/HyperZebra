@@ -121,9 +121,8 @@ final class PpcOpenGL {
 		frames++;long now=System.nanoTime();
 		if(frames%every==0){
 			System.err.printf("[gl] frame %d: %.1f ms since the previous one%n",frames,(now-lastFrame)/1e6);
-			java.awt.image.BufferedImage img=new java.awt.image.BufferedImage(g.width,g.height,java.awt.image.BufferedImage.TYPE_INT_RGB);
-			img.setRGB(0,0,g.width,g.height,g.color,0,g.width);
-			try{java.io.File d=new java.io.File(p[0]);d.mkdirs();javax.imageio.ImageIO.write(img,"png",new java.io.File(d,String.format("gl-%05d.png",frames)));}catch(java.io.IOException e){System.err.println("[gl] "+e);}
+			int[] c=g.colorBuffer().clone();for(int i=0;i<c.length;i++)c[i]|=0xff000000;
+			try{java.io.File d=new java.io.File(p[0]);d.mkdirs();try(java.io.FileOutputStream o=new java.io.FileOutputStream(new java.io.File(d,String.format("gl-%05d.png",frames)))){o.write(HzPng.encode(new HzImage(g.width,g.height,c)));}}catch(java.io.IOException e){System.err.println("[gl] "+e);}
 		}
 		lastFrame=now;
 	}
@@ -133,9 +132,12 @@ final class PpcOpenGL {
 		if(x.drawable==0&&!x.fullScreen)return;
 		GlRenderer g=x.g;int w=g.width,h=g.height;
 		if(!ensureGWorld(x,w,h))return;
-		int rb=x.rowBytes;byte[] b=rowBuffer=rowBuffer.length>=rb*h?rowBuffer:new byte[rb*h];
-		int[] c=g.color;
-		for(int y=0;y<h;y++){int o=y*rb,i=y*w;for(int xx=0;xx<w;xx++,o+=4){int v=c[i+xx];b[o]=(byte)0xff;b[o+1]=(byte)(v>>>16);b[o+2]=(byte)(v>>>8);b[o+3]=(byte)v;}}
+		int rb=x.rowBytes;byte[] b=g.gpuFrameBytes(rb); // (the graphics card's frame, already the GWorld's bytes)
+		if(b==null){
+			b=rowBuffer=rowBuffer.length>=rb*h?rowBuffer:new byte[rb*h];
+			int[] c=g.colorBuffer();
+			for(int y=0;y<h;y++){int o=y*rb,i=y*w;for(int xx=0;xx<w;xx++,o+=4){int v=c[i+xx];b[o]=(byte)0xff;b[o+1]=(byte)(v>>>16);b[o+2]=(byte)(v>>>8);b[o+3]=(byte)v;}}
+		}
 		memory.load(x.base,b,0,rb*h);
 		int tmp=rt.allocate(64,4);
 		try{
@@ -786,7 +788,7 @@ final class PpcOpenGL {
 		java.awt.image.BufferedImage scratch=new java.awt.image.BufferedImage(1,1,java.awt.image.BufferedImage.TYPE_INT_ARGB);
 		java.awt.Graphics2D sg=scratch.createGraphics();sg.setFont(font);java.awt.FontMetrics fm=sg.getFontMetrics();sg.dispose();
 		int ascent=fm.getAscent(),descent=fm.getDescent(),h=Math.max(1,ascent+descent);
-		java.nio.charset.Charset roman=java.nio.charset.Charset.forName("MacRoman");
+		java.nio.charset.Charset roman=Platform.get().charset("MacRoman");
 		for(int i=0;i<count;i++){
 			int code=first+i;String ch=code<32?" ":new String(new byte[]{(byte)code},roman);
 			int adv=fm.stringWidth(ch),w=Math.max(1,adv);
@@ -905,6 +907,7 @@ final class PpcOpenGL {
 		});
 		def("aglDestroyContext",(r,c)->{
 			Context x=contexts.remove(a(0));if(x==null){aglError=AGL_BAD_CONTEXT;ret(0);return;}
+			x.g.dispose();
 			if(x==current)current=null;
 			if(x.gworld!=0)tb("DisposeGWorld",x.gworld);
 			free(x.ref);ret(1);

@@ -79,6 +79,7 @@ class MyPanel extends JPanel{
 	//一瞬見えてしまう。
 	/** Inside paintScreenEffects: the card itself */
 	private boolean screenPass;
+    BufferedImage liveTransitionFrame;
 
 	private void paintScreenEffects(Graphics g){
 		int w = getWidth(), h = getHeight();
@@ -86,20 +87,49 @@ class MyPanel extends JPanel{
 		if(TalkImage.screenFilter==null){
 			screenPass = true;
 			try{ paint(g); }finally{ screenPass = false; }
+			TalkImage.paintPixelOverlay(g);
 		}else{
 			//the whole card, whatever the clip: blur and vignette look at more than the part being repainted
 			BufferedImage off = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
 			Graphics2D og = off.createGraphics();
 			screenPass = true;
-			try{ paint(og); }finally{ screenPass = false; og.dispose(); }
+			try{ paint(og); TalkImage.paintPixelOverlay(og); }finally{ screenPass = false; og.dispose(); }
 			g.drawImage(TalkImage.filterScreen(off), 0, 0, null);
 		}
 		BufferedImage overlay = TalkImage.screenOverlay;
 		if(overlay!=null) PCARD.drawScaled(g, overlay, 0, 0, null);
 	}
 
+	private boolean appearancePass;
+	@Override protected void paintChildren(Graphics g) {
+		//FatBits and the other paint zooms show the picture alone (as HyperCard's FatBits): the buttons and fields are at
+		//their size and place, which over the enlarged pixels would be in the wrong place
+		//(the card window only: the icon editor has no parts; the Type tool's text being typed is still drawn)
+		if(owner!=null && owner==PCARD.pc && owner.bit!=1 && owner.tool!=null){
+			java.awt.Component typing = owner.tool instanceof TypeTool ? ((TypeTool)owner.tool).area : null;
+			if(typing!=null && typing.getParent()==this && typing.isVisible()){
+				Graphics cg = g.create(typing.getX(), typing.getY(), typing.getWidth(), typing.getHeight());
+				try{ typing.paint(cg); }finally{ cg.dispose(); }
+			}
+			return;
+		}
+		OStack stack=HZ.stack();
+		if(PCARD.pc!=null && PCARD.pc.mainPane==this && stack!=null && stack.curCard!=null) {
+			// Animated parts are all drawn at the instant the frame started (AnimationSession.paintFrame).
+			stack.animations.paintFrame(() -> {
+				if(EffectsPainter.active(stack.curCard)) EffectsPainter.children(this,g);
+				else super.paintChildren(g);
+			});
+		}
+		else super.paintChildren(g);
+	}
+
 	@Override
 	public void paint(Graphics g){
+        PixelEffects.paint(owner==PCARD.pc?HZ.stack():null,()->paintWindow(g));
+    }
+
+    private void paintWindow(Graphics g) {
 		//68K XCMDがビデオドライバのガンマテーブルを変えている間(Best of HC ExternalsのFade)は、Macの画面と同じく
 		//カードウインドウ全体をその表に通して見せる。外部コマンドが読むカードの絵(capturingEffect)は表を通さない
 		int[] gamma = CardWindow68k.gamma;
@@ -111,6 +141,14 @@ class MyPanel extends JPanel{
 		//setVisible/setBoundsなどがSwing内部の再描画を発生させると、親や背景だけが
 		//描かれて部品が白抜けするため、ロック開始時の完成画面をパネル全体として
 		//描き戻す。visual effect用のオフスクリーン取得中だけ通常描画を許可する。
+        OStack current = owner==PCARD.pc ? HZ.stack() : null;
+        if (!HZ.capturingEffect && current!=null) {
+            if (HZ.lockedScreen && liveTransitionFrame!=null) {
+                g.drawImage(liveTransitionFrame,0,0,getWidth(),getHeight(),null);
+                return;
+            }
+            if (!HZ.lockedScreen && current.animations.hasInterruptedFrame()) current.animations.forgetInterruptedFrame();
+        }
 		BufferedImage frozen = VEffect.oldoff;
 		if(HZ.lockedScreen && !HZ.capturingEffect && frozen!=null){
 			g.drawImage(frozen, 0, 0, getWidth(), getHeight(),
@@ -133,8 +171,18 @@ class MyPanel extends JPanel{
 			try{ paint(g); }finally{ HZ.capturingEffect = false; }
 			return;
 		}
+		OStack appearanceStack=HZ.stack();
+		if(!appearancePass && PCARD.pc!=null && PCARD.pc.mainPane==this && appearanceStack!=null && appearanceStack.effects.active()) {
+			appearancePass=true;
+			try {
+				g.setColor(Color.WHITE);g.fillRect(0,0,getWidth(),getHeight());
+				EffectsPainter.through(this,g,appearanceStack.effects,layer -> paint(layer));
+			}
+			finally {appearancePass=false;}
+			return;
+		}
 		//the screenFilter / screenOverlay of a script (TalkImage): the card drawn as always, then through the filter, the overlay on top
-		if((TalkImage.screenFilter!=null || TalkImage.screenOverlay!=null) && !screenPass && PCARD.pc!=null && PCARD.pc.mainPane==this){
+		if((TalkImage.screenFilter!=null || TalkImage.screenOverlay!=null || PixelOverlay.of(HZ.stack())!=null) && !screenPass && PCARD.pc!=null && PCARD.pc.mainPane==this){
 			paintScreenEffects(g);
 			return;
 		}

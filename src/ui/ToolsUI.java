@@ -208,7 +208,7 @@ final class ToolsUI {
 			result.ret = 0;
 		}
 		else if(0==message.compareTo("screenoverlay")){
-			result.theResult = TalkImage.screenOverlayData;
+			result.theResult = TalkImage.screenOverlayData();
 			result.ret = 0;
 		}
 		else if(0==message.compareTo("zoom")){
@@ -248,10 +248,12 @@ final class ToolsUI {
 	static boolean textSettingsSetters(String inProperty, String value, String prpty) throws xTalkException {
 		if(0==prpty.compareTo("scripttextfont")){
 				PCARD.scriptFont = value;
+				ScriptEditor.applyTextSize();
 			}
 			else if(0==prpty.compareTo("scripttextsize")){
 				try{
 					PCARD.scriptFontSize = Integer.valueOf(value);
+					ScriptEditor.applyTextSize(); //the open scripts show it
 				}catch(Exception err){
 					throw new xTalkException("A number is required here");
 				}
@@ -316,7 +318,7 @@ final class ToolsUI {
 					cr = TUtil.hyperCardCursor(1, Cursor.TEXT_CURSOR);
 				}else if(value.equalsIgnoreCase("none")){
 					synchronized(TUtil.class){
-						if(TUtil.noneCursor==null) TUtil.noneCursor = Toolkit.getDefaultToolkit().createCustomCursor(
+						if(TUtil.noneCursor==null) TUtil.noneCursor = RecordedCursor.create(Toolkit.getDefaultToolkit(),
 								new BufferedImage(16,16, BufferedImage.TYPE_INT_ARGB), new Point(0, 0), "none-cursor");
 						cr = TUtil.noneCursor;
 					}
@@ -361,6 +363,7 @@ final class ToolsUI {
 				//editBkgnd は userLevel 3(Painting)以上でだけ使える
 				if(on && StackProtection.effectiveUserLevel()<3) throw new xTalkException("editBkgnd requires userLevel 3 or higher");
 				HZ.editBackground = on;
+				OField.updateAllTextEditable(); //shared-text bkgnd fields are typed into only now
 			}
 			else if(0==prpty.compareTo("filled")){
 				PCARD.pc.fill = TUtil.propertyBoolean("filled", value);

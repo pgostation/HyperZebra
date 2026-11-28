@@ -72,6 +72,7 @@ class GLayerPalette {
 	}
 
 	static void show(boolean visible){
+		if(palette!=null && palette.hosted){ palette.rebuild(true); return; } //in the IDE's paint pane
 		if(!visible){
 			if(palette!=null) palette.window.setVisible(false);
 		}else{
@@ -89,22 +90,48 @@ class GLayerPalette {
 
 	//レイヤーが変わった(PaintLayers.changed等)。見えていれば並べ直す
 	static void refresh(){
-		if(palette==null || !palette.window.isVisible()) return;
+		if(palette==null || !palette.shown()) return;
 		if(SwingUtilities.isEventDispatchThread()) palette.rebuild(false);
 		else SwingUtilities.invokeLater(() -> palette.rebuild(false));
 	}
 
 	//カードウインドウのアクティブ化に合わせて出し入れ(ツールパレットと同じ)
 	private boolean wasVisible;
-	static void activate(){ if(palette!=null && palette.wasVisible){ palette.window.setVisible(true); palette.wasVisible = false; } }
+	static void activate(){ if(GIde.active) return; if(palette!=null && palette.wasVisible){ palette.window.setVisible(true); palette.wasVisible = false; } }
+	/** The layer palette's window (the card window keeps its palettes while it is the one made active). */
+	static boolean isPaletteWindow(java.awt.Window w){ return palette!=null && w==palette.window; }
 	static void deactivate(){ if(palette!=null && palette.window.isVisible()){ palette.wasVisible = true; palette.window.setVisible(false); } }
 	//スタックが無くなった: 隠し、次にカードウインドウがアクティブになっても出さない
 	static void hideForNoStack(){ if(palette!=null){ palette.wasVisible = false; palette.window.setVisible(false); } }
 
+	/** The palette's body shown in the IDE's paint pane (GIde) instead of its window. */
+	private boolean hosted;
+	private JPanel root, body;
+	private boolean shown(){ return window.isVisible() || hosted; }
+
+	/** The IDE paints: the palette's body goes to its right pane (the window hides). */
+	static javax.swing.JComponent hostInIde(){
+		GLayerPalette p = get();
+		if(p.window.isVisible()){ p.window.setVisible(false); p.wasVisible = true; }
+		p.hosted = true;
+		p.root.remove(p.body);
+		p.rebuild(true);
+		return p.body;
+	}
+	/** The IDE no longer paints: the body goes back into the window (shown again if it was). */
+	static void unhostFromIde(){
+		if(palette==null || !palette.hosted) return;
+		GLayerPalette p = palette;
+		p.hosted = false;
+		if(p.body.getParent()!=null) p.body.getParent().remove(p.body);
+		p.root.add(p.body);
+		p.body.setBounds(0, GWindoidBar.HEIGHT, WIDTH, p.body.getPreferredSize().height);
+	}
+
 	private GLayerPalette(){
 		window = new JWindow();
 		//ツールパレットと同じ: 角丸の本体(null layout)に、タイトルバー帯と中身のパネルを置く
-		JPanel root = new JPanel(null) {
+		root = new JPanel(null) {
 			private static final long serialVersionUID = 1L;
 			@Override protected void paintComponent(Graphics g) {
 				GWindoidBar.paintWindowBody((Graphics2D)g, getWidth(), getHeight(), new Color(0xE8,0xE8,0xE8));
@@ -120,7 +147,7 @@ class GLayerPalette {
 		GWindoidBar bar = new GWindoidBar(window, () -> { window.setVisible(false); syncMenu(); });
 		bar.setBounds(0, 0, GLayerPalette.WIDTH, GWindoidBar.HEIGHT);
 		root.add(bar);
-		JPanel body = new JPanel(new BorderLayout());
+		body = new JPanel(new BorderLayout());
 		body.setOpaque(false);
 		body.setBorder(BorderFactory.createEmptyBorder(2, 6, 6, 6));
 		root.add(body);
@@ -206,7 +233,7 @@ class GLayerPalette {
 		window.setSize(WIDTH, GWindoidBar.HEIGHT+pref.height);
 
 		//ストローク・カード移動・Undoなど、こちらを経由しない変化も拾う
-		watcher = new Timer(400, e -> { if(window.isVisible()) rebuild(false); });
+		watcher = new Timer(400, e -> { if(shown()) rebuild(false); });
 		watcher.setRepeats(true);
 		watcher.start();
 	}
@@ -310,13 +337,15 @@ class GLayerPalette {
 	private class Row extends JPanel implements ListCellRenderer<Integer> {
 		private static final long serialVersionUID = 1L;
 		private int n; private boolean selected;
+		/** The list it draws for: its colours follow the IDE's dark mode (IdeTheme). */
+		private JList<?> list;
 
 		Row(){ setOpaque(true); setPreferredSize(new Dimension(WIDTH-40, THUMB_H+6)); }
 
 		@Override
 		public Component getListCellRendererComponent(JList<? extends Integer> l, Integer value, int index, boolean isSelected, boolean cellHasFocus){
-			n = value; selected = isSelected;
-			setBackground(isSelected ? new Color(0xCC, 0xDD, 0xFF) : Color.WHITE);
+			n = value; selected = isSelected; list = l;
+			setBackground(IdeTheme.adapt(l, isSelected ? new Color(0xCC, 0xDD, 0xFF) : Color.WHITE));
 			return this;
 		}
 
@@ -331,7 +360,7 @@ class GLayerPalette {
 			boolean visible = layer==null || layer.visible;
 			//目
 			g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-			g.setColor(visible ? Color.DARK_GRAY : new Color(0xC0C0C0));
+			g.setColor(IdeTheme.adapt(list, visible ? Color.DARK_GRAY : new Color(0xC0C0C0)));
 			int ex = 4, ey = getHeight()/2;
 			g.drawOval(ex, ey-4, 14, 8);
 			if(visible) g.fillOval(ex+5, ey-2, 4, 4);
@@ -345,12 +374,12 @@ class GLayerPalette {
 				g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 				g.drawImage(img, tx, ty, tx+THUMB_W, ty+THUMB_H, 0, 0, img.getWidth(), img.getHeight(), null);
 			}
-			g.setColor(new Color(0x808080));
+			g.setColor(IdeTheme.adapt(list, new Color(0x808080)));
 			g.drawRect(tx-1, ty-1, THUMB_W+1, THUMB_H+1);
 			//名前(と合成モード・不透明度)
 			String name = pc==null ? "" : PaintLayers.nameOf(pc, n);
 			if(n==0) name = text(name);
-			g.setColor(visible ? Color.BLACK : Color.GRAY);
+			g.setColor(IdeTheme.adapt(list, visible ? Color.BLACK : Color.GRAY));
 			g.setFont(getFont().deriveFont(layer==null ? Font.ITALIC : Font.PLAIN, 11f));
 			g.drawString(name, tx+THUMB_W+6, ey+4);
 			if(layer!=null && (!layer.plain() || layer.alphaLock)){
@@ -360,7 +389,7 @@ class GLayerPalette {
 				if(layer.alphaLock){ if(sb.length()>0) sb.append(' '); sb.append("α"); }
 				if(layer.clipToBelow){ if(sb.length()>0) sb.append(' '); sb.append("↳"); }
 				g.setFont(getFont().deriveFont(Font.PLAIN, 9f));
-				g.setColor(selected ? new Color(0x405080) : Color.GRAY);
+				g.setColor(IdeTheme.adapt(list, selected ? new Color(0x405080) : Color.GRAY));
 				g.drawString(sb.toString(), tx+THUMB_W+6, getHeight()-4);
 			}
 		}

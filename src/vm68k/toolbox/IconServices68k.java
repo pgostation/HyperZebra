@@ -291,7 +291,7 @@ class IconServices68k {
 			label[0]=flags>>>1&7;
 			boolean custom=(flags&0x0400)!=0&&customIconsEnabled(vRefNum);
 			File host=null;try{host=tb.files.fileForSpec(spec);}catch(IOException ignored){}
-			if(host!=null&&GLauncher.isHostProgram(host)){final File f=host;Ref r=cached("host:"+f.getPath(),0,0,()->hostIconMembers(f));if(r!=null)return r;} // a program of the host (dropped on DragThing): its own icon
+			if(host!=null&&UiHost.get().isHostProgram68k(host)){final File f=host;Ref r=cached("host:"+f.getPath(),0,0,()->UiHost.get().hostProgramIcon68k(f));if(r!=null)return r;} // a program of the host (dropped on DragThing): its own icon
 			if(folder){
 				int dirId=memory.readLong(pb+48);
 				if(custom&&host!=null){File iconFile=FinderIcons68k.customIconFile(host);if(iconFile!=null){final File f=iconFile;Ref r=cached("file:"+f.getPath(),0,0,()->forkMembers(f,CUSTOM_ICON_ID));if(r!=null)return r;}}
@@ -312,7 +312,7 @@ class IconServices68k {
 	 * The icon the host shows for one of its programs (a Mac OS X application, a Windows program), at 16, 32 and 128 pixels:
 	 * 32-bit data with 8-bit masks, and 8-bit and black-and-white members (with their masks) for classic drawing.
 	 */
-	private static Map<Integer,byte[]> hostIconMembers(File f){
+	static Map<Integer,byte[]> hostIconMembers(File f){
 		Map<Integer,byte[]> m=new HashMap<Integer,byte[]>();
 		try{
 			BufferedImage src=hostIconImage(f);if(src==null)return m;
@@ -516,14 +516,14 @@ class IconServices68k {
 		File f=spec==0?null:hostFile(spec);
 		if(f==null||!f.isFile()){e[0]=FNF_ERR;return null;}
 		if(!Sandbox68k.allowFile(f,Sandbox68k.Access.READ,tb.name)){e[0]=-54;return null;} // permErr
-		try{byte[] b=java.nio.file.Files.readAllBytes(f.toPath());if(parseFamily(b)==null){e[0]=PARAM_ERR;return null;}return b;}
+		try{byte[] b=Files68k.read(f);if(parseFamily(b)==null){e[0]=PARAM_ERR;return null;}return b;}
 		catch(IOException x){e[0]=IO_ERR;return null;}
 	}
 	private int writeIconFile(int family,int spec) throws M68kCpuException {
 		byte[] b=family==0?null:tb.api.handleContents(family);if(b==null||parseFamily(b)==null)return PARAM_ERR;
 		File f=spec==0?null:hostFile(spec);if(f==null||f.isDirectory())return FNF_ERR;
 		if(!Sandbox68k.allowFile(f,Sandbox68k.Access.WRITE,tb.name))return -54;
-		try{java.nio.file.Files.write(f.toPath(),java.util.Arrays.copyOf(b,Math.min(b.length,Math.max(8,u4(b,4)))));return NO_ERR;}catch(IOException x){return IO_ERR;}
+		try{Files68k.write(f,java.util.Arrays.copyOf(b,Math.min(b.length,Math.max(8,u4(b,4)))));return NO_ERR;}catch(IOException x){return IO_ERR;}
 	}
 
 	// ------------------------------------------------------------------ pictures

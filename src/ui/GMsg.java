@@ -112,7 +112,7 @@ public class GMsg extends JDialog {
 		//ブラインドタイピング: カードウインドウのどこにフォーカスがあっても、フィールド以外への文字入力を拾う
 		KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(new KeyEventDispatcher() {
 			@Override public boolean dispatchKeyEvent(KeyEvent e) {
-				if(e.getID()!=KeyEvent.KEY_TYPED || e.isConsumed()) return false;
+				if(e.getID()!=KeyEvent.KEY_TYPED || e.isConsumed() || GIde.active) return false; //the IDE has its own message line
 				if((e.getModifiersEx() & (KeyEvent.META_DOWN_MASK|KeyEvent.CTRL_DOWN_MASK))!=0) return false;
 				Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
 				if(focus==null || focus instanceof javax.swing.text.JTextComponent) return false;
@@ -164,6 +164,7 @@ public class GMsg extends JDialog {
 		if(msg==null) return;
 		String text = "find \"\"";
 		area.setText(text);
+		if(GIde.showFindLine(text, text.length()-1)) return;
 		if(!msg.isVisible()){
 			msg.caretOnShow = text.length()-1;
 			msg.setVisible(true);
@@ -231,6 +232,8 @@ public class GMsg extends JDialog {
 	@Override
 	public void setVisible(boolean b){
 		boolean was = isVisible();
+		//the IDE has its own message line below the card: put into msg, show msg and Find open that, not this window
+		if(b && !was && GIde.showMessageLine(shownByUser())) return;
 		if(!b) typed = false;
 		if(b && !was){
 			//ハンドラの実行中に出たメッセージボックスはキー入力を奪わない(表示後にクリックすれば打てる)

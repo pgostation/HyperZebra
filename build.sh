@@ -36,6 +36,9 @@ fi
 # The user interface languages (International): the lang/*.po catalogs go into the jar as lang/<tag>.po
 mkdir -p "$classes_dir/lang"
 cp "$project_dir"/lang/*.po "$classes_dir/lang/"
+# The official extensions' modules (Extensions.java): Box2D 3.1.0 as prebuilt WebAssembly, run by WasmVm
+mkdir -p "$classes_dir/extensions"
+cp "$project_dir"/native/box2d/box2d.wasm "$classes_dir/extensions/"
 # Enable-Native-Access lets the FFM helpers call libc without the "restricted method" warning (Java 22+ honours it in the manifest).
 # Add-Exports lets MidiHost68k open the JDK synthesizer (com.sun.media.sound) with a short latency for MIDI played live.
 printf 'Enable-Native-Access: ALL-UNNAMED\nAdd-Exports: java.desktop/com.sun.media.sound\n' > "$classes_dir/../manifest.txt"

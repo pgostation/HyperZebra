@@ -612,7 +612,14 @@ final class TextEdit68k {
 						Fonts68k.noteDrawn(segmentFontId(r,seg[2]),part,f);
 						int e=own&&seg[2]>=0&&styleHandle(r)!=0?styleElement(r,seg[2]):0;Object[] saved=e!=0?tb.api.quickDraw().saveForeground():null; // a styled run draws in its own colour (TESetStyle doColor)
 						if(saved!=null)tb.api.quickDraw().setForegroundRgb16(memory.readWord(e+12),memory.readWord(e+14),memory.readWord(e+16));
-						try{x+=textProc!=0?drawThroughTextProc(textProc,r,port,seg,x,y+ascent,f,part):tb.quickDraw.drawText(part,x,y+ascent,f,1,f instanceof BitmapFont68k?((BitmapFont68k)f).face:segmentFace(r,seg[2]));}finally{tb.api.quickDraw().restoreForeground(saved);}}}
+						try{x+=textProc!=0?drawThroughTextProc(textProc,r,port,seg,x,y+ascent,f,part):tb.quickDraw.drawText(part,x,y+ascent,f,1,f instanceof BitmapFont68k?((BitmapFont68k)f).face:segmentFace(r,seg[2]));}finally{tb.api.quickDraw().restoreForeground(saved);}}
+					// the selection is inverted over the drawn text, as the ROM's TEUpdate does: only the text was drawn here, so
+					// HyperCard J-2.3's fields (drawn through its textProc) never showed a dragged selection
+					int end=lineEnd(r,i);
+					if(active&&selEnd>selStart&&selEnd>start&&selStart<end){int a=Math.max(start,selStart),b=Math.min(end,selEnd);
+						int x1=xOf(r,text,font,i,a),x2=b>=end&&end>start&&text[end-1]=='\r'?dest[3]:xOf(r,text,font,i,b);
+						int t=Math.max(top,y),bt=Math.min(bottom,y+lineHeight),l=Math.max(left,x1),rt=Math.min(right,Math.max(x1+1,x2));
+						if(bt>t&&rt>l)invertThroughPort(t,l,bt,rt);}}
 			}finally{tb.api.quickDraw().restoreHostClip(savedClip);}
 			return;
 		}
@@ -665,6 +672,22 @@ final class TextEdit68k {
 		return advance>0?advance:Fonts68k.width(f,tb.decodeFor(f,part));
 	}
 
+	/**
+	 * InvertRect as TextEdit calls it for a highlight or the caret: through the current port's own rectProc when it has one.
+	 * HyperCard J-2.3 draws its fields into an offscreen card port whose rectProc puts each change on the screen too; inverted
+	 * past it, the selection of a first click into a field (made in that port) never showed.
+	 */
+	private void invertThroughPort(int top,int left,int bottom,int right) throws M68kCpuException {
+		int proc=tb.api.quickDraw().customBottleneck(2);
+		if(proc==0){tb.api.quickDraw().invertRect(top,left,bottom,right);return;}
+		M68kCpu cpu=tb.cpu;int[] d=cpu.d.clone(),a=cpu.a.clone();int sr=cpu.sr;
+		try{cpu.a[7]-=8;int rect=cpu.a[7];memory.writeWord(rect,top);memory.writeWord(rect+2,left);memory.writeWord(rect+4,bottom);memory.writeWord(rect+6,right);
+			cpu.pushWord(3<<8);cpu.pushLong(rect); // invert, the GrafVerb in the high byte
+			cpu.callPascal(proc,6);}
+		catch(M68kCpuException ex){throw ex;}catch(M68kException ex){throw new M68kCpuException(proc,"rectProc failed: "+ex.getMessage());}
+		finally{System.arraycopy(d,0,cpu.d,0,8);System.arraycopy(a,0,cpu.a,0,8);cpu.sr=sr;}
+	}
+
 	/** Where QuickDraw draws in {@code port}: its portRect cut by the boxes of its visRgn and clipRgn ({top, left, bottom, right}, local
 	 *  coordinates); null for no port. */
 	private int[] portDrawable(int port) throws M68kCpuException {
@@ -700,7 +723,7 @@ final class TextEdit68k {
 		if(bottom<=top||x<view[1]||x>=view[3])return;
 		int port=memory.readLong(r+IN_PORT);if(!shows(port))return;
 		Graphics2D g=tb.quickDraw.surface(port,new int[]{top,x,bottom,x+1});
-		if(g==null){tb.api.quickDraw().invertRect(top,x,bottom,x+1);return;}
+		if(g==null){invertThroughPort(top,x,bottom,x+1);return;}
 		try{g.setXORMode(Color.WHITE);g.setColor(Color.BLACK);g.fillRect(x,top,1,bottom-top);}finally{g.dispose();}
 	}
 
@@ -832,6 +855,17 @@ final class TextEdit68k {
 		markEditable(handle);
 		int r=rec(handle);State s=records.get(handle);byte[] text=text(handle);
 		int offset=offsetAt(handle,h,v);
+		// The point is in the caller's coordinates, the tracked mouse in the current port's. HyperCard J-2.3 converts the click
+		// through its card window and calls TEClick with its offscreen card port current (bounds 0,0: local = global), so every
+		// drag point fell far right and below and selected to the end of the text. In a port off the screen the drag is measured
+		// from the click instead.
+		int[] start=tb.events.localMouse();int dh=0,dv=0,mirror=0;
+		if(!tb.windows.portOnScreen(tb.api.currentQuickDrawPort())){dh=h-start[0];dv=v-start[1];
+			// ...and what it draws there reaches the screen only when the program copies it: HyperCard copies its card port to the
+			// window after other changes but not after TEClick, so the selection is inverted in the window the point came from too
+			java.awt.Point g=tb.host().mouseLocation();int front=tb.windows.windowAt(g.x,g.y);
+			if(front!=0){int[] l=tb.windows.globalToLocal(front,g.x,g.y);if(Math.abs(l[0]-h)<=2&&Math.abs(l[1]-v)<=2)mirror=front;}}
+		if(Mac68kApi.TRACE)System.err.println("[68K] TEClick "+h+","+v+" -> "+offset+" extend "+extend+" mouse "+start[0]+","+start[1]+" shift "+dh+","+dv+(mirror==0?"":" shown in $"+Integer.toHexString(mirror)));
 		// clickTime is in ticks, as DoubleTime ($2F0) is (it was compared with the host's epoch milliseconds: never a double click)
 		int now=tb.tickCount();boolean doubleClick=now-memory.readLong(r+CLICK_TIME)<memory.readLong(0x2f0)&&Math.abs(memory.readWord(r+CLICK_LOC)-offset)<=1&&!extend;
 		memory.writeLong(r+CLICK_TIME,now);memory.writeWord(r+CLICK_LOC,offset);
@@ -839,11 +873,34 @@ final class TextEdit68k {
 		if(doubleClick){int[] w=wordAt(text,offset);setSelection(handle,w[0],w[1],true);s.anchor=w[0];
 			while(tb.host().isMouseDown()){if(!clikLoop(cpu,handle))break;tb.events.idle(1);}return;}
 		s.anchor=anchor;setSelection(handle,Math.min(anchor,offset),Math.max(anchor,offset),true);s.caretVisible=true;
+		int shownStart=Math.min(anchor,offset),shownEnd=Math.max(anchor,offset);
+		if(mirror!=0)mirrorSelection(handle,mirror,0,0,shownStart,shownEnd);
 		while(tb.host().isMouseDown()){
 			if(!clikLoop(cpu,handle))break;
-			int[] m=tb.events.localMouse();int o=offsetAt(handle,m[0],m[1]);
-			if(o!=offset){offset=o;setSelection(handle,Math.min(anchor,offset),Math.max(anchor,offset),true);}
+			int[] m=tb.events.localMouse();int o=offsetAt(handle,m[0]+dh,m[1]+dv);
+			if(o!=offset){offset=o;setSelection(handle,Math.min(anchor,offset),Math.max(anchor,offset),true);
+				if(mirror!=0){mirrorSelection(handle,mirror,shownStart,shownEnd,Math.min(anchor,offset),Math.max(anchor,offset));shownStart=Math.min(anchor,offset);shownEnd=Math.max(anchor,offset);}}
 			tb.events.idle(1);
+		}
+	}
+	/** The selection's highlight moved from {@code oldStart..oldEnd} to {@code start..end} in {@code window} as well (inverted
+	 *  off and on: the window shows what the record's own port does once the program copies it). */
+	private void mirrorSelection(int handle,int window,int oldStart,int oldEnd,int start,int end) throws M68kCpuException {
+		if(memory.readWord(rec(handle)+ACTIVE)==0)return;
+		int saved=tb.api.currentQuickDrawPort();setPort(window);
+		try{invertSelection(handle,oldStart,oldEnd);invertSelection(handle,start,end);}finally{setPort(saved);}
+	}
+	private void setPort(int port) throws M68kCpuException {M68kCpu cpu=tb.cpu;int sp=cpu.a[7];cpu.a[7]-=4;memory.writeLong(cpu.a[7],port);tb.api.quickDraw().handle(cpu,0x873);cpu.a[7]=sp;}
+	/** Inverts the highlight of {@code start..end} in the current port, line by line as {@link #update} draws it. */
+	private void invertSelection(int handle,int start,int end) throws M68kCpuException {
+		if(end<=start)return;
+		int r=rec(handle);byte[] text=text(handle);Font font=font(r);int[] view=rect(r+VIEW),dest=rect(r+DEST);int[] tops=lineTops(r);
+		for(int i=lineOf(r,start),last=lineOf(r,end);i<=last&&i<lineCount(r);i++){
+			int ls=lineStart(r,i),le=lineEnd(r,i);if(end<=ls||start>=le)continue;
+			int a=Math.max(ls,start),b=Math.min(le,end),y=dest[0]+tops[i],y2=dest[0]+tops[i+1];
+			int x1=xOf(r,text,font,i,a),x2=b>=le&&le>ls&&text[le-1]=='\r'?dest[3]:xOf(r,text,font,i,b);
+			int t=Math.max(view[0],y),bt=Math.min(view[2],y2),l=Math.max(view[1],x1),rt=Math.min(view[3],Math.max(x1+1,x2));
+			if(bt>t&&rt>l)invertThroughPort(t,l,bt,rt);
 		}
 	}
 	private int[] wordAt(byte[] text,int offset){
@@ -861,8 +918,9 @@ final class TextEdit68k {
 		switch(ch){
 			case 8:if(selEnd>selStart)deleteSelection(handle);else if(selStart>0){int p=selStart-1;if(p>0&&isSecondByte(r,text,p))p--;replace(handle,p,selStart,new byte[0]);}return;
 			case 0x7f:if(selEnd>selStart)deleteSelection(handle);else if(selStart<text.length){int n=pairAt(r,text,selStart,font(r))?2:1;replace(handle,selStart,Math.min(text.length,selStart+n),new byte[0]);}return;
-			case 0x1c:{int p=selEnd>selStart?selStart:Math.max(0,selStart-1);if(p>0&&isSecondByte(r,text,p))p--;setSelection(handle,p,p,true);return;}
-			case 0x1d:{int p=selEnd>selStart?selEnd:Math.min(text.length,selEnd+1);if(p<text.length&&isSecondByte(r,text,p))p++;setSelection(handle,p,p,true);return;}
+			case 0x1c:{int p=Math.max(0,selStart-1); // classic TEKey moves one character from the selection's edge (no collapse): SimpleText extends with Shift by TEKey + TESetSelect on the saved end, so collapsing stopped the second Shift-Left
+				if(p>0&&isSecondByte(r,text,p))p--;setSelection(handle,p,p,true);return;}
+			case 0x1d:{int p=Math.min(text.length,selEnd+1);if(p<text.length&&isSecondByte(r,text,p))p++;setSelection(handle,p,p,true);return;}
 			case 0x1e:case 0x1f:{int line=lineOf(r,selStart);int target=ch==0x1e?line-1:line+1;if(target<0||target>=lineCount(r)){int p=ch==0x1e?0:text.length;setSelection(handle,p,p,true);return;}
 				Font font=font(r);int x=xOf(r,text,font,line,selStart);int[] tops=lineTops(r);int[] dest=rect(r+DEST);int p=offsetAt(handle,x,dest[0]+(tops[target]+tops[target+1])/2);setSelection(handle,p,p,true);return;}
 			default:break;

@@ -111,16 +111,24 @@ final class GStackWindow extends JFrame {
 			//a hidden card window (hide window "000-Home" before go … in a new window, Chronicle of Ekan) leaves a hidden
 			//window: show window "<that stack>" puts it up later
 			boolean shown = pc.isShowing();
-			Component content = pc.getRootPane(); //the card and, on Windows/Linux, the menu bar above it
+			//the IDE is shown (GIde): the card itself, where the classic window has it
+			java.awt.Rectangle classic = GIde.classicCardRect();
+			Component content = classic!=null ? pc.mainPane : pc.getRootPane(); //the card and, on Windows/Linux, the menu bar above it
 			int w = content.getWidth(), h = content.getHeight();
 			if(w<=0 || h<=0) return;
-			BufferedImage picture = picture(content, w, h);
-			Point frameAt = pc.getLocation();
-			Point contentAt = SwingUtilities.convertPoint(content, 0, 0, pc);
-			contentAt.translate(frameAt.x, frameAt.y);
+			//the IDE shows the card at its own (Fit) zoom: the window is the classic window's card size, the picture drawn to it
+			int outW = classic!=null ? classic.width : w, outH = classic!=null ? classic.height : h;
+			BufferedImage picture = picture(content, w, h, outW, outH);
+			Point frameAt = classic!=null ? GIde.scriptFrameBounds(pc).getLocation() : pc.getLocation();
+			Point contentAt;
+			if(classic!=null) contentAt = classic.getLocation();
+			else{
+				contentAt = SwingUtilities.convertPoint(content, 0, 0, pc);
+				contentAt.translate(frameAt.x, frameAt.y);
+			}
 			GStackWindow old = windows.remove(key);
 			if(old!=null) old.dispose();
-			GStackWindow window = new GStackWindow(key, title, picture, new Dimension(w, h), new Point(frameAt.x-contentAt.x, frameAt.y-contentAt.y));
+			GStackWindow window = new GStackWindow(key, title, picture, new Dimension(outW, outH), new Point(frameAt.x-contentAt.x, frameAt.y-contentAt.y));
 			window.pack(); // the insets are known from here
 			Insets in = window.getInsets();
 			window.setLocation(contentAt.x-in.left, contentAt.y-in.top);
@@ -132,16 +140,18 @@ final class GStackWindow extends JFrame {
 		GLauncher.showIfNothingOpen(); // the dock lists the stacks of the windows too
 	}
 
-	/** The card window as it looks now, at the screen's resolution (Retina: twice the pixels). */
-	private static BufferedImage picture(Component content, int w, int h){
+	/** The card window as it looks now ({@code w}×{@code h}) drawn at {@code outW}×{@code outH}, at the screen's resolution
+	 *  (Retina: twice the pixels). */
+	private static BufferedImage picture(Component content, int w, int h, int outW, int outH){
 		double sx = 1, sy = 1;
 		GraphicsConfiguration gc = content.getGraphicsConfiguration();
 		if(gc!=null){ AffineTransform t = gc.getDefaultTransform(); sx = Math.max(1, t.getScaleX()); sy = Math.max(1, t.getScaleY()); }
-		BufferedImage image = new BufferedImage((int)Math.ceil(w*sx), (int)Math.ceil(h*sy), BufferedImage.TYPE_INT_RGB);
+		BufferedImage image = new BufferedImage((int)Math.ceil(outW*sx), (int)Math.ceil(outH*sy), BufferedImage.TYPE_INT_RGB);
 		Graphics2D g = image.createGraphics();
 		g.setColor(content.getBackground()!=null ? content.getBackground() : java.awt.Color.WHITE);
 		g.fillRect(0, 0, image.getWidth(), image.getHeight());
-		g.scale(sx, sy);
+		if(outW!=w || outH!=h) g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+		g.scale(sx*outW/w, sy*outH/h);
 		content.paint(g);
 		g.dispose();
 		return image;
@@ -237,6 +247,8 @@ final class GStackWindow extends JFrame {
 
 	/** The close box of a stack's window, or "Close Stack" in the launcher's dock: the stack closes without coming back. */
 	static void closeStack(String key){
+		//unsaved edits set aside for it (StackParking): it comes back first, and the usual close asks about them
+		if(StackParking.hasUnsaved(key)){ PCARD.closeWindowStack(key); return; }
 		TTalk.forgetWindowStack(key);
 		discard(key);
 	}

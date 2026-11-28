@@ -220,6 +220,8 @@ class HCDateTime {
 		if(f.equals("date")) f = "short date";
 		if(f.equals("time")) f = "short time";
 		if(f.equals("abbrev time")) f = "short time"; //the abbreviated time is the short time (AOL Airports: convert theTime to abbr time)
+		if(f.matches("(short|abbrev|long)? ?system (date|time)")) f = f.replace("system", "").replaceAll("\\s+", " ").trim(); //the long system date
+		if(f.matches("(short|abbrev|long) english (date|time)")) f = f.replace(" english", ""); //the short English date
 		if(f.equals("english date")) f = "long date";
 		if(f.equals("english time")) f = "long time";
 		return f;

@@ -12,8 +12,24 @@ import javax.swing.table.DefaultTableModel;
  * 新しいものから順に表示する。スクリプトスレッドから呼ばれるので、内容のコピーだけを
  * その場で作り、表の更新はEDTで行う。
  */
-public class MessageWatcher extends JDialog
+public class MessageWatcher extends JDialog implements IdeHostable
 {
+	// the single-window IDE (GIde) shows this window as one of its tabs while it is up
+	@Override public void setVisible(boolean visible){
+		if(visible && GIde.showHosted(this)){  return; }
+		if(!visible && GIde.isHosted(this)) GIde.unhost(this);
+		super.setVisible(visible);
+	}
+	@Override public void toFront(){
+		if(GIde.showHosted(this)) return;
+		super.toFront();
+	}
+	@Override public void superSetVisible(boolean visible){ super.setVisible(visible); }
+	/** Shown as a window or as a tab of the IDE. */
+	boolean isOpen(){ return isVisible() || GIde.isHosted(this); }
+	@Override public void dispose(){ GIde.unhost(this); super.dispose(); }
+	@Override public boolean belongsTo(OStack stack){ return true; }
+
 	private static final long serialVersionUID = -766099048104505721L;
 	
 	static MessageWatcher watcherWindow;

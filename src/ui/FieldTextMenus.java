@@ -82,23 +82,34 @@ class FieldTextMenus {
 		t.area.repaint();
 	}
 
+	/** HyperCard's Font menu, ordered for a host with hundreds of families (FontMenuOrder): the font of the selection when
+	 *  it is not listed above, the recent fonts, the usual ones, then every family in "All Fonts" by first letter */
 	private static JMenu fontMenu(){
 		JMenu menu = new JMenu(text("Font"));
+		java.util.List<JCheckBoxMenuItem> allItems = new java.util.ArrayList<JCheckBoxMenuItem>();
+		JMenu[] allMenu = new JMenu[1];
 		menu.addMenuListener(new MenuListener(){
 			public void menuSelected(MenuEvent e){
-				//the families are put in at the first opening (several hundred items on a Mac: not at every rebuild of the bar)
-				if(menu.getItemCount()==0){
-					for(int i=0; i<SwingMenus.unwrap(TTalk.fontMenu()).getItemCount(); i++){
-						JMenuItem source = SwingMenus.unwrap(TTalk.fontMenu()).getItem(i);
-						if(source==null) continue;
-						String family = source.getText();
-						JCheckBoxMenuItem item = new JCheckBoxMenuItem(family);
-						item.addActionListener(ev -> {
-							Target t = target();
-							restyle(t, spec -> spec.font = family);
-							item.setSelected(t!=null);
-						});
-						menu.add(item);
+				java.util.List<String> families = new java.util.ArrayList<String>();
+				JMenu source = SwingMenus.unwrap(TTalk.fontMenu());
+				for(int i=0; i<source.getItemCount(); i++){
+					JMenuItem item = source.getItem(i);
+					if(item!=null) families.add(item.getText());
+				}
+				//every family is put in at the first opening (several hundred items on a Mac: not at every rebuild of the bar)
+				if(allMenu[0]==null){
+					allMenu[0] = new JMenu(International.t("All Fonts"));
+					String other = International.t("Other Scripts");
+					java.util.Map<String,java.util.List<String>> groups = families.size()<=FontMenuOrder.FLAT_LIMIT
+						? java.util.Collections.singletonMap("", families) : FontMenuOrder.groups(families, other);
+					for(java.util.Map.Entry<String,java.util.List<String>> g : groups.entrySet()){
+						JMenu into = allMenu[0];
+						if(!g.getKey().isEmpty()){ into = new JMenu(g.getKey()); allMenu[0].add(into); }
+						for(String family : g.getValue()){
+							JCheckBoxMenuItem item = item(family);
+							allItems.add(item);
+							into.add(item);
+						}
 					}
 				}
 				Target t = target();
@@ -110,9 +121,26 @@ class FieldTextMenus {
 						else if(!common.equalsIgnoreCase(s.font)){ common = null; break; }
 					}
 				}
-				for(int i=0; i<menu.getItemCount(); i++){
-					JMenuItem item = menu.getItem(i);
-					if(item==null) continue;
+				//the top is made again at each opening: the recent fonts change with each choice
+				menu.removeAll();
+				java.util.List<java.util.List<String>> sections = FontMenuOrder.topSections(families, International.uses("ja"));
+				boolean listed = false;
+				if(common!=null) for(java.util.List<String> sec : sections) listed |= FontMenuOrder.containsIgnoreCase(sec, common);
+				if(common!=null && !listed && !common.isEmpty()){
+					java.util.List<String> current = new java.util.ArrayList<String>();
+					current.add(FontMenuOrder.find(families, common)!=null ? FontMenuOrder.find(families, common) : common);
+					sections.add(0, current);
+				}
+				java.util.List<JMenuItem> topItems = new java.util.ArrayList<JMenuItem>();
+				for(java.util.List<String> sec : sections){
+					if(menu.getItemCount()>0) menu.addSeparator();
+					for(String family : sec){ JCheckBoxMenuItem item = item(family); topItems.add(item); menu.add(item); }
+				}
+				if(menu.getItemCount()>0) menu.addSeparator();
+				menu.add(allMenu[0]);
+				java.util.List<JMenuItem> every = new java.util.ArrayList<JMenuItem>(topItems);
+				every.addAll(allItems);
+				for(JMenuItem item : every){
 					boolean check = common!=null && common.equalsIgnoreCase(item.getText());
 					if(item.isSelected()!=check) item.setSelected(check);
 					if(item.isEnabled()!=(t!=null)) item.setEnabled(t!=null);
@@ -122,6 +150,18 @@ class FieldTextMenus {
 			public void menuCanceled(MenuEvent e){}
 		});
 		return menu;
+	}
+
+	/** An item that gives the selected characters family (and makes it a recent font) */
+	private static JCheckBoxMenuItem item(String family){
+		JCheckBoxMenuItem item = new JCheckBoxMenuItem(family);
+		item.addActionListener(ev -> {
+			Target t = target();
+			restyle(t, spec -> spec.font = family);
+			if(t!=null) FontMenuOrder.used(family);
+			item.setSelected(t!=null);
+		});
+		return item;
 	}
 
 	private static JMenu styleMenu(){

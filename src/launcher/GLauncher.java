@@ -114,7 +114,7 @@ import javax.swing.WindowConstants;
  * </ul>
  * There is one launcher. It is shown at start-up: in front, or behind the stack or program named on the command line.
  * Its close box only hides it (on macOS; elsewhere it quits HyperZebra when nothing else is open); it comes back
- * when the last stack or program closes, from the Go menu's "Show Launcher", and from a click on the Dock icon.
+ * when the last stack or program closes or when the Dock icon is clicked.
  * -Dhz.launcher=false leaves it out (tests).
  */
 final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68k.Listener {
@@ -366,7 +366,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 
 	/** Shows the launcher: in front with the focus, or behind (visible but not taking the focus from what is opening). */
 	static void showLauncher(final boolean front){
-		if(instance==null) return;
+		if(instance==null || PortableProgram.active()!=null) return; // a portable program's run has no launcher
 		PCARD.runOnEDT(new Runnable(){ public void run(){
 			instance.refresh();
 			if(front){
@@ -400,7 +400,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 
 	/** After a stack or program closed: the launcher comes back when nothing else is open (not while HyperZebra quits). */
 	static void showIfNothingOpen(){
-		if(instance==null || PCARD.exiting) return;
+		if(instance==null || PCARD.exiting || PortableProgram.active()!=null) return; // a portable program's run quits instead
 		SwingUtilities.invokeLater(new Runnable(){ public void run(){
 			if(PCARD.exiting) return;
 			boolean stackShown = PCARD.pc!=null && PCARD.pc.isVisible();
@@ -1689,23 +1689,23 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 
 	/**
 	 * A document dropped (or opened) away from any program's icon: opened in the program chosen for its kind of file,
-	 * else - an archive with one known expander - in that; otherwise the user picks from the programs that can open it
+	 * else - an archive - expanded on the host by HyperZebra's expanders ({@link MacArchives}: Peeler, jLHA), or, when they
+	 * cannot, in the one known expander program; otherwise the user picks from the programs that can open it
 	 * ({@link DocumentOpeners}), HyperZebra's own picture editor for a picture, its text viewer for a text document or a text or
 	 * picture clipping and its media player for a sound or movie file (shown without asking when no program made for the type
 	 * opens it), the URL of an Internet location file, and the resource editor for a file with resources. Returns false when the file is not a document this handles (a stack, a picture or ZIP archive HyperZebra
 	 * opens itself, a folder) so the caller opens it the usual way; true when it was taken care of, cancelled included.
 	 */
 	static boolean openDocument(final File doc){ return openDocument(doc, true); }
-	/** {@code offerExpanders}: false once the expanders were installed for this archive (so a format nothing opens does not ask again). */
-	private static boolean openDocument(final File doc, boolean offerExpanders){
+	/** {@code expandOnHost}: false when HyperZebra's own expanders could not take the archive apart (the programs are asked then). */
+	private static boolean openDocument(final File doc, boolean expandOnHost){
 		if(instance==null || doc==null || !doc.isFile()) return false;
 		if(OStack.looksLikeHyperCardStack(doc.getPath()) || StackBundle.isPacked(doc) || ZipExpander.isZip(doc)) return false;
 		final int type = DocumentOpeners.typeOf(doc);
 		final boolean picture = isPicture(doc, type), archive = DocumentOpeners.isArchive(doc);
 		File chosen = type==0 ? null : LauncherStore.get().openerFor(type);
-		// the archive's own expander before any other that claims its type (Compact Pro claims SIT!, a .sit.hqx is StuffIt's)
-		if(chosen==null && archive && offerExpanders && ExtractorApps.ownExpanderMissing(doc) && offerExpanders(doc)) return true;
-		if(chosen==null && archive) chosen = ExtractorApps.ownExpander(doc);
+		// an archive is expanded beside itself on the host, unless a program was chosen for its kind of file
+		if(chosen==null && archive && expandOnHost && expandArchive(doc)) return true;
 		if(chosen==null && archive) chosen = DocumentOpeners.obvious(doc);
 		if(chosen==null && archive) chosen = DocumentOpeners.expanderFor(doc);
 		if(chosen!=null){ instance.openDocuments(chosen, Collections.singletonList(doc)); return true; }
@@ -1721,8 +1721,6 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		if(candidates.isEmpty() && picture) return false; // HyperZebra's own picture editor, as always
 		if(candidates.isEmpty() && text) return showText(doc);
 		if(candidates.isEmpty() && media!=null) return showMedia(doc);
-		// an archive nothing expands: the expander first, even when text editors could open a BinHex file (a .sit.hqx listed them)
-		if((candidates.isEmpty() || !DocumentOpeners.expanderKnown()) && archive && offerExpanders && offerExpanders(doc)) return true;
 		boolean resources = hasResources(doc);
 		if(candidates.isEmpty()){ // nothing opens it; a file with resources can still be looked at in the resource editor
 			String kind = type==0 ? "" : " ('"+ResourceFile68k.typeName(type)+"')", editor = text("Resource Editor");
@@ -1776,40 +1774,39 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		return true;
 	}
 	/**
-	 * An archive was dropped and no known program opens it: the expander its format needs, among those shipped with HyperZebra
-	 * ({@link ExtractorApps}), is installed - registered at once when it is in HyperZebra HD already, otherwise after one
-	 * question, by its installer run in the 68K VM without the user. The archive is then opened again so it goes to it.
-	 * False when there is nothing to install for it (the caller says that no program opens it).
+	 * Expands an archive beside itself with HyperZebra's own expanders ({@link MacArchives}), in the background, then opens
+	 * what came out the way an expanded ZIP is ({@link OStack#afterExpansion}: the one stack in it, otherwise the folder is
+	 * shown). When they cannot read it (DiskDoubler, a method they lack, a password: encrypted archives are not decrypted) and
+	 * a Mac program that opens it is known, the archive goes to that program instead; otherwise the reason is shown. False when no expander for the format is there (the programs are asked).
 	 */
-	private static boolean offerExpanders(final File archive){
-		final java.util.Set<ExtractorApps.Kit> kits = ExtractorApps.kitsFor(archive);
-		java.util.Set<ExtractorApps.Kit> missing = ExtractorApps.missing(kits, ExtractorApps.installedExpanders(kits));
-		if(missing.size()<kits.size() && !ExtractorApps.register(kits).isEmpty()){ // installed before but no longer in the launcher's lists
-			if(instance!=null) instance.refresh();
-			if(missing.isEmpty() || !DocumentOpeners.candidates(archive).isEmpty()) return openDocument(archive, false);
-		}
-		final java.util.Set<ExtractorApps.Kit> toInstall = ExtractorApps.available(missing);
-		if(toInstall.isEmpty()) return false;
-		String install = text("Install"), names = ExtractorApps.titles(toInstall);
-		new GDialog(PCARD.pc, text("No program that opens this archive is registered.")+"\n"
-			+text("Install %s now? The installation runs by itself in the 68K VM; there is nothing to click.").replace("%s", names)+"\n"
-			+text("Installing means accepting the license, which is installed alongside in HyperZebra HD."), null, text("Cancel"), null, install);
-		if(!install.equals(GDialog.clicked)) return true;
-		final List<File> programs;
-		try{ programs = ExtractorApps.prepare(toInstall); }
-		catch(IOException e){ new GDialog(PCARD.pc, text("Can't install the expanders.")+"\n"+e.getMessage(), null, "OK", null, null); return true; }
-		if(instance!=null) instance.setStatus(text("Installing %s").replace("%s", names)+"…", false);
-		ExtractorApps.runAll(programs, new Runnable(){ public void run(){
-			final List<File> found = ExtractorApps.register(kits);
+	private static boolean expandArchive(final File archive){
+		MacArchives.Tool tool = MacArchives.toolFor(archive);
+		if(tool==null || !MacArchives.available(tool)) return false;
+		if(instance!=null) instance.setStatus(text("Expanding")+" \""+LauncherStore.displayName(archive)+"\"…", false);
+		Thread worker = new Thread(new Runnable(){ public void run(){
+			ZipExpander.Result result = null; String failure = null;
+			boolean encrypted = false;
+			try{ result = MacArchives.expand(archive); }
+			catch(MacArchives.Encrypted e){ encrypted = true; }
+			catch(IOException | RuntimeException | OutOfMemoryError e){ failure = e.getMessage()==null ? e.toString() : e.getMessage(); }
+			final ZipExpander.Result done = result; final String error = failure; final boolean locked = encrypted;
 			SwingUtilities.invokeLater(new Runnable(){ public void run(){
-				if(instance!=null){ instance.refresh(); instance.setStatus("", false); }
-				if(found.isEmpty()){
-					new GDialog(PCARD.pc, text("No expander program was found in HyperZebra HD after the installation."), null, "OK", null, null);
+				if(instance!=null) instance.setStatus("", false);
+				if(done==null && locked && DocumentOpeners.candidates(archive).isEmpty()){ // password-protected: not decrypted
+					new GDialog(PCARD.pc, text("Encrypted archives can't be expanded.")+"\n"+LauncherStore.displayName(archive), null, "OK", null, null);
 					return;
 				}
-				openDocument(archive, false);
+				if(done==null){
+					if(!DocumentOpeners.candidates(archive).isEmpty()){ openDocument(archive, false); return; } // a Mac program may still read it
+					new GDialog(PCARD.pc, text("Could't expand the archive.")+"\n"+LauncherStore.displayName(archive)+"\n"+error, null, "OK", null, null);
+					return;
+				}
+				File open = OStack.afterExpansion(done);
+				if(open!=null) PCARD.openFiles(Collections.singletonList(open));
 			}});
-		}});
+		}}, "Expand "+archive.getName());
+		worker.setDaemon(true);
+		worker.start();
 		return true;
 	}
 	/**
@@ -2195,7 +2192,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 			}
 			menu.add(mi = new JMenuItem(text("Show in Finder")));
 			mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ revealFile(item.file()); }});
-			if(item.isApp() && isProgram(item.file())){ addSettingsItem(menu, item.file(), false); addTranslateAheadItem(menu, item.file()); }
+			if(item.isApp() && isProgram(item.file())){ addSettingsItem(menu, item.file(), false); addTranslateAheadItem(menu, item.file()); addPortableItem(menu, item.file()); }
 			else if(StackTranslation.isStackFile(item.file())){ addStackSettingsItem(menu, item.file()); addTranslateAheadItem(menu, item.file()); }
 			if(running!=null){
 				menu.addSeparator();
@@ -2242,6 +2239,25 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		menu.add(mi = new JMenuItem(text("Individual Stack Settings…")));
 		mi.setToolTipText(text("Zoom, keys, game controller and access confirmation for this stack only"));
 		mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ GAppSettingsDialog.show(GLauncher.this, stack); }});
+	}
+
+	/** "Export as Application…": an application that starts the program with a double-click, with the System Folder items, disks and settings it needs (PortableMaker). */
+	private void addPortableItem(JPopupMenu menu, final File app){
+		JMenuItem mi;
+		menu.add(mi = new JMenuItem(text("Export as Application…")));
+		mi.setToolTipText(text("Makes an application that starts it with a double-click, with the System Folder items, disks and settings it needs."));
+		mi.setEnabled(MacApp68k.isApplication(MacApp68k.programOf(app)));
+		mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ PortableMaker.show(GLauncher.this, app); }});
+	}
+
+	/** Runs a portable program (PortableProgram) as a HyperZebra of its own, so this one's HyperZebra HD is not used. */
+	static void openPortable(final File folder){
+		try{
+			PortableProgram.openInNewProcess(folder);
+			showStatus(International.t("Starting \"{0}\"…", LauncherStore.composed(PortableProgram.strip(PortableProgram.folderOf(folder).getName()))));
+		}catch(java.io.IOException e){
+			JOptionPane.showMessageDialog(instance, International.t("The portable program could not be started.")+"\n"+e.getMessage(), "HyperZebra", JOptionPane.ERROR_MESSAGE);
+		}
 	}
 
 	/** "Resource Translation…": the program's menus, dialogs and strings translated into resources of their own it runs with from
@@ -2629,6 +2645,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 				menu.add(mi = new JMenuItem(text("Application Settings…")));
 				mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ GAppSettingsDialog.show(GLauncher.this, file); }});
 				addTranslateAheadItem(menu, file);
+				addPortableItem(menu, file);
 			}else if(StackTranslation.isStackFile(file)){ addStackSettingsItem(menu, file); addTranslateAheadItem(menu, file); }
 			menu.add(mi = new JMenuItem(text("Show in Finder")));
 			mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ revealFile(file); }});

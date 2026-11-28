@@ -99,6 +99,7 @@ final class CardClipboard {
 			throw new xTalkException("Cannot paste card: {0}", e.getMessage());
 		}
 		cd.id = st.newCardOrBgId();
+		int originalBackground = cd.bgid;
 		OBackground bgHere = backgroundOf(st, cd.bgid);
 		if(bgHere==null){
 			//another stack's card: it goes on the background of the card it follows (HyperCard would copy the background too)
@@ -119,7 +120,10 @@ final class CardClipboard {
 			copy.changed = true;
 		}
 		copyPictures(cd, copyFiles, folder);
+		cd.timelines = Timeline.pasted(cd.timelines,originalBackground,cd.bgid,bgHere!=null && sourceStack==st,sourceStack==st);
+		cd.shows = Show.pasted(cd.shows,originalBackground,cd.bgid,bgHere!=null && sourceStack==st,sourceStack==st);
 		cd.changed = true;
+		if (!cd.timelines.isEmpty() || !cd.shows.isEmpty()) Extensions.used(st, Extensions.TIMELINE); // (the card brings its timelines)
 		st.AddNewCard(st.GetNumberof(after), cd.id);
 		return cd;
 	}

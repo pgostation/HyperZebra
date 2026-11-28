@@ -18,6 +18,11 @@ final class StackXml {
 	/** The size of each stack's last write: the next one's buffer starts there (an eighth more for what was added) */
 	private static final java.util.Map<OStack, Integer> lastSize = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
+	/** An in-memory checkpoint leaves all save bookkeeping intact. */
+	static byte[] snapshot(OStack stack) throws XmlException {
+		return write(stack,null);
+	}
+
 	static byte[] write(OStack stack, List<OCardBase> cleared) throws XmlException {
 		Integer last = lastSize.get(stack);
 		Utf8Out bytes = new Utf8Out(last == null ? 64 * 1024 : last + last / 8 + 1024);
@@ -27,15 +32,16 @@ final class StackXml {
 		//writer.writeDTD("<!DOCTYPE stackfile PUBLIC \"-//Apple, Inc.//DTD stackfile V 2.0//EN\" \"\" >");
 		writer.writeCharacters("\n");
 		writer.writeStartElement("stackfile");
+		if(stack.oxtOrigin) writer.writeAttribute("origin", "OXT");
 		writer.writeCharacters("\n\t");
 
-		stack.changed = false; //書き出す前に消す: 書き出し中の変更は再びtrueにするので次回に残る
-		stack.writeXML(writer);
+		if (cleared!=null) stack.changed = false; //書き出す前に消す: 書き出し中の変更は再びtrueにするので次回に残る
+		stack.writeXML(writer,cleared!=null);
 		stack.writeFontXML(writer);
 		stack.writeStyleXML(writer);
 		for(int i=0 ;i<stack.bgCacheList.size(); i++){
 			OBackground bg = stack.bgCacheList.get(i);
-			if(bg.changed){ bg.changed = false; cleared.add(bg); }
+			if(cleared!=null && bg.changed){ bg.changed = false; cleared.add(bg); }
 			bg.writeXML(writer);
 		}
 		if(stack.cardIdList.size()>=stack.cdCacheList.size()){
@@ -44,7 +50,7 @@ final class StackXml {
 				for(int j=0 ;j<stack.cdCacheList.size(); j++){
 					OCard cd = stack.cdCacheList.get(j);
 					if(cd.id == id){
-						if(cd.changed){ cd.changed = false; cleared.add(cd); }
+						if(cleared!=null && cd.changed){ cd.changed = false; cleared.add(cd); }
 						cd.writeXML(writer);
 						break;
 					}
@@ -53,7 +59,7 @@ final class StackXml {
 		}else{
 			for(int i=0 ;i<stack.cdCacheList.size(); i++){
 				OCard cd = stack.cdCacheList.get(i);
-				if(cd.changed){ cd.changed = false; cleared.add(cd); }
+				if(cleared!=null && cd.changed){ cd.changed = false; cleared.add(cd); }
 				cd.writeXML(writer);
 			} //これでは順番が狂ってしまう
 		}

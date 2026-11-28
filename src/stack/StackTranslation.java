@@ -182,6 +182,7 @@ final class StackTranslation {
 	/** The name a button shows: its translation, or the name itself (with the classic font's glyphs at control codes, ClassicGlyphs). */
 	static String buttonName(OButton b,String name){
 		if(b==null||name==null||name.isEmpty())return name;
+		if(b.label!=null&&!b.label.isEmpty()&&name.equals(b.name))name=b.label; //OpenXTalk: the label is the caption
 		Map<String,String> own=ownFor(b.card);
 		String s=own==null?null:StackLanguages.lookup(own,name);
 		if(s==null){
@@ -278,6 +279,7 @@ final class StackTranslation {
 		}
 		/** The prompt as shown now. */
 		String prompt(String text){
+			StackLanguages.record(text);
 			VMTranslation.Translator t=translator();
 			if(t==null&&own==null||text==null||text.isEmpty())return text;
 			Shown shown=Shown.of(lookup(own,t,VMTranslation.Kind.UI),text,null);
@@ -285,6 +287,7 @@ final class StackTranslation {
 		}
 		/** A button's name as shown now. */
 		String button(String name){
+			StackLanguages.record(name);
 			VMTranslation.Translator t=translator();
 			if(t==null&&own==null||name==null||name.isEmpty())return name;
 			String s=lookup(own,t,VMTranslation.Kind.UI).apply(name);

@@ -141,49 +141,53 @@ final class WebAotBuild {
 		String failure;
 		String summary = "";
 		long millis;
+		/** the player came from the cache (the same compiled scripts built by the same compiler before) */
+		boolean cached;
 	}
+
+	/** Where a build is (another thread): the stage's words and how far the whole build is, 0..1 */
+	interface Progress { void report(String stage, double done); }
+
+	/** Every build's player, by what it was built from (cacheKey); the least recently used go past CACHE_MAX */
+	static File cacheFolder() { return new File(AppPaths.stateDirectory(), "WebCompilerCache"); }
+	private static final int CACHE_MAX = 12;
+	/** changes when what the key covers changes */
+	private static final String CACHE_FORMAT = "hzaot-cache-1";
+
+	// how far the whole build is at each stage's end (HyperTalk Probe into player.wasm: classes 0.3 s, analysis 2.5 s,
+	// compiling 10 s, writing the module 4 s with no word from TeaVM)
+	private static final double AT_CLASSES = 0.03, AT_ANALYSIS = 0.16, AT_COMPILING = 0.76;
+
+	static Outcome build(File player, Collection<String> scripts, boolean with68k, File wasm) { return build(player, scripts, with68k, wasm, null, null); }
+	static Outcome build(File player, Collection<String> scripts, boolean with68k, File wasm, Progress progress) { return build(player, scripts, with68k, wasm, progress, null); }
 
 	/**
 	 * Builds the player into {@code wasm} (overwriting the prebuilt copy there) with the scripts compiled. Runs TeaVM in this
-	 * process (15-30 s, under 1 GB of heap). Leaves {@code wasm} as it was when it fails.
+	 * process (15-30 s, under 1 GB of heap), unless the same compiled classes were built by the same compiler before: then the
+	 * player of that build (cacheFolder) is copied at once. Leaves {@code wasm} as it was when it fails.
+	 * <p>builtIns: the built-in official extensions the player has (their installers in a WebExtensionSet of the stack's own,
+	 * so TeaVM leaves the others' code out); null keeps the prebuilt player's (all of them).
 	 */
-	static Outcome build(File player, Collection<String> scripts, boolean with68k, File wasm) {
+	static Outcome build(File player, Collection<String> scripts, boolean with68k, File wasm, Progress progress, Collection<Extensions.Info> builtIns) {
+		Progress p = progress != null ? progress : (stage, done) -> {};
 		Outcome o = new Outcome();
 		long t0 = System.currentTimeMillis();
 		File work = null;
-		ByteArrayOutputStream log = new ByteArrayOutputStream();
 		try {
 			work = TempFiles.createDirectory("webaot");
-			File gen = new File(work, "classes"), out = new File(work, "out");
-			TalkJitAot.Output compiled = TalkJitAot.compile(new LinkedHashSet<>(scripts), gen);
+			File gen = new File(work, "classes");
+			String making = International.t("Compiling the handlers…");
+			p.report(making, 0);
+			TalkJitAot.Output compiled = TalkJitAot.compile(new LinkedHashSet<>(scripts), gen, (seen, all) -> p.report(making, AT_CLASSES * seen / Math.max(1, all)));
 			o.summary = compiled.toString();
-			if (compiled.scripts == 0) { o.failure = "no handler to compile"; return o; }
-			File c = folder(player, with68k);
-			if (c == null) { o.failure = "no script compiler"; return o; }
-			File teavm = new File(c, TEAVM);
-			// TeaVM and the build tool on their own loader: nothing of the application's own classes (TeaVM reads the player's)
-			try (URLClassLoader tools = new URLClassLoader(new URL[]{new File(c, TOOL).toURI().toURL(), teavm.toURI().toURL()}, ClassLoader.getPlatformClassLoader())) {
-				// the core's slow String calls go to the class library's HzFast, as build.sh does with the core's classes
-				tools.loadClass("WasmRewrite").getMethod("main", String[].class).invoke(null, (Object) new String[]{gen.getPath()});
-				Method m = tools.loadClass("CoreBuild").getMethod("build", String.class, File.class, String.class, List.class, File.class, String.class,
-					boolean.class, PrintStream.class);
-				List<File> path = List.of(gen, new File(c, WEB), new File(c, with68k ? CORE_68K : CORE), new File(c, CLASSLIB), teavm);
-				String name = with68k ? WebExport.PLAYER_68K : "player.wasm";
-				PrintStream logStream = new PrintStream(log, true, StandardCharsets.UTF_8);
-				Object[] result = new Object[1];
-				Throwable[] thrown = new Throwable[1];
-				// TeaVM recurses deeply (build.sh runs it with -Xss16m)
-				Thread t = new Thread(null, () -> {
-					try { result[0] = m.invoke(null, with68k ? "Web68kMain" : "WebMain", out, name, path, new File(c, SERVICES), "FULL", Boolean.getBoolean("hz.aot.names"), logStream); }
-					catch (Throwable e) { thrown[0] = e instanceof InvocationTargetException ite && ite.getCause() != null ? ite.getCause() : e; }
-				}, "web-aot-build", 256L << 20);
-				t.start();
-				t.join();
-				if (thrown[0] != null) { o.failure = thrown[0].toString(); return o; }
-				File built = new File(out, name);
-				if (!Boolean.TRUE.equals(result[0]) || !built.isFile()) { o.failure = lastLines(log.toString(StandardCharsets.UTF_8), 3); return o; }
-				Files.copy(built.toPath(), wasm.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+			boolean fewerExtensions = builtIns != null && builtIns.size() < builtInCount();
+			if (compiled.scripts == 0 && !fewerExtensions) { o.failure = "no handler to compile"; return o; }
+			if (builtIns != null) {
+				byte[] set = extensionSet(builtIns);
+				compiled.classes.put(EXTENSION_SET, set);
+				Files.write(new File(gen, EXTENSION_SET + ".class").toPath(), set);
 			}
+			teavm(player, compiled.classes, gen, with68k ? "Web68kMain" : "WebMain", with68k ? WebExport.PLAYER_68K : "player.wasm", with68k, wasm, p, o, work);
 		} catch (Throwable e) {
 			if (e instanceof InvocationTargetException ite && ite.getCause() != null) e = ite.getCause();
 			o.failure = e.toString();
@@ -192,6 +196,197 @@ final class WebAotBuild {
 			if (work != null) WebExport.deleteTree(work.toPath());
 		}
 		return o;
+	}
+
+	/**
+	 * Builds the classic player (player-classic.wasm: an application exported for the web, ClassicAppWebExport) into {@code wasm}
+	 * with {@code classes} (the PowerPC code compiled ahead of time and the PpcAotCode that lists it), as build() does with
+	 * compiled scripts: TeaVM in this process, or the player of the same classes built before. Leaves {@code wasm} as it was
+	 * when it fails.
+	 */
+	static Outcome buildClassic(File player, java.util.Map<String, byte[]> classes, File wasm, Progress progress) { return buildClassic(player, classes, wasm, false, progress); }
+	/** with3d: the player's 3D build (WebClassic3dMain, player-classic-3d.wasm: QuickDraw 3D, RAVE, OpenGL) */
+	static Outcome buildClassic(File player, java.util.Map<String, byte[]> classes, File wasm, boolean with3d, Progress progress) {
+		Progress p = progress != null ? progress : (stage, done) -> {};
+		Outcome o = new Outcome();
+		long t0 = System.currentTimeMillis();
+		File work = null;
+		try {
+			work = TempFiles.createDirectory("webaot");
+			File gen = new File(work, "classes");
+			for (java.util.Map.Entry<String, byte[]> e : classes.entrySet()) {
+				File f = new File(gen, e.getKey() + ".class");
+				f.getParentFile().mkdirs();
+				Files.write(f.toPath(), e.getValue());
+			}
+			teavm(player, classes, gen, with3d ? "WebClassic3dMain" : "WebClassicMain", with3d ? ClassicAppWebExport.CLASSIC_3D_WASM : ClassicAppWebExport.CLASSIC_WASM, true, wasm, p, o, work);
+		} catch (Throwable e) {
+			if (e instanceof InvocationTargetException ite && ite.getCause() != null) e = ite.getCause();
+			o.failure = e.toString();
+		} finally {
+			o.millis = System.currentTimeMillis() - t0;
+			if (work != null) WebExport.deleteTree(work.toPath());
+		}
+		return o;
+	}
+
+	/** TeaVM over the classes in {@code gen} (the player's own before the compiler's) with the main class {@code entry}: the
+	 *  module {@code name} into {@code wasm}; o.failure says why not */
+	private static void teavm(File player, java.util.Map<String, byte[]> classes, File gen, String entry, String name, boolean with68k, File wasm,
+			Progress p, Outcome o, File work) throws Exception {
+			ByteArrayOutputStream log = new ByteArrayOutputStream();
+			File out = new File(work, "out");
+			File c = folder(player, with68k);
+			if (c == null) { o.failure = "no script compiler"; return; }
+			boolean names = Boolean.getBoolean("hz.aot.names");
+			// the same classes, the same compiler: the same player (TeaVM's output depends on nothing else)
+			File cached = new File(cacheFolder(), cacheKey(classes, c, name, names) + ".wasm");
+			if (cached.isFile()) {
+				Files.copy(cached.toPath(), wasm.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				cached.setLastModified(System.currentTimeMillis()); // (recently used)
+				o.cached = true;
+				p.report(entry.startsWith("WebClassic") ? International.t("The code is unchanged: using the player built before.") : International.t("The scripts are unchanged: using the player built before."), 1);
+				return;
+			}
+			File teavm = new File(c, TEAVM);
+			// TeaVM and the build tool on their own loader: nothing of the application's own classes (TeaVM reads the player's)
+			try (URLClassLoader tools = new URLClassLoader(new URL[]{new File(c, TOOL).toURI().toURL(), teavm.toURI().toURL()}, ClassLoader.getPlatformClassLoader())) {
+				// the core's slow String calls go to the class library's HzFast, as build.sh does with the core's classes
+				tools.loadClass("WasmRewrite").getMethod("main", String[].class).invoke(null, (Object) new String[]{gen.getPath()});
+				Class<?> coreBuild = tools.loadClass("CoreBuild");
+				List<File> path = List.of(gen, new File(c, WEB), new File(c, with68k ? CORE_68K : CORE), new File(c, CLASSLIB), teavm);
+				PrintStream logStream = new PrintStream(log, true, StandardCharsets.UTF_8);
+				Object[] result = new Object[1];
+				Throwable[] thrown = new Throwable[1];
+				Object[] args = {entry, out, name, path, new File(c, SERVICES), "FULL", names, logStream, null};
+				Method m;
+				try {
+					m = coreBuild.getMethod("build", String.class, File.class, String.class, List.class, File.class, String.class,
+						boolean.class, PrintStream.class, java.util.function.ObjIntConsumer.class);
+					args[8] = teavmProgress(p, AT_CLASSES);
+				} catch (NoSuchMethodException old) { // a compiler from before progress reports
+					m = coreBuild.getMethod("build", String.class, File.class, String.class, List.class, File.class, String.class,
+						boolean.class, PrintStream.class);
+					args = java.util.Arrays.copyOf(args, 8);
+				}
+				Method build = m;
+				Object[] buildArgs = args;
+				// TeaVM recurses deeply (build.sh runs it with -Xss16m)
+				Thread t = new Thread(null, () -> {
+					try { result[0] = build.invoke(null, buildArgs); }
+					catch (Throwable e) { thrown[0] = e instanceof InvocationTargetException ite && ite.getCause() != null ? ite.getCause() : e; }
+				}, "web-aot-build", 256L << 20);
+				t.start();
+				t.join();
+				if (thrown[0] != null) { o.failure = thrown[0].toString(); return; }
+				File built = new File(out, name);
+				if (!Boolean.TRUE.equals(result[0]) || !built.isFile()) { o.failure = lastLines(log.toString(StandardCharsets.UTF_8), 3); return; }
+				Files.copy(built.toPath(), wasm.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				putInCache(built, cached);
+				p.report(writing(), 1);
+			}
+	}
+
+	/** TeaVM's phases onto the whole build's progress: the analysis counts classes reached (about 1100 for player.wasm, a
+	 *  few more for the 68K one: the bar slows as it nears the end), compiling counts to its count, then writing the module
+	 *  says nothing for a fifth of the time: the bar creeps on (Export's window moves it with the clock, creep) */
+	private static java.util.function.ObjIntConsumer<String> teavmProgress(Progress p, double from) {
+		String building = International.t("Building the web player…"), writing = writing();
+		return new java.util.function.ObjIntConsumer<>() {
+			String phase = "";
+			int count;
+			@Override public void accept(String started, int n) {
+				if (started != null) { phase = started; count = n; return; }
+				if (phase.equals("DEPENDENCY_ANALYSIS")) {
+					double f = n / (n + 400.0); // (n=1100: 0.73)
+					p.report(building, from + (AT_ANALYSIS - from) * f);
+				} else if (phase.equals("COMPILING")) {
+					// by the clock: 0 to ~550 of 1000 in half a second, then on to ~955 in 9 s, then nothing while the module is written
+					double x = count > 0 ? n / (double) count : 0, knee = 0.55, end = 0.955;
+					double f = x <= knee ? 0.06 * x / knee : Math.min(1, 0.06 + 0.94 * (x - knee) / (end - knee));
+					p.report(f >= 0.98 ? writing : building, AT_ANALYSIS + (AT_COMPILING - AT_ANALYSIS) * f);
+				}
+			}
+		};
+	}
+
+	private static String writing() { return International.t("Writing the web player…"); }
+
+	/** How far the bar moves on its own each tenth of a second (about 5 % a second while the module is written) */
+	static double creepStep(double done) { return done >= AT_COMPILING - 0.005 ? 0.005 : 0.0015; }
+
+	/** Where the bar may go on its own while TeaVM says nothing (it writes the module after compiling: up to almost the end) */
+	static double creepLimit(double done) {
+		if (done >= AT_COMPILING - 0.005) return 0.98;
+		if (done >= AT_ANALYSIS) return Math.min(AT_COMPILING, done + 0.03);
+		return Math.min(AT_ANALYSIS, done + 0.02);
+	}
+
+	/** The class the web player installs its built-in extensions with (tools/wasm-core/web-src/WebExtensionSet.java) */
+	static final String EXTENSION_SET = "WebExtensionSet";
+	private static int builtInCount() {
+		int n = 0;
+		for (Extensions.Info i : Extensions.ALL) if (i.builtIn()) n++;
+		return n;
+	}
+	/** WebExtensionSet with install() calling Extensions.chooseBuiltIns() and the installers of these extensions only */
+	static byte[] extensionSet(Collection<Extensions.Info> builtIns) {
+		JitClassFile cf = new JitClassFile(EXTENSION_SET, "java/lang/Object");
+		JitClassFile.Code c = cf.method(0x0009, "install", "()V");
+		c.invokestatic("Extensions", "chooseBuiltIns", "()V");
+		for (Extensions.Info i : Extensions.ALL) if (i.builtIn() && builtIns.contains(i)) c.invokestatic(i.installer(), "install", "()V");
+		c.op(JitClassFile.RETURN);
+		c.finish();
+		return cf.toBytes();
+	}
+
+	/** What the player is built from: the compiled classes, the compiler's files, which player, with names or not */
+	private static String cacheKey(java.util.Map<String, byte[]> classes, File compiler, String name, boolean names) throws IOException {
+		java.security.MessageDigest d;
+		try { d = java.security.MessageDigest.getInstance("SHA-256"); } catch (java.security.NoSuchAlgorithmException e) { throw new IOException(e); }
+		java.util.function.Consumer<String> text = s -> { byte[] b = s.getBytes(StandardCharsets.UTF_8); d.update(intBytes(b.length)); d.update(b); };
+		text.accept(CACHE_FORMAT);
+		text.accept(name);
+		text.accept(names ? "names" : "");
+		for (java.util.Map.Entry<String, byte[]> e : new java.util.TreeMap<>(classes).entrySet()) { text.accept(e.getKey()); d.update(intBytes(e.getValue().length)); d.update(e.getValue()); }
+		// the compiler: each file's name, size and time (the folder is made whole, by build.sh or by unpacking a download)
+		List<File> files = new ArrayList<>();
+		listFiles(compiler, files);
+		files.sort(java.util.Comparator.comparing(File::getPath));
+		String root = compiler.getPath();
+		for (File f : files) text.accept(f.getPath().substring(root.length()) + "|" + f.length() + "|" + f.lastModified());
+		StringBuilder b = new StringBuilder();
+		for (byte x : d.digest()) b.append(String.format("%02x", x & 0xff));
+		return b.toString();
+	}
+
+	private static void listFiles(File dir, List<File> into) {
+		File[] in = dir.listFiles();
+		if (in == null) return;
+		for (File f : in) {
+			if (f.getName().startsWith(".")) continue; // (.DS_Store)
+			if (f.isDirectory()) listFiles(f, into); else into.add(f);
+		}
+	}
+
+	private static byte[] intBytes(int n) { return new byte[]{(byte) (n >>> 24), (byte) (n >>> 16), (byte) (n >>> 8), (byte) n}; }
+
+	/** Keeps the built player for next time (whole or not at all), and only the CACHE_MAX used last */
+	private static void putInCache(File built, File cached) {
+		try {
+			File folder = cached.getParentFile();
+			Files.createDirectories(folder.toPath());
+			File part = new File(folder, cached.getName() + ".part");
+			Files.copy(built.toPath(), part.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+			Files.move(part.toPath(), cached.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+			File[] all = folder.listFiles((dir, n) -> n.endsWith(".wasm"));
+			if (all != null && all.length > CACHE_MAX) {
+				java.util.Arrays.sort(all, java.util.Comparator.comparingLong(File::lastModified).reversed());
+				for (int i = CACHE_MAX; i < all.length; i++) all[i].delete();
+			}
+		} catch (IOException e) {
+			// (no cache this time: the export has its player)
+		}
 	}
 
 	private static String lastLines(String text, int n) {

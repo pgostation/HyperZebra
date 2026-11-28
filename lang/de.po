@@ -46,6 +46,16 @@ msgstr "Kopie sichern…"
 
 #: GMenu.java
 msgctxt "menu"
+msgid "Export"
+msgstr "Exportieren"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Record & Replay"
+msgstr "Aufzeichnen und wiedergeben"
+
+#: GMenu.java
+msgctxt "menu"
 msgid "Export HyperCard Stack…"
 msgstr "HyperCard-Stapel exportieren…"
 
@@ -79,7 +89,7 @@ msgctxt "menu"
 msgid "Stack Settings…"
 msgstr "Stapeleinstellungen…"
 
-#: GMenu.java JapaneseMenuNames.java
+#: GMenu.java JapaneseMenuNames.java TimelineEditor.java
 msgctxt "menu"
 msgid "Settings…"
 msgstr "Einstellungen…"
@@ -93,11 +103,6 @@ msgstr "Einstellungen der virtuellen Maschine…"
 msgctxt "menu"
 msgid "Mac Application Settings…"
 msgstr "Mac-Programmeinstellungen…"
-
-#: GMenu.java
-msgctxt "menu"
-msgid "Show Launcher"
-msgstr "Launcher anzeigen"
 
 #: BuiltinCommandMessage.java ExternalMenusUI.java GMenu.java HyperZebra.java JapaneseMenuNames.java TTalk.java
 msgctxt "menu"
@@ -154,7 +159,7 @@ msgctxt "menu"
 msgid "Paste"
 msgstr "Einsetzen"
 
-#: GMenu.java ResEditIndex.java
+#: BehaviorChooser.java GMenu.java PanelTemplateWindow.java ResEditIndex.java TimelineDialog.java
 msgctxt "menu"
 msgid "Delete"
 msgstr "Löschen"
@@ -189,7 +194,7 @@ msgctxt "menu"
 msgid "Paste Card"
 msgstr "Karte einsetzen"
 
-#: GMenu.java
+#: GIde.java GMenu.java
 msgctxt "menu"
 msgid "Background"
 msgstr "Hintergrund"
@@ -214,7 +219,7 @@ msgctxt "menu"
 msgid "Sound Editor"
 msgstr "Sound-Editor"
 
-#: FileManager68k.java GAppInfoWindow.java JapaneseMenuNames.java ResEdit.java ShapeInfoPanel.java SoundEditor.java StandardFile68k.java StrEditor.java TTalk.java VariableWatcher.java
+#: FileManager68k.java GAppInfoWindow.java JapaneseMenuNames.java OPanelTemplate.java PixelEffectDialog.java PortableExport.java ResEdit.java ShapeInfoPanel.java SoundEditor.java StandardFile68k.java StrEditor.java TTalk.java TimelineDialog.java VariableWatcher.java
 msgctxt "menu"
 msgid "Name"
 msgstr "Name"
@@ -229,12 +234,12 @@ msgctxt "menu"
 msgid "Format"
 msgstr "Format"
 
-#: GVisualEffectWindow.java JapaneseMenuNames.java SoundEditor.java WindowUI.java
+#: ButtonMediaDialog.java GVisualEffectWindow.java JapaneseMenuNames.java ReplayWindow.java SoundEditor.java TimelineDialog.java WindowUI.java
 msgctxt "menu"
 msgid "Play"
 msgstr "Abspielen"
 
-#: GTranslateAheadDialog.java GVisualEffectWindow.java JapaneseMenuNames.java SoundEditor.java Toolbox68kDesktopParts.java Toolbox68kParts.java VMTranslation.java
+#: GTranslateAheadDialog.java GVisualEffectWindow.java JapaneseMenuNames.java PixelEffectDialog.java SoundEditor.java TimelineDialog.java Toolbox68kDesktopParts.java Toolbox68kParts.java VMTranslation.java
 msgctxt "menu"
 msgid "Stop"
 msgstr "Stoppen"
@@ -264,7 +269,7 @@ msgctxt "menu"
 msgid "semitones"
 msgstr "Halbtöne"
 
-#: GLlmTranslationDialog.java JapaneseMenuNames.java SoundEditor.java VMTranslation.java
+#: ButtonMediaDialog.java EffectsDialog.java GLlmTranslationDialog.java JapaneseMenuNames.java PixelEffectDialog.java SoundEditor.java TimelineDialog.java TimelineEditor.java VMTranslation.java
 msgctxt "menu"
 msgid "Apply"
 msgstr "Anwenden"
@@ -354,7 +359,7 @@ msgctxt "menu"
 msgid "Go"
 msgstr "Gehe zu"
 
-#: GMenu.java
+#: GMenu.java ScriptEditor.java
 msgctxt "menu"
 msgid "Back"
 msgstr "Zurück"
@@ -379,12 +384,12 @@ msgctxt "menu"
 msgid "First"
 msgstr "Erste"
 
-#: GMenu.java
+#: GIde.java GMenu.java
 msgctxt "menu"
 msgid "Prev"
 msgstr "Vorherige"
 
-#: GMenu.java
+#: GIde.java GMenu.java
 msgctxt "menu"
 msgid "Next"
 msgstr "Nächste"
@@ -399,7 +404,7 @@ msgctxt "menu"
 msgid "Find…"
 msgstr "Suchen…"
 
-#: GMenu.java
+#: GIde.java GMenu.java
 msgctxt "menu"
 msgid "Message"
 msgstr "Nachricht"
@@ -429,7 +434,7 @@ msgctxt "menu"
 msgid "Show ToolBar"
 msgstr "Symbolleiste einblenden"
 
-#: GMenu.java GToolBar.java
+#: GIde.java GMenu.java GToolBar.java
 msgctxt "menu"
 msgid "Browse"
 msgstr "Blättern"
@@ -449,12 +454,12 @@ msgctxt "menu"
 msgid "Objects"
 msgstr "Objekte"
 
-#: ExternalMenusUI.java FieldTextMenus.java GFontDialog.java HyperCardResources68k.java JapaneseMenuNames.java ShapeInfoPanel.java TTalk.java VMTranslation.java
+#: ExternalMenusUI.java FieldTextMenus.java FontMenuOrder.java GFontDialog.java HyperCardResources68k.java JapaneseMenuNames.java ShapeInfoPanel.java TTalk.java VMTranslation.java
 msgctxt "menu"
 msgid "Font"
 msgstr "Schrift"
 
-#: GMenu.java IconEditor.java
+#: GIde.java GMenu.java GToolBar.java IconEditor.java
 msgctxt "menu"
 msgid "Paint"
 msgstr "Malen"
@@ -469,7 +474,7 @@ msgctxt "menu"
 msgid "Select All"
 msgstr "Alles auswählen"
 
-#: GMenu.java IconEditor.java
+#: GIde.java GMenu.java IconEditor.java
 msgctxt "menu"
 msgid "FatBits"
 msgstr "FatBits"
@@ -742,12 +747,12 @@ msgctxt "menu"
 msgid "Background Layers"
 msgstr "Hintergrundebenen"
 
-#: JapaneseMenuNames.java PaintLayers.java
+#: GIde.java JapaneseMenuNames.java PaintLayers.java
 msgctxt "menu"
 msgid "Card Paint"
 msgstr "Kartenbild"
 
-#: JapaneseMenuNames.java PaintLayers.java
+#: GIde.java JapaneseMenuNames.java PaintLayers.java
 msgctxt "menu"
 msgid "Background Paint"
 msgstr "Hintergrundbild"
@@ -943,7 +948,7 @@ msgctxt "menu"
 msgid "Opaque"
 msgstr "Deckend"
 
-#: GMenu.java IconEditor.java
+#: GMenu.java IconEditor.java IdePaintSwatches.java
 msgctxt "menu"
 msgid "Transparent"
 msgstr "Transparent"
@@ -1293,7 +1298,7 @@ msgctxt "menu"
 msgid "New Background"
 msgstr "Neuer Hintergrund"
 
-#: GToolBar.java IconEditor.java ResEditIndex.java ScriptEditor.java
+#: GIde.java GToolBar.java IconEditor.java ResEditIndex.java ScriptEditor.java
 msgctxt "menu"
 msgid "Close"
 msgstr "Schließen"
@@ -1423,7 +1428,7 @@ msgctxt "menu"
 msgid "Message Watcher"
 msgstr "Nachrichtenüberwachung"
 
-#: ScriptEditor.java
+#: ScriptEditor.java ScriptWorkspace.java
 msgctxt "menu"
 msgid "HyperTalk Reference"
 msgstr "HyperTalk-Referenz"
@@ -1488,7 +1493,7 @@ msgctxt "menu"
 msgid "Create Color Version…"
 msgstr "Farbversion erstellen…"
 
-#: FileSystem68k.java KaleidoscopeScheme68k.java PpcCoreFoundation.java SystemResources68k.java VMTranslation.java
+#: FileSystem68k.java KaleidoscopeScheme68k.java PortableMaker.java PpcCoreFoundation.java SystemResources68k.java VMTranslation.java
 msgid "Preferences"
 msgstr "Einstellungen"
 
@@ -1499,7 +1504,7 @@ msgstr "Stapeleinstellungen"
 msgid "Settings"
 msgstr "Einstellungen"
 
-#: GMenu.java JapaneseMenuNames.java
+#: GMenu.java JapaneseMenuNames.java TimelineEditor.java
 msgid "Settings…"
 msgstr "Einstellungen…"
 
@@ -1567,7 +1572,7 @@ msgstr "Design"
 msgid "Light"
 msgstr "Hell"
 
-#: GLauncher.java
+#: GLauncher.java IdeTheme.java
 msgid "Dark"
 msgstr "Dunkel"
 
@@ -1611,7 +1616,7 @@ msgstr "Kompakt"
 msgid "Dock size"
 msgstr "Dock-Größe"
 
-#: GLauncher.java
+#: IdeScale.java
 msgid "Small"
 msgstr "Klein"
 
@@ -1619,7 +1624,7 @@ msgstr "Klein"
 msgid "Medium"
 msgstr "Mittel"
 
-#: GLauncher.java
+#: IdeScale.java
 msgid "Large"
 msgstr "Groß"
 
@@ -1919,7 +1924,7 @@ msgstr "Das laufende Programm verwendet sie ab seinem nächsten Start."
 msgid "Don't use (its own resources)"
 msgstr "Nicht verwenden (eigene Ressourcen)"
 
-#: GTranslationSettingsDialog.java
+#: GIdeResources.java
 msgid "Delete…"
 msgstr "Löschen…"
 
@@ -1975,11 +1980,11 @@ msgstr "Fertig. Die Tasten und Felder des Stapels werden übersetzt angezeigt."
 msgid "File > Translation Settings… turns it off."
 msgstr "Datei > Übersetzungseinstellungen… schaltet es aus."
 
-#: GVisualEffectWindow.java
+#: GVisualEffectWindow.java PixelEffectDialog.java
 msgid "Stop"
 msgstr "Stoppen"
 
-#: AuthDialog.java GLlmTranslationDialog.java ShapeEditor.java
+#: AuthDialog.java ButtonMediaDialog.java EffectsDialog.java GLlmTranslationDialog.java ScriptHistoryWindow.java ShapeEditor.java
 msgid "Close"
 msgstr "Schließen"
 
@@ -2204,7 +2209,7 @@ msgstr "Pad-Steuerung"
 msgid "Types"
 msgstr "Typen"
 
-#: ClassicToolBitmaps.java ControlManager68k.java EventManager68k.java GMenu.java GToolBar.java GamepadHost.java HyperTalkReference.java JapaneseMenuNames.java OButton.java PanelChooser.java PlayerLoop.java PpcCarbon.java PpcGameSprockets.java StandardMenus.java TTalk.java
+#: ClassicToolBitmaps.java ControlManager68k.java EventManager68k.java GIde.java GMenu.java GToolBar.java GamepadHost.java HyperTalkReference.java JapaneseMenuNames.java OButton.java PanelChooser.java PartNavigator.java PartToolSwitch.java PlayerLoop.java PpcCarbon.java PpcGameSprockets.java ScriptIndex.java StandardMenus.java TTalk.java TimelineDialog.java TimelineEditor.java
 msgid "Button"
 msgstr "Taste"
 
@@ -2288,7 +2293,7 @@ msgstr "Umschalttaste"
 msgid "Control"
 msgstr "Control-Taste"
 
-#: DiskImages.java ExternalMenusUI.java FileManager68k.java GMenu.java GToolBar.java GamepadHost.java HeadlessMenus.java HyperCard68kCallbacks.java JapaneseMenuNames.java ResEdit.java ResEditIndex.java StandardMenus.java VMTranslation.java
+#: PixelEffectDialog.java
 msgid "Delete"
 msgstr "Löschen"
 
@@ -2345,7 +2350,7 @@ msgstr "Die Menüs und Dialoge des Stapelfensters verwenden die neue Sprache bei
 msgid "Bottom"
 msgstr "Unten"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgid "Left"
 msgstr "Links"
 
@@ -2379,10 +2384,6 @@ msgstr "HyperCard und Macintosh sind Marken von Apple Inc. Dieses Projekt ist in
 #: GLauncher.java
 msgid "Launcher"
 msgstr "Launcher"
-
-#: GLauncher.java GMenu.java JapaneseMenuNames.java
-msgid "Show Launcher"
-msgstr "Launcher anzeigen"
 
 #: PpcCarbonToolbox.java VMTranslation.java
 msgid "Window"
@@ -2492,7 +2493,7 @@ msgstr "Sofortiges Beenden von \"%s\" erzwingen? Laufende Handler halten sofort 
 msgid "No Mac program is running."
 msgstr "Es läuft kein Mac-Programm."
 
-#: GAppInfoWindow.java ResourceTranslation.java
+#: GAppInfoWindow.java PortableProgram.java ResourceTranslation.java
 msgid "Program"
 msgstr "Programm"
 
@@ -2520,7 +2521,7 @@ msgstr "Farben"
 msgid "Addressing"
 msgstr "Adressierung"
 
-#: GAppInfoWindow.java PpcDataBrowser.java
+#: GAppInfoWindow.java PortableMaker.java PpcDataBrowser.java
 msgid "Item"
 msgstr "Eintrag"
 
@@ -2540,7 +2541,7 @@ msgstr "32-Bit"
 msgid "File"
 msgstr "Datei"
 
-#: GAppInfoWindow.java StandardFile68k.java
+#: GAppInfoWindow.java PixelEffectDialog.java StandardFile68k.java
 msgid "Kind"
 msgstr "Art"
 
@@ -2612,7 +2613,7 @@ msgstr "SIZE-Ressource"
 msgid "preferred"
 msgstr "bevorzugt"
 
-#: AppleEvents68k.java FileSystem68k.java GAppInfoWindow.java HeadlessProps.java HyperCard68kCallbacks.java HzCursors.java MacApp68k.java MacAppHost.java MenuManager68k.java MidiHost68k.java OShape.java PCARD.java PaintTexture.java PaintTool.java PictureOcr.java PpcCarbonToolbox.java PpcRave.java PpcTextServices.java ShapeSvg.java SmoothZoom.java SoundManager68k.java TQTMovie.java TUtil.java TalkImage.java Toolbox68k.java ToolsUI.java VMTranslation.java
+#: AppleEvents68k.java ButtonVideoTools.java EffectsDialog.java FileSystem68k.java GAppInfoWindow.java GifImport.java HeadlessProps.java HyperCard68kCallbacks.java HzCursors.java MacApp68k.java MacAppHost.java MenuManager68k.java MidiHost68k.java OShape.java PCARD.java PaintTexture.java PaintTool.java PictureOcr.java PpcCarbonToolbox.java PpcRave.java PpcTextServices.java ShapeSvg.java SmoothZoom.java SoundManager68k.java SvgAnimation.java SvgFilter.java TQTMovie.java TUtil.java TalkImage.java Toolbox68k.java ToolsUI.java VMTranslation.java VisualEffects.java
 msgid "none"
 msgstr "keine"
 
@@ -2684,7 +2685,7 @@ msgstr "Orte"
 msgid "Home Folder"
 msgstr "Benutzerordner"
 
-#: FileChooserPlaces.java FileManager68k.java FileSystem68k.java StandardFile68k.java VMTranslation.java VirusScan68k.java WorkingCopies.java
+#: FileChooserPlaces.java FileManager68k.java FileSystem68k.java PortableMaker.java StandardFile68k.java VMTranslation.java VirusScan68k.java WorkingCopies.java
 msgid "Desktop"
 msgstr "Schreibtisch"
 
@@ -2703,7 +2704,7 @@ msgstr "Verlauf anzeigen"
 msgid "Recently opened programs, stacks and documents"
 msgstr "Kürzlich geöffnete Programme, Stapel und Dokumente"
 
-#: FileChooserPlaces.java FileSystem68k.java GLauncher.java HomeStack.java StackSaving.java StandardFile68k.java VMTranslation.java WorkingCopies.java
+#: FileChooserPlaces.java FileSystem68k.java GLauncher.java HomeStack.java PortableMaker.java StackSaving.java StandardFile68k.java VMTranslation.java WorkingCopies.java
 msgid "Documents"
 msgstr "Dokumente"
 
@@ -2719,7 +2720,7 @@ msgstr "geöffnet mit {0}"
 msgid "Open with \"{0}\""
 msgstr "Mit \"{0}\" öffnen"
 
-#: GScriptReference.java
+#: GIdeResources.java GScriptReference.java
 msgid "All"
 msgstr "Alle"
 
@@ -2735,19 +2736,19 @@ msgstr "Stapel"
 msgid "Mac program"
 msgstr "Mac-Programm"
 
-#: GLauncher.java HyperTalkReference.java PlayerSaving.java
+#: GLauncher.java HyperTalkReference.java PlayerSaving.java ScriptIndex.java ScriptWorkspace.java
 msgid "Stack"
 msgstr "Stapel"
 
-#: GLauncher.java ThreadManager68k.java
+#: GLauncher.java SvgAnimation.java ThreadManager68k.java
 msgid "running"
 msgstr "läuft"
 
-#: BuiltinCommandMessage.java GLauncher.java IconServices68k.java MacApp68k.java MidiHost68k.java MiscManagers68k.java OStack.java PpcStdio.java ProgramsUI.java ResEdit.java ScriptLint.java TTalk.java TUtil.java TalkWords.java
+#: BuiltinCommandMessage.java GLauncher.java IconServices68k.java MacApp68k.java MidiHost68k.java MiscManagers68k.java OStack.java PpcStdio.java ProgramsUI.java ResEdit.java ScriptFolder.java ScriptLint.java TTalk.java TUtil.java TalkWords.java
 msgid "open"
 msgstr "geöffnet"
 
-#: EventManager68k.java ExternalMenusUI.java GLauncher.java GMenu.java GStackWindow.java HeadlessMenus.java JapaneseMenuNames.java PCARD.java StandardMenus.java
+#: GIde.java
 msgid "Close Stack"
 msgstr "Stapel schließen"
 
@@ -2783,7 +2784,7 @@ msgstr "HyperZebra HD öffnen"
 msgid "Home stack not found"
 msgstr "Home-Stapel nicht gefunden"
 
-#: AppPaths.java FileChooserPlaces.java FileManager68k.java FileSystem68k.java GLauncher.java StandardFile68k.java TUtil.java
+#: AppPaths.java FileChooserPlaces.java FileManager68k.java FileSystem68k.java GLauncher.java PortableProgram.java StandardFile68k.java TUtil.java
 msgid "HyperZebra HD"
 msgstr "HyperZebra HD"
 
@@ -2791,7 +2792,7 @@ msgstr "HyperZebra HD"
 msgid "Drop programs or stacks here to open them."
 msgstr "Legen Sie Programme oder Stapel hier ab, um sie zu öffnen."
 
-#: PlayerUiHost.java
+#: GIdeResources.java PlayerUiHost.java
 msgid "Open"
 msgstr "Öffnen"
 
@@ -2803,7 +2804,7 @@ msgstr "Nach vorne bringen"
 msgid "Recent Documents"
 msgstr "Benutzte Dokumente"
 
-#: AuthDialog.java GPaintDialog.java MacAppHost.java PaintFilter.java PanelChooser.java ShapeInfoPanel.java
+#: AuthDialog.java BehaviorChooser.java GPaintDialog.java MacAppHost.java PaintFilter.java PanelChooser.java ShapeInfoPanel.java
 msgid "None"
 msgstr "Keine"
 
@@ -2839,7 +2840,7 @@ msgstr "Klicken Sie hier, um die Farben, Bildschirmgröße oder Geschwindigkeit 
 msgid "Also: right-click the program in the history or the dock > Application Settings…"
 msgstr "Auch: Rechtsklick auf das Programm im Verlauf oder im Dock > Programmeinstellungen…"
 
-#: GLauncher.java
+#: GLauncher.java PortableMaker.java
 msgid "Show in Finder"
 msgstr "Im Finder anzeigen"
 
@@ -3261,33 +3262,17 @@ msgstr "Öffnen Sie das Programm einmal oder legen Sie es ins Dock, und legen Si
 msgid "Open With"
 msgstr "Öffnen mit"
 
-#: GLauncher.java TUtil.java VMTranslation.java
+#: TUtil.java VMTranslation.java
 msgid "Install"
 msgstr "Installieren"
 
 #: GLauncher.java
-msgid "No program that opens this archive is registered."
-msgstr "Es ist kein Programm registriert, das dieses Archiv öffnet."
+msgid "Expanding"
+msgstr "Wird entpackt"
 
 #: GLauncher.java
-msgid "Install %s now? The installation runs by itself in the 68K VM; there is nothing to click."
-msgstr "%s jetzt installieren? Die Installation läuft in der 68K-VM von selbst; es muss nichts angeklickt werden."
-
-#: GLauncher.java
-msgid "Installing means accepting the license, which is installed alongside in HyperZebra HD."
-msgstr "Mit der Installation wird die Lizenz akzeptiert; sie wird zusammen mit dem Programm in HyperZebra HD installiert."
-
-#: GLauncher.java
-msgid "Can't install the expanders."
-msgstr "Die Entpacker können nicht installiert werden."
-
-#: GLauncher.java
-msgid "Installing %s"
-msgstr "%s wird installiert"
-
-#: GLauncher.java
-msgid "No expander program was found in HyperZebra HD after the installation."
-msgstr "Nach der Installation wurde in HyperZebra HD kein Entpackprogramm gefunden."
+msgid "Encrypted archives can't be expanded."
+msgstr "Verschlüsselte Archive können nicht entpackt werden."
 
 #: GLauncher.java
 msgid "Open %s with:"
@@ -3380,7 +3365,7 @@ msgstr "Skripteditor"
 msgid "Script is not saved."
 msgstr "Das Skript wurde nicht gesichert."
 
-#: PlayerUiHost.java ScriptEditor.java StationeryPads.java
+#: GIde.java PlayerUiHost.java ScriptEditor.java StationeryPads.java
 msgid "Save"
 msgstr "Sichern"
 
@@ -3388,7 +3373,7 @@ msgstr "Sichern"
 msgid "Discard"
 msgstr "Verwerfen"
 
-#: ScriptEditor.java
+#: GIde.java ScriptEditor.java
 msgid "Don't Save"
 msgstr "Nicht speichern"
 
@@ -3396,7 +3381,7 @@ msgstr "Nicht speichern"
 msgid "Save changes to the resources of “%1” before closing?"
 msgstr "Änderungen an den Ressourcen von „%1“ speichern, bevor Sie schließen?"
 
-#: StrEditor.java
+#: StrEditor.java TimelineEditor.java
 msgid "Don't Apply"
 msgstr "Nicht übernehmen"
 
@@ -3464,27 +3449,25 @@ msgstr "Rückwärts suchen"
 msgid "Find Next"
 msgstr "Weiter suchen"
 
-#: ScriptEditor.java
+#: ScriptWorkspace.java
 msgid "Find in Stack"
 msgstr "Im Stapel suchen"
 
-#: ScriptEditor.java
+#: JapaneseMenuNames.java ReplayDebugPanel.java ScriptEditor.java VMTranslation.java
 msgid "Find"
 msgstr "Suchen"
 
-#: ScriptEditor.java
+#: ScriptWorkspace.java
 msgid "Case Sensitive"
 msgstr "Groß-/Kleinschreibung beachten"
 
-#: ScriptEditor.java
 msgid "Line No."
 msgstr "Zeilennr."
 
-#: ScriptEditor.java
+#: ScriptWorkspace.java
 msgid "Not found."
 msgstr "Nicht gefunden."
 
-#: ScriptEditor.java
 msgid "%1 found."
 msgstr "%1 gefunden."
 
@@ -3511,7 +3494,7 @@ msgstr "Keine Handler"
 msgid "Icon Editor"
 msgstr "Symboleditor"
 
-#: IconEditor.java ResEdit.java StrEditor.java
+#: AuthDialog.java
 msgid "Name:"
 msgstr "Name:"
 
@@ -3539,11 +3522,11 @@ msgstr "Breite:"
 msgid "Height:"
 msgstr "Höhe:"
 
-#: EditionDialogs.java GColorDialog.java GMenu.java GPaintDialog.java GTesseractLanguagesDialog.java OklabColorChooserPanel.java PaintFilter.java PanelDataDialog.java PlayerUiHost.java QuickTimeMusic68k.java ResEditIndex.java ScriptEditor.java StationeryPads.java TTalk.java WebExport.java
+#: BehaviorChooser.java EditionDialogs.java GColorDialog.java GIde.java GIdeResources.java GMenu.java GPaintDialog.java GTesseractLanguagesDialog.java OklabColorChooserPanel.java PaintFilter.java PanelDataDialog.java PanelTemplateWindow.java PlayerUiHost.java QuickTimeMusic68k.java ResEdit.java ResEditIndex.java ScriptEditor.java StationeryPads.java TTalk.java WebExport.java
 msgid "Cancel"
 msgstr "Abbrechen"
 
-#: ScriptEditor.java TTalk.java
+#: TTalk.java
 msgid "Script"
 msgstr "Skript"
 
@@ -3559,7 +3542,7 @@ msgstr "Variablenüberwachung"
 msgid "Message Watcher"
 msgstr "Nachrichtenüberwachung"
 
-#: ScriptEditor.java
+#: ScriptWorkspace.java
 msgid "Reference"
 msgstr "Referenz"
 
@@ -3571,11 +3554,11 @@ msgstr "Name"
 msgid "Value"
 msgstr "Wert"
 
-#: CardWindow68k.java ExternalMenusUI.java GMenu.java GMsg.java JapaneseMenuNames.java MessageWatcher.java PlayerUiHost.java StandardMenus.java TUtil.java WindowUI.java
+#: CardWindow68k.java ExternalMenusUI.java GIde.java GMenu.java GMsg.java JapaneseMenuNames.java MessageWatcher.java PlayerUiHost.java ReplayDebugPanel.java StandardMenus.java TUtil.java WindowUI.java
 msgid "Message"
 msgstr "Nachricht"
 
-#: ScriptEditor.java
+#: MessageWatcher.java
 msgid "Object"
 msgstr "Objekt"
 
@@ -3623,18 +3606,19 @@ msgstr "Doppelklicken Sie auf einen Wert, um ihn zu ändern."
 msgid "Pause the script to change values."
 msgstr "Halten Sie das Skript an, um Werte zu ändern."
 
+#: TalkClosure.java
 msgid "globals"
 msgstr "Globale"
 
-#: TalkJit.java
+#: TalkJit.java TalkWasmJvm.java
 msgid "locals"
 msgstr "Lokale"
 
-#: TTalk.java
+#: AuthGUI.java TTalk.java
 msgid "New Button"
 msgstr "Neue Taste"
 
-#: AuthDialog.java
+#: PartInfo.java
 msgid "Button Name:"
 msgstr "Tastenname:"
 
@@ -3674,7 +3658,7 @@ msgstr "Teilnummer: "
 msgid "Style:"
 msgstr "Stil:"
 
-#: AuthDialog.java GLlmTranslationDialog.java
+#: AuthDialog.java GLlmTranslationDialog.java IdeScale.java
 msgid "Standard"
 msgstr "Standard"
 
@@ -3770,7 +3754,7 @@ msgstr "Effekt…"
 msgid "LinkTo…"
 msgstr "Verknüpfen mit…"
 
-#: AuthDialog.java ShapeInfoPanel.java
+#: AuthDialog.java BehaviorChooser.java ShapeInfoPanel.java
 msgid "Script…"
 msgstr "Skript…"
 
@@ -3802,7 +3786,7 @@ msgstr "Name: "
 msgid "(no name)"
 msgstr "(kein Name)"
 
-#: AuthDialog.java
+#: PartInfo.java
 msgid "Field Name:"
 msgstr "Feldname:"
 
@@ -3942,7 +3926,7 @@ msgstr "Name des neuen Stapels:"
 msgid "Color Convert"
 msgstr "Farbe umwandeln"
 
-#: GColorDialog.java
+#: GColorDialog.java IdePaintSwatches.java
 msgid "Mac System Colors"
 msgstr "Mac-Systemfarben"
 
@@ -3982,7 +3966,7 @@ msgstr "Zeichenkettenliste"
 msgid "Text"
 msgstr "Text"
 
-#: ShapeInfoPanel.java
+#: PixelEffectDialog.java ShapeInfoPanel.java
 msgid "Preview"
 msgstr "Vorschau"
 
@@ -4006,7 +3990,7 @@ msgstr "Nach oben"
 msgid "Move Down"
 msgstr "Nach unten"
 
-#: CommToolbox68k.java PpcAtsui.java PpcCarbon.java PpcCarbonUtilities.java PpcGameSprockets.java PpcHtmlRendering.java PpcLibraries.java StrEditor.java VMTranslation.java
+#: CommToolbox68k.java PixelEffectDialog.java PpcAtsui.java PpcCarbon.java PpcCarbonUtilities.java PpcGameSprockets.java PpcHtmlRendering.java PpcLibraries.java StrEditor.java VMTranslation.java
 msgid "New"
 msgstr "Neu"
 
@@ -4018,7 +4002,7 @@ msgstr "unlesbar"
 msgid "strings"
 msgstr "Zeichenketten"
 
-#: StrEditor.java TTalk.java TalkWords.java
+#: StrEditor.java TTalk.java TalkClosure.java TalkWords.java
 msgid "bytes"
 msgstr "Bytes"
 
@@ -4114,12 +4098,12 @@ msgstr "Aspektverhältnis beibehalten"
 msgid "Choose from Screen"
 msgstr "Vom Bildschirm wählen"
 
-#: GPaintPalette.java
+#: GPaintPalette.java IdePaintSwatches.java
 msgctxt "menu"
 msgid "Other Colors…"
 msgstr "Andere Farben…"
 
-#: GPaintPalette.java JapaneseMenuNames.java
+#: GPaintPalette.java IdePaintSwatches.java JapaneseMenuNames.java
 msgctxt "menu"
 msgid "Foreground Color"
 msgstr "Vordergrundfarbe"
@@ -4154,7 +4138,7 @@ msgctxt "menu"
 msgid "Pen Pressure"
 msgstr "Stiftdruck"
 
-#: GToolOptions.java JapaneseMenuNames.java ResEdit.java ShapeFilterPanel.java ShapeInfoPanel.java StandardFile68k.java VMTranslation.java
+#: AuthDialog.java GToolOptions.java JapaneseMenuNames.java PortableMaker.java ResEdit.java ShapeFilterPanel.java ShapeInfoPanel.java StandardFile68k.java VMTranslation.java
 msgctxt "menu"
 msgid "Size"
 msgstr "Größe"
@@ -4214,7 +4198,7 @@ msgctxt "menu"
 msgid "Color / Pattern"
 msgstr "Farbe / Muster"
 
-#: GToolOptions.java JapaneseMenuNames.java Q3Metafile.java
+#: TimelineDialog.java
 msgctxt "menu"
 msgid "Linear"
 msgstr "Linear"
@@ -4319,12 +4303,12 @@ msgctxt "menu"
 msgid "Export All Patterns…"
 msgstr "Alle Muster exportieren…"
 
-#: AuthDialog.java GPaintPalette.java JapaneseMenuNames.java
+#: AuthDialog.java
 msgctxt "menu"
 msgid "Background Color"
 msgstr "Hintergrundfarbe"
 
-#: AuthDialog.java JapaneseMenuNames.java
+#: AuthDialog.java
 msgctxt "menu"
 msgid "Text Color"
 msgstr "Textfarbe"
@@ -4354,7 +4338,7 @@ msgctxt "menu"
 msgid "Outline"
 msgstr "Kontur"
 
-#: AuthDialog.java FieldTextMenus.java GFontDialog.java HyperCardResources68k.java JapaneseMenuNames.java PartInfo.java TTalk.java VMTranslation.java
+#: AuthDialog.java FieldTextMenus.java GFontDialog.java GIde.java HyperCardResources68k.java JapaneseMenuNames.java PartInfo.java TTalk.java VMTranslation.java
 msgctxt "menu"
 msgid "Shadow"
 msgstr "Schatten"
@@ -4555,7 +4539,7 @@ msgstr "Alpha-Kanal"
 msgid "Font"
 msgstr "Schrift"
 
-#: GToolOptions.java JapaneseMenuNames.java ResEdit.java ShapeFilterPanel.java ShapeInfoPanel.java StandardFile68k.java VMTranslation.java
+#: AuthDialog.java GToolOptions.java JapaneseMenuNames.java PortableMaker.java ResEdit.java ShapeFilterPanel.java ShapeInfoPanel.java StandardFile68k.java VMTranslation.java
 msgid "Size"
 msgstr "Größe"
 
@@ -4811,6 +4795,42 @@ msgid "The disk \"%1\" was mounted (locked)."
 msgstr "Die Disk \"%1\" wurde aktiviert (geschützt)."
 
 #: DiskImages.java
+msgid "This disk is write-protected. Extract its files to edit them."
+msgstr "Dieses Medium ist schreibgeschützt. Extrahieren Sie die Dateien, um sie zu bearbeiten."
+
+#: DiskWorkingCopy.java
+msgid "Choose a folder outside the mounted disks."
+msgstr "Wählen Sie einen Ordner außerhalb der eingebundenen Medien."
+
+#: DiskWorkingCopy.java
+msgid "The disk changed during export. Try exporting it again."
+msgstr "Das Medium wurde während des Exports geändert. Versuchen Sie es erneut."
+
+#: DiskImages.java
+msgid "The disk \"{0}\" is mounted as a writable copy."
+msgstr "„{0}“ wurde als beschreibbare Arbeitskopie eingebunden."
+
+#: DiskImages.java
+msgid "Export Mounted Disk to Folder…"
+msgstr "Eingebundenes Medium in Ordner exportieren…"
+
+#: DiskImages.java
+msgid "Close the stacks and programs using \"{0}\" before unmounting it."
+msgstr "Schließen Sie vor dem Auswerfen die Stapel und Programme, die „{0}“ verwenden."
+
+#: DiskImages.java
+msgid "Save the changes to the disk \"{0}\"?"
+msgstr "Änderungen am Medium „{0}“ sichern?"
+
+#: DiskImages.java
+msgid "Disk exported to {0}."
+msgstr "Medium nach {0} exportiert."
+
+#: DiskImages.java
+msgid "Could not export the mounted disk."
+msgstr "Das eingebundene Medium konnte nicht exportiert werden."
+
+#: DiskImages.java
 msgid "The disk \"%1\" is mounted (locked)."
 msgstr "Die Disk \"%1\" ist aktiviert (geschützt)."
 
@@ -4818,7 +4838,7 @@ msgstr "Die Disk \"%1\" ist aktiviert (geschützt)."
 msgid "Mac programs see it from now on, the ones running now included."
 msgstr "Mac-Programme sehen es von nun an, einschließlich der jetzt laufenden."
 
-#: DiskImages.java GLauncher.java MacAppHost.java Xcmd68k.java
+#: DiskImages.java GLauncher.java MacAppHost.java TTalk.java TUtil.java Xcmd68k.java
 msgid "files"
 msgstr "Dateien"
 
@@ -4910,7 +4930,7 @@ msgstr "Die Datei '%1' kann nicht geöffnet werden."
 msgid "This resource is not in this stack. Make a copy?"
 msgstr "Diese Ressource befindet sich nicht in diesem Stapel. Eine Kopie machen?"
 
-#: StackSaving.java
+#: GIde.java
 msgid "Not Saved"
 msgstr "Nicht gespeichert"
 
@@ -5067,7 +5087,7 @@ msgstr "%d Referenzen aktualisiert"
 msgid "\"%s\" is running; quit it first to open it read-only."
 msgstr "\"%s\" läuft; beenden Sie es zuerst, um es schreibgeschützt zu öffnen."
 
-#: GLauncher.java Sandbox.java
+#: DiskImages.java GLauncher.java Sandbox.java
 msgid "Open Read-Only"
 msgstr "Schreibgeschützt öffnen"
 
@@ -5075,7 +5095,7 @@ msgstr "Schreibgeschützt öffnen"
 msgid "Files outside HyperZebra HD are not changed."
 msgstr "Dateien außerhalb von HyperZebra HD werden nicht geändert."
 
-#: GLauncher.java
+#: DiskImages.java GLauncher.java
 msgid "Open a Working Copy…"
 msgstr "Arbeitskopie öffnen…"
 
@@ -5151,7 +5171,7 @@ msgid ""
 "Settings and returning to the launcher\n"
 "The buttons under Open File… are tabs: History, Settings, Mac Application Settings, Translation, Appearance and About each show their page and stay selected (View > Cmd-1 to Cmd-6 and the arrow keys switch too).\n"
 "Settings controls language, zoom and access confirmation. Mac Application Settings controls the compatibility environment for 68K and PowerPC programs - speed (a 68040 Macintosh or a G3 iMac for PowerPC programs), screen colours and size; an application's own settings can override shared values. Translation sets the language and engine for programs (Resource Translation…) and stacks (File > Translation Settings…); a program or stack can have its own (Translation Settings…). Appearance changes the theme, list density and dock size/position.\n"
-"Tools > Open Home Stack opens the HyperCard-compatible Home stack, Tools > Resource Editor… opens the resources of a chosen file, and Tools > Running Programs Info… shows each running program's CPU usage, speed, memory, screen size, colours and 24-bit mode. Open HyperZebra HD opens the folder used by the compatibility environment. From a stack, choose Go > Show Launcher to return. Close Stack closes the current stack. Quit (Cmd-Q) in a stack window also closes the stack and returns to the launcher; Quit in the launcher exits HyperZebra."
+"Tools > Open Home Stack opens the HyperCard-compatible Home stack, Tools > Resource Editor… opens the resources of a chosen file, and Tools > Running Programs Info… shows each running program's CPU usage, speed, memory, screen size, colours and 24-bit mode. Open HyperZebra HD opens the folder used by the compatibility environment. Close Stack closes the current stack. Quit (Cmd-Q) in a stack window also closes the stack and returns to the launcher; Quit in the launcher exits HyperZebra."
 msgstr ""
 "Der Launcher ist der Ausgangspunkt für das Öffnen von Stapeln und klassischen Mac-Anwendungen.\n"
 "\n"
@@ -5173,7 +5193,7 @@ msgstr ""
 "\n"
 "Die Einstellungen steuern Sprache, Zoom und Zugriffsbestätigung. Mac-Programmeinstellungen steuert die Kompatibilitätsumgebung für 68K- und PowerPC-Programme - Geschwindigkeit (ein 68040 Macintosh oder ein G3 iMac für PowerPC Programme), Bildschirmfarben und Größe; die eigenen Einstellungen einer Anwendung können freigegebene Werte außer Kraft setzen. Übersetzung legt Sprache und Verfahren für Programme (Ressourcenübersetzung…) und Stapel (Datei > Übersetzungseinstellungen…) fest; ein Programm oder Stapel kann eigene haben (Übersetzungseinstellungen…). Darstellung ändert Design, Listendichte sowie Größe und Position des Docks.\n"
 "\n"
-"Werkzeuge > Home-Stapel öffnen öffnet den HyperCard-kompatiblen Home-Stapel, Werkzeuge > Ressourceneditor... öffnet die Ressourcen einer ausgewählten Datei, und Werkzeuge > Informationen zu laufenden Programmen... zeigt die CPU-Auslastung, Geschwindigkeit, Speicher, Bildschirmgröße, Farben und 24-Bit-Modus jedes laufenden Programms an. HyperZebra HD öffnen öffnet den Ordner, der von der Kompatibilitätsumgebung verwendet wird. Wählen Sie aus einem Stapel Gehe zu > Launcher anzeigen, um zurückzukehren. Stapel schließen schließt den aktuellen Stapel. Beenden (Cmd-Q) in einem Stapelfenster schließt auch den Stapel und kehrt zum Launcher zurück; Beenden im Launcher beendet HyperZebra."
+"Werkzeuge > Home-Stapel öffnen öffnet den HyperCard-kompatiblen Home-Stapel, Werkzeuge > Ressourceneditor... öffnet die Ressourcen einer ausgewählten Datei, und Werkzeuge > Informationen zu laufenden Programmen... zeigt die CPU-Auslastung, Geschwindigkeit, Speicher, Bildschirmgröße, Farben und 24-Bit-Modus jedes laufenden Programms an. HyperZebra HD öffnen öffnet den Ordner, der von der Kompatibilitätsumgebung verwendet wird. Stapel schließen schließt den aktuellen Stapel. Beenden (Cmd-Q) in einem Stapelfenster schließt auch den Stapel und kehrt zum Launcher zurück; Beenden im Launcher beendet HyperZebra."
 
 #: GHelpWindow.java
 msgctxt "help"
@@ -5261,7 +5281,7 @@ msgid ""
 "Movie XCMDs can use the built-in decoders, FFmpeg or classic QuickTime; see Movie playback. Missing sounds, icons or external commands may indicate a lost resource fork; see the file-transfer topics.\n"
 "\n"
 "Returning to HyperCard\n"
-"Use File > Export HyperCard Stack… to write a HyperCard-format stack. Check any warnings shown after export and test the result in the target HyperCard environment. Features and data do not necessarily make a lossless round trip; retain the original and the .hzb working copy.\n"
+"Use File > Export > Export HyperCard Stack… to write a HyperCard-format stack. Check any warnings shown after export and test the result in the target HyperCard environment. Features and data do not necessarily make a lossless round trip; retain the original and the .hzb working copy.\n"
 "\n"
 "Beyond HyperCard\n"
 "HyperZebra also adds shapes, panels with data and scripts, table and outline fields, collections, JSON and regular expressions to HyperCard and HyperTalk. See \"Beyond HyperCard: overview\" and the topics after it."
@@ -5282,7 +5302,7 @@ msgstr ""
 "\n"
 "Rückkehr zu HyperCard\n"
 "\n"
-"Verwenden Sie Datei > HyperCard-Stapel exportieren…, um einen Stapel im HyperCard-Format zu schreiben. Überprüfen Sie alle Warnungen, die nach dem Export angezeigt werden, und testen Sie das Ergebnis in der Zielumgebung HyperCard. Funktionen und Daten machen nicht unbedingt eine verlustfreie Hin- und Rückfahrt; bewahren Sie das Original und die .hzb-Arbeitskopie auf.\n"
+"Verwenden Sie Datei > Exportieren > HyperCard-Stapel exportieren…, um einen Stapel im HyperCard-Format zu schreiben. Überprüfen Sie alle Warnungen, die nach dem Export angezeigt werden, und testen Sie das Ergebnis in der Zielumgebung HyperCard. Funktionen und Daten machen nicht unbedingt eine verlustfreie Hin- und Rückfahrt; bewahren Sie das Original und die .hzb-Arbeitskopie auf.\n"
 "\n"
 "Jenseits von HyperCard\n"
 "\n"
@@ -5317,7 +5337,7 @@ msgid ""
 "  Layers, full colour, anti-aliasing, gradients and selections that scale and rotate: see \"Using the paint tools\" and \"Paint feature list\".\n"
 "\n"
 "HyperCard itself\n"
-"  HyperCard does not know these additions. A stack that relies on them works fully only in HyperZebra; File > Export HyperCard Stack… keeps what HyperCard can hold (a table or outline field keeps its text, for example) and leaves the rest out. Keep the .hzb file as the working copy."
+"  HyperCard does not know these additions. A stack that relies on them works fully only in HyperZebra; File > Export > Export HyperCard Stack… keeps what HyperCard can hold (a table or outline field keeps its text, for example) and leaves the rest out. Keep the .hzb file as the working copy."
 msgstr ""
 "HyperZebra führt HyperCard-Stapel so aus, wie sie sind, und fügt einige Dinge hinzu, die HyperCard und HyperTalk nie hatten. Die Idee dahinter: ein paar Arten von Objekten, die man jederzeit sehen und ändern kann, anstatt viele spezielle Bedienelemente. Skripte, die die Ergänzungen nicht verwenden, verhalten sich wie in HyperCard.\n"
 "\n"
@@ -5353,7 +5373,7 @@ msgstr ""
 "\n"
 "HyperCard selbst\n"
 "\n"
-"HyperCard kennt diese Ergänzungen nicht. Ein Stapel, der sich auf sie stützt, funktioniert vollständig nur in HyperZebra; Datei > HyperCard-Stapel exportieren… behält, was HyperCard halten kann (ein Tabellen- oder Gliederungsfeld behält zum Beispiel seinen Text) und lässt den Rest weg. Behalten Sie die .hzb-Datei als Arbeitskopie bei."
+"HyperCard kennt diese Ergänzungen nicht. Ein Stapel, der sich auf sie stützt, funktioniert vollständig nur in HyperZebra; Datei > Exportieren > HyperCard-Stapel exportieren… behält, was HyperCard halten kann (ein Tabellen- oder Gliederungsfeld behält zum Beispiel seinen Text) und lässt den Rest weg. Behalten Sie die .hzb-Datei als Arbeitskopie bei."
 
 #: GHelpWindow.java
 msgctxt "help"
@@ -5376,7 +5396,7 @@ msgid ""
 "  Shapes share one stacking order with buttons and fields: Objects > Bring Closer and Send Farther move them past parts of any kind.\n"
 "\n"
 "SVG and images\n"
-"  File > Import SVG… turns paths, basic shapes, text, images, gradients and many filters into editable shapes grouped in one panel. File > Export Card Image… (or export card to file \"card.png\") saves the card with its shapes as PNG.\n"
+"  File > Import SVG… turns paths, basic shapes, text, images, gradients and many filters into editable shapes grouped in one panel. File > Export Card Image… (or export card to file \"card.png\") saves the card with its shapes as PNG. Animations in the SVG (SMIL animate, animateTransform, animateMotion and set, and CSS @keyframes) become a card timeline named after the panel that plays when the card opens: movement, rotation, scale, opacity, fill and stroke colours and showing or hiding come across; changes of shape do not.\n"
 "\n"
 "Scripts\n"
 "  A shape has a script like a button (Script… in Shape Info, Shift-double-click with the Shape tool, Command-Option-click with the Browse tool, edit script of shape \"Logo\"). With the Browse tool it gets mouseDown, mouseStillDown, mouseUp, mouseDoubleClick, mouseEnter, mouseWithin and mouseLeave. Only what it draws takes clicks: its fill (even a transparent one), stroke and outlines; with no fill, clicks inside go through to the parts beneath.\n"
@@ -5419,7 +5439,7 @@ msgstr ""
 "\n"
 "SVG und Bilder\n"
 "\n"
-"Datei > SVG importieren… wandelt Pfade, Grundformen, Text, Bilder, Farbverläufe und viele Filter in bearbeitbare Formen um, die in einem Panel gruppiert sind. Datei > Kartenbild exportieren… (oder export card to file \"card.png\") speichert die Karte mit ihren Formen als PNG.\n"
+"Datei > SVG importieren… wandelt Pfade, Grundformen, Text, Bilder, Farbverläufe und viele Filter in bearbeitbare Formen um, die in einem Panel gruppiert sind. Datei > Kartenbild exportieren… (oder export card to file \"card.png\") speichert die Karte mit ihren Formen als PNG. Animationen der SVG (SMIL animate, animateTransform, animateMotion und set sowie CSS-@keyframes) werden zu einer Karten-Zeitleiste mit dem Namen des Panels, die beim Öffnen der Karte abläuft: Bewegung, Drehung, Skalierung, Deckkraft, Füll- und Linienfarbe sowie Ein- und Ausblenden werden übernommen, Formänderungen nicht.\n"
 "\n"
 "Skripte\n"
 "\n"
@@ -5976,17 +5996,17 @@ msgstr "Disk-Images (.img, .dsk, .smi, .image)"
 
 msgctxt "help"
 msgid ""
-"Open or drop a classic Macintosh disk image and HyperZebra mounts it for Mac programs: Disk Copy 4.2 images (.image, .dc42), Disk Copy 6 images (.img), self-mounting images (.smi, also as .smi.bin) and bare HFS, HFS Plus or MFS volumes (.dsk, .hfv, an HFS CD saved as .toast or .iso), .dmg files (stored, zlib or bzip2 compressed) and ISO 9660 CDs (.iso, .cdr). The kind is found from the file's contents, so the name does not matter.\n"
+"Open or drop a classic Macintosh disk image and HyperZebra mounts it for Mac programs: Disk Copy 4.2 images (.image, .dc42), Disk Copy 6 images (.img), self-mounting images (.smi, also as .smi.bin) and bare HFS, HFS Plus or MFS volumes (.dsk, .hfv, an HFS CD saved as .toast or .iso), .dmg files (stored, zlib or bzip2 compressed) and ISO 9660 CDs (.iso, .cdr). HyperZebra detects the format from the image contents.\n"
 "\n"
-"The disk is locked, like a CD: programs can open and read everything on it but cannot change it, and nothing is ever written back into the image. Programs started afterwards see the disk among their volumes, and programs already running see it arrive as if a disk had been inserted. When the disk holds a single program (or a single stack), the dialog offers to launch it; Show Contents opens the folder that holds the disk's files.\n"
+"Writable data disks open as working copies. CDs, locked volumes and read-only image formats open read-only. File > Disk Images lets you open a disk read-only or request a writable copy of an unlocked data volume. Export Mounted Disk to Folder… saves the current files. HyperZebra asks about changes before removing a working copy. Programs started afterwards see the disk among their volumes, and programs already running see it arrive as if a disk had been inserted. When the disk holds a single program (or a single stack), the dialog offers to launch it; Show Contents opens the folder that holds the disk's files.\n"
 "\n"
 "File > Disk Images lists the mounted disks. Unmount takes a disk away from programs launched from then on (the ones running keep it until they quit) and deletes the files HyperZebra extracted for it - at once, or when the last program using the disk quits. Quitting HyperZebra deletes them too, and Delete Extracted Disk Data… unmounts every disk and deletes all of them (it shows how much room they take); the image files themselves are never touched. Extract Disk Image to Folder… writes the contents of an image into a new folder beside it as ordinary files, with their resource forks and Finder info, which you can change.\n"
 "\n"
 "Not supported yet: .dmg files compressed with LZFSE or LZMA (made on Mac OS X 10.11 and later) and APFS volumes."
 msgstr ""
-"Öffnen Sie ein klassisches Macintosh-Disk-Image oder legen Sie es ab, und HyperZebra aktiviert es für Mac-Programme: Disk Copy 4.2-Images (.image, .dc42), Disk Copy 6-Images (.img), selbstaktivierende Images (.smi, auch als .smi.bin) und nackte HFS-, HFS Plus- oder MFS-Volumes (.dsk, .hfv, eine HFS-CD, die als .toast oder .iso gespeichert ist), .dmg-Dateien (gespeichert, zlib oder bzip2 komprimiert) und ISO 9660-CDs (.iso, .cdr). Die Art wird aus dem Inhalt der Datei gefunden, daher spielt der Name keine Rolle.\n"
+"Öffnen Sie ein klassisches Macintosh-Disk-Image oder legen Sie es ab, und HyperZebra aktiviert es für Mac-Programme: Disk Copy 4.2-Images (.image, .dc42), Disk Copy 6-Images (.img), selbstaktivierende Images (.smi, auch als .smi.bin) und nackte HFS-, HFS Plus- oder MFS-Volumes (.dsk, .hfv, eine HFS-CD, die als .toast oder .iso gespeichert ist), .dmg-Dateien (gespeichert, zlib oder bzip2 komprimiert) und ISO 9660-CDs (.iso, .cdr). HyperZebra erkennt das Format am Inhalt des Images.\n"
 "\n"
-"Die Festplatte ist wie eine CD gesperrt: Programme können alles darauf öffnen und lesen, können es aber nicht ändern, und nichts wird jemals wieder in das Bild geschrieben. Programme, die danach gestartet werden, sehen die Festplatte zwischen ihren Volumes, und Programme, die bereits laufen, sehen, dass sie ankommt, als ob eine Festplatte eingelegt worden wäre. Wenn die Festplatte ein einzelnes Programm (oder einen einzelnen Stapel) enthält, bietet das Dialogfeld an, es zu starten; Inhalt anzeigen öffnet den Ordner, der die Dateien der Festplatte enthält.\n"
+"Beschreibbare Datenträger werden als Arbeitskopien geöffnet. CDs, gesperrte Volumes und schreibgeschützte Imageformate werden schreibgeschützt geöffnet. Unter „Datei > Disk-Images“ können Sie ein Medium schreibgeschützt oder einen ungesperrten Datenträger als Arbeitskopie öffnen. Exportieren Sie die aktuellen Dateien in einen Ordner. Vor dem Entfernen einer Arbeitskopie werden Sie nach Änderungen gefragt. Programme, die danach gestartet werden, sehen die Festplatte zwischen ihren Volumes, und Programme, die bereits laufen, sehen, dass sie ankommt, als ob eine Festplatte eingelegt worden wäre. Wenn die Festplatte ein einzelnes Programm (oder einen einzelnen Stapel) enthält, bietet das Dialogfeld an, es zu starten; Inhalt anzeigen öffnet den Ordner, der die Dateien der Festplatte enthält.\n"
 "\n"
 "Datei > Disk-Images listet die aktivierten Disks auf. Auswerfen nimmt eine Festplatte von Programmen weg, die von da an gestartet wurden (diejenigen, die laufen, behalten sie, bis sie sich beenden) und löscht die Dateien HyperZebra, die für sie extrahiert wurden - sofort oder wenn das letzte Programm, das die Festplatte verwendet, beendet wird. Wenn Sie HyperZebra beenden, werden sie auch gelöscht, und Extrahierte Disk-Daten löschen… wird jede Festplatte entfernt und alle gelöscht (es wird angezeigt, wie viel Platz sie einnehmen); die Bilddateien selbst werden nie berührt. Disk-Image in Ordner extrahieren... schreibt den Inhalt eines Bildes in einen neuen Ordner daneben als gewöhnliche Dateien, mit ihren Ressourcen-Forks und Finder-Informationen, die Sie ändern können.\n"
 "\n"
@@ -6109,7 +6129,7 @@ msgctxt "reference"
 msgid "Object references"
 msgstr "Objektreferenzen"
 
-#: HyperTalkReference.java
+#: HyperTalkReference.java ReplayDebugPanel.java
 msgctxt "reference"
 msgid "Messages"
 msgstr "Nachrichten"
@@ -6119,37 +6139,37 @@ msgctxt "reference"
 msgid "Properties"
 msgstr "Eigenschaften"
 
-#: ClassicToolBitmaps.java ControlManager68k.java EventManager68k.java GMenu.java GToolBar.java GamepadHost.java HyperTalkReference.java JapaneseMenuNames.java OButton.java PanelChooser.java PlayerLoop.java PpcCarbon.java PpcGameSprockets.java StandardMenus.java TTalk.java
+#: TimelineDialog.java TimelineEditor.java
 msgctxt "reference"
 msgid "Button"
 msgstr "Taste"
 
-#: ClassicToolArt.java ClassicToolBitmaps.java GMenu.java GScriptReference.java GToolBar.java HyperTalkReference.java JapaneseMenuNames.java PanelChooser.java PlayerLoop.java StandardMenus.java TTalk.java
+#: TimelineDialog.java TimelineEditor.java
 msgctxt "reference"
 msgid "Field"
 msgstr "Feld"
 
-#: CardUI.java ClassicToolArt.java ClassicToolBitmaps.java GMenu.java GToolBar.java HyperTalkReference.java JapaneseMenuNames.java PanelChooser.java PlayerLoop.java Q3.java ShapeEditor.java ShapeInfoPanel.java SwingUiHost.java TTalk.java
+#: TimelineDialog.java TimelineEditor.java
 msgctxt "reference"
 msgid "Shape"
 msgstr "Form"
 
-#: HyperTalkReference.java ShapeInfoPanel.java
+#: TimelineDialog.java TimelineEditor.java
 msgctxt "reference"
 msgid "Card"
 msgstr "Karte"
 
-#: ExternalMenusUI.java GMenu.java GPaintMenu.java GToolBar.java HyperTalkReference.java JapaneseMenuNames.java PlayerLoop.java ProgramsUI.java ShapeInfoPanel.java StandardMenus.java TUtil.java
+#: TimelineDialog.java
 msgctxt "reference"
 msgid "Background"
 msgstr "Hintergrund"
 
-#: GLauncher.java HyperTalkReference.java PlayerSaving.java
+#: GLauncher.java HyperTalkReference.java PlayerSaving.java ScriptIndex.java ScriptWorkspace.java
 msgctxt "reference"
 msgid "Stack"
 msgstr "Stapel"
 
-#: HyperTalkReference.java ShapeInfoPanel.java
+#: TimelineDialog.java TimelineEditor.java
 msgctxt "reference"
 msgid "Panel"
 msgstr "Panel"
@@ -6164,7 +6184,7 @@ msgctxt "reference"
 msgid "Menu"
 msgstr "Menü"
 
-#: CommToolbox68k.java GLayerPalette.java GMenu.java GPaintMenu.java HyperCardResources68k.java HyperTalkReference.java IconEditor.java JapaneseMenuNames.java PaintFile.java PaintTool.java PpcRuntime.java StandardMenus.java TTalk.java
+#: CommToolbox68k.java GIde.java GLayerPalette.java GMenu.java GPaintMenu.java GToolBar.java HyperCardResources68k.java HyperTalkReference.java IconEditor.java JapaneseMenuNames.java PaintFile.java PaintTool.java PpcRuntime.java StandardMenus.java TTalk.java
 msgctxt "reference"
 msgid "Paint"
 msgstr "Malen"
@@ -6739,6 +6759,10 @@ msgstr "Die angeklickte Zeile oder der Textteil"
 msgctxt "reference"
 msgid "A modifier key (up or down); commandKey is also cmdKey"
 msgstr "Eine Sondertaste (up oder down); commandKey ist auch cmdKey"
+
+msgctxt "reference"
+msgid "Held keys' codes (LiveCode): arrows 65361-65364, space 32, letters 97-122"
+msgstr "Codes der gedrückten Tasten (LiveCode): Pfeile 65361-65364, Leertaste 32, Buchstaben 97-122"
 
 msgctxt "reference"
 msgid "What find found and where"
@@ -7410,6 +7434,7 @@ msgctxt "reference"
 msgid "Opacity (0–100)"
 msgstr "Deckkraft (0–100)"
 
+#: TimelineDialog.java TimelineEditor.java
 msgctxt "reference"
 msgid "Rotation (degrees)"
 msgstr "Rotation (Grad)"
@@ -8035,7 +8060,7 @@ msgstr "Stärke des Wischfingers (1–100) und Quelle x,y des Stempels (leer lö
 msgid "Line {0}, Column {1}"
 msgstr "Zeile {0}, Spalte {1}"
 
-#: ScriptEditor.java
+#: ScriptEditor.java ScriptWorkspace.java
 msgid "Error (line {0}): {1}"
 msgstr "Fehler (Zeile {0}): {1}"
 
@@ -8060,7 +8085,7 @@ msgstr "{0} — {1}: {2}"
 msgid "Warning: {0}"
 msgstr "Warnung: {0}"
 
-#: ScriptEditor.java
+#: ReplayDebugPanel.java ScriptEditor.java
 msgid "Error: {0}"
 msgstr "Fehler: {0}"
 
@@ -8318,12 +8343,12 @@ msgctxt "shape"
 msgid "Bézier curve"
 msgstr "Bézier-Kurve"
 
-#: ShapeInfoPanel.java
+#: PartNavigator.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Card"
 msgstr "Karte"
 
-#: ShapeInfoPanel.java
+#: PartNavigator.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Background"
 msgstr "Hintergrund"
@@ -8363,27 +8388,27 @@ msgctxt "shape"
 msgid "Panel"
 msgstr "Panel"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java TimelineDialog.java TimelineEditor.java
 msgctxt "shape"
 msgid "Position"
 msgstr "Position"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Top"
 msgstr "Oben"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Size"
 msgstr "Größe"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Width"
 msgstr "Breite"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Height"
 msgstr "Höhe"
@@ -8493,22 +8518,22 @@ msgctxt "shape"
 msgid "To"
 msgstr "Bis"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Fill"
 msgstr "Füllung"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Stroke"
 msgstr "Kontur"
 
-#: ShapeInfoPanel.java
+#: ShapeInfoPanel.java TimelineEditor.java
 msgctxt "shape"
 msgid "Color"
 msgstr "Farbe"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape stroke"
 msgid "Width"
 msgstr "Breite"
@@ -8553,7 +8578,7 @@ msgctxt "shape"
 msgid "Filters"
 msgstr "Filter"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Edit Points…"
 msgstr "Punkte bearbeiten…"
@@ -8685,10 +8710,15 @@ msgstr "SVG konnte nicht importiert werden: "
 
 #: ShapeEditor.java
 msgctxt "shape"
+msgid "Some animations of the SVG could not be imported (the timeline shows position, rotation, scale, opacity and visibility only): {0}"
+msgstr "Einige Animationen der SVG konnten nicht importiert werden (die Zeitleiste kennt nur Position, Drehung, Skalierung, Deckkraft und Sichtbarkeit): {0}"
+
+#: ShapeEditor.java
+msgctxt "shape"
 msgid "Could not paste shape: "
 msgstr "Form konnte nicht eingesetzt werden: "
 
-#: ShapeEditor.java
+#: AuthDialog.java ShapeEditor.java
 msgctxt "shape"
 msgid "Shape Info"
 msgstr "Forminformationen"
@@ -8713,32 +8743,32 @@ msgctxt "shape"
 msgid "Glow"
 msgstr "Leuchten"
 
-#: PaintFilter.java ShapeFilterPanel.java
+#: EffectsDialog.java PaintFilter.java ShapeFilterPanel.java
 msgctxt "shape"
 msgid "Grayscale"
 msgstr "Graustufen"
 
-#: ShapeFilterPanel.java
+#: EffectsDialog.java ShapeFilterPanel.java
 msgctxt "shape"
 msgid "Sepia"
 msgstr "Sepia"
 
-#: ShapeFilterPanel.java
+#: EffectsDialog.java ShapeFilterPanel.java
 msgctxt "shape"
 msgid "Brightness"
 msgstr "Helligkeit"
 
-#: ShapeFilterPanel.java
+#: EffectsDialog.java ShapeFilterPanel.java
 msgctxt "shape"
 msgid "Contrast"
 msgstr "Kontrast"
 
-#: GMenu.java GPaintMenu.java GPaintPalette.java HyperCardResources68k.java IconEditor.java JapaneseMenuNames.java PaintTool.java PpcRuntime.java ShapeFilterPanel.java StandardMenus.java
+#: EffectsDialog.java GMenu.java GPaintMenu.java GPaintPalette.java HyperCardResources68k.java IconEditor.java JapaneseMenuNames.java PaintTool.java PpcRuntime.java ShapeFilterPanel.java StandardMenus.java
 msgctxt "shape"
 msgid "Invert"
 msgstr "Invertieren"
 
-#: CompactColorChooserPanel.java GLayerPalette.java GToolOptions.java JapaneseMenuNames.java ShapeFilterPanel.java
+#: CompactColorChooserPanel.java EffectsDialog.java GLayerPalette.java GToolOptions.java JapaneseMenuNames.java ShapeFilterPanel.java
 msgctxt "shape"
 msgid "Opacity"
 msgstr "Deckkraft"
@@ -8878,7 +8908,7 @@ msgstr "Die Bedingung für {0} erfordert true oder false: {1}"
 msgid "The wait duration is not a number: {0}"
 msgstr "Die Wartezeit ist keine Zahl: {0}"
 
-#: PlayerExternals68k.java TTalk.java TXcmd.java
+#: PlayerExternals68k.java TTalk.java TXcmd.java TalkClosure.java
 msgid "Too much handler recursion: {0} [{1}]"
 msgstr "Zu viel Handler-Rekursion: {0} [{1}]"
 
@@ -9114,11 +9144,11 @@ msgstr "send erfordert to"
 msgid "Cannot understand send to"
 msgstr "Kann send to nicht verstehen"
 
-#: FilesUI.java TTalk.java
+#: FilesUI.java TTalk.java TUtil.java
 msgid "No such stack: {0}"
 msgstr "Kein solcher Stapel: {0}"
 
-#: TTalk.java
+#: ReplayRecorder.java TTalk.java
 msgid "Cannot open stack: {0}"
 msgstr "Stapel kann nicht geöffnet werden: {0}"
 
@@ -9130,7 +9160,7 @@ msgstr "Das Objekt, an das die Nachricht gesendet werden soll, kann nicht identi
 msgid "Cannot understand edit"
 msgstr "Kann edit nicht verstehen"
 
-#: EditorsUI.java ScriptWeb.java
+#: EditorsUI.java ScriptWeb.java TTalk.java
 msgid "File access was denied: {0}"
 msgstr "Dateizugriff wurde verweigert: {0}"
 
@@ -9186,23 +9216,23 @@ msgstr "Die Breite für {0} muss eine Zahl sein: {1}"
 msgid "The width for {0} must be at least 0"
 msgstr "Die Breite für {0} muss mindestens 0 sein"
 
-#: EditorsUI.java
+#: EditorsUI.java PlayerUiHost.java
 msgid "Cannot understand import"
 msgstr "Kann import nicht verstehen"
 
-#: EditorsUI.java
+#: EditorsUI.java PlayerUiHost.java
 msgid "import paint requires from file"
 msgstr "import paint erfordert from file"
 
-#: EditorsUI.java
+#: EditorsUI.java PlayerUiHost.java
 msgid "Cannot understand import paint from file"
 msgstr "Kann import paint from file nicht verstehen"
 
-#: EditorsUI.java
+#: EditorsUI.java PlayerUiHost.java
 msgid "Could not read file: {0}"
 msgstr "Datei konnte nicht gelesen werden: {0}"
 
-#: EditorsUI.java
+#: EditorsUI.java PlayerUiHost.java
 msgid "Could not read the file as an image"
 msgstr "Die Datei konnte nicht als Bild gelesen werden"
 
@@ -9353,7 +9383,6 @@ msgstr "ask file wird nicht unterstützt"
 msgid "Cannot understand domenu"
 msgstr "Kann domenu nicht verstehen"
 
-#: TTalk.java
 msgid "Cannot understand copy (only copy template is supported)"
 msgstr "Kann copy nicht verstehen (nur copy template wird unterstützt)"
 
@@ -9544,6 +9573,38 @@ msgstr "Kann write to file at nicht verstehen"
 #: TTalk.java
 msgid "Error writing to file: {0}"
 msgstr "Fehler beim Schreiben in die Datei: {0}"
+
+#: SwingUiHost.java
+msgid ""
+"Could not save \"{0}\".\n"
+"Write access was not granted.\n"
+"Check Files and Access in Individual Stack Settings,\n"
+"then restart HyperZebra and allow write access when asked."
+msgstr ""
+"„{0}“ konnte nicht gespeichert werden.\n"
+"Der Schreibzugriff wurde nicht erlaubt.\n"
+"Prüfen Sie „Dateien und Zugriff“ in „Eigene Einstellungen des Stapels…“.\n"
+"Starten Sie HyperZebra neu und erlauben Sie den Schreibzugriff bei der nächsten Abfrage."
+
+#: SwingUiHost.java
+msgid ""
+"Could not save \"{0}\".\n"
+"The disk image is mounted read-only.\n"
+"Use Extract Disk Image to Folder…,\n"
+"then open the stack from the extracted folder."
+msgstr ""
+"„{0}“ konnte nicht gespeichert werden.\n"
+"Das Disk-Image ist schreibgeschützt eingebunden.\n"
+"Wählen Sie „Disk-Image in Ordner extrahieren…“.\n"
+"Öffnen Sie den Stapel aus dem extrahierten Ordner."
+
+#: UiHost.java
+msgid ""
+"Could not save \"{0}\".\n"
+"Check the file's lock and write permissions."
+msgstr ""
+"„{0}“ konnte nicht gespeichert werden.\n"
+"Prüfen Sie, ob die Datei gesperrt ist und ob Sie Schreibrechte haben."
 
 #: TTalk.java
 msgid "Cannot understand convert"
@@ -10092,7 +10153,6 @@ msgstr "mark cards by finding ... in erfordert ein Feld"
 msgid "Missing expression in mark cards where"
 msgstr "Fehlender Ausdruck in mark cards where"
 
-#: TTalk.java
 msgid "Use into to add an indexed element"
 msgstr "Verwenden Sie into, um ein indiziertes Element hinzuzufügen"
 
@@ -10769,7 +10829,7 @@ msgstr "style kann für dieses Objekt nicht gesetzt werden"
 msgid "Invalid value for property {1} of {0}"
 msgstr "Ungültiger Wert für Eigenschaft {1} von {0}"
 
-#: TUtil.java
+#: TTalk.java TUtil.java
 msgid "Color must be specified as r,g,b"
 msgstr "Die Farbe muss als r,g,b angegeben werden"
 
@@ -10821,11 +10881,11 @@ msgstr "Fehlendes Weiterleitungsziel (HTTP {0})"
 msgid "Too many redirects"
 msgstr "Zu viele Weiterleitungen"
 
-#: ScriptWeb.java
+#: ScriptTasks.java ScriptWeb.java
 msgid "Could not fetch URL (HTTP {0})"
 msgstr "URL konnte nicht abgerufen werden (HTTP {0})"
 
-#: ScriptWeb.java
+#: ScriptTasks.java ScriptWeb.java
 msgid "URL content is too large (16 MB limit)"
 msgstr "Der URL-Inhalt ist zu groß (16 MB Limit)"
 
@@ -10833,7 +10893,7 @@ msgstr "Der URL-Inhalt ist zu groß (16 MB Limit)"
 msgid "Fetching URL was interrupted"
 msgstr "Das Abrufen der URL wurde unterbrochen"
 
-#: ScriptWeb.java
+#: PlayerNet.java ScriptWeb.java
 msgid "Could not fetch URL: {0}"
 msgstr "URL konnte nicht abgerufen werden: {0}"
 
@@ -10841,11 +10901,11 @@ msgstr "URL konnte nicht abgerufen werden: {0}"
 msgid "An HTTP or HTTPS URL is required"
 msgstr "Eine HTTP- oder HTTPS-URL ist erforderlich"
 
-#: ScriptWeb.java
+#: ScriptTasks.java ScriptWeb.java
 msgid "Unknown character encoding: {0}"
 msgstr "Unbekannte Zeichenkodierung: {0}"
 
-#: ScriptWeb.java
+#: ScriptTasks.java ScriptWeb.java
 msgid "Cannot read URL content as text"
 msgstr "URL-Inhalte können nicht als Text gelesen werden"
 
@@ -10901,7 +10961,6 @@ msgstr "Jede Umrisslinie muss \"width,color\" sein"
 msgid "Each shadows line must be \"x,y,width,blur,color\""
 msgstr "Jede Zeile von shadows muss \"x,y,width,blur,color\" sein"
 
-#: OShape.java
 msgid "Shape type must be rectangle, line, ellipse, regularPolygon, polygon, freehand or bezier"
 msgstr "Der Formtyp muss rectangle, line, ellipse, regularPolygon, polygon, freehand oder bezier sein"
 
@@ -11200,7 +11259,7 @@ msgstr "Tastatur und Controller"
 msgid "Files and Access"
 msgstr "Dateien und Zugriff"
 
-#: FileSystem68k.java GAppSettingsDialog.java InstalledFonts68k.java SystemResources68k.java
+#: FileSystem68k.java GAppSettingsDialog.java InstalledFonts68k.java PortableMaker.java SystemResources68k.java
 msgid "Fonts"
 msgstr "Schriften"
 
@@ -11323,7 +11382,7 @@ msgstr "Tempo:"
 msgid "Ends on:"
 msgstr "Endet mit:"
 
-#: GVisualEffectWindow.java
+#: ButtonMediaDialog.java GVisualEffectWindow.java
 msgid "Play"
 msgstr "Abspielen"
 
@@ -11753,7 +11812,7 @@ msgstr "Auch bereits übersetzte Texte"
 msgid "Paste and Apply"
 msgstr "Einsetzen und anwenden"
 
-#: GLlmTranslationDialog.java
+#: ButtonMediaDialog.java EffectsDialog.java GLlmTranslationDialog.java
 msgid "Apply"
 msgstr "Anwenden"
 
@@ -11963,6 +12022,50 @@ msgstr "Tesseract {0} liest den Text in Bildern: {1} Sprachen ({2}…)."
 #: GTesseractLanguagesDialog.java
 msgid "Add Files…"
 msgstr "Dateien hinzufügen…"
+
+#: ResEdit.java
+msgid "Add Image File…"
+msgstr "Bilddatei hinzufügen…"
+
+#: ResEdit.java
+msgid "Add File…"
+msgstr "Datei hinzufügen…"
+
+#: ResEdit.java
+msgid "Image Files"
+msgstr "Bilddateien"
+
+#: ResEdit.java
+msgid "Image and Video Files"
+msgstr "Bild- und Videodateien"
+
+#: ResEdit.java
+msgid "Link Image File…"
+msgstr "Bilddatei verknüpfen…"
+
+#: ResEdit.java
+msgid "File path:"
+msgstr "Dateipfad:"
+
+#: ButtonMediaDialog.java ResEdit.java
+msgid "Browse…"
+msgstr "Durchsuchen…"
+
+#: ResEdit.java
+msgid "Relative paths start in the folder containing the stack."
+msgstr "Relative Pfade beginnen im Ordner des Stapels."
+
+#: ResEdit.java
+msgid "Choose a resource, import an image, or link a file."
+msgstr "Wählen Sie eine Ressource, importieren Sie ein Bild oder verknüpfen Sie eine Datei."
+
+#: ResEdit.java
+msgid "Linked file: {0}"
+msgstr "Verknüpfte Datei: {0}"
+
+#: LinkedMediaExport.java
+msgid "Linked image not found or unreadable (the button shows none): {0}"
+msgstr "Verknüpftes Bild nicht gefunden oder nicht lesbar (die Schaltfläche zeigt kein Bild): {0}"
 
 #: GTesseractLanguagesDialog.java
 msgid "Languages for Text in Pictures"
@@ -12188,7 +12291,7 @@ msgstr "HyperZebra-Medienwiedergabe"
 msgid "This is no sound or movie file."
 msgstr "Dies ist keine Ton- oder Filmdatei."
 
-#: GMediaPlayerWindow.java
+#: GMediaPlayerWindow.java TimelineDialog.java TimelineEditor.java
 msgid "Loop"
 msgstr "Wiederholen"
 
@@ -12628,7 +12731,7 @@ msgstr "Reparieren und öffnen"
 msgid "Open Anyway"
 msgstr "Trotzdem öffnen"
 
-#: ScriptWeb.java
+#: ScriptWeb.java SwingUiHost.java
 msgid "No such file: {0}"
 msgstr "Datei nicht vorhanden: {0}"
 
@@ -12720,7 +12823,7 @@ msgstr "arrayToImage: das Bild ist zu groß"
 msgid "arrayToImage: the format must be png, jpeg, gif or bmp: {0}"
 msgstr "arrayToImage: das Format muss png, jpeg, gif oder bmp sein: {0}"
 
-#: EditorsUI.java PlayerUiHost.java TalkImage.java
+#: EditorsUI.java PlayerUiHost.java
 msgid "arrayToImage: cannot write {0}"
 msgstr "arrayToImage: {0} kann nicht geschrieben werden"
 
@@ -12894,7 +12997,7 @@ msgstr ""
 msgid "{0}: not image data (PNG, JPEG, GIF, BMP or PICT)"
 msgstr "{0}: keine Bilddaten (PNG, JPEG, GIF, BMP oder PICT)"
 
-#: TalkImage.java
+#: PlayerUiHost.java TalkImage.java
 msgid "{0}: the image is too large"
 msgstr "{0}: das Bild ist zu groß"
 
@@ -12935,8 +13038,12 @@ msgid "The paint picture, the card with its parts, or the card window as it look
 msgstr "Das Malbild, die Karte mit ihren Teilen oder das Kartenfenster, wie es aussieht, als PNG-Daten"
 
 msgctxt "reference"
-msgid "Draws image data on the card picture (the background's while editing it)"
-msgstr "Zeichnet Bilddaten auf das Kartenbild (auf das Hintergrundbild, während der Hintergrund bearbeitet wird)"
+msgid "Draws image data, or an array of pixels as imageToArray gives (the quickest way to show each frame of an animation), on the card picture (the background's while editing it)"
+msgstr "Zeichnet Bilddaten oder ein Pixel-Array, wie imageToArray es liefert (der schnellste Weg, jedes Bild einer Animation zu zeigen), auf das Kartenbild (auf das Hintergrundbild, während der Hintergrund bearbeitet wird)"
+
+msgctxt "reference"
+msgid "Shows a snapshot of rectangular RGBA pixels without text or PNG conversion. Placement and bilinear scaling happen when drawing. Replaces the screenOverlay; set it to empty to clear. On the desktop the screenFilter also applies to this overlay."
+msgstr "Zeigt eine Momentaufnahme rechteckiger RGBA-Pixel ohne Umwandlung in Text oder PNG. Platzierung und bilineare Skalierung erfolgen beim Zeichnen. Ersetzt screenOverlay; zum Löschen auf empty setzen. Auf dem Desktop wirkt screenFilter auch auf diese Überlagerung."
 
 #: GHelpWindow.java
 msgctxt "help"
@@ -13223,6 +13330,38 @@ msgid "Compiling the scripts for the web…"
 msgstr "Die Skripte werden für das Web kompiliert…"
 
 #: WebExport.java
+msgid "Preparing the stack…"
+msgstr "Stapel wird vorbereitet …"
+
+#: WebAotBuild.java
+msgid "Compiling the handlers…"
+msgstr "Handler werden kompiliert …"
+
+#: WebAotBuild.java
+msgid "Building the web player…"
+msgstr "Web-Player wird erstellt …"
+
+#: WebAotBuild.java
+msgid "Writing the web player…"
+msgstr "Web-Player wird geschrieben …"
+
+#: WebAotBuild.java
+msgid "The scripts are unchanged: using the player built before."
+msgstr "Die Skripte sind unverändert: Der zuvor erstellte Player wird verwendet."
+
+#: ClassicAppWebExport.java
+msgid "Compiling the PowerPC code…"
+msgstr "Der PowerPC-Code wird kompiliert…"
+
+#: ClassicAppWebExport.java
+msgid "Building the web player with the compiled code…"
+msgstr "Der Web-Player wird mit dem kompilierten Code erstellt…"
+
+#: WebAotBuild.java
+msgid "The code is unchanged: using the player built before."
+msgstr "Der Code ist unverändert: Der zuvor erstellte Player wird verwendet."
+
+#: WebExport.java
 msgid "The scripts were not compiled (they run as they are, more slowly): %s"
 msgstr "Die Skripte wurden nicht kompiliert (sie laufen unverändert, langsamer): %s"
 
@@ -13294,3 +13433,3755 @@ msgstr "URL kann nicht geöffnet werden: {0}"
 msgid "Done"
 msgstr "Fertig"
 
+#: JapaneseMenuNames.java
+msgctxt "menu"
+msgid "Appearance Effects…"
+msgstr "Darstellungseffekte…"
+
+#: AuthDialog.java EffectsDialog.java ShapeInfoPanel.java
+msgid "Appearance Effects"
+msgstr "Darstellungseffekte"
+
+#: EffectsDialog.java
+msgid "Whole visible card"
+msgstr "Gesamte sichtbare Karte"
+
+#: EffectsDialog.java
+msgid "Picture only"
+msgstr "Nur Bild"
+
+#: EffectsDialog.java
+msgid "Effect target:"
+msgstr "Effektziel:"
+
+#: EffectsDialog.java
+msgid "Effect:"
+msgstr "Effekt:"
+
+#: EffectsDialog.java
+msgid "Effect amount:"
+msgstr "Effektwert:"
+
+#: EffectsDialog.java
+msgid "Effect strength (%):"
+msgstr "Effektstärke (%):"
+
+#: PartInfo.java
+msgid "Effects:"
+msgstr "Effekte:"
+
+#: EffectsDialog.java
+msgid "Effects in order, separated by semicolons, or an SVG filter:"
+msgstr "Effekte der Reihe nach, durch Semikolon getrennt, oder ein SVG-Filter:"
+
+#: EffectsDialog.java
+msgid "Hue rotation"
+msgstr "Farbtondrehung"
+
+#: EffectsDialog.java
+msgid "Custom / SVG"
+msgstr "Benutzerdefiniert / SVG"
+
+#: EffectProperties.java
+msgid "pictureEffects requires a card or background"
+msgstr "pictureEffects erfordert eine Karte oder einen Hintergrund"
+
+#: VisualEffects.java
+msgid "effectStrength requires a number from 0 to 100"
+msgstr "effectStrength erfordert eine Zahl von 0 bis 100"
+
+#: VisualEffects.java
+msgid "An effect requires a name and a number"
+msgstr "Ein Effekt erfordert einen Namen und eine Zahl"
+
+#: VisualEffects.java
+msgid "Unknown visual effect: {0}"
+msgstr "Unbekannter visueller Effekt: {0}"
+
+#: VisualEffects.java
+msgid "An effect requires a finite number"
+msgstr "Ein Effekt erfordert eine endliche Zahl"
+
+#: VisualEffects.java
+msgid "Effect amount is out of range"
+msgstr "Der Effektwert liegt außerhalb des Bereichs"
+
+#: TalkImage.java
+msgid "screenOverlay: the image is too large"
+msgstr "screenOverlay: Das Bild ist zu groß"
+
+#: TalkPixels.java
+msgid "import overlay requires a variable containing rectangular RGBA pixels"
+msgstr "import overlay erfordert eine Variable mit einem Rechteck aus RGBA-Pixeln"
+
+#: TalkPixels.java
+msgid "import overlay: the size is too large or empty"
+msgstr "import overlay: Die Größe ist zu groß oder leer"
+
+#: EffectsDialog.java ShapeFilterPanel.java
+msgid "Sepia"
+msgstr "Sepia"
+
+#: EffectsDialog.java GMenu.java GPaintMenu.java GPaintPalette.java HyperCardResources68k.java IconEditor.java JapaneseMenuNames.java PaintTool.java PpcRuntime.java ShapeFilterPanel.java StandardMenus.java
+msgid "Invert"
+msgstr "Umkehren"
+
+#: EffectsDialog.java ShapeFilterPanel.java
+msgid "Brightness"
+msgstr "Helligkeit"
+
+#: EffectsDialog.java ShapeFilterPanel.java
+msgid "Contrast"
+msgstr "Kontrast"
+
+#: CompactColorChooserPanel.java EffectsDialog.java GLayerPalette.java GToolOptions.java JapaneseMenuNames.java ShapeFilterPanel.java
+msgid "Opacity"
+msgstr "Deckkraft"
+
+msgctxt "reference"
+msgid "Persistent appearance effects on a stack (whole visible card), card/background (own picture and parts), panel, button, field, shape or card picture. Also accepts SVG filter markup."
+msgstr "Dauerhafte Darstellungseffekte für einen Stapel (gesamte sichtbare Karte), Karte oder Hintergrund (eigenes Bild und Objekte), Panel, Schaltfläche, Feld, Form oder Kartenbild. Unterstützt SVG-Filter."
+
+msgctxt "reference"
+msgid "Affect only the card/background picture and paint layers; parts stay separate. pictureEffectStrength is 0–100 percent."
+msgstr "Wirkt nur auf das Bild und die Malebenen der Karte oder des Hintergrunds; Objekte bleiben getrennt. pictureEffectStrength liegt zwischen 0 und 100 %."
+
+#: HyperTalkReference.java
+msgctxt "reference"
+msgid "Appearance effects"
+msgstr "Darstellungseffekte"
+
+msgctxt "reference"
+msgid "Overall effect strength, 0–100 percent (default 100). Zero disables the effect while keeping its definition. Changing effects preserves this value; each step has its own amount."
+msgstr "Gesamtstärke von 0 bis 100 % (Vorgabe 100). Null setzt den Effekt aus und behält seine Definition. Änderungen an effects erhalten diesen Wert; jeder Schritt hat einen eigenen Effektwert."
+
+msgctxt "reference"
+msgid "Strength of pictureEffects, 0–100 percent (default 100), independent of the card/background effectStrength. Also read or set effectStrength of card picture or background picture."
+msgstr "Stärke von pictureEffects von 0 bis 100 % (Vorgabe 100), unabhängig von effectStrength der Karte oder des Hintergrunds. Auch über effectStrength von card picture oder background picture les- und änderbar."
+
+msgctxt "reference"
+msgid "Amounts: blur 0–32 card pixels; grayscale, sepia, invert, opacity 0–100; brightness, contrast, saturate 0–400 (100 unchanged); hue -360–360 degrees (0 unchanged). Omitted amount: blur 4, others 100. Steps run in order, separated by semicolons or newlines."
+msgstr "Werte: blur 0–32 Kartenpixel; grayscale, sepia, invert, opacity 0–100; brightness, contrast, saturate 0–400 (100 unverändert); hue -360–360 Grad (0 unverändert). Ohne Wert: blur 4, sonst 100. Schritte werden durch Semikolon oder Zeilenumbrüche getrennt und der Reihe nach angewendet."
+
+msgctxt "reference"
+msgid "Empty or none removes the effect definition. A strength of zero only suspends it. Settings persist in the stack, including after changing cards."
+msgstr "empty oder none entfernt die Effektdefinition. Stärke null setzt sie nur aus. Einstellungen werden im Stapel gespeichert und bleiben beim Kartenwechsel erhalten."
+
+msgctxt "reference"
+msgid "Applied in order: part, panel, card/background, stack. A card effect excludes the background. Panels preserve stacking order and filter adjacent members together. A shape's SVG filter runs before its effects."
+msgstr "Reihenfolge: Objekt, Panel, Karte/Hintergrund, Stapel. Ein Karteneffekt schließt den Hintergrund aus. Panels behalten die Stapelreihenfolge bei und filtern benachbarte Mitglieder gemeinsam. Der SVG-Filter einer Form wird vor effects angewendet."
+
+msgctxt "reference"
+msgid "effects also accepts SVG filter markup. Desktop and Wasm use the same supported primitives; unsupported steps are ignored. The filter property remains available for a shape. See the SVG entries in this category."
+msgstr "effects akzeptiert auch SVG-Filter. Desktop und Wasm verwenden dieselben unterstützten Primitive; andere Schritte werden ignoriert. Die Eigenschaft filter bleibt für Formen verfügbar. Siehe die SVG-Einträge dieser Kategorie."
+
+msgctxt "reference"
+msgid "Choose Appearance Effects in Button, Field, Card, Background or Panel Info. In Shape Info use the Effects tab. Set stack and picture-only effects in scripts."
+msgstr "Wählen Sie Darstellungseffekte in den Informationen zur Schaltfläche, zum Feld, zur Karte, zum Hintergrund oder zum Panel. Verwenden Sie in den Forminformationen den Reiter Effekte. Legen Sie Effekte für den Stapel und für das einzelne Bild per Skript fest."
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Navigate"
+msgstr "Navigieren"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Forward"
+msgstr "Vorwärts"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Recent Places"
+msgstr "Zuletzt besuchte Stellen"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Jump to Definition"
+msgstr "Zur Definition springen"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Reveal in Script List"
+msgstr "In Skriptliste zeigen"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Filter Script List"
+msgstr "Skriptliste filtern"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Show Script List"
+msgstr "Skriptliste einblenden"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Show Message Path"
+msgstr "Nachrichtenweg einblenden"
+
+#: ScriptEditor.java ScriptWorkspace.java
+msgid "line {0}"
+msgstr "Zeile {0}"
+
+#: ScriptEditor.java
+msgid "Recent Scripts"
+msgstr "Zuletzt angesehene Skripte"
+
+#: ScriptEditor.java
+msgid "No places yet"
+msgstr "Noch keine Stellen"
+
+#: ScriptEditor.java
+msgid "No handler named “{0}” in this stack"
+msgstr "Kein Handler „{0}“ in diesem Stapel"
+
+#: ScriptEditor.java ScriptWorkspace.java
+msgid "on this script's path"
+msgstr "auf dem Weg dieses Skripts"
+
+#: ScriptEditor.java
+msgid "Preview: edit it or double-click the tab to keep it"
+msgstr "Vorschau: bearbeiten oder Tab doppelklicken, um ihn zu behalten"
+
+#: ScriptIndex.java
+msgid "{0} “{1}”"
+msgstr "{0} „{1}“"
+
+#: ScriptIndex.java
+msgid "{0} id {1}"
+msgstr "{0} id {1}"
+
+#: ScriptIndex.java ScriptWorkspace.java
+msgid "in {0}"
+msgstr "in {0}"
+
+#: ScriptIndex.java
+msgid "the card on show"
+msgstr "die angezeigte Karte"
+
+#: ScriptIndex.java
+msgid "stack in use"
+msgstr "verwendeter Stapel"
+
+#: ScriptIndex.java
+msgid "dynamic path"
+msgstr "dynamischer Weg"
+
+#: ScriptIndex.java
+msgid "Handler · passes it on"
+msgstr "Handler · gibt weiter (pass)"
+
+#: ScriptIndex.java
+msgid "Handler · may pass it on"
+msgstr "Handler · gibt evtl. weiter"
+
+#: ScriptIndex.java
+msgid "Handler · ends here"
+msgstr "Handler · endet hier"
+
+#: ScriptIndex.java
+msgid "No handler · goes on"
+msgstr "Kein Handler · geht weiter"
+
+#: ScriptIndex.java
+msgid "HyperCard's own handling"
+msgstr "HyperCards eigene Behandlung"
+
+#: ScriptIndex.java
+msgid "Ran · passed it on"
+msgstr "Ausgeführt · weitergegeben"
+
+#: ScriptIndex.java
+msgid "Ran · ended here"
+msgstr "Ausgeführt · endete hier"
+
+#: ScriptIndex.java
+msgid "Ran · stopped by an error"
+msgstr "Ausgeführt · durch Fehler beendet"
+
+#: ScriptIndex.java
+msgid "Went through"
+msgstr "Durchlaufen"
+
+#: ScriptIndex.java
+msgid "Not reached"
+msgstr "Nicht erreicht"
+
+#: ScriptIndex.java
+msgid "If passed: {0}"
+msgstr "Falls weitergegeben: {0}"
+
+#: ScriptIndex.java ScriptWorkspace.java
+msgctxt "script"
+msgid "Stack"
+msgstr "Stapel"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Background"
+msgstr "Hintergrund"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Card"
+msgstr "Karte"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Button"
+msgstr "Taste"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Field"
+msgstr "Feld"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Shape"
+msgstr "Form"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Panel"
+msgstr "Panel"
+
+#: ScriptWorkspace.java
+msgid "Objects"
+msgstr "Objekte"
+
+#: ScriptWorkspace.java
+msgid "Handlers"
+msgstr "Handler"
+
+#: ScriptWorkspace.java
+msgid "Search"
+msgstr "Suchen"
+
+#: ScriptWorkspace.java
+msgid "Include objects without scripts"
+msgstr "Auch Objekte ohne Skript"
+
+#: ScriptWorkspace.java
+msgid "Text in any script of the stack"
+msgstr "Text in allen Skripten des Stapels"
+
+#: ScriptWorkspace.java
+msgid "Name or script text"
+msgstr "Name oder Skripttext"
+
+#: ScriptWorkspace.java
+msgid "Handler name"
+msgstr "Handlername"
+
+#: ScriptWorkspace.java
+msgid "Open in a Tab of Its Own"
+msgstr "In eigenem Tab öffnen"
+
+#: ScriptWorkspace.java
+msgid "Cards on This Background"
+msgstr "Karten mit diesem Hintergrund"
+
+#: ScriptWorkspace.java
+msgid "No scripts in this stack yet"
+msgstr "Noch keine Skripte in diesem Stapel"
+
+#: ScriptWorkspace.java
+msgid "Nothing matches"
+msgstr "Keine Treffer"
+
+#: ScriptWorkspace.java
+msgid "{0} scripts · {1} handlers"
+msgstr "{0} Skripte · {1} Handler"
+
+#: ScriptWorkspace.java
+msgid "The number by each script is how many handlers it defines itself"
+msgstr "Die Zahl neben jedem Skript ist die Anzahl der Handler, die es selbst definiert"
+
+#: ScriptWorkspace.java
+msgid "{0} cards"
+msgstr "{0} Karten"
+
+#: ScriptWorkspace.java
+msgid "{0} backgrounds"
+msgstr "{0} Hintergründe"
+
+#: ScriptWorkspace.java
+msgid "may pass"
+msgstr "gibt evtl. weiter"
+
+#: HyperTalkLanguageServer.java ScriptCompletion.java ScriptWorkspace.java
+msgid "this script"
+msgstr "dieses Skript"
+
+#: ScriptWorkspace.java
+msgid "No handlers in this stack yet"
+msgstr "Noch keine Handler in diesem Stapel"
+
+#: ScriptWorkspace.java
+msgid "{0} handler names"
+msgstr "{0} Handlernamen"
+
+#: ScriptWorkspace.java
+msgid "The number by each handler name is how many scripts define it"
+msgstr "Die Zahl neben jedem Handlernamen ist die Anzahl der Skripte, die ihn definieren"
+
+#: ScriptWorkspace.java
+msgid "Type text to find in every script"
+msgstr "Text eingeben, um in allen Skripten zu suchen"
+
+#: ScriptWorkspace.java
+msgid "Unsaved changes are searched too"
+msgstr "Ungesicherte Änderungen werden mit durchsucht"
+
+#: ScriptWorkspace.java
+msgid "outside handlers"
+msgstr "außerhalb von Handlern"
+
+#: ScriptWorkspace.java
+msgid "{0} found in {1} scripts"
+msgstr "{0} gefunden in {1} Skripten"
+
+#: ScriptWorkspace.java
+msgid "(first {0} shown)"
+msgstr "(die ersten {0} angezeigt)"
+
+#: ScriptWorkspace.java
+msgid "Not saved yet"
+msgstr "Noch nicht gesichert"
+
+#: ScriptWorkspace.java
+msgid "Back"
+msgstr "Zurück"
+
+#: ScriptWorkspace.java
+msgid "Forward"
+msgstr "Vorwärts"
+
+#: ScriptWorkspace.java
+msgid "List"
+msgstr "Liste"
+
+#: ScriptWorkspace.java
+msgid "Show Script List"
+msgstr "Skriptliste einblenden"
+
+#: ScriptWorkspace.java
+msgid "Path"
+msgstr "Weg"
+
+#: ScriptWorkspace.java
+msgid "Show Message Path"
+msgstr "Nachrichtenweg einblenden"
+
+#: ScriptWorkspace.java
+msgid "Reveal in Script List"
+msgstr "In Skriptliste zeigen"
+
+#: ScriptWorkspace.java
+msgid "Open the script of {0}"
+msgstr "Skript von {0} öffnen"
+
+#: ScriptWorkspace.java
+msgid "Latest"
+msgstr "Neueste"
+
+#: ScriptWorkspace.java
+msgid "Message Path"
+msgstr "Nachrichtenweg"
+
+#: ScriptWorkspace.java
+msgid "The message to follow (the handler at the insertion point unless you choose one)"
+msgstr "Die verfolgte Nachricht (ohne Auswahl der Handler an der Einfügemarke)"
+
+#: ScriptWorkspace.java
+msgid "Predicted"
+msgstr "Vorhersage"
+
+#: ScriptWorkspace.java
+msgid "As Run"
+msgstr "Wie ausgeführt"
+
+#: ScriptWorkspace.java
+msgid "Nothing has run yet"
+msgstr "Noch nichts ausgeführt"
+
+#: ScriptWorkspace.java
+msgid "Use the stack (click, go to a card…): each message's handlers are shown here in the order they ran."
+msgstr "Verwenden Sie den Stapel (klicken, Karte wechseln …): die Handler jeder Nachricht erscheinen hier in der ausgeführten Reihenfolge."
+
+#: ScriptWorkspace.java
+msgid "As it ran: the handlers that took the message, in order. Between them it went on without a handler."
+msgstr "Wie ausgeführt: die Handler, die die Nachricht erhielten, der Reihe nach. Dazwischen ging sie ohne Handler weiter."
+
+#: ScriptWorkspace.java
+msgid "Predicted from the code being edited. A conditional pass, send, do and what changes while it runs show in As Run."
+msgstr "Aus dem bearbeiteten Code vorhergesagt. Bedingtes pass, send, do und Änderungen zur Laufzeit zeigt „Wie ausgeführt“."
+
+#: ScriptWorkspace.java
+msgid "Sends messages with send or do"
+msgstr "Sendet Nachrichten mit send oder do"
+
+#: ScriptWorkspace.java
+msgid "Click to read its script"
+msgstr "Klicken, um das Skript zu lesen"
+
+#: ScriptCompletion.java
+msgid "this handler"
+msgstr "dieser Handler"
+
+#: ScriptCompletion.java
+msgid "handles {0}"
+msgstr "behandelt {0}"
+
+#: ScriptCompletion.java
+msgid "global"
+msgstr "global"
+
+#: ScriptCompletion.java
+msgid "parameter"
+msgstr "Parameter"
+
+#: ScriptCompletion.java
+msgid "variable"
+msgstr "Variable"
+
+#: ScriptCompletionPopup.java
+msgid "No completions"
+msgstr "Keine Vorschläge"
+
+#: ScriptCompletionPopup.java
+msgid "No parameters here"
+msgstr "Hier gibt es keine Parameter"
+
+#: ScriptCompletionPopup.java
+msgid "Return insert   esc close"
+msgstr "Return einfügen   esc schließen"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Complete"
+msgstr "Vervollständigen"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Show Parameters"
+msgstr "Parameter anzeigen"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Save All"
+msgstr "Alle sichern"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Changes and History…"
+msgstr "Änderungen und Verlauf …"
+
+#: ScriptEditor.java
+msgid "Saved {0} scripts"
+msgstr "{0} Skripts gesichert"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Edit Scripts in Another Editor…"
+msgstr "Skripts in einem anderen Editor bearbeiten …"
+
+#: ScriptFolder.java
+msgid "The scripts folder could not be written: {0}"
+msgstr "Der Skriptordner konnte nicht geschrieben werden: {0}"
+
+#: ScriptFolder.java
+msgid "Scripts are linked with {0}: files saved there come into the stack, scripts saved here are written there"
+msgstr "Skripts sind mit {0} verbunden: Dort gesicherte Dateien kommen in den Stapel, hier gesicherte Skripts werden dorthin geschrieben"
+
+#: ScriptEditor.java
+msgid "Restored {0} unsaved script(s) from last time — save them to use them"
+msgstr "{0} ungesicherte(s) Skript(s) vom letzten Mal wiederhergestellt – zum Verwenden sichern"
+
+#: ScriptWorkspace.java
+msgid "Changes & History"
+msgstr "Änderungen & Verlauf"
+
+#: ScriptWorkspace.java
+msgid "Compare with the saved code and earlier saves, and take a version back"
+msgstr "Mit dem gesicherten Code und früheren Sicherungen vergleichen und eine Fassung zurückholen"
+
+#: ScriptHistoryWindow.java
+msgid "Changes and History"
+msgstr "Änderungen und Verlauf"
+
+#: ScriptHistoryWindow.java
+msgid "Each save keeps the code it replaces. Compare it, and take a version back into the editor."
+msgstr "Jede Sicherung behält den Code, den sie ersetzt. Vergleichen Sie ihn und holen Sie eine Fassung in den Editor zurück."
+
+#: ScriptHistoryWindow.java
+msgid "Take This Version"
+msgstr "Diese Fassung zurückholen"
+
+#: ScriptHistoryWindow.java
+msgid "Put this version into the editor. It is not saved: save it to use it"
+msgstr "Legt diese Fassung in den Editor. Sie ist noch nicht gesichert: zum Verwenden sichern"
+
+#: ScriptHistoryWindow.java
+msgid "Open a script to see its changes and history"
+msgstr "Öffnen Sie ein Skript, um seine Änderungen und seinen Verlauf zu sehen"
+
+#: ScriptHistoryWindow.java
+msgid "Saved code (running now)"
+msgstr "Gesicherter Code (läuft jetzt)"
+
+#: ScriptHistoryWindow.java
+msgid "No saves recorded yet"
+msgstr "Noch keine Sicherungen aufgezeichnet"
+
+#: ScriptHistoryWindow.java
+msgid "Saved {0}"
+msgstr "Gesichert {0}"
+
+#: ScriptHistoryWindow.java
+msgid "From before {0}"
+msgstr "Von vor {0}"
+
+#: ScriptHistoryWindow.java
+msgid "Replaced {0} by Save All of {1} scripts"
+msgstr "Ersetzt {0} durch „Alle sichern“ ({1} Skripts)"
+
+#: ScriptHistoryWindow.java
+msgid "Replaced {0}"
+msgstr "Ersetzt {0}"
+
+#: ScriptHistoryWindow.java
+msgid "Saved {0} by Save All of {1} scripts"
+msgstr "Gesichert {0} mit „Alle sichern“ ({1} Skripts)"
+
+#: ScriptHistoryWindow.java
+msgid "{0} → the code in the editor"
+msgstr "{0} → Code im Editor"
+
+#: ScriptHistoryWindow.java
+msgid "(not saved)"
+msgstr "(nicht gesichert)"
+
+#: ScriptHistoryWindow.java
+msgid "No differences"
+msgstr "Keine Unterschiede"
+
+#: ScriptHistoryWindow.java
+msgid "Take Back the Whole Save ({0} scripts)"
+msgstr "Ganze Sicherung zurückholen ({0} Skripts)"
+
+#: ScriptHistoryWindow.java
+msgid "Put every script of the Save All of {0} back as it was before it. They are not saved: Save All to use them"
+msgstr "Holt alle Skripts von „Alle sichern“ um {0} so zurück, wie sie davor waren. Sie sind nicht gesichert: zum Verwenden „Alle sichern“"
+
+#: ScriptHistoryWindow.java
+msgid "{0} unchanged line(s)"
+msgstr "{0} unveränderte Zeile(n)"
+
+#: ScriptHistoryWindow.java
+msgid "The version is in the editor, not saved yet. Save to use it"
+msgstr "Die Fassung ist im Editor, noch nicht gesichert. Zum Verwenden sichern"
+
+#: ScriptHistoryWindow.java
+msgid "{0} script(s) are in the editor as before {1}, not saved yet. Save All to use them"
+msgstr "{0} Skript(s) wie vor {1} im Editor, noch nicht gesichert. Zum Verwenden „Alle sichern“"
+
+#: ScriptHistoryWindow.java
+msgid "({0} skipped: the object is gone)"
+msgstr "({0} übersprungen: das Objekt gibt es nicht mehr)"
+
+msgid "GIF Animation…"
+msgstr "GIF-Animation…"
+
+#: ButtonMediaDialog.java
+msgid "Embed in stack"
+msgstr "In den Stapel einbetten"
+
+#: ButtonMediaDialog.java
+msgid "Link to file"
+msgstr "Mit Datei verknüpfen"
+
+msgid "Fit inside"
+msgstr "Einpassen"
+
+msgid "Fill area"
+msgstr "Bereich ausfüllen"
+
+#: GMenu.java GPaintMenu.java IconEditor.java JapaneseMenuNames.java
+msgid "Stretch"
+msgstr "Strecken"
+
+msgid "Original size"
+msgstr "Originalgröße"
+
+#: ButtonMediaDialog.java
+msgid "Start automatically"
+msgstr "Automatisch starten"
+
+msgid "Start on click"
+msgstr "Bei Klick starten"
+
+#: ButtonMediaDialog.java
+msgid "Start by script"
+msgstr "Per Skript starten"
+
+msgid "GIF repeat setting"
+msgstr "GIF-Wiederholung"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "Play once"
+msgstr "Einmal abspielen"
+
+msgid "Repeat forever"
+msgstr "Endlos wiederholen"
+
+msgid "GIF file:"
+msgstr "GIF-Datei:"
+
+#: ButtonMediaDialog.java
+msgid "Storage:"
+msgstr "Speicherung:"
+
+#: ButtonMediaDialog.java
+msgid "Display:"
+msgstr "Darstellung:"
+
+#: ButtonMediaDialog.java
+msgid "Start:"
+msgstr "Start:"
+
+msgid "Repeat:"
+msgstr "Wiederholung:"
+
+msgid "Playback controls use the applied GIF."
+msgstr "Die Wiedergabesteuerung verwendet das übernommene GIF."
+
+#: ButtonMediaDialog.java
+msgid "Pause / Stop"
+msgstr "Pause / Stopp"
+
+#: ButtonMediaDialog.java
+msgid "Rewind"
+msgstr "Zum Anfang"
+
+#: ButtonMediaDialog.java
+msgid "Seek"
+msgstr "Zu Position springen"
+
+msgid "Remove GIF"
+msgstr "GIF entfernen"
+
+msgid "No GIF assigned"
+msgstr "Kein GIF zugewiesen"
+
+msgid "Reading GIF…"
+msgstr "GIF wird gelesen…"
+
+msgid "Linked GIF not found or unreadable: {0}"
+msgstr "Verknüpftes GIF nicht gefunden oder nicht lesbar: {0}"
+
+#: AnimationProperties.java TTalk.java
+msgid "Animation requires a card"
+msgstr "Eine Animation benötigt eine Karte"
+
+#: AnimationProperties.java
+msgid "Invalid value for {0}"
+msgstr "Ungültiger Wert für {0}"
+
+#: AnimationProperties.java
+msgid "{0} is read-only"
+msgstr "{0} ist schreibgeschützt"
+
+#: ButtonMediaDialog.java ResEdit.java
+msgid "GIF / MP4…"
+msgstr "GIF / MP4…"
+
+#: ButtonMediaDialog.java ResEdit.java
+msgid "Media file:"
+msgstr "Mediendatei:"
+
+#: ButtonMediaDialog.java
+msgid "Media type:"
+msgstr "Medientyp:"
+
+#: ButtonMediaDialog.java
+msgid "Volume:"
+msgstr "Lautstärke:"
+
+#: ButtonMediaDialog.java
+msgid "Mute"
+msgstr "Stumm"
+
+#: ButtonMediaDialog.java
+msgid "Start / End (ms, 0 = full):"
+msgstr "Anfang / Ende (ms, 0 = ganz):"
+
+#: ButtonMediaDialog.java
+msgid "Color key"
+msgstr "Farbtransparenz"
+
+#: ButtonMediaDialog.java
+msgid "Key color…"
+msgstr "Transparente Farbe…"
+
+#: ButtonMediaDialog.java
+msgid "Tolerance:"
+msgstr "Toleranz:"
+
+#: ButtonMediaDialog.java
+msgid "Feather:"
+msgstr "Weicher Rand:"
+
+msgid "Poster:"
+msgstr "Standbild:"
+
+msgid "Poster image…"
+msgstr "Standbild…"
+
+#: ButtonMediaDialog.java
+msgid "Playback controls use the applied media."
+msgstr "Die Wiedergabesteuerung verwendet die übernommenen Medien."
+
+#: ButtonMediaDialog.java
+msgid "Remove media"
+msgstr "Medien entfernen"
+
+#: ButtonMediaDialog.java
+msgid "No media assigned"
+msgstr "Keine Medien zugewiesen"
+
+#: ButtonMediaDialog.java
+msgid "Loading media…"
+msgstr "Medien werden geladen…"
+
+#: ButtonMediaDialog.java
+msgid "Waiting for media…"
+msgstr "Wiedergabe wird vorbereitet…"
+
+#: ButtonMediaDialog.java
+msgid "Click to start media"
+msgstr "Zum Abspielen klicken"
+
+#: ButtonMediaDialog.java
+msgid "Media unavailable"
+msgstr "Medien nicht verfügbar"
+
+#: LinkedMediaExport.java
+msgid "Linked media not found or unreadable: {0}"
+msgstr "Verknüpfte Medien nicht gefunden oder nicht lesbar: {0}"
+
+msgid "Default repeat setting"
+msgstr "Standardwiederholung"
+
+msgctxt "reference"
+msgid "GIF/MP4 playback; stopped holds the current frame, rewind pauses at the start. MP4 can also report loading, buffering, blocked or unavailable. Does not change saved settings."
+msgstr "GIF/MP4-Wiedergabe: stopped hält das Bild, rewind pausiert am Anfang. MP4 meldet auch loading, buffering, blocked oder unavailable. Gespeicherte Einstellungen bleiben erhalten."
+
+msgctxt "reference"
+msgid "Seeks GIF/MP4; reading gives total elapsed media time across repeats. MP4 time starts at the configured in point. Does not change saved settings."
+msgstr "Springt in GIF/MP4; liefert vergangene Millisekunden einschließlich Wiederholungen. Bei MP4 entspricht null dem eingestellten Anfang. Ändert keine gespeicherten Werte."
+
+msgctxt "reference"
+msgid "MP4 playback volume; runtime only, does not change saved settings."
+msgstr "MP4-Lautstärke von 0 bis 100, nur zur Laufzeit; wird nicht gespeichert."
+
+msgctxt "reference"
+msgid "MP4 audio mute; runtime only, does not change saved settings."
+msgstr "MP4-Stummschaltung nur zur Laufzeit; wird nicht gespeichert."
+
+msgctxt "reference"
+msgid "Duration of one GIF/MP4 cycle in milliseconds; MP4 uses the configured start/end range (read-only)."
+msgstr "Dauer eines GIF/MP4-Zyklus in Millisekunden, nur lesbar. MP4 verwendet den eingestellten Bereich."
+
+msgctxt "reference"
+msgid "Empty when the assigned GIF/MP4 is readable; otherwise its load, decode or audio output error (read-only)."
+msgstr "Leer bei lesbarem GIF/MP4; sonst Lade-, Dekodierungs- oder Audioausgabefehler. Nur lesbar."
+
+msgctxt "reference"
+msgid "Duration of subsequent presentation moves and fades; 0 changes immediately. Runtime only."
+msgstr "Dauer folgender sichtbarer Bewegungen und Überblendungen in Millisekunden; 0 wirkt sofort. Nur zur Laufzeit."
+
+msgctxt "reference"
+msgid "Animates the displayed center without changing saved coordinates; uses animationDuration and holds the final position."
+msgstr "Animiert die sichtbare Mitte ohne gespeicherte Koordinaten zu ändern; nutzt animationDuration und hält die Endposition."
+
+msgctxt "reference"
+msgid "Fades the whole displayed button using animationDuration. Runtime only."
+msgstr "Ändert die Deckkraft der gesamten Schaltfläche mit animationDuration, nur zur Laufzeit."
+
+msgctxt "reference"
+msgid "Clears the runtime position and opacity, returning to editing values."
+msgstr "Setzt sichtbare Position und Deckkraft auf die Bearbeitungswerte zurück."
+
+#: ShapeInfoPanel.java
+msgid "Animation…"
+msgstr "Animation…"
+
+msgid "Selected part only"
+msgstr "Nur ausgewähltes Objekt"
+
+#: TimelineDialog.java
+msgid "New animation"
+msgstr "Neue Animation"
+
+msgid "Trigger:"
+msgstr "Auslöser:"
+
+#: TimelineDialog.java
+msgid "Duration (ms):"
+msgstr "Dauer (ms):"
+
+msgid "Delay (ms):"
+msgstr "Verzögerung (ms):"
+
+msgid "Repeats (0 = forever):"
+msgstr "Wiederholungen (0 = endlos):"
+
+#: TimelineDialog.java
+msgid "Add track"
+msgstr "Spur hinzufügen"
+
+#: TimelineDialog.java
+msgid "Remove track"
+msgstr "Spur entfernen"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Add keyframe"
+msgstr "Schlüsselbild hinzufügen"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Remove keyframe"
+msgstr "Schlüsselbild entfernen"
+
+msgid "Stop preview"
+msgstr "Vorschau beenden"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Missing part"
+msgstr "Fehlendes Objekt"
+
+#: TimelineDialog.java
+msgid "That animation name is already used."
+msgstr "Dieser Animationsname wird bereits verwendet."
+
+#: TimelineDialog.java
+msgid "Reload the animation before editing."
+msgstr "Animation vor dem Bearbeiten neu laden."
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Time (ms)"
+msgstr "Zeit (ms)"
+
+#: TimelineDialog.java
+msgid "Value / X"
+msgstr "Wert / X"
+
+#: Q3.java TimelineDialog.java
+msgid "Interpolation"
+msgstr "Interpolation"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Rotation (degrees)"
+msgstr "Drehung (Grad)"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Scale (%)"
+msgstr "Skalierung (%)"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Opacity (%)"
+msgstr "Deckkraft (%)"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Visible (0 / 1)"
+msgstr "Sichtbar (0 / 1)"
+
+#: TimelineDialog.java
+msgid "On first openCard"
+msgstr "Beim ersten openCard"
+
+msgid "On every openCard"
+msgstr "Bei jedem openCard"
+
+#: TimelineDialog.java
+msgid "On idle"
+msgstr "Bei idle"
+
+msgid "On mouseUp"
+msgstr "Bei mouseUp"
+
+#: TimelineDialog.java
+msgid "Hold"
+msgstr "Halten"
+
+#: TimelineDialog.java
+msgid "Ease in and out"
+msgstr "Beschleunigen und abbremsen"
+
+#: Timeline.java TimelineDialog.java TimelineEditor.java
+msgid "Invalid or duplicate keyframe"
+msgstr "Ungültiges oder doppeltes Schlüsselbild"
+
+#: Timeline.java
+msgid "Invalid animation settings"
+msgstr "Ungültige Animationseinstellungen"
+
+#: Timeline.java
+msgid "Invalid keyframe count"
+msgstr "Ungültige Schlüsselbildanzahl"
+
+#: Timeline.java
+msgid "Invalid keyframe"
+msgstr "Ungültiges Schlüsselbild"
+
+#: Timeline.java
+msgid "Duplicate track or keyframe after the end"
+msgstr "Doppelte Spur oder Schlüsselbild nach dem Ende"
+
+#: AnimationSession.java
+msgid "No animation named {0}"
+msgstr "Keine Animation namens {0}"
+
+#: TTalk.java
+msgid "Animation requires an action and a name"
+msgstr "Eine Aktion und ein Name sind erforderlich"
+
+#: TTalk.java
+msgid "Use animation seek <name> to <milliseconds>"
+msgstr "Verwende animation seek <name> to <milliseconds>"
+
+#: TTalk.java
+msgid "Invalid animation time: {0}"
+msgstr "Ungültige Animationszeit: {0}"
+
+#: TTalk.java
+msgid "Unknown animation action: {0}"
+msgstr "Unbekannte Animationsaktion: {0}"
+
+msgctxt "reference"
+msgid "Controls a named timeline of the current card. Status and time are returned in the result; seek pauses at the specified time."
+msgstr "Steuert eine benannte Animation der aktuellen Karte. Status und Zeit stehen in the result. seek pausiert bei der angegebenen Zeit."
+
+#: ShapeEditor.java ShapeInfoPanel.java
+msgid "Motion path"
+msgstr "Bewegungspfad"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Path settings…"
+msgstr "Pfadeinstellungen…"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Constant speed along path"
+msgstr "Konstante Geschwindigkeit"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Rotate along path"
+msgstr "Am Pfad ausrichten"
+
+#: TimelineDialog.java
+msgid "Path offset X / Y:"
+msgstr "Pfadversatz X / Y:"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Path progress (%)"
+msgstr "Pfadfortschritt (%)"
+
+#: TimelineEditor.java
+msgid "Fill color"
+msgstr "Füllfarbe"
+
+#: TimelineEditor.java
+msgid "Stroke color"
+msgstr "Linienfarbe"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Create a shape to use as a motion path first."
+msgstr "Zuerst eine Form für den Bewegungspfad erstellen."
+
+#: Timeline.java TimelineDialog.java
+msgid "Invalid motion path"
+msgstr "Ungültiger Bewegungspfad"
+
+#: ShapeInfoPanel.java
+msgid "Show only while editing shapes"
+msgstr "Nur beim Bearbeiten von Formen anzeigen"
+
+#: TimelineEditor.java
+msgid "Import WAV…"
+msgstr "WAV importieren…"
+
+#: TimelineEditor.java
+msgid "Missing sound"
+msgstr "Ton fehlt"
+
+#: Timeline.java TimelineEditor.java
+msgid "Invalid timeline marker"
+msgstr "Ungültige Markierung"
+
+#: Timeline.java
+msgid "Too many timeline markers"
+msgstr "Zu viele Markierungen"
+
+#: Timeline.java
+msgid "A marker is after the end of the animation."
+msgstr "Eine Markierung liegt nach dem Ende der Animation."
+
+#: Show.java Timeline.java
+msgid "Invalid timeline sound settings"
+msgstr "Ungültige Toneinstellungen"
+
+#: Timeline.java
+msgid "The sound must start before the first cycle ends."
+msgstr "Der Ton muss vor dem Ende des ersten Zyklus starten."
+
+#: TimelineAudio.java TimelineEditor.java
+msgid "Use a 16-bit PCM WAV file (mono or stereo, 8–48 kHz, up to 64 MiB)."
+msgstr "16-Bit-PCM-WAV verwenden (Mono oder Stereo, 8–48 kHz, höchstens 64 MiB)."
+
+#: DesktopTimelineAudio.java PlayerHost.java ShowPlayer.java TimelineEditor.java TimelinePlayer.java UiHost.java
+msgid "Timeline audio output is unavailable."
+msgstr "Tonausgabe nicht verfügbar."
+
+#: DesktopTimelineAudio.java
+msgid "The timeline sound no longer matches its saved duration."
+msgstr "Die Tondauer stimmt nicht mehr mit der gespeicherten Dauer überein."
+
+msgid "Timeline audio could not be played by this browser."
+msgstr "Der Browser konnte den Ton nicht abspielen."
+
+#: OShape.java
+msgid "Shape type must be rectangle, line, ellipse, regularPolygon, polygon, freehand, bezier or motionPath"
+msgstr "Formtyp muss rectangle, line, ellipse, regularPolygon, polygon, freehand, bezier oder motionPath sein"
+
+msgctxt "reference"
+msgid "Controls a named timeline of the current card. Status, time and error are returned in the result. Seek pauses at the specified time."
+msgstr "Steuert die Animation der Karte nach Name. Status, Zeit und Fehler stehen in the result. Seek pausiert an der angegebenen Stelle."
+
+msgctxt "reference"
+msgid "Sent to the card when a playing timeline crosses a marker. The time is relative to the cycle."
+msgstr "Wird beim Erreichen einer Markierung an die Karte gesendet. Die Zeit bezieht sich auf den Zyklus."
+
+#: AuthDialog.java PixelEffectDialog.java
+msgid "Pixel Effects…"
+msgstr "Pixeleffekte…"
+
+#: EffectsDialog.java PixelEffectDialog.java
+msgid "Pixel filter"
+msgstr "Pixelfilter"
+
+#: PixelEffectDialog.java
+msgid "Pixel transition"
+msgstr "Pixelübergang"
+
+#: PixelEffectDialog.java
+msgid "Preview resolution (%)"
+msgstr "Vorschauauflösung (%)"
+
+#: PixelEffectDialog.java
+msgid "Time (seconds)"
+msgstr "Zeit (Sekunden)"
+
+#: PixelEffectDialog.java
+msgid "Progress (%)"
+msgstr "Fortschritt (%)"
+
+#: PixelEffects.java
+msgid "Enter a pixel effect name of up to 80 characters without commas"
+msgstr "Geben Sie einen Effektnamen mit höchstens 80 Zeichen ohne Kommas ein"
+
+#: PixelEffects.java
+msgid "Enter a pixel effect script"
+msgstr "Geben Sie ein Skript für den Pixeleffekt ein"
+
+#: PixelEffects.java
+msgid "A pixel effect name is required"
+msgstr "Ein Name für den Pixeleffekt ist erforderlich"
+
+#: TTalk.java
+msgid "A pixel transition name is required"
+msgstr "Ein Name für den Pixelübergang ist erforderlich"
+
+#: PixelEffects.java
+msgid "A pixel effect accepts up to 16 parameters"
+msgstr "Ein Pixeleffekt akzeptiert bis zu 16 Parameter"
+
+#: PixelEffects.java
+msgid "Pixel effect parameters must be finite numbers"
+msgstr "Die Parameter des Pixeleffekts müssen endliche Zahlen sein"
+
+#: PixelEffects.java
+msgid "Unknown pixel transition: {0}"
+msgstr "Unbekannter Pixelübergang: {0}"
+
+#: VisualEffects.java
+msgid "Unknown pixel filter: {0}"
+msgstr "Unbekannter Pixelfilter: {0}"
+
+#: PixelEffects.java
+msgid "A stack can save up to 64 pixel effects"
+msgstr "Ein Stapel kann bis zu 64 Pixeleffekte speichern"
+
+#: TalkPixelScript.java
+msgid "Pixel effect exceeded its frame budget"
+msgstr "Der Pixeleffekt hat das Verarbeitungslimit pro Bild überschritten"
+
+#: TalkPixelScript.java
+msgid "Pixel effect interrupted"
+msgstr "Pixeleffekt unterbrochen"
+
+#: PixelEffects.java TalkPixelScript.java
+msgid "Pixel effect script is too large"
+msgstr "Das Pixeleffektskript ist zu lang"
+
+msgctxt "reference"
+msgid "Uses a named HyperTalk pixel filter saved in Stack Info → Pixel Effects. Scripts can read time in seconds, strength from 0 to 1, and numeric arguments with param(1), param(2), etc."
+msgstr "Wendet einen benannten HyperTalk-Filter aus Stapelinfo → Pixeleffekte an. time ist in Sekunden, strength liegt zwischen 0 und 1. Numerische Argumente lassen sich mit param(1), param(2) usw. lesen."
+
+msgctxt "reference"
+msgid "Uses a two-image HyperTalk pixel effect saved in Stack Info → Pixel Effects. Scripts read progress from 0 to 1 and the incoming image with get next pixel x,y or nextRed(x,y), nextGreen, nextBlue and nextAlpha."
+msgstr "Verwendet einen in Pixeleffekte gespeicherten HyperTalk-Übergang mit zwei Bildern. progress reicht von 0 bis 1. Das neue Bild ist mit get next pixel x,y oder nextRed(x,y), nextGreen, nextBlue und nextAlpha lesbar."
+
+#: GMenu.java JapaneseMenuNames.java MovieExportDialog.java ReplayWindow.java StandardMenus.java TimelineEditor.java
+msgid "Export MP4…"
+msgstr "MP4 exportieren…"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Export MP4…"
+msgstr "MP4 exportieren…"
+
+#: GIde.java
+msgid "Card"
+msgstr "Karte"
+
+#: ImageCodecs68k.java MediaDocument.java MovieExportDialog.java StandardCompression68k.java
+msgid "Animation"
+msgstr "Animation"
+
+#: MovieExportDialog.java
+msgid "Width (pixels)"
+msgstr "Breite (Pixel)"
+
+#: MovieExportDialog.java
+msgid "Height (pixels)"
+msgstr "Höhe (Pixel)"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "Frames per second"
+msgstr "Bilder pro Sekunde"
+
+#: MovieExportDialog.java TimelineEditor.java
+msgid "Start (ms)"
+msgstr "Start (ms)"
+
+#: MovieExportDialog.java
+msgid "End (ms)"
+msgstr "Ende (ms)"
+
+#: MovieExportDialog.java
+msgid "Background color"
+msgstr "Hintergrundfarbe"
+
+#: MovieExportDialog.java TimelineEditor.java
+msgid "Color…"
+msgstr "Farbe…"
+
+#: MovieExportDialog.java
+msgid "Include synchronized audio"
+msgstr "Synchronisierten Ton einbeziehen"
+
+#: MovieExportDialog.java
+msgid "Choose a card with a finite animation to export."
+msgstr "Wählen Sie eine Karte mit einer endlichen Animation für den Export."
+
+#: MovieExport.java MovieExportDialog.java
+msgid "Choose a time range within a finite animation."
+msgstr "Wählen Sie einen Zeitbereich innerhalb einer endlichen Animation."
+
+#: MovieExport.java
+msgid "Use even video dimensions up to 4K and a frame rate from 1 to 60."
+msgstr "Verwenden Sie gerade Abmessungen bis 4K und eine Bildrate von 1 bis 60."
+
+#: MovieExport.java
+msgid "The video end time must be after its start time."
+msgstr "Das Videoende muss nach dem Start liegen."
+
+#: MovieExportDialog.java ReplayDebugPanel.java ReplayWindow.java
+msgid "Replace the existing file {0}?"
+msgstr "Vorhandene Datei {0} ersetzen?"
+
+#: MovieExportDialog.java
+msgid "Rendering video…"
+msgstr "Video wird gerendert…"
+
+#: MovieExportDialog.java
+msgid "Cancelling…"
+msgstr "Wird abgebrochen…"
+
+#: MovieExportDialog.java
+msgid "Finishing MP4…"
+msgstr "MP4 wird fertiggestellt…"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "Video saved to {0}"
+msgstr "Video gespeichert in {0}"
+
+#: MovieExport.java
+msgid "FFmpeg is needed to export MP4. Install it or set hz.ffmpeg."
+msgstr "Für den MP4-Export wird FFmpeg benötigt. Installieren Sie es oder setzen Sie hz.ffmpeg."
+
+#: MovieExport.java
+msgid "FFmpeg could not finish the video."
+msgstr "FFmpeg konnte das Video nicht fertigstellen."
+
+#: MovieScene.java
+msgid "Cannot prepare the card for video export."
+msgstr "Die Karte konnte nicht für den Videoexport vorbereitet werden."
+
+#: MovieExport.java MovieExportDialog.java
+msgid "Cannot render the card for video."
+msgstr "Die Karte konnte nicht für das Video gerendert werden."
+
+#: MovieScene.java
+msgid "The card is too large to render for video."
+msgstr "Die Karte ist zu groß, um sie für ein Video zu rendern."
+
+#: MovieMedia.java
+msgid "Choose a different file from the card's source video."
+msgstr "Wählen Sie eine andere Datei als das Quellvideo der Karte."
+
+#: MovieExport.java
+msgid "Choose an MP4 file, not a folder."
+msgstr "Wählen Sie eine MP4-Datei statt eines Ordners."
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Record Stack…"
+msgstr "Stapel aufzeichnen…"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Open Recording…"
+msgstr "Aufzeichnung öffnen…"
+
+#: DesktopTimelineAudio.java GMenu.java JapaneseMenuNames.java ReplayRecorder.java StandardMenus.java
+msgid "Record Stack…"
+msgstr "Stapel aufzeichnen…"
+
+#: GMenu.java JapaneseMenuNames.java ReplayWindow.java StandardMenus.java
+msgid "Open Recording…"
+msgstr "Aufzeichnung öffnen…"
+
+#: ReplayWindow.java
+msgid "Stack Replay"
+msgstr "Stapelwiedergabe"
+
+#: GMenu.java ReplayRecorder.java
+msgid "Open and Record Stack…"
+msgstr "Stapel öffnen und aufzeichnen…"
+
+#: ReplayRecorder.java
+msgid "Record Mouse Cursor"
+msgstr "Mauszeiger aufzeichnen"
+
+#: ReplayRecorder.java Toolbox68kDesktopParts.java Toolbox68kParts.java
+msgid "Record"
+msgstr "Aufzeichnen"
+
+#: ReplayRecorder.java
+msgid "Stop Recording"
+msgstr "Aufzeichnung beenden"
+
+#: ReplayWindow.java VMTranslation.java
+msgid "Pause"
+msgstr "Pause"
+
+#: ReplayWindow.java
+msgid "Replay Position"
+msgstr "Wiedergabeposition"
+
+#: ReplayWindow.java
+msgid "Resume Operations Here"
+msgstr "Hier weiterarbeiten…"
+
+#: ReplayWindow.java
+msgid "Resume checkpoint at {0}"
+msgstr "Fortsetzen ab {0}"
+
+#: ReplayWindow.java
+msgid "No resume checkpoint here. Open the recorded stack to resume."
+msgstr "Hier gibt es keinen Fortsetzungspunkt. Öffnen Sie den aufgezeichneten Stapel."
+
+#: ReplayWindow.java
+msgid "Save Recording…"
+msgstr "Aufzeichnung speichern…"
+
+#: ReplayWindow.java
+msgid "Recording saved to {0}"
+msgstr "Aufzeichnung in {0} gespeichert"
+
+#: TTalk.java
+msgid "Open the recorded stack to resume."
+msgstr "Öffnen Sie den aufgezeichneten Stapel."
+
+#: ReplayCheckpoint.java ReplayWindow.java
+msgid "Choose a new stack outside the original stack folder."
+msgstr "Wählen Sie einen neuen Stapel außerhalb des ursprünglichen Stapelordners."
+
+#: CardRecording.java ReplayCheckpoint.java ReplayTrace.java ReplayWindow.java
+msgid "The recording is damaged or unsupported."
+msgstr "Die Aufzeichnung ist beschädigt oder wird nicht unterstützt."
+
+#: ReplayAudio.java
+msgid "The recording sound is damaged or unsupported."
+msgstr "Der Ton der Aufzeichnung ist beschädigt oder wird nicht unterstützt."
+
+#: CardRecording.java
+msgid "The recording reached its storage limit."
+msgstr "Die Aufzeichnung hat ihr Speicherlimit erreicht."
+
+#: ReplayWindow.java
+msgid "Choose a different recording filename."
+msgstr "Wählen Sie einen anderen Dateinamen für die Aufzeichnung."
+
+#: TTalk.java
+msgid "Cannot open the resumed stack."
+msgstr "Der wiederhergestellte Stapel kann nicht geöffnet werden."
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Starts:"
+msgstr "Start:"
+
+#: TimelineDialog.java
+msgid "From a script"
+msgstr "Per Skript"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "When the card opens"
+msgstr "Beim Öffnen der Karte"
+
+#: TimelineDialog.java
+msgid "When clicked:"
+msgstr "Beim Klicken auf:"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Script:"
+msgstr "Skript:"
+
+#: ButtonMediaDialog.java
+msgid "Scale to button"
+msgstr "An Taste anpassen"
+
+#: ButtonMediaDialog.java
+msgid "Preserve aspect ratio"
+msgstr "Seitenverhältnis beibehalten"
+
+#: ButtonMediaDialog.java
+msgid "Repeat"
+msgstr "Wiederholen"
+
+#: ButtonMediaDialog.java
+msgid "Show controller"
+msgstr "Steuerleiste anzeigen"
+
+#: ButtonMediaDialog.java
+msgid "Playback:"
+msgstr "Wiedergabe:"
+
+#: ButtonMediaDialog.java
+msgid "Choose a GIF or MP4 file."
+msgstr "Wählen Sie eine GIF- oder MP4-Datei."
+
+#: TimelineEditor.java
+msgid "Stack Timeline…"
+msgstr "Stapel-Zeitleiste…"
+
+#: AuthDialog.java
+msgid "Timeline…"
+msgstr "Zeitleiste…"
+
+#: MovieExportDialog.java TimelineEditor.java
+msgid "Timeline"
+msgstr "Zeitleiste"
+
+#: TimelineEditor.java
+msgid "▶ Play"
+msgstr "▶ Abspielen"
+
+#: TimelineEditor.java
+msgid "❚❚ Pause"
+msgstr "❚❚ Pause"
+
+#: TimelineEditor.java
+msgid "■ Stop"
+msgstr "■ Stopp"
+
+#: TimelineEditor.java
+msgid "+ Add"
+msgstr "+ Hinzufügen"
+
+#: TimelineEditor.java
+msgid "Play without sound"
+msgstr "Ohne Ton abspielen"
+
+#: BehaviorChooser.java
+msgid "New…"
+msgstr "Neu…"
+
+#: TimelineEditor.java
+msgid "Choose New… in the list to make a timeline."
+msgstr "Wählen Sie „Neu…“ in der Liste, um eine Zeitleiste anzulegen."
+
+#: TimelineEditor.java
+msgid "That timeline name is already used."
+msgstr "Dieser Zeitleistenname wird bereits verwendet."
+
+#: Show.java TimelineEditor.java
+msgid "The timeline has too many items."
+msgstr "Die Zeitleiste hat zu viele Elemente."
+
+#: TimelineEditor.java
+msgid "BGM"
+msgstr "Hintergrundmusik"
+
+#: TimelineEditor.java
+msgid "Sound effect"
+msgstr "Soundeffekt"
+
+msgid "Motion"
+msgstr "Bewegung"
+
+#: TimelineEditor.java
+msgid "Card switch"
+msgstr "Kartenwechsel"
+
+#: PpcQ3Geometry.java Q3.java TimelineEditor.java
+msgid "Marker"
+msgstr "Marke"
+
+#: TimelineEditor.java
+msgid "Missing card"
+msgstr "Fehlende Karte"
+
+#: TimelineEditor.java
+msgid "BGM…"
+msgstr "Hintergrundmusik…"
+
+#: TimelineEditor.java
+msgid "Replace BGM…"
+msgstr "Hintergrundmusik ersetzen…"
+
+#: TimelineEditor.java
+msgid "Sound effect…"
+msgstr "Soundeffekt…"
+
+#: TimelineEditor.java
+msgid "Motion…"
+msgstr "Bewegung…"
+
+#: TimelineEditor.java
+msgid "Motion from an animation…"
+msgstr "Bewegung aus einer Animation…"
+
+#: TimelineEditor.java
+msgid "Choose the BGM: music or speech"
+msgstr "Wählen Sie die Hintergrundmusik: Musik oder Sprache"
+
+#: TimelineEditor.java
+msgid "Choose a sound effect"
+msgstr "Wählen Sie einen Soundeffekt"
+
+#: TimelineEditor.java
+msgid "Part"
+msgstr "Teil"
+
+#: TimelineEditor.java
+msgid "Property"
+msgstr "Eigenschaft"
+
+#: TimelineEditor.java
+msgid "Move the playhead and press Add keyframe."
+msgstr "Bewegen Sie den Abspielkopf und klicken Sie auf „Schlüsselbild hinzufügen“."
+
+#: TimelineEditor.java
+msgid "{0} tracks were already in the timeline."
+msgstr "{0} Spuren waren schon in der Zeitleiste."
+
+#: TimelineEditor.java
+msgid "End at (ms):"
+msgstr "Ende bei (ms):"
+
+#: TimelineEditor.java
+msgid "Delete this timeline"
+msgstr "Diese Zeitleiste löschen"
+
+#: TimelineEditor.java
+msgid "Delete the timeline {0}? Its sounds stay in the stack."
+msgstr "Die Zeitleiste {0} löschen? Ihre Klänge bleiben im Stapel."
+
+#: Show.java TimelineEditor.java
+msgid "Give the timeline a name."
+msgstr "Geben Sie der Zeitleiste einen Namen."
+
+#: TimelineEditor.java
+msgid "Choose the part to click."
+msgstr "Wählen Sie das Teil, das angeklickt wird."
+
+#: TimelineEditor.java
+msgid "Manually (from a script)"
+msgstr "Manuell (aus einem Skript)"
+
+#: TimelineEditor.java
+msgid "When this part is clicked:"
+msgstr "Wenn dieses Teil angeklickt wird:"
+
+#: TimelineEditor.java
+msgid "When the stack opens"
+msgstr "Wenn der Stapel geöffnet wird"
+
+#: TimelineEditor.java
+msgid "Length: {0} ms"
+msgstr "Länge: {0} ms"
+
+#: TimelineEditor.java
+msgid "Remove motion"
+msgstr "Bewegung entfernen"
+
+#: TimelineEditor.java
+msgid "Click a keyframe (◆) to edit it."
+msgstr "Klicken Sie auf ein Schlüsselbild (◆), um es zu bearbeiten."
+
+#: TimelineEditor.java
+msgid "Go to"
+msgstr "Gehe zu"
+
+msgid "A switch goes as go card does; write a visual effect in an animationMarker handler."
+msgstr "Ein Wechsel geht wie go card; einen visuellen Effekt schreiben Sie in einen animationMarker-Handler."
+
+#: TimelineEditor.java
+msgid "Click a card switch (◆) to edit it."
+msgstr "Klicken Sie auf einen Kartenwechsel (◆), um ihn zu bearbeiten."
+
+#: TimelineEditor.java
+msgid "Click a marker (◆) to edit it."
+msgstr "Klicken Sie auf eine Marke (◆), um sie zu bearbeiten."
+
+#: TimelineEditor.java
+msgid "Use + Add to place a BGM, sound effects or motions."
+msgstr "Mit „+ Hinzufügen“ legen Sie Hintergrundmusik, Soundeffekte oder Bewegungen an."
+
+msgid "Click an item to edit it. Drag clips and keyframes to move them."
+msgstr "Klicken Sie auf ein Element, um es zu bearbeiten. Ziehen Sie Klänge und Schlüsselbilder, um sie zu verschieben."
+
+#: TimelineEditor.java
+msgid "Cannot show the preview."
+msgstr "Die Vorschau kann nicht angezeigt werden."
+
+#: TimelineEditor.java
+msgid "{0} s"
+msgstr "{0} s"
+
+#: TimelineEditor.java
+msgid "Drop a WAV file."
+msgstr "Legen Sie eine WAV-Datei ab."
+
+#: ShowMix.java
+msgid "A sound of this timeline is missing from the stack."
+msgstr "Ein Klang dieser Zeitleiste fehlt im Stapel."
+
+#: ShowMix.java
+msgid "This sound cannot be read as a waveform."
+msgstr "Dieser Klang kann nicht als Wellenform gelesen werden."
+
+#: ShowMix.java
+msgid "The timeline's sound is too long (up to 64 MiB of mixed sound)."
+msgstr "Der Ton der Zeitleiste ist zu lang (bis zu 64 MiB gemischter Ton)."
+
+#: Show.java
+msgid "Invalid timeline motion"
+msgstr "Ungültige Bewegung in der Zeitleiste"
+
+#: Show.java
+msgid "Invalid card switch"
+msgstr "Ungültiger Kartenwechsel"
+
+#: Show.java
+msgid "Invalid timeline settings"
+msgstr "Ungültige Zeitleisteneinstellungen"
+
+#: Show.java
+msgid "Card switches belong in a stack timeline."
+msgstr "Kartenwechsel gehören in eine Stapel-Zeitleiste."
+
+#: Show.java
+msgid "The part already has a motion for that property."
+msgstr "Das Teil hat für diese Eigenschaft schon eine Bewegung."
+
+#: AnimationSession.java
+msgid "No timeline named {0}"
+msgstr "Keine Zeitleiste namens {0}"
+
+#: TTalk.java
+msgid "Use animation play <name> of this card or of this stack without sound"
+msgstr "Schreiben Sie animation play <Name> of this card oder of this stack without sound"
+
+#: TTalk.java
+msgid "Use animation seek <name> of this stack to <milliseconds>"
+msgstr "Schreiben Sie animation seek <Name> of this stack to <Millisekunden>"
+
+msgctxt "reference"
+msgid "Controls a timeline made in the Timeline editor: one of the current card, or one of the stack, which keeps playing across card changes. Stop goes back to the start and removes what the timeline showed."
+msgstr "Steuert eine im Zeitleisten-Editor erstellte Zeitleiste: eine der aktuellen Karte oder eine des Stapels, die über Kartenwechsel hinweg weiterläuft. stop kehrt zum Anfang zurück und entfernt, was die Zeitleiste gezeigt hat."
+
+#: TimelineEditor.java
+msgid "Drag a part to put it there at the playhead. The arrow keys move a selected position motion by 1 pixel (Shift: 10)."
+msgstr "Ziehen Sie ein Element, um es am Abspielkopf dorthin zu setzen. Die Pfeiltasten bewegen eine ausgewählte Positionsbewegung um 1 Pixel (Umschalt: 10)."
+
+#: TimelineEditor.java
+msgid "This part moves along a motion path. Change its path progress instead."
+msgstr "Dieses Element folgt einem Bewegungspfad. Ändern Sie stattdessen den Pfadfortschritt."
+
+#: TimelineEditor.java
+msgid "Try in the Card Window"
+msgstr "In der Kartenansicht testen"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Card Animations…"
+msgstr "Kartenanimationen…"
+
+#: TimelineEditor.java
+msgid "Not applied"
+msgstr "Nicht angewendet"
+
+#: TimelineEditor.java
+msgid "The timeline {0} has changes that are not applied."
+msgstr "Die Zeitleiste „{0}“ hat Änderungen, die nicht angewendet sind."
+
+#: TimelineEditor.java
+msgid "Go back to the card {0} to edit its timelines."
+msgstr "Kehren Sie zur Karte „{0}“ zurück, um ihre Zeitleisten zu bearbeiten."
+
+#: TimelineEditor.java
+msgid "{0} items copied. Move the playhead and paste them."
+msgstr "{0} Elemente kopiert. Bewegen Sie den Abspielkopf und fügen Sie sie ein."
+
+#: TimelineEditor.java
+msgid "{0} items could not be pasted here."
+msgstr "{0} Elemente konnten hier nicht eingefügt werden."
+
+#: TimelineEditor.java
+msgid "{0} items selected. Drag one of them to move them all; ⌘C copies them."
+msgstr "{0} Elemente ausgewählt. Ziehen Sie eines, um alle zu bewegen; ⌘C kopiert sie."
+
+#: TimelineEditor.java
+msgid "A ◆ in this row is every keyframe of the part at that time: drag it to move them together."
+msgstr "Ein ◆ in dieser Zeile steht für alle Schlüsselbilder des Elements zu dieser Zeit: Ziehen Sie es, um sie gemeinsam zu bewegen."
+
+#: TimelineEditor.java
+msgid "No effect"
+msgstr "Kein Effekt"
+
+#: TimelineEditor.java
+msgid "A switch goes as go card does (closeCard, openCard…), with this visual effect."
+msgstr "Ein Wechsel läuft wie go card (closeCard, openCard …), mit diesem visuellen Effekt."
+
+#: TimelineEditor.java
+msgid "Click {0} in the card window to start it."
+msgstr "Klicken Sie in der Kartenansicht auf {0}, um sie zu starten."
+
+#: TimelineEditor.java
+msgid "Running in the card window: scripts and card switches work as usual."
+msgstr "Läuft in der Kartenansicht: Skripte und Kartenwechsel funktionieren wie gewohnt."
+
+#: TimelineEditor.java
+msgid "Click an item to edit it, and drag it to move it. Shift-click, or drag a box over empty space, to select several."
+msgstr "Klicken Sie auf ein Element, um es zu bearbeiten, und ziehen Sie es, um es zu verschieben. Mit Umschalt-Klick oder einem Rahmen über freier Fläche wählen Sie mehrere aus."
+
+#: GMenu.java JapaneseMenuNames.java MovieExportDialog.java ReplayWindow.java StandardMenus.java TimelineEditor.java
+msgid "Export GIF…"
+msgstr "GIF exportieren…"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Export GIF…"
+msgstr "GIF exportieren…"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "Loop forever"
+msgstr "Endlos wiederholen"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "Play a set number of times"
+msgstr "Bestimmte Anzahl abspielen"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "Number of plays"
+msgstr "Anzahl der Wiedergaben"
+
+#: MovieExportDialog.java
+msgid "Make the background color transparent"
+msgstr "Hintergrundfarbe transparent machen"
+
+#: MovieExportDialog.java
+msgid "Rendering GIF…"
+msgstr "GIF wird gerendert…"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "GIF saved to {0}"
+msgstr "GIF gespeichert unter {0}"
+
+#: MovieExport.java
+msgid "Use GIF dimensions up to 4K and a frame rate from 1 to 50."
+msgstr "GIF-Größe bis 4K und Bildrate von 1 bis 50 verwenden."
+
+#: MovieExport.java ReplayWindow.java
+msgid "Choose a play count from 1 to 65536."
+msgstr "Wählen Sie eine Wiedergabeanzahl von 1 bis 65536."
+
+#: MovieExport.java
+msgid "Choose a GIF file, not a folder."
+msgstr "Wählen Sie eine GIF-Datei, keinen Ordner."
+
+#: ReplayWindow.java
+msgid "Set Start Here"
+msgstr "Start hier setzen"
+
+#: ReplayWindow.java
+msgid "Set End Here"
+msgstr "Ende hier setzen"
+
+#: ReplayWindow.java
+msgid "Whole Recording"
+msgstr "Ganze Aufnahme"
+
+#: ReplayWindow.java
+msgid "Export range: {0} – {1} ({2} s)"
+msgstr "Exportbereich: {0} – {1} ({2} s)"
+
+#: TimelineEditor.java
+msgid "Range ▾"
+msgstr "Bereich ▾"
+
+#: TimelineEditor.java
+msgid "Range: {0} – {1} ms"
+msgstr "Bereich: {0} – {1} ms"
+
+#: TimelineEditor.java
+msgid "Set Range Start at Playhead"
+msgstr "Bereichsanfang an der Abspielposition"
+
+#: TimelineEditor.java
+msgid "Set Range End at Playhead"
+msgstr "Bereichsende an der Abspielposition"
+
+#: TimelineEditor.java
+msgid "Clear Range"
+msgstr "Bereich aufheben"
+
+#: TimelineEditor.java
+msgid "Repeat Range"
+msgstr "Bereich wiederholen"
+
+#: TimelineEditor.java
+msgid "Shift-drag on the ruler to choose the range."
+msgstr "Bei gedrückter Umschalttaste auf dem Lineal ziehen, um den Bereich zu wählen."
+
+#: TimelineDialog.java
+msgid "Ease in (speed up)"
+msgstr "Beschleunigen"
+
+#: TimelineDialog.java
+msgid "Ease out (slow down)"
+msgstr "Abbremsen"
+
+#: TimelineEditor.java
+msgid "Motion Preset"
+msgstr "Bewegungsvorlage"
+
+#: TimelineEditor.java
+msgid "Fade In…"
+msgstr "Einblenden…"
+
+#: TimelineEditor.java
+msgid "Fade Out…"
+msgstr "Ausblenden…"
+
+#: TimelineEditor.java
+msgid "Slide In…"
+msgstr "Hineingleiten…"
+
+#: TimelineEditor.java
+msgid "From the left"
+msgstr "Von links"
+
+#: TimelineEditor.java
+msgid "From the right"
+msgstr "Von rechts"
+
+#: TimelineEditor.java
+msgid "From the top"
+msgstr "Von oben"
+
+#: TimelineEditor.java
+msgid "From the bottom"
+msgstr "Von unten"
+
+#: TimelineEditor.java
+msgid "Length (ms)"
+msgstr "Länge (ms)"
+
+#: TimelineEditor.java
+msgid "Direction"
+msgstr "Richtung"
+
+#: TimelineEditor.java
+msgid "Starts at the playhead ({0} ms)."
+msgstr "Beginnt an der Abspielposition ({0} ms)."
+
+#: TimelineEditor.java
+msgid "{0} added at {1} ms."
+msgstr "{0} bei {1} ms hinzugefügt."
+
+#: TimelineEditor.java
+msgid "This part moves along a path. Remove its path motion first."
+msgstr "Dieses Teil bewegt sich entlang eines Pfads. Entfernen Sie zuerst die Pfadbewegung."
+
+#: MovieExportDialog.java
+msgid "Stack Timeline"
+msgstr "Stapel-Zeitleiste"
+
+#: MovieExportDialog.java
+msgid "Starting card"
+msgstr "Startkarte"
+
+#: StackMovie.java
+msgid "A card the timeline switches to is missing."
+msgstr "Eine Karte, zu der die Zeitleiste wechselt, fehlt."
+
+#: FieldTextMenus.java
+msgid "All Fonts"
+msgstr "Alle Schriften"
+
+#: FieldTextMenus.java
+msgid "Other Scripts"
+msgstr "Andere Schriftsysteme"
+
+#: AuthDialog.java
+msgid "Kind: {0}"
+msgstr "Art: {0}"
+
+#: AuthDialog.java
+msgid "Fill & Effects…"
+msgstr "Füllung, Linie & Filter…"
+
+#: AuthDialog.java
+msgid "Opens Shape Info with all of the shape's settings."
+msgstr "Öffnet die Form-Info mit allen Einstellungen der Form."
+
+#: AuthDialog.java
+msgid "Card Button"
+msgstr "Kartentaste"
+
+#: AuthDialog.java
+msgid "Background Button"
+msgstr "Hintergrundtaste"
+
+#: AuthDialog.java
+msgid "Card Field"
+msgstr "Kartenfeld"
+
+#: AuthDialog.java
+msgid "Background Field"
+msgstr "Hintergrundfeld"
+
+#: AuthDialog.java
+msgid "Card Shape"
+msgstr "Kartenform"
+
+#: AuthDialog.java
+msgid "Background Shape"
+msgstr "Hintergrundform"
+
+#: AuthDialog.java
+msgid "Background shared part"
+msgstr "Gemeinsames Hintergrundobjekt"
+
+#: AuthDialog.java
+msgid "Every card with this background shows this part."
+msgstr "Jede Karte mit diesem Hintergrund zeigt dieses Objekt."
+
+#: PartNavigator.java
+msgid "(hidden)"
+msgstr "(verborgen)"
+
+#: PartNavigator.java
+msgid "Show the part list"
+msgstr "Objektliste zeigen"
+
+#: PartNavigator.java
+msgid "Hide the part list"
+msgstr "Objektliste ausblenden"
+
+#: PartNavigator.java
+msgid "Parts on this card"
+msgstr "Objekte dieser Karte"
+
+#: PartNavigator.java
+msgid "Front to back, as they are stacked. Hidden parts are grey."
+msgstr "Von vorn nach hinten, wie sie gestapelt sind. Verborgene Objekte sind grau."
+
+#: GPreferencesDialog.java
+msgid "Clicking a part while editing parts chooses its tool"
+msgstr "Ein Klick auf ein Objekt beim Bearbeiten wählt dessen Werkzeug"
+
+#: GPreferencesDialog.java
+msgid "With the Button, Field or Shape tool, a click on another kind of part selects it with its own tool. Browse and paint clicks are not changed."
+msgstr "Mit dem Tasten-, Feld- oder Formwerkzeug wählt ein Klick auf eine andere Objektart sie mit ihrem eigenen Werkzeug aus. Klicks beim Blättern und Malen bleiben unverändert."
+
+#: WebExport.java
+msgid "Include {0} (official extension)"
+msgstr "{0} einbinden (offizielle Erweiterung)"
+
+#: WebExport.java
+msgid "(the scripts use it)"
+msgstr "(die Skripte verwenden sie)"
+
+#: WebExport.java
+msgid "Left out, the page is smaller and the stack's calls of it are errors in the browser"
+msgstr "Ohne sie ist die Seite kleiner, aber Aufrufe des Stapels führen im Browser zu Fehlern"
+
+#: WebExport.java
+msgid "The scripts use the %s extension, which this page leaves out: its words are errors in the browser."
+msgstr "Die Skripte verwenden die Erweiterung %s, die diese Seite nicht enthält: Ihre Wörter führen im Browser zu Fehlern."
+
+#: WebExport.java
+msgid "The %s extension is not in this copy of HyperZebra's web player: its words are errors in the browser."
+msgstr "Die Erweiterung %s ist in diesem Web-Player von HyperZebra nicht vorhanden: Ihre Wörter führen im Browser zu Fehlern."
+
+#: Extensions.java
+msgid "This stack needs version {0} of the {1} extension; this HyperZebra has version {2}."
+msgstr "Dieser Stapel benötigt Version {0} der Erweiterung {1}; dieses HyperZebra hat Version {2}."
+
+#: Extensions.java
+msgid "The {0} extension is not part of this stack (Export for Web leaves it out)."
+msgstr "Die Erweiterung {0} gehört nicht zu diesem Stapel (der Web-Export lässt sie weg)."
+
+#: Extensions.java
+msgid "The {0} extension is missing from this copy of HyperZebra."
+msgstr "Die Erweiterung {0} fehlt in dieser Kopie von HyperZebra."
+
+#: Extensions.java Physics2D.java
+msgid "The {0} extension cannot be started: {1}"
+msgstr "Die Erweiterung {0} kann nicht gestartet werden: {1}"
+
+#: Physics2D.java
+msgid "There is no card for {0}"
+msgstr "Es gibt keine Karte für {0}"
+
+#: Physics2D.java
+msgid "Unknown Box2D word: {0}"
+msgstr "Unbekanntes Box2D-Wort: {0}"
+
+#: Physics2D.java
+msgid "No such object: {0}"
+msgstr "Kein solches Objekt: {0}"
+
+#: Physics2D.java
+msgid "Box2D needs a button, field or shape of this card: {0}"
+msgstr "Box2D braucht eine Taste, ein Feld oder eine Form dieser Karte: {0}"
+
+#: Extensions.java
+msgid "Animation & Timelines"
+msgstr "Animation & Zeitleisten"
+
+#: Extensions.java
+msgid "Pixel Editing"
+msgstr "Pixelbearbeitung"
+
+#: WebExport.java
+msgid "(the stack uses it)"
+msgstr "(der Stapel verwendet sie)"
+
+#: WebExport.java
+msgid "Left out, the player is smaller when the scripts are compiled, the stack's calls of it are errors in the browser and its data does nothing there"
+msgstr "Weggelassen ist der Player beim Kompilieren der Skripte kleiner; im Browser sind die Aufrufe der Erweiterung Fehler und ihre Daten tun nichts"
+
+#: WebExport.java
+msgid "The stack has data of the %s extension, which this page leaves out: it does nothing in the browser."
+msgstr "Der Stapel hat Daten der Erweiterung %s, die diese Seite weglässt: Im Browser tun sie nichts."
+
+msgid "Make Portable…"
+msgstr "Portabel machen…"
+
+msgid "Make Portable"
+msgstr "Portabel machen"
+
+msgid "Packs it with the System Folder items, disks and settings it needs, to start on its own on a Mac, Windows or Linux."
+msgstr "Packt es mit den nötigen Systemordner-Objekten, Disks und Einstellungen, damit es auf Mac, Windows oder Linux eigenständig startet."
+
+msgid "Packs the program with its own HyperZebra HD (the System Folder items it uses), its disk images and its settings into one folder. The folder runs on its own in HyperZebra on a Mac, Windows or Linux, and can be exported as a standalone application."
+msgstr "Packt das Programm mit einer eigenen HyperZebra HD (die verwendeten Systemordner-Objekte), seinen Disk-Images und Einstellungen in einen Ordner. Der Ordner läuft eigenständig in HyperZebra auf Mac, Windows oder Linux und kann als eigenständiges Programm exportiert werden."
+
+msgid "(with its folder)"
+msgstr "(mit seinem Ordner)"
+
+#: PortableMaker.java
+msgid "Program:"
+msgstr "Programm:"
+
+msgid "Disk images:"
+msgstr "Disk-Images:"
+
+msgid "none mounted"
+msgstr "keine aktiviert"
+
+msgid "From the System Folder of HyperZebra HD (its own preferences are chosen):"
+msgstr "Aus dem Systemordner von HyperZebra HD (die eigenen Einstellungen sind ausgewählt):"
+
+msgid "Where to save the portable program"
+msgstr "Speicherort des portablen Programms"
+
+#: CommToolbox68k.java PortableExport.java PortableMaker.java StandardFile68k.java
+msgid "Choose"
+msgstr "Auswählen"
+
+#: PortableMaker.java
+msgid "Copying"
+msgstr "Kopiere"
+
+msgid "The portable program could not be made."
+msgstr "Das portable Programm konnte nicht erstellt werden."
+
+msgid "The portable program was made:"
+msgstr "Das portable Programm wurde erstellt:"
+
+#: HyperTalkLanguageServer.java PortableMaker.java PpcNibs.java ScriptCompletion.java ScriptLint.java TTalk.java TalkClosure.java TalkJit.java TaskFunction.java
+msgid "items"
+msgstr "Objekte"
+
+#: ClassicAppWebExport.java GLauncher.java PortableExport.java PortableMaker.java PpcAotCode.java
+msgid "Export as Application…"
+msgstr "Als Programm exportieren…"
+
+#: PortableExport.java PortableMaker.java
+msgid "Export as Application"
+msgstr "Als Programm exportieren"
+
+#: GLauncher.java
+msgid "Starting \"{0}\"…"
+msgstr "„{0}“ wird gestartet…"
+
+#: GLauncher.java
+msgid "The portable program could not be started."
+msgstr "Das portable Programm konnte nicht gestartet werden."
+
+#: PortableProgram.java
+msgid "The portable program could not be read."
+msgstr "Das portable Programm konnte nicht gelesen werden."
+
+#: PortableProgram.java
+msgid "This portable program is running already."
+msgstr "Dieses portable Programm läuft bereits."
+
+#: PortableProgram.java
+msgid "The program is missing from the portable program."
+msgstr "Das Programm fehlt im portablen Programm."
+
+#: PCARD.java
+msgid "The program could not be started."
+msgstr "Das Programm konnte nicht gestartet werden."
+
+msgid ""
+"Export \"{0}\" as an application that starts on its own.\n"
+"Which HyperZebra goes with it?"
+msgstr ""
+"„{0}“ als eigenständig startendes Programm exportieren.\n"
+"Mit welchem HyperZebra?"
+
+#: PortableExport.java
+msgid "This computer"
+msgstr "Dieser Computer"
+
+#: PortableExport.java
+msgid "Java (any OS with Java 25)"
+msgstr "Java (jedes Betriebssystem mit Java 25)"
+
+#: PortableExport.java
+msgid "Another HyperZebra (a release for Windows, Linux or macOS)…"
+msgstr "Ein anderes HyperZebra (eine Version für Windows, Linux oder macOS)…"
+
+#: PortableExport.java
+msgid "Choose the HyperZebra release folder (or HyperZebra.app, or HyperZebra.jar)"
+msgstr "Wählen Sie den HyperZebra-Versionsordner (oder HyperZebra.app oder HyperZebra.jar)"
+
+#: PortableExport.java
+msgid "No HyperZebra application was found there. Choose an expanded release folder (HyperZebra-…-windows-x64, …-mac-arm64, …), HyperZebra.app or HyperZebra.jar."
+msgstr "Dort wurde kein HyperZebra-Programm gefunden. Wählen Sie einen entpackten Versionsordner (HyperZebra-…-windows-x64, …-mac-arm64, …), HyperZebra.app oder HyperZebra.jar."
+
+#: PortableMaker.java
+msgid "Where to save the application"
+msgstr "Speicherort des Programms"
+
+msgid "Exporting"
+msgstr "Exportiere"
+
+#: PortableMaker.java
+msgid "The application was exported:"
+msgstr "Das Programm wurde exportiert:"
+
+#: PortableMaker.java
+msgid "The application could not be exported."
+msgstr "Das Programm konnte nicht exportiert werden."
+
+#: PortableExport.java
+msgid "It is signed for this Mac only. To give it to others, sign and notarize it with your Developer ID."
+msgstr "Es ist nur für diesen Mac signiert. Um es weiterzugeben, signieren und beglaubigen Sie es mit Ihrer Developer ID."
+
+#: PortableExport.java
+msgid "Sign it on a Mac before it runs there (codesign)."
+msgstr "Signieren Sie es auf einem Mac, bevor es dort läuft (codesign)."
+
+#: PortableExport.java
+msgid "Start it with the script for your OS; Java 25 must be installed."
+msgstr "Starten Sie es mit dem Skript für Ihr Betriebssystem; Java 25 muss installiert sein."
+
+#: PortableExport.java
+msgid "Copy the whole folder; start the program file inside it."
+msgstr "Kopieren Sie den ganzen Ordner und starten Sie die Programmdatei darin."
+
+#: PortableExport.java
+msgid "This HyperZebra is too old to run portable programs. Use HyperZebra 3.0.4 or later."
+msgstr "Dieses HyperZebra ist zu alt für portable Programme. Verwenden Sie HyperZebra 3.0.4 oder neuer."
+
+#: PpcCarbon.java StandardFile68k.java
+msgid "Folder"
+msgstr "Ordner"
+
+#: PortableMaker.java VMTranslation.java
+msgid "Select None"
+msgstr "Keine auswählen"
+
+#: PortableMaker.java
+msgid "Checks the rows that are selected, or every row."
+msgstr "Markiert die ausgewählten Zeilen oder alle Zeilen."
+
+#: PortableMaker.java
+msgid "Unchecks the rows that are selected, or every row."
+msgstr "Entfernt die Markierung der ausgewählten Zeilen oder aller Zeilen."
+
+#: GMenu.java GPaintDialog.java GPaintMenu.java GToolBar.java HzPaint.java IconEditor.java JapaneseMenuNames.java PaintFilter.java PaintTool.java PortableMaker.java ResEdit.java ScriptEditor.java SoundEditor.java StandardMenus.java TextEditor.java VMTranslation.java
+msgid "Select All"
+msgstr "Alle auswählen"
+
+#: PortableExport.java
+msgid "a Mac application (.app)"
+msgstr "ein Mac-Programm (.app)"
+
+#: PortableExport.java
+msgid "an application with its own Java"
+msgstr "ein Programm mit eigenem Java"
+
+#: PortableExport.java
+msgid "Double-click it to start. It is signed for this Mac only. To give it to others, sign and notarize it with your Developer ID."
+msgstr "Zum Starten doppelklicken. Es ist nur für diesen Mac signiert. Um es weiterzugeben, signieren und beglaubigen Sie es mit Ihrer Developer ID."
+
+#: PortableMaker.java VMTranslation.java
+msgid "Export…"
+msgstr "Exportieren…"
+
+#: PortableMaker.java
+msgid "Export as:"
+msgstr "Exportieren als:"
+
+#: PortableMaker.java
+msgid "The application only"
+msgstr "Nur das Programm"
+
+#: PortableMaker.java
+msgid "All the files in the application's folder"
+msgstr "Alle Dateien im Ordner des Programms"
+
+#: PortableMaker.java
+msgid "The application is not in a folder of its own."
+msgstr "Das Programm liegt nicht in einem eigenen Ordner."
+
+#: PortableMaker.java
+msgid "The application"
+msgstr "Das Programm"
+
+#: PortableMaker.java
+msgid "The application's folder"
+msgstr "Der Ordner des Programms"
+
+#: PortableMaker.java
+msgid "Disk images"
+msgstr "Disk-Images"
+
+#: PortableMaker.java
+msgid "(always)"
+msgstr "(immer)"
+
+#: PortableMaker.java
+msgid "Contents of the application (the program's own preferences are chosen):"
+msgstr "Inhalt des Programms (die eigenen Einstellungen des Programms sind ausgewählt):"
+
+#: PortableMaker.java
+msgid "Goes into the application:"
+msgstr "Ins Programm kommt:"
+
+#: AppleEvents68k.java BuiltinCommandMessage.java PortableExport.java PortableMaker.java PortableProgram.java ProgramsUI.java StackTranslation.java TTalk.java TalkWords.java
+msgid "program"
+msgstr "Programm"
+
+#: FileManager68k.java FileSystem68k.java InstalledFonts68k.java MacApp68k.java PortableMaker.java QuickTimeService.java
+msgid "System Folder"
+msgstr "Systemordner"
+
+#: PortableMaker.java
+msgid "disk images"
+msgstr "Disk-Images"
+
+#: GLauncher.java PortableMaker.java ScriptLint.java TTalk.java
+msgid "about"
+msgstr "insgesamt etwa"
+
+#: PortableMaker.java
+msgid "with HyperZebra and Java"
+msgstr "mit HyperZebra und Java"
+
+#: GLauncher.java
+msgid "Makes an application that starts it with a double-click, with the System Folder items, disks and settings it needs."
+msgstr "Erstellt ein Programm, das es per Doppelklick startet, mit den nötigen Systemordner-Objekten, Disks und Einstellungen."
+
+#: PortableMaker.java
+msgid "Makes an application that starts this program with a double-click. Everything checked in the list below goes into it, with the program's settings: the application needs nothing else from this computer."
+msgstr "Erstellt ein Programm, das dieses Programm per Doppelklick startet. Alles, was unten markiert ist, kommt hinein, dazu die Einstellungen des Programms: Es braucht nichts weiter von diesem Computer."
+
+#: ReplayDebugPanel.java
+msgid "CPU (% of one core)"
+msgstr "CPU (% eines Kerns)"
+
+#: ReplayDebugPanel.java
+msgid "CPU and Memory"
+msgstr "CPU und Speicher"
+
+#: ReplayDebugPanel.java
+msgid "CPU {0}%  (script {1}%, display {2}%)"
+msgstr "CPU {0} %  (Skript {1} %, Anzeige {2} %)"
+
+#: ReplayDebugPanel.java
+msgid "Debug log saved to {0}"
+msgstr "Debug-Protokoll gespeichert unter {0}"
+
+#: ReplayDebugPanel.java
+msgid "Display"
+msgstr "Anzeige"
+
+#: ReplayDebugPanel.java
+msgid "Duration (ms)"
+msgstr "Dauer (ms)"
+
+#: ReplayDebugPanel.java
+msgid "Export Debug Log…"
+msgstr "Debug-Protokoll exportieren…"
+
+#: ReplayDebugPanel.java
+msgid "Follow replay"
+msgstr "Wiedergabe folgen"
+
+#: ReplayRecorder.java
+msgid "For debugging: message paths, CPU and memory"
+msgstr "Zur Fehlersuche: Nachrichtenwege, CPU und Speicher"
+
+#: ReplayDebugPanel.java
+msgid "Garbage collections: {0} ({1} ms)"
+msgstr "Speicherbereinigungen: {0} ({1} ms)"
+
+#: ReplayDebugPanel.java
+msgid "Hide idle and mouseWithin"
+msgstr "idle und mouseWithin ausblenden"
+
+#: ReplayDebugPanel.java
+msgid "Memory (MB)"
+msgstr "Speicher (MB)"
+
+#: ReplayDebugPanel.java
+msgid "Memory {0} MB used of {1} MB"
+msgstr "Speicher {0} MB belegt von {1} MB"
+
+#: ReplayDebugPanel.java
+msgid "Only messages a handler took"
+msgstr "Nur von einem Handler angenommene"
+
+#: ReplayDebugPanel.java
+msgid "Path:"
+msgstr "Weg:"
+
+#: ReplayRecorder.java
+msgid "Record Messages, CPU and Memory"
+msgstr "Nachrichten, CPU und Speicher aufzeichnen"
+
+#: ReplayDebugPanel.java
+msgid "Reserved"
+msgstr "Reserviert"
+
+#: ReplayDebugPanel.java
+msgid "Script Errors ({0})"
+msgstr "Skriptfehler ({0})"
+
+#: ReplayDebugPanel.java
+msgid "Sent by HyperCard (an event, a menu item or the message box)"
+msgstr "Von HyperCard gesendet (Ereignis, Menübefehl oder Nachrichtenbox)"
+
+#: ReplayDebugPanel.java
+msgid "Sent from the handler of {0} ({1})"
+msgstr "Vom Handler von {0} gesendet ({1})"
+
+#: ReplayDebugPanel.java
+msgid "Show messages whose name, target or path contains this text"
+msgstr "Nachrichten zeigen, deren Name, Ziel oder Weg diesen Text enthält"
+
+#: ReplayDebugPanel.java
+msgid "Target"
+msgstr "Ziel"
+
+#: ReplayDebugPanel.java
+msgid "Target: {0}"
+msgstr "Ziel: {0}"
+
+#: ReplayDebugPanel.java
+msgid "Time"
+msgstr "Zeit"
+
+#: ReplayDebugPanel.java
+msgid "Took {0} ms"
+msgstr "Dauerte {0} ms"
+
+#: ReplayDebugPanel.java
+msgid "Used"
+msgstr "Belegt"
+
+#: ReplayDebugPanel.java
+msgid "Whole program"
+msgstr "Ganzes Programm"
+
+#: ReplayTrace.java
+msgid "error"
+msgstr "Fehler"
+
+#: HCResource.java HCResourceExport.java HyperCard68kCallbacks.java LspWorkspace.java Mac68kResourceManager.java PlayerExternals68k.java PlayerUiHost.java ReplayDebugPanel.java ReplayTrace.java Rsrc.java ScriptCompletion.java ScriptCompletionScope.java ScriptEditor.java ScriptFolder.java ScriptIndex.java ScriptLint.java ScriptTasks.java StackGuard.java TTalk.java TUtil.java TXcmd.java TalkClosure.java TalkJit.java TalkJitAot.java TalkWasmLoops.java TalkWasmStatements.java TalkWords.java TaskFunction.java
+msgid "function"
+msgstr "Funktion"
+
+#: ReplayTrace.java
+msgid "handled"
+msgstr "angenommen"
+
+#: ReplayDebugPanel.java
+msgid "handler {0}"
+msgstr "Handler {0}"
+
+#: BuiltinCommandMessage.java CardWindow68k.java GIde.java HeadlessMenus.java HyperTalkLanguageServer.java OObject.java ReplayDebugPanel.java ReplayTrace.java Rsrc.java ScriptCompletion.java TTalk.java TalkClosure.java TalkJit.java TalkWords.java
+msgid "message"
+msgstr "Nachricht"
+
+#: AppleEvents68k.java ReplayDebugPanel.java
+msgid "no handler"
+msgstr "kein Handler"
+
+#: ReplayTrace.java
+msgid "passed"
+msgstr "weitergereicht"
+
+#: ReplayDebugPanel.java
+msgid "{0} idle/mouseWithin without a handler left out"
+msgstr "{0} idle/mouseWithin ohne Handler ausgelassen"
+
+#: ReplayDebugPanel.java
+msgid "{0} more not recorded (limit reached)"
+msgstr "{0} weitere nicht aufgezeichnet (Grenze erreicht)"
+
+#: ReplayDebugPanel.java
+msgid "{0} of {1} messages shown"
+msgstr "{0} von {1} Nachrichten angezeigt"
+
+#: HyperTalkReference.java ReplayDebugPanel.java
+msgid "Messages"
+msgstr "Nachrichten"
+
+#: PortableExport.java
+msgid "Web — a folder for a web site (runs in the browser)"
+msgstr "Web – ein Ordner für eine Website (läuft im Browser)"
+
+#: PortableExport.java
+msgid "Put the whole folder on a web server (HTTPS) and open it there; README.txt in it says how. \"Try in Browser\" runs it on this computer now."
+msgstr "Legen Sie den ganzen Ordner auf einen Webserver (HTTPS) und öffnen Sie ihn dort; die README.txt darin erklärt wie. \"Im Browser testen\" führt es jetzt auf diesem Computer aus."
+
+#: PortableMaker.java
+msgid "with the web player"
+msgstr "mit dem Web-Player"
+
+#: PortableMaker.java
+msgid "Anyone who opens the page can download everything checked here."
+msgstr "Wer die Seite öffnet, kann alles herunterladen, was hier angehakt ist."
+
+#: PortableMaker.java
+msgid "Cannot export for the web:"
+msgstr "Für das Web kann nicht exportiert werden:"
+
+#: PortableMaker.java
+msgid "It has PowerPC and 68K code: the browser runs its 68K code. Try it there before you publish it."
+msgstr "Es enthält PowerPC- und 68K-Code: Der Browser führt den 68K-Code aus. Probieren Sie es dort aus, bevor Sie es veröffentlichen."
+
+#: PortableMaker.java
+msgid "Where to save the web folder"
+msgstr "Speicherort des Web-Ordners"
+
+#: PortableMaker.java
+msgid "The web folder was exported:"
+msgstr "Der Web-Ordner wurde exportiert:"
+
+#: ClassicAppWebExport.java
+msgid "It needs {0}, which the browser does not have."
+msgstr "Es benötigt {0}, das der Browser nicht hat."
+
+#: ClassicAppWebExport.java
+msgid "It has neither 68K code (CODE 0) nor PowerPC code: the browser cannot run it."
+msgstr "Es enthält weder 68K-Code (CODE 0) noch PowerPC-Code: Der Browser kann es nicht ausführen."
+
+#: ClassicAppWebExport.java
+msgid "The application could not be read:"
+msgstr "Das Programm konnte nicht gelesen werden:"
+
+#: ClassicAppWebExport.java
+msgid "The web player is missing (Support Files/WebPlayer)."
+msgstr "Der Web-Player fehlt (Support Files/WebPlayer)."
+
+#: ClassicAppWebExport.java
+msgid "the web player"
+msgstr "der Web-Player"
+
+#: ClassicAppWebExport.java
+msgid "The exported folder is not complete:"
+msgstr "Der exportierte Ordner ist nicht vollständig:"
+
+#: PortableMaker.java
+msgid "Makes a folder for a web site that runs this program in the browser. Everything checked in the list below goes into it, and visitors can download it."
+msgstr "Erstellt einen Ordner für eine Website, die dieses Programm im Browser ausführt. Alles, was in der Liste unten angehakt ist, kommt hinein und Besucher können es herunterladen."
+
+msgctxt "reference"
+msgid "Makes a folder (the result is empty, or why it failed)"
+msgstr "Makes a folder (the result is empty, or why it failed)"
+
+msgctxt "reference"
+msgid "The text in lower case"
+msgstr "The text in lower case"
+
+msgctxt "reference"
+msgid "The text in upper case"
+msgstr "The text in upper case"
+
+msgctxt "reference"
+msgid "MacOS, Win32 or Linux"
+msgstr "MacOS, Win32 or Linux"
+
+msgctxt "reference"
+msgid "The path of a special folder"
+msgstr "The path of a special folder"
+
+msgctxt "reference"
+msgid "For each line, word, item (itemDelimiter) or character of a text, in a variable of its own; a trailing delimiter adds no empty chunk"
+msgstr "For each line, word, item (itemDelimiter) or character of a text, in a variable of its own; a trailing delimiter adds no empty chunk"
+
+msgctxt "reference"
+msgid "Compares the expression (read once, as text; none: with true) with each case and runs from the first match on until break"
+msgstr "Compares the expression (read once, as text; none: with true) with each case and runs from the first match on until break"
+
+msgctxt "reference"
+msgid "Leaves the switch"
+msgstr "Leaves the switch"
+
+msgctxt "reference"
+msgid "Command handler (the same as on)"
+msgstr "Command handler (the same as on)"
+
+msgctxt "reference"
+msgid "A handler for this script (HyperZebra does not restrict who can call it)"
+msgstr "A handler for this script (HyperZebra does not restrict who can call it)"
+
+msgctxt "reference"
+msgid "In a handler: variables of its own. Before the first handler: variables shared by this script's handlers"
+msgstr "In a handler: variables of its own. Before the first handler: variables shared by this script's handlers"
+
+msgctxt "reference"
+msgid "A name with a fixed value, in the handler or the whole script"
+msgstr "A name with a fixed value, in the handler or the whole script"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Behaviors…"
+msgstr "Verhalten…"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Behavior"
+msgstr "Verhalten"
+
+#: BehaviorChooser.java
+msgid "Behavior"
+msgstr "Verhalten"
+
+#: BehaviorChooser.java
+msgid "Behaviors"
+msgstr "Verhalten"
+
+#: BehaviorChooser.java
+msgid "Behavior:"
+msgstr "Verhalten:"
+
+#: BehaviorChooser.java
+msgid "New Behavior…"
+msgstr "Neues Verhalten…"
+
+#: BehaviorChooser.java
+msgid "A shared script: its handlers run after this object's own, with me as this object."
+msgstr "Gemeinsames Skript: Seine Handler laufen nach denen des Objekts, mit me als diesem Objekt."
+
+#: BehaviorChooser.java
+msgid "Name of the new behavior:"
+msgstr "Name des neuen Verhaltens:"
+
+#: BehaviorChooser.java
+msgid "New name of the behavior:"
+msgstr "Neuer Name des Verhaltens:"
+
+#: BehaviorChooser.java
+msgid "not used"
+msgstr "nicht verwendet"
+
+#: BehaviorChooser.java
+msgid "1 object"
+msgstr "1 Objekt"
+
+#: BehaviorChooser.java
+msgid "{0} objects"
+msgstr "{0} Objekte"
+
+#: BehaviorChooser.java PanelTemplateWindow.java
+msgid "Rename…"
+msgstr "Umbenennen…"
+
+#: BehaviorChooser.java
+msgid "Choose a behavior in Button, Field, Shape or Panel Info."
+msgstr "Wählen Sie ein Verhalten in der Info von Taste, Feld, Form oder Panel."
+
+#: ScriptIndex.java
+msgid "behavior of {0}"
+msgstr "Verhalten von {0}"
+
+#: OBehavior.java
+msgid "No such behavior: {0}"
+msgstr "Kein solches Verhalten: {0}"
+
+#: OBehavior.java
+msgid "There is already a behavior named {0}"
+msgstr "Es gibt bereits ein Verhalten namens {0}"
+
+#: OBehavior.java
+msgid "Behavior {0} is still used by {1}"
+msgstr "Verhalten {0} wird noch von {1} verwendet"
+
+#: OBehavior.java
+msgid "A behavior needs a name"
+msgstr "Ein Verhalten braucht einen Namen"
+
+#: OBehavior.java
+msgid "Behavior names cannot contain quotes or returns"
+msgstr "Verhaltensnamen dürfen keine Anführungszeichen oder Zeilenumbrüche enthalten"
+
+#: OBehavior.java
+msgid "Only buttons, fields, shapes and panels have a behavior"
+msgstr "Nur Tasten, Felder, Formen und Panels haben ein Verhalten"
+
+msgctxt "reference"
+msgid "The shared behavior (Objects > Behaviors…) whose handlers run after its own, with me as the object; empty: none"
+msgstr "Das gemeinsame Verhalten (Objekte > Verhalten…), dessen Handler nach den eigenen laufen, mit me als dem Objekt; leer: keins"
+
+#: BehaviorChooser.java
+msgid "Missing behavior (id {0})"
+msgstr "Fehlendes Verhalten (id {0})"
+
+#: BehaviorChooser.java
+msgid "{0} objects have a behavior this stack does not define."
+msgstr "{0} Objekte haben ein Verhalten, das dieser Stapel nicht definiert."
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Panel Templates…"
+msgstr "Panel-Vorlagen…"
+
+#: AuthDialog.java
+msgid "Save as Template…"
+msgstr "Als Vorlage sichern…"
+
+#: PanelTemplateWindow.java
+msgid "Panel Templates"
+msgstr "Panel-Vorlagen"
+
+#: PanelTemplateWindow.java
+msgid "Insert"
+msgstr "Einfügen"
+
+#: PanelTemplateWindow.java
+msgid "1 part"
+msgstr "1 Teil"
+
+#: PanelTemplateWindow.java
+msgid "{0} parts"
+msgstr "{0} Teile"
+
+#: PanelTemplateWindow.java
+msgid "Name of the panel template:"
+msgstr "Name der Panel-Vorlage:"
+
+#: PanelTemplateWindow.java
+msgid "New name of the panel template:"
+msgstr "Neuer Name der Panel-Vorlage:"
+
+#: PanelTemplateWindow.java
+msgid "Save a panel as a template in Panel Info."
+msgstr "Sichern Sie ein Panel in der Panel-Info als Vorlage."
+
+#: PanelTemplateWindow.java
+msgid "Insert puts a copy on this card."
+msgstr "Einfügen legt eine Kopie auf diese Karte."
+
+#: PanelTemplateWindow.java
+msgid "Insert puts a copy on this background."
+msgstr "Einfügen legt eine Kopie auf diesen Hintergrund."
+
+#: PanelTemplateWindow.java
+msgid "Saved as panel template “{0}”. Insert it with Objects > Panel Templates…."
+msgstr "Als Panel-Vorlage „{0}“ gesichert. Einfügen mit Objekte > Panel-Vorlagen…."
+
+#: PanelTemplateWindow.java
+msgid "Check these places before reusing it:"
+msgstr "Prüfen Sie diese Stellen vor der Wiederverwendung:"
+
+msgctxt "reference"
+msgid "A new panel from a template of the stack (Panel Info > Save as Template…); it = its long id"
+msgstr "Ein neues Panel aus einer Vorlage des Stapels (Panel-Info > Als Vorlage sichern…); it = seine lange ID"
+
+#: TTalk.java
+msgid "A panel needs a name"
+msgstr "Ein Panel braucht einen Namen"
+
+#: OPanelTemplate.java TTalk.java
+msgid "A panel template is inserted into a card or a background"
+msgstr "Eine Panel-Vorlage wird in eine Karte oder einen Hintergrund eingefügt"
+
+#: OPanelTemplate.java
+msgid "A panel template needs a name"
+msgstr "Eine Panel-Vorlage braucht einen Namen"
+
+#: TTalk.java
+msgid "Can't modify this stack."
+msgstr "Dieser Stapel kann nicht geändert werden."
+
+#: OPanelTemplate.java
+msgid "Cannot save the panel as a template: {0}"
+msgstr "Das Panel kann nicht als Vorlage gesichert werden: {0}"
+
+#: TTalk.java
+msgid "No such panel template: {0}"
+msgstr "Keine solche Panel-Vorlage: {0}"
+
+#: OPanelTemplate.java
+msgid "Panel names cannot contain returns"
+msgstr "Panel-Namen dürfen keine Zeilenumbrüche enthalten"
+
+#: OPanelTemplate.java
+msgid "Panel script, line {0}"
+msgstr "Panel-Skript, Zeile {0}"
+
+#: OPanelTemplate.java
+msgid "Panel template names cannot contain quotes or returns"
+msgstr "Namen von Panel-Vorlagen dürfen keine Anführungszeichen oder Zeilenumbrüche enthalten"
+
+#: OPanelTemplate.java
+msgid "Panel template {0} cannot be inserted: {1}"
+msgstr "Panel-Vorlage {0} kann nicht eingefügt werden: {1}"
+
+#: OPanelTemplate.java
+msgid "Panel template {0} cannot be read: {1}"
+msgstr "Panel-Vorlage {0} kann nicht gelesen werden: {1}"
+
+#: OPanelTemplate.java
+msgid "Panel template {0} is not in the stack of {1}"
+msgstr "Panel-Vorlage {0} gehört nicht zum Stapel von {1}"
+
+#: OPanelTemplate.java
+msgid "The panel is not in a stack"
+msgstr "Das Panel gehört zu keinem Stapel"
+
+#: OPanelTemplate.java
+msgid "There is already a panel named {0} on {1}"
+msgstr "Auf {1} gibt es bereits ein Panel namens {0}"
+
+#: OPanelTemplate.java
+msgid "There is already a panel template named {0}"
+msgstr "Es gibt bereits eine Panel-Vorlage namens {0}"
+
+#: TTalk.java
+msgid "Use insert panel template <name> into <card or background> [as <panel name>]"
+msgstr "Schreiben Sie insert panel template <Name> into <Karte oder Hintergrund> [as <Panel-Name>]"
+
+#: OPanelTemplate.java
+msgid "icon {0} of {1} is not in the stack"
+msgstr "Symbol {0} von {1} ist nicht im Stapel"
+
+#: OPanelTemplate.java
+msgid "the behavior of {0} (id {1}) is not in the stack"
+msgstr "Das Verhalten von {0} (id {1}) ist nicht im Stapel"
+
+#: OPanelTemplate.java
+msgid "the panel's behavior (id {0}) is not in the stack"
+msgstr "Das Verhalten des Panels (id {0}) ist nicht im Stapel"
+
+#: OPanelTemplate.java
+msgid "{0} finds the first part of that name on the card; let the panel's script handle it with {1} of me"
+msgstr "{0} findet das erste Teil dieses Namens auf der Karte; behandeln Sie es im Panel-Skript mit {1} of me"
+
+#: OPanelTemplate.java
+msgid "{0} finds the first shape of that name on the card"
+msgstr "{0} findet die erste Form dieses Namens auf der Karte"
+
+#: OPanelTemplate.java
+msgid "{0} is a member by id: copies give it a new id"
+msgstr "{0} bezeichnet ein Mitglied über die ID: Kopien erhalten eine neue ID"
+
+#: OPanelTemplate.java
+msgid "{0} is outside the panel"
+msgstr "{0} liegt außerhalb des Panels"
+
+#: OPanelTemplate.java
+msgid "{0} names more than one member"
+msgstr "{0} bezeichnet mehr als ein Mitglied"
+
+#: OPanelTemplate.java
+msgid "{0} reaches the panel by its name; an inserted copy has a name of its own (use me in the panel's script, or let the message go on to the panel)"
+msgstr "{0} erreicht das Panel über seinen Namen; eine eingefügte Kopie hat einen eigenen Namen (verwenden Sie me im Panel-Skript oder lassen Sie die Nachricht zum Panel weitergehen)"
+
+#: OPanelTemplate.java
+msgid "{0} written as {1}"
+msgstr "{0} umgeschrieben zu {1}"
+
+#: OPanelTemplate.java
+msgid "{0}, line {1}"
+msgstr "{0}, Zeile {1}"
+
+#: ScriptTasks.java
+msgid "Unknown task kind: {0}"
+msgstr "Unbekannte Art von Task: {0}"
+
+#: ScriptTasks.java
+msgid "The input of the task is too large ({0} characters at most)"
+msgstr "Die Eingabe der Task ist zu groß (höchstens {0} Zeichen)"
+
+#: ScriptTasks.java
+msgid "fetchURL needs an HTTP or HTTPS URL: {0}"
+msgstr "fetchURL braucht eine HTTP- oder HTTPS-URL: {0}"
+
+#: ScriptTasks.java
+msgid "start task needs an open stack"
+msgstr "start task braucht einen geöffneten Stapel"
+
+#: ScriptTasks.java
+msgid "A task can only notify an object of the stack that starts it"
+msgstr "Eine Task kann nur ein Objekt des Stapels benachrichtigen, der sie startet"
+
+#: ScriptTasks.java
+msgid "A task cannot notify this object"
+msgstr "Eine Task kann dieses Objekt nicht benachrichtigen"
+
+#: ScriptTasks.java
+msgid "start task … for this card needs a card"
+msgstr "start task … for this card braucht eine Karte"
+
+#: ScriptTasks.java
+msgid "Tasks are not available in this player"
+msgstr "Tasks sind in diesem Player nicht verfügbar"
+
+#: ScriptTasks.java
+msgid "Too many tasks: {0} running and {1} waiting at most"
+msgstr "Zu viele Tasks: höchstens {0} laufend und {1} wartend"
+
+#: ScriptTasks.java ScriptWeb.java
+msgid "URL content is too large ({0} bytes at most)"
+msgstr "Der URL-Inhalt ist zu groß (höchstens {0} Bytes)"
+
+#: ScriptTasks.java
+msgid "Fetching URL took too long ({0} ms)"
+msgstr "Das Laden der URL hat zu lange gedauert ({0} ms)"
+
+#: TTalk.java
+msgid "Cannot understand start task: start task <kind> with <input> [notifying <object>] [for this card]"
+msgstr "start task nicht verstanden: start task <Art> with <Eingabe> [notifying <Objekt>] [for this card]"
+
+#: TTalk.java
+msgid "start task … notifying needs an object"
+msgstr "start task … notifying braucht ein Objekt"
+
+#: TTalk.java
+msgid "No such object to notify"
+msgstr "Das zu benachrichtigende Objekt gibt es nicht"
+
+#: ScriptLint.java
+msgid "start task needs the form: start task <kind> with <input> [notifying <object>] [for this card]."
+msgstr "start task braucht die Form: start task <Art> with <Eingabe> [notifying <Objekt>] [for this card]."
+
+#: ScriptLint.java
+msgid "start task … notifying needs an object."
+msgstr "start task … notifying braucht ein Objekt."
+
+msgctxt "reference"
+msgid "Fetches a URL in the background while the stack goes on: the task's id into it; taskCompleted, taskFailed or taskCancelled comes once after the handler ends"
+msgstr "Lädt eine URL im Hintergrund, während der Stapel weiterläuft: die ID der Task in it; taskCompleted, taskFailed oder taskCancelled kommt einmal nach dem Ende des Handlers"
+
+msgctxt "reference"
+msgid "Stops a task this stack started: it is true when it was still going (taskCancelled follows), false for one that ended or an unknown id"
+msgstr "Bricht eine von diesem Stapel gestartete Task ab: it ist true, wenn sie noch lief (taskCancelled folgt), false für eine beendete oder unbekannte ID"
+
+msgctxt "reference"
+msgid "A task ended: taskValue is what it got (fetchURL: the response body as text)"
+msgstr "Eine Task ist fertig: taskValue ist ihr Ergebnis (fetchURL: der Antworttext)"
+
+msgctxt "reference"
+msgid "A task failed: errorCode is httpError, networkError, timeout, permissionDenied, responseTooLarge or decodeError"
+msgstr "Eine Task ist fehlgeschlagen: errorCode ist httpError, networkError, timeout, permissionDenied, responseTooLarge oder decodeError"
+
+msgctxt "reference"
+msgid "A task was stopped with cancel task"
+msgstr "Eine Task wurde mit cancel task abgebrochen"
+
+#: TaskFunction.java
+msgid "A comparison gives true or false, no number: a task function compares only in if"
+msgstr "Ein Vergleich ergibt true oder false, keine Zahl: eine Task-Funktion vergleicht nur in if"
+
+#: TaskFunction.java
+msgid "A number is missing here"
+msgstr "Hier fehlt eine Zahl"
+
+#: TaskFunction.java
+msgid "A task function counts only the elements of its list {0}"
+msgstr "Eine Task-Funktion zählt nur die Elemente ihrer Liste {0}"
+
+#: TaskFunction.java
+msgid "A task function repeats only with a counter and two bounds: repeat with <variable> = <number> to <number>"
+msgstr "Eine Task-Funktion wiederholt nur mit Zähler und zwei Grenzen: repeat with <Variable> = <Zahl> to <Zahl>"
+
+#: TaskFunction.java
+msgid "A task function takes one parameter, the list of numbers ({0} has {1})"
+msgstr "Eine Task-Funktion hat einen Parameter, die Zahlenliste ({0} hat {1})"
+
+#: TaskFunction.java
+msgid "Global variables cannot be used in a task function"
+msgstr "Globale Variablen sind in einer Task-Funktion nicht möglich"
+
+msgid "Text in quotes cannot be used in a task function: only numbers"
+msgstr "Text in Anführungszeichen ist in einer Task-Funktion nicht möglich: nur Zahlen"
+
+#: TaskFunction.java
+msgid "The constant {0} cannot be used in a task function: write the number"
+msgstr "Die Konstante {0} ist in einer Task-Funktion nicht möglich: schreiben Sie die Zahl"
+
+#: TaskFunction.java
+msgid "The function {0} has no end {0}"
+msgstr "Die Funktion {0} hat kein end {0}"
+
+#: TaskFunction.java
+msgid "The list {0} cannot be changed: put the number into a local variable"
+msgstr "Die Liste {0} kann nicht geändert werden: legen Sie die Zahl in eine lokale Variable"
+
+#: TaskFunction.java
+msgid "The list {0} is read an element at a time: {0}[i]"
+msgstr "Die Liste {0} wird elementweise gelesen: {0}[i]"
+
+#: TaskFunction.java
+msgid "There is no function {0} in this script"
+msgstr "In diesem Skript gibt es keine Funktion {0}"
+
+#: TaskFunction.java
+msgid "This if has no end if"
+msgstr "Dieses if hat kein end if"
+
+#: TaskFunction.java
+msgid "This repeat has no end repeat"
+msgstr "Dieses repeat hat kein end repeat"
+
+#: TaskFunction.java
+msgid "\"{0}\" cannot be used here in a task function"
+msgstr "„{0}“ ist hier in einer Task-Funktion nicht möglich"
+
+#: TaskFunction.java
+msgid "\"{0}\" cannot be used in a task function"
+msgstr "„{0}“ ist in einer Task-Funktion nicht möglich"
+
+#: TaskFunction.java
+msgid "if in a task function compares numbers: =, <>, <, >, <= or >="
+msgstr "if in einer Task-Funktion vergleicht Zahlen: =, <>, <, >, <= oder >="
+
+#: TaskFunction.java
+msgid "if needs then"
+msgstr "if braucht then"
+
+#: TaskFunction.java
+msgid "if … then on one line needs its statement after then"
+msgstr "if … then in einer Zeile braucht seine Anweisung nach then"
+
+#: TaskFunction.java
+msgid "put in a task function needs the form: put <number> into <variable>"
+msgstr "put in einer Task-Funktion braucht die Form: put <Zahl> into <Variable>"
+
+#: TaskFunction.java
+msgid "put in a task function puts a number into a local variable only"
+msgstr "put in einer Task-Funktion legt eine Zahl nur in eine lokale Variable"
+
+#: TaskFunction.java
+msgid "repeat must start its own line"
+msgstr "repeat muss eine eigene Zeile beginnen"
+
+#: TaskFunction.java
+msgid "repeat with needs the form: repeat with <variable> = <number> to <number>"
+msgstr "repeat with braucht die Form: repeat with <Variable> = <Zahl> to <Zahl>"
+
+#: TaskFunction.java
+msgid "repeat with needs to and the last value"
+msgstr "repeat with braucht to und den letzten Wert"
+
+#: TaskFunction.java
+msgid "return in a task function needs a number"
+msgstr "return in einer Task-Funktion braucht eine Zahl"
+
+#: TaskFunction.java
+msgid "{0} cannot be a variable of a task function"
+msgstr "{0} kann keine Variable einer Task-Funktion sein"
+
+#: TaskFunction.java
+msgid "{0} cannot be used in a task function"
+msgstr "{0} ist in einer Task-Funktion nicht möglich"
+
+#: TaskFunction.java
+msgid "{0} cannot be used in a task function: it has no cards, parts or stacks"
+msgstr "{0} ist in einer Task-Funktion nicht möglich: sie hat keine Karten, Teile oder Stapel"
+
+#: TaskFunction.java
+msgid "{0} cannot be used in a task function: only +, - and *"
+msgstr "{0} ist in einer Task-Funktion nicht möglich: nur +, - und *"
+
+#: TaskFunction.java
+msgid "{0} cannot be used in a task function: only put, add, subtract, if, repeat with and return"
+msgstr "{0} ist in einer Task-Funktion nicht möglich: nur put, add, subtract, if, repeat with und return"
+
+#: TaskFunction.java
+msgid "{0} cannot be used in a task function: only the number of elements of {1}"
+msgstr "{0} ist in einer Task-Funktion nicht möglich: nur the number of elements of {1}"
+
+#: TaskFunction.java
+msgid "{0} does not belong here"
+msgstr "{0} gehört nicht hierher"
+
+#: TaskFunction.java
+msgid "{0} has no number yet on this line: put one into it first"
+msgstr "{0} hat in dieser Zeile noch keine Zahl: legen Sie zuerst eine hinein"
+
+#: TaskFunction.java
+msgid "{0} in a task function needs the form: {0} <number> {1} <variable>"
+msgstr "{0} in einer Task-Funktion braucht die Form: {0} <Zahl> {1} <Variable>"
+
+#: TaskFunction.java
+msgid "{0} is a command handler: start task function needs a function"
+msgstr "{0} ist ein Befehls-Handler: start task function braucht eine Funktion"
+
+#: TaskFunction.java
+msgid "{0} is not a number"
+msgstr "{0} ist keine Zahl"
+
+#: TaskFunction.java
+msgid "{0} is not closed"
+msgstr "{0} ist nicht geschlossen"
+
+#: TaskFunction.java
+msgid "{0} is too large a number"
+msgstr "{0} ist eine zu große Zahl"
+
+#: TaskFunction.java
+msgid "{0}() cannot be called from a task function: it only computes with its own numbers"
+msgstr "{0}() kann aus einer Task-Funktion nicht aufgerufen werden: sie rechnet nur mit ihren eigenen Zahlen"
+
+#: TaskFunction.java
+msgid "Element {0} of the list is not a finite number"
+msgstr "Element {0} der Liste ist keine endliche Zahl"
+
+#: TaskFunction.java
+msgid "Element {0} of the list is not a number: {1}"
+msgstr "Element {0} der Liste ist keine Zahl: {1}"
+
+#: TaskFunction.java
+msgid "The list has {0} elements; a task takes {1} at most"
+msgstr "Die Liste hat {0} Elemente; eine Task nimmt höchstens {1}"
+
+#: TaskFunction.java
+msgid "start task function needs a list of numbers, such as [3, 8, 21]"
+msgstr "start task function braucht eine Zahlenliste wie [3, 8, 21]"
+
+#: TaskFunction.java
+msgid "start task function needs a list whose keys are 1 to {0} without gaps"
+msgstr "start task function braucht eine Liste mit den Schlüsseln 1 bis {0} ohne Lücken"
+
+#: TaskFunction.java
+msgid "{0}, line {1}: the result is not a finite number"
+msgstr "{0}, Zeile {1}: das Ergebnis ist keine endliche Zahl"
+
+#: TaskFunction.java
+msgid "{0}, line {1}: the list has no element {2}"
+msgstr "{0}, Zeile {1}: die Liste hat kein Element {2}"
+
+#: TaskFunction.java
+msgid "{0}: the computation took more than {1} steps"
+msgstr "{0}: die Berechnung brauchte mehr als {1} Schritte"
+
+#: TaskFunction.java
+msgid "{0}, line {1}: the function ended without returning a number"
+msgstr "{0}, Zeile {1}: die Funktion endete ohne eine Zahl zurückzugeben"
+
+#: TaskFunction.java
+msgid "{0}: the computation could not run"
+msgstr "{0}: die Berechnung konnte nicht laufen"
+
+#: ScriptTasks.java
+msgid "The function {0} cannot run as a task (line {1}): {2}"
+msgstr "Die Funktion {0} kann nicht als Task laufen (Zeile {1}): {2}"
+
+#: ScriptTasks.java
+msgid "This player cannot run start task function"
+msgstr "Dieser Player kann start task function nicht ausführen"
+
+#: ScriptTasks.java
+msgid "load URL needs an HTTP or HTTPS URL: {0}"
+msgstr "load URL braucht eine HTTP- oder HTTPS-URL: {0}"
+
+#: TTalk.java
+msgid "start task function needs the name of a function of this script"
+msgstr "start task function braucht den Namen einer Funktion dieses Skripts"
+
+#: TTalk.java
+msgid "Cannot understand start task: start task function <name> with <list> [notifying <object>] [for this card]"
+msgstr "start task nicht verstanden: start task function <Name> with <Liste> [notifying <Objekt>] [for this card]"
+
+#: TTalk.java
+msgid "load … with message needs a message name"
+msgstr "load … with message braucht einen Nachrichtennamen"
+
+#: TTalk.java
+msgid "load needs a URL"
+msgstr "load braucht eine URL"
+
+#: TTalk.java
+msgid "unload needs a URL"
+msgstr "unload braucht eine URL"
+
+#: TUtil.java
+msgid "{0} requires a URL"
+msgstr "{0} braucht eine URL"
+
+#: ScriptLint.java
+msgid "start task function needs the form: start task function <name> with <list> [notifying <object>] [for this card]."
+msgstr "start task function braucht die Form: start task function <Name> with <Liste> [notifying <Objekt>] [for this card]."
+
+#: ScriptLint.java
+msgid "start task function {0}: there is no function {0} in this script"
+msgstr "start task function {0}: in diesem Skript gibt es keine Funktion {0}"
+
+#: ScriptLint.java
+msgid "The function {0} cannot run as a task (line {1})"
+msgstr "Die Funktion {0} kann nicht als Task laufen (Zeile {1})"
+
+#: ScriptLint.java
+msgid "The function {0} cannot run as a task: {1}"
+msgstr "Die Funktion {0} kann nicht als Task laufen: {1}"
+
+msgctxt "reference"
+msgid "Runs a function of this script on a copy of a list of numbers in the background (put, add, subtract, + - *, if comparisons, repeat with, return): its number comes as taskCompleted, an error as computationError"
+msgstr "Führt eine Funktion dieses Skripts im Hintergrund mit einer Kopie einer Zahlenliste aus (put, add, subtract, + - *, Vergleiche in if, repeat with, return): die Zahl kommt als taskCompleted, ein Fehler als computationError"
+
+msgctxt "reference"
+msgid "Fetches a URL into a cache that URL reads use, while the stack goes on; then sends the message with the URL and its URLStatus"
+msgstr "Lädt eine URL in einen Cache, den URL-Lesezugriffe nutzen, während der Stapel weiterläuft; sendet dann die Nachricht mit der URL und ihrem URLStatus"
+
+msgctxt "reference"
+msgid "Removes a URL from the cache, or stops its loading (the result is \"can't find url\" when neither)"
+msgstr "Entfernt eine URL aus dem Cache oder bricht ihr Laden ab (the result ist \"can't find url\", wenn weder noch)"
+
+msgctxt "reference"
+msgid "What load URL has done with a URL: loading, cached, error, timeout or empty"
+msgstr "Was load URL mit einer URL getan hat: loading, cached, error, timeout oder leer"
+
+msgctxt "reference"
+msgid "The URLs load URL has cached, one a line"
+msgstr "Die URLs, die load URL zwischengespeichert hat, eine pro Zeile"
+
+msgctxt "reference"
+msgid "Why load URL could not fetch a URL"
+msgstr "Warum load URL eine URL nicht laden konnte"
+
+#: TalkClosure.java
+msgid "A closure cannot be stored in {0}"
+msgstr "Eine Closure kann nicht in {0} gespeichert werden"
+
+#: TalkClosure.java
+msgid "A closure cannot be used as text"
+msgstr "Eine Closure kann nicht als Text verwendet werden"
+
+#: TalkClosure.java
+msgid "create closure needs end closure"
+msgstr "create closure braucht end closure"
+
+#: TalkClosure.java
+msgid "create closure needs the form: create closure [<parameters>] [capturing <names>] into <variable>"
+msgstr "create closure braucht die Form: create closure [<Parameter>] [capturing <Namen>] into <Variable>"
+
+#: TalkClosure.java
+msgid "create closure: {0} is named twice"
+msgstr "create closure: {0} kommt zweimal vor"
+
+#: TalkClosure.java
+msgid "create closure: {0} cannot be a name of the closure"
+msgstr "create closure: {0} kann kein Name der Closure sein"
+
+#: TalkClosure.java
+msgid "The closure cannot read {0}: it is not a parameter, a captured name or a local set above"
+msgstr "Die Closure kann {0} nicht lesen: es ist weder ein Parameter noch ein erfasster Name noch eine weiter oben gesetzte lokale Variable"
+
+#: TalkClosure.java
+msgid "The closure cannot use {0}"
+msgstr "Die Closure kann {0} nicht verwenden"
+
+#: TalkClosure.java
+msgid "The closure cannot run {0}"
+msgstr "Die Closure kann {0} nicht ausführen"
+
+#: TalkClosure.java
+msgid "create closure capturing {0}: the handler has no variable {0}"
+msgstr "create closure capturing {0}: der Handler hat keine Variable {0}"
+
+#: TalkClosure.java
+msgid "{0} does not hold a closure"
+msgstr "{0} enthält keine Closure"
+
+#: TalkClosure.java
+msgid "The closure in {0} has expired: its script was changed, its object deleted or its stack closed"
+msgstr "Die Closure in {0} ist abgelaufen: ihr Skript wurde geändert, ihr Objekt gelöscht oder ihr Stapel geschlossen"
+
+#: TalkClosure.java
+msgid "The closure takes {0} arguments, not {1}"
+msgstr "Die Closure nimmt {0} Argumente, nicht {1}"
+
+#: TalkClosure.java
+msgid "invoke closure needs the form: invoke closure <variable> [with <arguments>] [into <variable>]"
+msgstr "invoke closure braucht die Form: invoke closure <Variable> [with <Argumente>] [into <Variable>]"
+
+#: TTalk.java TalkJit.java
+msgid "the global variable {0}"
+msgstr "die globale Variable {0}"
+
+#: TalkCollection.java
+msgid "an array or a dictionary"
+msgstr "ein Array oder ein Dictionary"
+
+#: TTalk.java TalkClosure.java
+msgid "the message box"
+msgstr "das Nachrichtenfenster"
+
+msgctxt "reference"
+msgid "Makes a closure: lines to run later, with the values the captured variables have now; its lines use only its parameters, the captured names and its own locals"
+msgstr "Erstellt eine Closure: Zeilen für später, mit den jetzigen Werten der erfassten Variablen; ihre Zeilen verwenden nur ihre Parameter, die erfassten Namen und ihre eigenen lokalen Variablen"
+
+msgctxt "reference"
+msgid "Runs the closure in the variable with these arguments: its return value into the variable (or it); each call starts from the captured values"
+msgstr "Führt die Closure in der Variablen mit diesen Argumenten aus: ihr Rückgabewert kommt in die Variable (oder in it); jeder Aufruf beginnt mit den erfassten Werten"
+
+#: GIde.java
+msgid "Browse"
+msgstr "Blättern"
+
+#: GIde.java
+msgid "Try the stack in the card window (the browse tool)"
+msgstr "Den Stapel im Kartenfenster ausprobieren (Blättern-Werkzeug)"
+
+#: GIde.java
+msgid "Save Stack"
+msgstr "Stapel sichern"
+
+#: GIde.java
+msgid "Write the stack, its scripts and its resources to disk"
+msgstr "Den Stapel mit seinen Skripten und Ressourcen auf die Festplatte schreiben"
+
+msgid "Save and Browse"
+msgstr "Sichern und blättern"
+
+msgid "Cards"
+msgstr "Karten"
+
+msgid "Parts"
+msgstr "Teile"
+
+#: GLayerPalette.java GMenu.java JapaneseMenuNames.java
+msgid "Layers"
+msgstr "Ebenen"
+
+msgid "Inspector"
+msgstr "Inspektor"
+
+#: GIde.java
+msgid "Edit the shared background (every card of the background shows the change)"
+msgstr "Den gemeinsamen Hintergrund bearbeiten (alle Karten des Hintergrunds zeigen die Änderung)"
+
+#: GIde.java
+msgid "Tool Options…"
+msgstr "Werkzeugoptionen…"
+
+#: GIde.java
+msgid "Shared background {0}"
+msgstr "Gemeinsamer Hintergrund {0}"
+
+#: GIde.java
+msgid "Card {0}"
+msgstr "Karte {0}"
+
+#: GIde.java
+msgid "Every card of this background shares what is painted here"
+msgstr "Alle Karten dieses Hintergrunds teilen, was hier gemalt wird"
+
+#: GIde.java
+msgid "Card {0} of {1}"
+msgstr "Karte {0} von {1}"
+
+#: GIde.java
+msgid "Some scripts were not saved"
+msgstr "Einige Skripte wurden nicht gesichert"
+
+#: GIde.java
+msgid "The resources were not saved"
+msgstr "Die Ressourcen wurden nicht gesichert"
+
+#: GIde.java
+msgid "Saved"
+msgstr "Gesichert"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Return to Editing"
+msgstr "Zurück zum Bearbeiten"
+
+#: GIde.java
+msgid "Resources"
+msgstr "Ressourcen"
+
+#: GIdeResources.java
+msgid "Type"
+msgstr "Typ"
+
+#: GIdeResources.java
+msgid "Name or ID"
+msgstr "Name oder ID"
+
+#: GIdeResources.java
+msgid "Import Picture…"
+msgstr "Bild importieren…"
+
+#: GIdeResources.java
+msgid "Change ID…"
+msgstr "ID ändern…"
+
+#: GIdeResources.java
+msgid "Type Window…"
+msgstr "Typfenster…"
+
+#: GIdeResources.java
+msgid "Save Resources"
+msgstr "Ressourcen sichern"
+
+#: GIdeResources.java
+msgid "file outside the stack"
+msgstr "Datei außerhalb des Stapels"
+
+#: GIdeResources.java
+msgid "file missing"
+msgstr "Datei fehlt"
+
+#: GIdeResources.java
+msgid "used by {0} button(s)"
+msgstr "von {0} Taste(n) verwendet"
+
+#: GIdeResources.java
+msgid "{0} resources"
+msgstr "{0} Ressourcen"
+
+#: GIdeResources.java
+msgid "not saved yet"
+msgstr "noch nicht gesichert"
+
+#: GIdeResources.java
+msgid "in the stack's folder"
+msgstr "im Ordner des Stapels"
+
+#: GIdeResources.java
+msgid "Buttons using it: {0}"
+msgstr "Tasten, die es verwenden: {0}"
+
+#: GIdeResources.java
+msgid "scripts that set an icon by number or name are not counted"
+msgstr "Skripte, die ein Symbol per Nummer oder Name setzen, werden nicht gezählt"
+
+#: GIdeResources.java
+msgid "The picture could not be imported."
+msgstr "Das Bild konnte nicht importiert werden."
+
+#: GIdeResources.java
+msgid "New ID for {0} #{1}:"
+msgstr "Neue ID für {0} #{1}:"
+
+#: GIdeResources.java
+msgid "{0} #{1} already exists."
+msgstr "{0} #{1} gibt es schon."
+
+#: GIdeResources.java
+msgid "Change Both"
+msgstr "Beides ändern"
+
+#: GIdeResources.java
+msgid "Only the ID"
+msgstr "Nur die ID"
+
+#: GIdeResources.java
+msgid "{0} button(s) use this icon. Change them to the new ID too? The resources are saved first, so that the buttons never point to an icon the stack does not have."
+msgstr "{0} Taste(n) verwenden dieses Symbol. Auch sie auf die neue ID umstellen? Die Ressourcen werden zuerst gesichert, damit die Tasten nie auf ein Symbol zeigen, das der Stapel nicht hat."
+
+#: GIdeResources.java
+msgid "Delete and Clear the Buttons' Icon"
+msgstr "Löschen und Symbol der Tasten entfernen"
+
+#: GIdeResources.java ResEdit.java
+msgid "Delete Only"
+msgstr "Nur löschen"
+
+#: GIdeResources.java
+msgid "{0} button(s) use this icon. Delete it anyway? The resources are saved first when the buttons are cleared."
+msgstr "{0} Taste(n) verwenden dieses Symbol. Trotzdem löschen? Werden die Symbole der Tasten entfernt, werden die Ressourcen zuerst gesichert."
+
+#: GIdeResources.java
+msgid "Delete {0} #{1}? It goes when the resources are saved."
+msgstr "{0} #{1} löschen? Es wird beim Sichern der Ressourcen gelöscht."
+
+#: ResEdit.java
+msgid "{0} button(s) use this icon. Delete it anyway?"
+msgstr "{0} Taste(n) verwenden dieses Symbol. Trotzdem löschen?"
+
+#: AuthDialog.java
+msgid "#{0} on save"
+msgstr "#{0} beim Sichern"
+
+#: AuthDialog.java GIde.java
+msgid "The icon is assigned when the stack is saved"
+msgstr "Das Symbol wird beim Sichern des Stapels zugewiesen"
+
+#: GIde.java
+msgid "{0} icon(s) assigned when the stack is saved"
+msgstr "{0} Symbol(e) werden beim Sichern des Stapels zugewiesen"
+
+#: GIdeResources.java
+msgid "from {0}"
+msgstr "aus {0}"
+
+#: GIdeResources.java
+msgid "open it to copy it into this stack"
+msgstr "öffnen, um es in diesen Stapel zu kopieren"
+
+#: GIdeResources.java
+msgid "{0} #{1} belongs to {2}. Copy it into this stack to edit it?"
+msgstr "{0} #{1} gehört zu {2}. In diesen Stapel kopieren, um es zu bearbeiten?"
+
+#: GIdeResources.java
+msgid "{0} #{1} belongs to {2}. Copy it into this stack first."
+msgstr "{0} #{1} gehört zu {2}. Kopieren Sie es zuerst in diesen Stapel."
+
+#: GIde.java
+msgid "Whole Card"
+msgstr "Ganze Karte"
+
+#: GIde.java
+msgid "Show the whole card in the tab (only while editing; Browse shows it at its size)"
+msgstr "Die ganze Karte im Tab zeigen (nur beim Bearbeiten; Blättern zeigt sie in ihrer Größe)"
+
+#: GIde.java
+msgid "The stacks that are open: choose one to edit it here"
+msgstr "Die offenen Stapel: einen wählen, um ihn hier zu bearbeiten"
+
+#: GIde.java
+msgid "panel {0}"
+msgstr "Panel {0}"
+
+#: GIde.java
+msgid "These changes in the stack are not saved yet:"
+msgstr "Diese Änderungen im Stapel sind noch nicht gesichert:"
+
+#: GIde.java
+msgid "Scripts: {0}"
+msgstr "Skripte: {0}"
+
+#: GIde.java
+msgid "Pictures being edited: {0}"
+msgstr "Bilder in Bearbeitung: {0}"
+
+#: GIde.java
+msgid "Put it in the strip below the card"
+msgstr "In den Streifen unter der Karte legen"
+
+#: GIde.java
+msgid "Make it a tab with the whole width and height"
+msgstr "Zu einem Tab mit voller Breite und Höhe machen"
+
+#: GMenu.java
+msgid "IDE Size"
+msgstr "{'de': 'IDE-Größe', 'es': 'Tamaño del IDE', 'fr': \"Taille de l'IDE\", 'it': 'Dimensione IDE', 'ko': 'IDE 크기', 'pt': 'Tamanho do IDE', 'zh-Hans': 'IDE 大小'}"
+
+#: IdeScale.java
+msgid "Extra Large"
+msgstr "{'de': 'Sehr groß', 'es': 'Muy grande', 'fr': 'Très grand', 'it': 'Molto grande', 'ko': '아주 크게', 'pt': 'Muito grande', 'zh-Hans': '特大'}"
+
+#: IdeScale.java
+msgid "Largest"
+msgstr "{'de': 'Am größten', 'es': 'Máximo', 'fr': 'Le plus grand', 'it': 'Massimo', 'ko': '가장 크게', 'pt': 'Máximo', 'zh-Hans': '最大'}"
+
+#: ScriptEditor.java
+msgid "Text Size"
+msgstr "{'de': 'Textgröße', 'es': 'Tamaño del texto', 'fr': 'Taille du texte', 'it': 'Dimensione del testo', 'ko': '글자 크기', 'pt': 'Tamanho do texto', 'zh-Hans': '文字大小'}"
+
+#: ScriptEditor.java
+msgid "Larger Text"
+msgstr "{'de': 'Text größer', 'es': 'Texto más grande', 'fr': 'Texte plus grand', 'it': 'Testo più grande', 'ko': '글자 크게', 'pt': 'Texto maior', 'zh-Hans': '放大文字'}"
+
+#: ScriptEditor.java
+msgid "Smaller Text"
+msgstr "{'de': 'Text kleiner', 'es': 'Texto más pequeño', 'fr': 'Texte plus petit', 'it': 'Testo più piccolo', 'ko': '글자 작게', 'pt': 'Texto menor', 'zh-Hans': '缩小文字'}"
+
+#: ScriptEditor.java
+msgid "Default Text Size"
+msgstr "{'de': 'Standardtextgröße', 'es': 'Tamaño predeterminado', 'fr': 'Taille par défaut', 'it': 'Dimensione predefinita', 'ko': '기본 크기', 'pt': 'Tamanho padrão', 'zh-Hans': '默认大小'}"
+
+#: ScriptEditor.java
+msgid "{0} pt"
+msgstr "{'de': '{0} pt', 'es': '{0} pt', 'fr': '{0} pt', 'it': '{0} pt', 'ko': '{0}pt', 'pt': '{0} pt', 'zh-Hans': '{0} 磅'}"
+
+msgid "Click: foreground color  ·  Right-click or Option-click: background color"
+msgstr "Klicken: Vordergrundfarbe  ·  Rechtsklick oder Wahltaste-Klick: Hintergrundfarbe"
+
+#: IdePaintSwatches.java
+msgid "Double-click or right-click to edit the pattern"
+msgstr "Doppelklick oder Rechtsklick bearbeitet das Muster"
+
+#: IdePaintSwatches.java
+msgctxt "paint tab"
+msgid "Foreground"
+msgstr "Vordergrund"
+
+#: IdePaintSwatches.java
+msgctxt "paint tab"
+msgid "Background"
+msgstr "Hintergrund"
+
+#: IdePaintSwatches.java
+msgctxt "paint tab"
+msgid "Pattern"
+msgstr "Muster"
+
+#: IdePaintSwatches.java
+msgctxt "paint tab"
+msgid "Fill"
+msgstr "Füllung"
+
+#: IdePaintSwatches.java
+msgctxt "paint tab"
+msgid "Transparency"
+msgstr "Transparenz"
+
+#: GIde.java
+msgid "Choose, move and resize parts"
+msgstr "Teile auswählen, bewegen und in der Größe ändern"
+
+#: GIde.java
+msgid "Draw: {0}"
+msgstr "Zeichnen: {0}"
+
+#: AuthDialog.java
+msgid "The fill is a gradient or an image: a colour picked here replaces it (Shape Info edits it)"
+msgstr "Die Füllung ist ein Verlauf oder ein Bild: eine hier gewählte Farbe ersetzt sie (bearbeitet wird sie in Forminfo)"
+
+#: OShape.java
+msgid "fillGradient requires an array"
+msgstr ""
+
+#: OShape.java
+msgid "Each fillGradient ramp line must be \"position,red,green,blue[,alpha]\""
+msgstr ""
+
+#: OShape.java
+msgid "fillGradient {0} requires a point such as 100,200"
+msgstr ""
+
+#: OShape.java
+msgid "The {0} needs {1} bytes for each pixel of the image"
+msgstr ""
+
+#: OShape.java
+msgid "Cannot make the picture"
+msgstr ""
+
+#: OShape.java
+msgid "roundRadius must not be negative"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot understand the declaration of {0}"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot find end switch"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot find end try"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot understand cancel"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot understand replace"
+msgstr ""
+
+#: TTalk.java
+msgid "Use {0} <data> using <cipher> with password|key <value>"
+msgstr ""
+
+#: TTalk.java
+msgid "Use with password or with key"
+msgstr ""
+
+#: TTalk.java
+msgid "Use dispatch <message> [to <object>] [with <parameters>]"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot identify the object to dispatch to"
+msgstr ""
+
+#: TTalk.java
+msgid "Use insert the script of <object> into back|front"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot identify the object to move"
+msgstr ""
+
+#: TTalk.java
+msgid "Use move <object> to <point>"
+msgstr ""
+
+#: TTalk.java
+msgid "The move duration is not a number: {0}"
+msgstr ""
+
+#: TTalk.java
+msgid "A point is required here"
+msgstr ""
+
+#: TTalk.java
+msgid "The delay of send is not a number"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot identify the panel to copy"
+msgstr ""
+
+#: TTalk.java
+msgid "A panel is copied to a card or a background"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot copy the panel: {0}"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot understand copy (only copy template and copy panel are supported)"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot understand create folder"
+msgstr ""
+
+#: TTalk.java
+msgid "There is no panel named {0}"
+msgstr ""
+
+#: TTalk.java
+msgid "Invalid among operator"
+msgstr ""
+
+#: TTalk.java
+msgid "No such object: control {0}"
+msgstr ""
+
+#: TTalk.java
+msgid "No such shape: {0}"
+msgstr ""
+
+#: TUtil.java
+msgid "Invalid number for baseConvert"
+msgstr ""
+
+#: TUtil.java
+msgid "That is not a URL-encoded text"
+msgstr ""
+
+#: TUtil.java
+msgid "A graphic needs at least two points"
+msgstr ""
+
+#: AuthDialog.java
+msgctxt "inspector"
+msgid "Options"
+msgstr "Optionen"
+
+#: AuthDialog.java
+msgctxt "inspector"
+msgid "Panel & Behavior"
+msgstr "Panel und Verhalten"
+
+#: AuthDialog.java
+msgctxt "inspector"
+msgid "Text"
+msgstr "Text"
+
+#: AuthDialog.java
+msgctxt "inspector"
+msgid "Background"
+msgstr "Hintergrund"
+
+#: AuthDialog.java
+msgctxt "inspector"
+msgid "Hilite"
+msgstr "Hervorhebung"

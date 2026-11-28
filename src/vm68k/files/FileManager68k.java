@@ -113,6 +113,7 @@ class FileManager68k {
 	/** The Resource Manager rewrote {@code path}'s fork: the handles {@link #openFileFor} attached to it read the old bytes
 	 *  (a named fork opened before the rewrite keeps showing the fork it opened), so they are reopened on next use. */
 	void resourceForkRewritten(File path){
+		UiHost.get().scriptFileWritten(path); // (the classic player keeps it for the page's next visit at once: ClassicPlayer)
 		String key;try{key=canonical(path).getPath();}catch(IOException e){return;}
 		boolean programOpen=false;
 		for(java.util.Iterator<Map.Entry<Integer,OpenFile>> it=files.entrySet().iterator();it.hasNext();){
@@ -321,10 +322,8 @@ class FileManager68k {
 	 */
 	long volumeTotalSpace(File volume){
 		if(!guestCapacities.isEmpty()){Long c=guestCapacities.get(canon(volume));if(c!=null)return c;}
-		if(!lockedRoots.isEmpty()){
-			File c=canon(volume);
-			for(DiskImages.Mounted m:DiskImages.mounted())if(m.capacity>0&&canon(m.folder).equals(c))return m.capacity;
-		}
+		DiskImages.Mounted disk=DiskImages.containing(volume);
+		if(disk!=null&&disk.capacity>0&&canon(disk.folder).equals(canon(volume)))return disk.capacity;
 		return Files68k.totalSpace(volume);
 	}
 	/** Capacities of the writable volumes standing for drives a program zeroed (DIZero on its RAM disk): canonical root -> bytes. */
@@ -332,6 +331,8 @@ class FileManager68k {
 	/** The free space of an unlocked volume: what the host disk has, or for a zeroed program drive its size less the files on it. */
 	long volumeFreeSpace(File volume){
 		if(!guestCapacities.isEmpty()){Long c=guestCapacities.get(canon(volume));if(c!=null)return Math.max(0,c-DiskImages.sizeOf(volume));}
+		DiskImages.Mounted disk=DiskImages.containing(volume);
+		if(disk!=null&&disk.capacity>0&&canon(disk.folder).equals(canon(volume)))return Math.max(0,disk.capacity-DiskImages.sizeOf(volume));
 		return Files68k.usableSpace(volume);
 	}
 	/** Whether the volume with index {@code index} (vRefNum -(index+1)) is locked. */
@@ -1286,7 +1287,7 @@ class FileManager68k {
 		return found;
 	}
 	private static boolean sameFile(File file,File canonical){if(file.equals(canonical))return true;try{return file.getCanonicalFile().equals(canonical);}catch(IOException e){return false;}}
-	private void writeFileInfo(int pb,File path) throws IOException,M68kCpuException {Metadata value=metadataFor(path);int attributes=(path.isDirectory()?0x10:0)|(value.locked||HostFileAttributes68k.locked(path)&&!onLockedVolume(path)||path.isFile()&&Sandbox68k.readOnlyFor(path,requester)?1:0);/* a locked disk image's files are read-only on the host, but locked is the volume, not each file */if(path.isFile())attributes|=openForkAttributes(path)|(onLockedVolume(path)?DiskImages.attributesOf(path):0);/* the copy-protected bit of a disk image's file */memory.writeByte(pb+IO_FL_ATTRIB,attributes);if(path.isFile())memory.writeWord(pb+24,openReference(path));/* ioFRefNum */memory.writeByte(pb+31,0);for(int i=0;i<16;i++)memory.writeByte(pb+IO_FL_FNDR_INFO+i,value.finderInfo[i]);memory.writeLong(pb+IO_FL_NUM,value.fileNumber);memory.writeWord(pb+52,0);long[] lengths=path.isFile()?forkLengths(path):new long[]{0,0};long length=lengths[0],resourceLength=lengths[1];int block=path.isFile()?allocationBlockFor(path):1;memory.writeLong(pb+IO_FL_LG_LEN,(int)Math.min(0x7fffffffL,length));memory.writeLong(pb+IO_FL_PY_LEN,(int)Math.min(0x7fffffffL,physical(length,block)));memory.writeWord(pb+62,0);memory.writeLong(pb+IO_FL_R_LG_LEN,(int)Math.min(0x7fffffffL,resourceLength));memory.writeLong(pb+IO_FL_R_PY_LEN,(int)Math.min(0x7fffffffL,physical(resourceLength,block)));memory.writeLong(pb+IO_FL_CR_DAT,value.creationDate);memory.writeLong(pb+IO_FL_MD_DAT,value.modificationDate);}
+	private void writeFileInfo(int pb,File path) throws IOException,M68kCpuException {Metadata value=metadataFor(path);int attributes=(path.isDirectory()?0x10:0)|(value.locked||HostFileAttributes68k.locked(path)&&!onLockedVolume(path)||path.isFile()&&Sandbox68k.readOnlyFor(path,requester)?1:0);/* a locked disk image's files are read-only on the host, but locked is the volume, not each file */if(path.isFile())attributes|=openForkAttributes(path)|DiskImages.attributesOf(path);/* the copy-protected bit of a disk image's file */memory.writeByte(pb+IO_FL_ATTRIB,attributes);if(path.isFile())memory.writeWord(pb+24,openReference(path));/* ioFRefNum */memory.writeByte(pb+31,0);for(int i=0;i<16;i++)memory.writeByte(pb+IO_FL_FNDR_INFO+i,value.finderInfo[i]);memory.writeLong(pb+IO_FL_NUM,value.fileNumber);memory.writeWord(pb+52,0);long[] lengths=path.isFile()?forkLengths(path):new long[]{0,0};long length=lengths[0],resourceLength=lengths[1];int block=path.isFile()?allocationBlockFor(path):1;memory.writeLong(pb+IO_FL_LG_LEN,(int)Math.min(0x7fffffffL,length));memory.writeLong(pb+IO_FL_PY_LEN,(int)Math.min(0x7fffffffL,physical(length,block)));memory.writeWord(pb+62,0);memory.writeLong(pb+IO_FL_R_LG_LEN,(int)Math.min(0x7fffffffL,resourceLength));memory.writeLong(pb+IO_FL_R_PY_LEN,(int)Math.min(0x7fffffffL,physical(resourceLength,block)));memory.writeLong(pb+IO_FL_CR_DAT,value.creationDate);memory.writeLong(pb+IO_FL_MD_DAT,value.modificationDate);}
 	/**
 	 * Entries a program never meets when it walks a folder: the host's hidden files, its packages (an .app is one item to
 	 * the Finder and thousands of files to a disk search), the system directories at the root of a host volume and a
@@ -1302,7 +1303,7 @@ class FileManager68k {
 	/** HyperZebra's own state at the top of the startup disk (it is HyperZebra's state folder): not the Mac's files - Apple's
 	 *  FolderContents of "HyperZebra HD:" listed CatalogIDs.txt, launcher.properties, Open Stacks… */
 	private static final java.util.Set<String> STATE_ENTRIES=new java.util.HashSet<String>(Arrays.asList(
-		"CatalogIDs.txt","ProgramFiles.txt","launcher.properties","launcher-appearance.properties","resource_trash","resource_staging","resource_clipboard",
+		"CatalogIDs.txt","ProgramFiles.txt","launcher.properties","launcher.properties.bak","launcher.properties.damaged","launcher-appearance.properties","resource_trash","resource_staging","resource_clipboard",
 		"Open Stacks","Stack Icons","Working Copies","Languages","Translations","Deleted Files","Desktop DB","Desktop DF"));
 	static boolean hiddenFromCatalog(File entry){
 		String n=entry.getName();

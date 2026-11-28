@@ -1095,7 +1095,7 @@ class QuickDraw68k {
 		int originV=0,originH=0;PortState state=ports.get(port);if(state!=null){originV=state.originV;originH=state.originH;}
 		if(old!=null){if(old.pixMap==map.pixMap)freeOffscreenPixels(old);else freeOffscreenPixMap(old);}
 		writeRect(port+PORT_RECT,originV,originH,originV+height,originH+width);
-		int visible=memory.readLong(port+VIS_RGN);if(visible!=0&&!readRegionRect(visible).empty())writeRegionRect(visible,new Rect(originV,originH,originV+height,originH+width)); // a never-shown window keeps its empty visRgn (see setWindowPortVisible)
+		int visible=memory.readLong(port+VIS_RGN);if(visible!=0&&(memory.readByte(port+110)!=0||!readRegionRect(visible).empty()))writeRegionRect(visible,new Rect(originV,originH,originV+height,originH+width)); // a visible window can grow from an empty content; a never-shown one keeps its empty visRgn
 		describeWindowPixMap(port);
 		return map.pixMap;
 	}
@@ -3562,6 +3562,13 @@ class QuickDraw68k {
 		memory.writeLong(frame+14,destinationBits);memory.writeLong(frame+18,sourceBits);
 		cpu.a[7]=frame;try{copyBits(cpu);}finally{cpu.a[7]=sp;}
 	}
+	/** CopyDeepMask for native callers (the Image Compression Manager's alpha modes): the trap's 30 argument bytes below the caller's stack. */
+	void copyDeepMaskFrom(M68kCpu cpu,int sourceBits,int maskBits,int destinationBits,int sourceRect,int maskRect,int destinationRect,int mode,int maskRegion) throws M68kCpuException {
+		int sp=cpu.a[7],frame=sp-30;
+		memory.writeLong(frame,maskRegion);memory.writeWord(frame+4,mode);memory.writeLong(frame+6,destinationRect);memory.writeLong(frame+10,maskRect);
+		memory.writeLong(frame+14,sourceRect);memory.writeLong(frame+18,destinationBits);memory.writeLong(frame+22,maskBits);memory.writeLong(frame+26,sourceBits);
+		cpu.a[7]=frame;try{copyDeepMask(cpu);}finally{cpu.a[7]=sp;}
+	}
 	/** The host a CopyBits under way draws onto the screen of (null: none, or into an offscreen buffer). */
 	private VmHost screenBlitHost;
 	private void screenBlitBegins(Bitmap destination){
@@ -3605,6 +3612,10 @@ class QuickDraw68k {
 		Rect drawingArea=intersection(destinationArea,destination.bounds);
 		if(mask!=null)drawingArea=intersection(drawingArea,mask);
 		boolean clipped=currentPort!=0&&isCurrentBitmapArgument(destinationBits);
+		// CopyBits into the current port goes through StdBits, which records into an open picture (above) and then draws only
+		// while the pen is shown ("IS PNVIS >= 0 ? NO, QUIT"; OpenPicture hides it). Anima+ 1.0 saves each brush stroke's undo
+		// tile as a picture of CopyBits(canvas, canvas, stroke, (0,0,w,h)); drawn, the tile landed on the canvas's top left.
+		if(clipped&&penHidden())return true;
 		if(clipped)drawingArea=intersection(drawingArea,currentClipBounds(destination));
 		if(drawingArea.empty())return true;
 		if(clipped&&mask==null&&(mode&~0x40)==0&&!clipHasShape()&&app!=null&&app.windows!=null){Rect port=readRect(currentPort+PORT_RECT);
@@ -3648,6 +3659,18 @@ class QuickDraw68k {
 			&&source.base!=0&&sourceWidth==destinationWidth&&sourceHeight==destinationHeight&&!(source instanceof ScreenBitmap)){
 			((ScreenBitmap)destination).copyRgbRows(source,sourceArea,destinationArea,drawingArea);
 			if(Mac68kApi.TRACE)System.err.println("[68K] CopyBits drawingArea "+drawingArea+" onto the screen by rows");
+			return true;
+		}
+		// Unscaled srcCopy of a direct PixMap into a direct 16-bit one of another depth (a 32-bit back buffer onto a thousands-of-
+		// colours screen that is no ScreenBitmap: the browser's, where QuickDraw 3D's frames took half the time pixel by pixel):
+		// a row read as RGB and written as 16-bit, the values the pixel path gives (readRgbRow reads by address, as it does)
+		if(srcCopy&&mode==0&&!NO_ROW_COPY&&!shaped&&maskShape==null&&source.direct&&destination.direct&&destination.pixelSize==16&&source.pixelSize==32
+			&&source.base!=0&&destination.base!=0&&sourceWidth==destinationWidth&&sourceHeight==destinationHeight
+			&&!(source instanceof ScreenBitmap)&&!(destination instanceof ScreenBitmap)){
+			int w=drawingArea.right-drawingArea.left,dx=sourceArea.left-destinationArea.left,dy=sourceArea.top-destinationArea.top;
+			int[] row=snapshotScratch=ints(snapshotScratch,w);
+			for(int v=drawingArea.top;v<drawingArea.bottom;v++){source.readRgbRow(v+dy,drawingArea.left+dx,row,w);destination.setRgbRow(v,drawingArea.left,row,0,w);}
+			if(Mac68kApi.TRACE)System.err.println("[68K] CopyBits drawingArea "+drawingArea+" 32 to 16 bits by rows");
 			return true;
 		}
 		// The source is snapshotted as RGB before writing: source and destination may overlap (scrolling within one PixMap).
@@ -5185,7 +5208,8 @@ class QuickDraw68k {
 	private M68kCpuException pictureError(int address,String detail) {return new M68kCpuException(address,detail);}
 
 	/** HidePen's effect: while pnVis is negative the shape, line and text bottlenecks draw nothing (they still record into an
-	 *  open picture, region or polygon - OpenPicture/OpenRgn/OpenPoly hide the pen for that); CopyBits is not affected. */
+	 *  open picture, region or polygon - OpenPicture/OpenRgn/OpenPoly hide the pen for that); so does CopyBits into the
+	 *  current port (StdBits), not CopyBits between other bitmaps. */
 	boolean penHidden() throws M68kCpuException {return currentPort!=0&&(short)memory.readWord(currentPort+PN_VIS)<0;}
 	private void rasterLine(int x0,int y0,int x1,int y1) throws M68kCpuException {
 		if(currentPort==0||(short)memory.readWord(currentPort+PN_VIS)<0)return;
@@ -5549,8 +5573,12 @@ class QuickDraw68k {
 		// A port on the screen (OpenPort/OpenCPort) is not clipped to its portRect, as QuickDraw clips only to the bits, the
 		// visRgn and the clipRgn: xDraw (HyperGL) sizes its screen port to the card with PortSize, then SetOrigin's it over the
 		// card window - its drawing below and right of the moved portRect was lost
-		Rect area=screenBitmaps.contains(bitmapPointer(currentPort))?bitmapBounds:intersection(bitmapBounds,readRect(currentPort+PORT_RECT));
-		Rect r=intersection(intersection(area,readRegionRect(memory.readLong(currentPort+VIS_RGN))),currentClip());
+		// Nor is a window whose visRgn reaches past its portRect (a custom WDEF's content region above the port's origin: Anima+
+		// 1.0's palettes tile their texture and draw their titles in that header; it stayed white)
+		Rect vis=readRegionRect(memory.readLong(currentPort+VIS_RGN)),portRect=readRect(currentPort+PORT_RECT);
+		boolean beyond=vis.top<portRect.top||vis.left<portRect.left||vis.bottom>portRect.bottom||vis.right>portRect.right;
+		Rect area=beyond||screenBitmaps.contains(bitmapPointer(currentPort))?bitmapBounds:intersection(bitmapBounds,portRect);
+		Rect r=intersection(intersection(area,vis),currentClip());
 		return hostClip==null?r:intersection(r,hostClip);
 	}
 	/**

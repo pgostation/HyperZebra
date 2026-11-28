@@ -20,11 +20,48 @@ import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.StyleConstants;
 import javax.swing.text.StyleContext;
 
-public class ScriptEditor extends JFrame {
+public class ScriptEditor extends JFrame implements IdeHostable {
 	/**
 	 * 
 	 */
 	private static final long serialVersionUID = 1L;
+
+	// the single-window IDE (GIde) shows the editor as one of its tabs while it is up
+	@Override public void setVisible(boolean visible){
+		if(visible && GIde.showHosted(this)) return;
+		if(!visible && GIde.isHosted(this)) GIde.unhost(this);
+		super.setVisible(visible);
+	}
+	@Override public void toFront(){
+		if(GIde.showHosted(this)) return;
+		super.toFront();
+	}
+	@Override public void dispose(){
+		GIde.unhost(this);
+		super.dispose();
+	}
+	@Override public void superSetVisible(boolean visible){ super.setVisible(visible); }
+	@Override public boolean belongsTo(OStack stack){ return stack!=null && stack.scriptEditor==this; }
+	/** In the IDE each object's script is a tab of the IDE (the editor's own tab strip is hidden there). */
+	@Override public JTabbedPane innerTabs(){ return tabs; }
+	@Override public void closeInnerTab(java.awt.Component tab){ closeTab(tab); }
+	/** Shown as a window or as a tab of the IDE. */
+	boolean isOpen(){ return isVisible() || GIde.isHosted(this); }
+	/** How many tabs have changes that are not saved into their objects. */
+	int unsavedCount(){
+		int n = 0;
+		for(ScriptArea area : openAreas(tabs)) if(!area.saved && area.isEditable()) n++;
+		return n;
+	}
+	/** The IDE's close question answered Don't Save: the changes are dropped and the editor does not ask about them again. */
+	void dropUnsaved(){
+		for(ScriptArea area : openAreas(tabs)) if(!area.saved && area.isEditable()) area.saved = true;
+	}
+	/** A tab of this editor has changes that are not saved into its object. */
+	boolean hasUnsaved(){
+		for(ScriptArea area : openAreas(tabs)) if(!area.saved && area.isEditable()) return true;
+		return false;
+	}
 	//private OStack parent = null;
 	static JTabbedPane tabPane = null;
 	/** This editor's tabs (tabPane is the ones of the stack on show) */
@@ -36,11 +73,28 @@ public class ScriptEditor extends JFrame {
 	private JLabel caretStatus;
 	//static private ScriptArea area;
 	
+	/** The stack whose scripts this editor shows (each stack has its own editor) */
+	final OStack stack;
+	private final Frame owner;
+	/** Back/forward and the scripts seen lately */
+	final ScriptNavigation navigation = new ScriptNavigation(this);
+	/** The workspace: every script of the stack, where the script is, where a message from it goes */
+	final ScriptBrowser browser;
+	final ScriptJumpBar jumpBar;
+	final MessagePathPanel pathPanel;
+	private final JSplitPane split;
+	private int browserWidth = 270;
+
 	public ScriptEditor(Frame owner){
 		super();
-		
+		this.owner = owner;
+		this.stack = PCARD.pc==null ? null : PCARD.pc.stack;
+		boolean showList = ScriptWorkspace.pref("showList", true);
+		boolean showPath = ScriptWorkspace.pref("showPath", true);
+
 		//frame
-		setBounds(owner.getX()+owner.getWidth()/2-320,owner.getY()+owner.getHeight()/2-320,640,640);
+		int w = showList ? 1010 : 730, h = showPath ? 720 : 640;
+		setBounds(owner.getX()+owner.getWidth()/2-w/2,owner.getY()+owner.getHeight()/2-h/2,w,h);
 		setTitle(PCARD.pc.intl.getDialogText("Script Editor"));
 		getContentPane().setLayout(new BorderLayout());
 		setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
@@ -48,23 +102,31 @@ public class ScriptEditor extends JFrame {
 			@Override
 			public void windowClosing(WindowEvent e) {
 		    	maybeExit();
-		    	if(!PCARD.pc.stack.scriptEditor.isVisible()){
+		    	if(!PCARD.pc.stack.scriptEditor.isOpen()){
 		    		//maybeExitでキャンセルされなかったときだけ全タブを捨てる
 		    		tabPane.removeAll();
+		    		if(historyWindow!=null) historyWindow.setVisible(false);
 		    	}
+		    	draftsChanged(true);
 		    	TTalk.tracemode=0;
 		    	TTalk.stepflag = true;
 			}
-			
+
 			@Override
 			public void windowOpened(WindowEvent e){
 				//area.checkIndentCall();
+			}
+
+			@Override
+			public void windowActivated(WindowEvent e){
+				//parts or scripts may have changed while another window was in front
+				if(browser!=null && browser.isShowing()) browser.refresh();
+				if(pathPanel!=null) pathPanel.scheduleUpdate();
 			}
 		});
 
 		//tabpane
 		tabPane = tabs = new JTabbedPane();
-		getContentPane().add(tabPane);
 
 		//ハンドラポップアップ(選ぶとそのハンドラの先頭行にジャンプする)
 		handlerPopup = new JComboBox<ScriptArea.HandlerEntry>();
@@ -78,27 +140,41 @@ public class ScriptEditor extends JFrame {
 				if(area==null || !(sel instanceof ScriptArea.HandlerEntry)) return;
 				ScriptArea.HandlerEntry entry = (ScriptArea.HandlerEntry)sel;
 				if(entry.line < 0) return;
+				if(entry.line != area.caretLine()) navigation.leaving();
 				area.jumpToHandler(entry.line);
 				area.requestFocus();
 			}
 		});
-		JPanel handlerBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
-		handlerBar.add(handlerPopup);
-		//HyperTalk簡易リファレンス(カーソル位置の単語を引く)
-		JButton referenceButton = new JButton(PCARD.pc.intl.getDialogText("Reference"));
-		referenceButton.setFocusable(false);
-		referenceButton.setToolTipText(PCARD.pc.intl.getText("HyperTalk Reference")+" ("+
-				(System.getProperty("os.name").toLowerCase().startsWith("mac os x") ? "⌘K" : "Ctrl+K")+")");
-		referenceButton.addActionListener(e -> showReference());
-		JPanel referenceBar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 2));
-		referenceBar.add(referenceButton);
-		JPanel northBar = new JPanel(new BorderLayout());
-		northBar.add(handlerBar, BorderLayout.CENTER);
-		northBar.add(referenceBar, BorderLayout.EAST);
-		getContentPane().add(northBar, BorderLayout.NORTH);
+		handlerPopup.setFont(ScriptWorkspace.font(12.5f, Font.PLAIN));
+
+		//the workspace: the stack's scripts on the left, where this one is above it, where its messages go below
+		jumpBar = new ScriptJumpBar(this, handlerPopup);
+		pathPanel = new MessagePathPanel(this);
+		browser = new ScriptBrowser(this);
+		JPanel editorSide = new JPanel(new BorderLayout());
+		editorSide.add(jumpBar, BorderLayout.NORTH);
+		editorSide.add(tabPane, BorderLayout.CENTER);
+		editorSide.add(pathPanel, BorderLayout.SOUTH);
+		split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, browser, editorSide);
+		split.setBorder(BorderFactory.createEmptyBorder());
+		split.setDividerSize(5);
+		split.setContinuousLayout(true);
+		split.setResizeWeight(0);
+		split.setDividerLocation(browserWidth);
+		getContentPane().add(split, BorderLayout.CENTER);
+		setBrowserVisible(showList);
+		setPathVisible(showPath);
+
 		tabPane.addChangeListener(e -> {
+			ScriptArea area = selectedArea();
 			refreshHandlerPopup();
-			refreshStatus(selectedArea());
+			refreshStatus(area);
+			navigation.selected(area);
+			jumpBar.update(area);
+			browser.revealCurrent();
+			if(browser.mode==ScriptBrowser.HANDLERS) browser.rebuildRows();
+			pathPanel.scriptSelected();
+			if(historyWindow!=null && historyWindow.isVisible()) historyWindow.refresh();
 		});
 		refreshHandlerPopup();
 
@@ -152,7 +228,7 @@ public class ScriptEditor extends JFrame {
 	void scheduleHandlerPopupRefresh(ScriptArea area){
 		if(area != selectedArea()) return;
 		if(handlerPopupTimer == null){
-			handlerPopupTimer = new Timer(200, e -> refreshHandlerPopup());
+			handlerPopupTimer = new Timer(200, e -> { refreshHandlerPopup(); scriptsChanged(false); });
 			handlerPopupTimer.setRepeats(false);
 		}
 		handlerPopupTimer.restart();
@@ -230,15 +306,189 @@ public class ScriptEditor extends JFrame {
 			//件数 — 行: 指摘
 			errorStatus.setText(International.tc("script", "{0} — {1}: {2}", count, first.line+1, first.message()));
 			errorStatus.setToolTipText(first.message());
+		}else if(notice!=null && (noticeArea==null || noticeArea==area)){
+			errorStatus.setForeground(new Color(30, 80, 160));
+			errorStatus.setText(notice);
+			errorStatus.setToolTipText(notice);
 		}else{
 			errorStatus.setText(" ");
 			errorStatus.setToolTipText(null);
 		}
 	}
 	
+	/** Edit ▸ Complete: the candidates for the caret's place (ScriptCompletion), in a list under it */
+	void complete(){
+		ScriptArea area = selectedArea();
+		ScriptCompletionPopup p = ScriptCompletionPopup.of(area);
+		if(p!=null) p.complete();
+	}
+
+	/** Edit ▸ Show Parameters: the syntax being filled in, the current argument marked */
+	void showParameters(){
+		ScriptArea area = selectedArea();
+		ScriptCompletionPopup p = ScriptCompletionPopup.of(area);
+		if(p!=null) p.showParameters();
+	}
+
 	/** HyperTalk簡易リファレンスを開く。選択中の語(1行)かキャレット位置の単語がリファレンスにあれば、それで検索する */
 	void showReference(){
 		GScriptReference.show(this, lookupWord(selectedArea()));
+	}
+
+	Frame ownerFrame(){ return owner; }
+
+	/** Shows or folds the script list (a short script needs only the script itself) */
+	void setBrowserVisible(boolean visible){
+		if(!visible && browser.isVisible() && split.getDividerLocation()>40) browserWidth = split.getDividerLocation();
+		browser.setVisible(visible);
+		split.setDividerSize(visible ? 5 : 0);
+		if(visible){
+			split.setDividerLocation(browserWidth);
+			browser.refreshNow();
+		}
+		jumpBar.listToggle.setSelected(visible);
+		if(showListItem!=null) showListItem.setSelected(visible);
+		ScriptWorkspace.setPref("showList", visible);
+		split.revalidate();
+	}
+
+	void setPathVisible(boolean visible){
+		pathPanel.setVisible(visible);
+		jumpBar.pathToggle.setSelected(visible);
+		if(showPathItem!=null) showPathItem.setSelected(visible);
+		ScriptWorkspace.setPref("showPath", visible);
+		if(visible) SwingUtilities.invokeLater(pathPanel::update);
+		pathPanel.getParent().revalidate();
+	}
+
+	JCheckBoxMenuItem showListItem, showPathItem;
+
+	void navigationChanged(){
+		if(jumpBar!=null) jumpBar.navigationChanged();
+	}
+
+	/** Shows the selected script in the list (by object), the list unfolded */
+	void revealInList(){
+		if(!browser.isVisible()) setBrowserVisible(true);
+		if(browser.mode==ScriptBrowser.SEARCH) browser.setMode(ScriptBrowser.OBJECTS);
+		if(browser.list.getSelectedValue()==null || browser.list.getSelectedValue().object!=(selectedArea()==null ? null : selectedArea().object)){
+			browser.filter.setText("");
+			browser.rebuildRows();
+		}
+		browser.revealCurrent();
+		browser.list.requestFocusInWindow();
+	}
+
+	/** The back list and the scripts seen lately, for the Navigate menu and the back button's menu */
+	void fillRecentMenu(JComponent menu){
+		ArrayList<ScriptNavigation.Location> places = new ArrayList<ScriptNavigation.Location>();
+		for(ScriptNavigation.Location l : navigation.back){
+			if(places.size()>=12) break;
+			if(ScriptWorkspaceSupport.exists(stack, l.object)) places.add(l);
+		}
+		if(!places.isEmpty()){
+			for(ScriptNavigation.Location l : places){
+				JMenuItem mi = new JMenuItem(ScriptIndex.label(l.object)+"  —  "+International.t("line {0}", l.line+1));
+				mi.addActionListener(e -> {
+					//back to that place: everything after it goes to the forward list
+					while(!navigation.back.isEmpty() && navigation.back.peek()!=l) navigation.goBackQuietly();
+					navigation.goBack();
+				});
+				menu.add(mi);
+			}
+		}
+		ArrayList<OObject> recent = new ArrayList<OObject>();
+		for(OObject o : navigation.recent) if(ScriptWorkspaceSupport.exists(stack, o)) recent.add(o);
+		if(!recent.isEmpty()){
+			if(!places.isEmpty()) menu.add(new JSeparator());
+			JMenuItem head = new JMenuItem(International.t("Recent Scripts"));
+			head.setEnabled(false);
+			menu.add(head);
+			for(OObject o : recent){
+				JMenuItem mi = new JMenuItem(ScriptIndex.label(o)+"  ‹ "+(ScriptIndex.owner(o)==null ? "" : ScriptIndex.label(ScriptIndex.owner(o))));
+				mi.addActionListener(e -> openIn(owner, o, -1, true, false, true));
+				menu.add(mi);
+			}
+		}
+		if(places.isEmpty() && recent.isEmpty()){
+			JMenuItem none = new JMenuItem(International.t("No places yet"));
+			none.setEnabled(false);
+			menu.add(none);
+		}
+	}
+
+	/**
+	 * Jump to Definition (⌘-click, Navigate menu): the handler named by the word at the insertion point. In this script
+	 * first, then along this script's message path, then anywhere in the stack; several → a menu to choose from.
+	 */
+	void jumpToDefinition(ScriptArea area){
+		if(area==null) return;
+		String word = lookupWord(area);
+		if(word==null || word.isBlank()){ Toolkit.getDefaultToolkit().beep(); return; }
+		word = word.strip();
+		ArrayList<ScriptIndex.Handler> own = ScriptIndex.handlers(area.getText().split("\n", -1));
+		ScriptIndex.Handler here = ScriptIndex.handlerAt(own, area.caretLine());
+		for(ScriptIndex.Handler h : own){
+			if(h.name.equalsIgnoreCase(word) && h!=here){
+				navigation.leaving();
+				area.jumpToHandler(h.line);
+				return;
+			}
+		}
+		ArrayList<ScriptIndex.Site> sites = ScriptIndex.definitions(ScriptIndex.snapshot(stack), area.object, word);
+		sites.removeIf(s -> s.item.object==area.object);
+		if(sites.isEmpty()){
+			Toolkit.getDefaultToolkit().beep();
+			errorStatus.setForeground(new Color(150, 95, 0));
+			errorStatus.setText(International.t("No handler named “{0}” in this stack", word));
+			return;
+		}
+		if(sites.size()==1){
+			openSite(sites.get(0));
+			return;
+		}
+		JPopupMenu menu = new JPopupMenu();
+		for(ScriptIndex.Site s : sites){
+			boolean onPath = ScriptIndex.onPathFrom(area.object, s.item.object);
+			OObject own2 = ScriptIndex.owner(s.item.object);
+			JMenuItem mi = new JMenuItem(ScriptIndex.label(s.item.object)+(own2==null || own2 instanceof OStack ? "" : "  ‹ "+ScriptIndex.label(own2))
+					+"  —  "+s.handler.keyword()+" "+s.handler.name+(onPath ? "  ("+International.t("on this script's path")+")" : ""));
+			mi.addActionListener(e -> openSite(s));
+			menu.add(mi);
+		}
+		try{
+			Rectangle r = area.modelToView2D(area.getCaretPosition()).getBounds();
+			menu.show(area, r.x, r.y+r.height);
+		}catch(BadLocationException e){
+			menu.show(area, 0, 0);
+		}
+	}
+
+	private void openSite(ScriptIndex.Site s){
+		ScriptArea a = openIn(owner, s.item.object, -1, true, true, true);
+		if(a!=null) a.jumpToHandler(s.handler.line);
+	}
+
+	private String caretHandler;
+
+	/** The insertion point of a script moved: the history and, when it entered another handler, the message path follow */
+	void caretMoved(ScriptArea area){
+		if(area!=selectedArea()) return;
+		navigation.seen(area);
+		Object sel = handlerPopup==null ? null : handlerPopup.getSelectedItem();
+		String now = sel==null ? null : sel.toString();
+		if(now==null ? caretHandler!=null : !now.equals(caretHandler)){
+			caretHandler = now;
+			pathPanel.scheduleUpdate();
+		}
+	}
+
+	/** A script was saved or its handlers changed: the list, the path and the tab titles follow */
+	void scriptsChanged(boolean saved){
+		if(saved) browser.refresh();
+		else browser.scriptEdited(selectedArea());
+		pathPanel.scheduleUpdate();
+		refreshTabHeaders();
 	}
 
 	/** リファレンスで引く語: 選択中の短い文字列、またはキャレットのある(直前の)単語 */
@@ -254,12 +504,10 @@ public class ScriptEditor extends JFrame {
 		return start<end ? text.substring(start, end) : null;
 	}
 
-	/** スタック内検索ウインドウ(エディタごとに1つ。閉じても結果を保ったまま隠すだけ) */
-	FindInStackDialog findInStackDialog = null;
-
+	/** Find in Stack: the script list in Search mode, unfolded, its field focused */
 	void showFindInStack(){
-		if(findInStackDialog==null) findInStackDialog = new FindInStackDialog(this);
-		findInStackDialog.show(FindStr);
+		if(!browser.isVisible()) setBrowserVisible(true);
+		browser.focusSearch(FindStr);
 	}
 
 	/** スタック内検索の1件: オブジェクトのスクリプトの line 行目(0始まり)、column 文字目 */
@@ -307,6 +555,7 @@ public class ScriptEditor extends JFrame {
 	static ArrayList<OObject> scriptedObjects(OStack st){
 		ArrayList<OObject> list = new ArrayList<OObject>();
 		list.add(st);
+		list.addAll(st.behaviors); //the stack's shared behaviors, under the stack
 		for(OBackground bg : st.backgroundsInOrder()){
 			list.add(bg);
 			addParts(list, bg);
@@ -348,39 +597,28 @@ public class ScriptEditor extends JFrame {
 		return obj.scriptList.toArray(new String[0]);
 	}
 
-	/** 見つかった箇所をエディタで開き、その文字列を選択する */
+	/** 見つかった箇所をエディタで開き、その文字列を選択する(preview: 一覧から選んだだけならプレビューのタブで) */
 	static void showMatch(StackMatch m){
+		showMatch(m, false, true);
+	}
+
+	static void showMatch(StackMatch m, boolean preview, boolean focus){
 		if(m==null || PCARD.pc==null) return;
-		//検索ウインドウが出ているならエディタは前に出すだけでアクティブにしない。エディタと検索ウインドウを
-		//続けてアクティブにすると、macOSでは2つのウインドウが交互にアクティブになり続けることがある
-		FindInStackDialog shown = PCARD.pc.stack==null || PCARD.pc.stack.scriptEditor==null ? null : PCARD.pc.stack.scriptEditor.findInStackDialog;
-		openScriptEditor1(PCARD.pc, m.object, m.line, shown==null || !shown.isVisible());
-		SwingUtilities.invokeLater(new Runnable() {
-			public void run() {
-				ScriptArea area = areaFor(m.object);
-				if(area==null) return;
-				String[] lines = area.getText().split("\n", -1);
-				if(m.line>=lines.length) return;
-				int start = 0;
-				for(int i=0; i<m.line; i++) start += lines[i].length()+1;
-				int from = Math.min(start + m.column, area.getText().length());
-				int to = Math.min(from + m.length, area.getText().length());
-				area.setSelectionStart(from);
-				area.setSelectionEnd(to);
-				//前に出したエディタが検索ウインドウに重なるので、結果を続けて辿れるよう検索ウインドウを前に戻す
-				//(キーウインドウのままなので並べ替えだけ)。フォーカスが無くてもエディタの選択範囲は見えたままにする
-				FindInStackDialog dialog = PCARD.pc.stack==null || PCARD.pc.stack.scriptEditor==null ? null : PCARD.pc.stack.scriptEditor.findInStackDialog;
-				if(dialog!=null && dialog.isVisible()){
-					dialog.toFront();
-					dialog.table.requestFocusInWindow();
-					SwingUtilities.invokeLater(new Runnable() {
-						public void run() { area.getCaret().setSelectionVisible(true); }
-					});
-				} else {
-					area.requestFocusInWindow();
-				}
-			}
-		});
+		ScriptEditor editor = PCARD.pc.stack==null ? null : PCARD.pc.stack.scriptEditor;
+		if(editor!=null && areaFor(m.object)==selectedArea() && selectedArea()!=null) editor.navigation.leaving();
+		ScriptArea area = openIn(PCARD.pc, m.object, -1, true, preview, focus);
+		if(area==null) return;
+		String[] lines = area.getText().split("\n", -1);
+		if(m.line>=lines.length) return;
+		int start = 0;
+		for(int i=0; i<m.line; i++) start += lines[i].length()+1;
+		int from = Math.min(start + m.column, area.getText().length());
+		int to = Math.min(from + m.length, area.getText().length());
+		area.setSelectionStart(from);
+		area.setSelectionEnd(to);
+		area.centerLine(m.line);
+		//the list keeps the focus: the found text stays visible as selected
+		if(!focus) area.getCaret().setSelectionVisible(true);
 	}
 
 	/** 見せて前に出すがアクティブにはしない(autoRequestFocus を切っている間の setVisible/toFront はキーウインドウを変えない) */
@@ -419,81 +657,104 @@ public class ScriptEditor extends JFrame {
 		openScriptEditor1(owner, obj, line, true);
 	}
 
-	/** activate: false はエディタを前に出して見せるだけで、フォーカスは今のウインドウ(検索ウインドウ)に残す */
+	/** activate: false はエディタを前に出して見せるだけで、フォーカスは今のウインドウに残す */
 	private static void openScriptEditor1(Frame owner, OObject obj, int line, boolean activate) {
-		//System.out.println("openScriptEditor");
-		
-		ArrayList<String> scriptList = obj.scriptList;
+		openIn(owner, obj, line, activate, false, activate);
+	}
+
+	/** The tab of an open script, or null */
+	static JScrollPane tabOf(ScriptArea area){
+		Component c = area==null ? null : SwingUtilities.getAncestorOfClass(JScrollPane.class, area);
+		return c instanceof JScrollPane && tabPane!=null && tabPane.indexOfComponent(c)>=0 ? (JScrollPane)c : null;
+	}
+
+	/** The script shown in the preview tab (opened from the list and not edited or kept), or null */
+	static ScriptArea previewArea(){
+		for(ScriptArea a : openAreas()) if(a.preview) return a;
+		return null;
+	}
+
+	/** Keeps a preview tab as a tab of its own (it was edited, double-clicked, or opened to stay) */
+	static void pin(ScriptArea area){
+		if(area==null || !area.preview) return;
+		area.preview = false;
+		refreshTabHeaders();
+	}
+
+	/**
+	 * Opens obj's script in the editor (making the editor when there is none), at line (0-based, -1: where it was).
+	 * preview: in the preview tab, which the next preview takes over unless the script was edited or kept meanwhile (so
+	 * looking through the list does not leave a tab per script); a script already in a tab of its own stays there.
+	 * activate: brings the editor to the front as the key window; focus: puts the insertion point in the script.
+	 * The card is never changed: reading a script must not send openCard and the like.
+	 */
+	static ScriptArea openIn(Frame owner, OObject obj, int line, boolean activate, boolean preview, boolean focus) {
+		if(obj==null || PCARD.pc==null || PCARD.pc.stack==null) return null;
+		ArrayList<String> scriptList = obj.scriptList==null ? new ArrayList<String>() : obj.scriptList;
 		if(PCARD.pc.stack.scriptEditor == null) {
 			PCARD.pc.stack.scriptEditor = new ScriptEditor(owner);
 		}
+		ScriptEditor editor = PCARD.pc.stack.scriptEditor;
 
 		//2重オープンチェック
-		if(tabPane!=null){
-			for(int i=0; i<tabPane.getTabCount(); i++){
-				if(!(tabPane.getComponentAt(i) instanceof JScrollPane)){
-					continue;
-				}
-				JScrollPane scrPane = (JScrollPane)tabPane.getComponentAt(i);
-				if(scrPane.getViewport().getComponentCount()<1){
-					continue;
-				}
-				if(scrPane.isValid()==false){
-					PCARD.pc.stack.scriptEditor.dispose();
-					PCARD.pc.stack.scriptEditor = new ScriptEditor(owner);
-					return;//壊れている
-				}
-				ScriptArea area = (ScriptArea)scrPane.getViewport().getComponent(0);
-				if(area.compareObject(obj) && area.isEditable()==(obj.osaScript!=null)){
-					//the scriptingLanguage changed since the tab was opened (AppleScript description ↔ HyperTalk): open it anew
-					tabPane.remove(i);
-					break;
-				}
-				if(area.compareObject(obj)==true){
-					if(line >= 0){
-						//指定行にジャンプ
-						String[] newAry = area.getText().split("\n");
-						int selStart = 0;
-						int selEnd = 0;
-						for(int j=0; j<newAry.length; j++){
-							if(line == j) {
-								selEnd = selStart+newAry[j].length();
-								break;
-							}
-							selStart += newAry[j].length()+1;
+		for(int i=0; tabPane!=null && i<tabPane.getTabCount(); i++){
+			if(!(tabPane.getComponentAt(i) instanceof JScrollPane)) continue;
+			JScrollPane scrPane = (JScrollPane)tabPane.getComponentAt(i);
+			if(scrPane.getViewport().getComponentCount()<1 || !(scrPane.getViewport().getComponent(0) instanceof ScriptArea)) continue;
+			ScriptArea area = (ScriptArea)scrPane.getViewport().getComponent(0);
+			if(area.compareObject(obj) && area.isEditable()==(obj.osaScript!=null)){
+				//the scriptingLanguage changed since the tab was opened (AppleScript description ↔ HyperTalk): open it anew
+				tabPane.remove(i);
+				break;
+			}
+			if(area.compareObject(obj)==true){
+				if(!preview) pin(area);
+				if(line >= 0){
+					//指定行にジャンプ
+					String[] newAry = area.getText().split("\n");
+					int selStart = 0;
+					int selEnd = 0;
+					for(int j=0; j<newAry.length; j++){
+						if(line == j) {
+							selEnd = selStart+newAry[j].length();
+							break;
 						}
-						area.setSelectionStart(selStart);
-						if(selEnd>0) area.setSelectionEnd(selEnd);
+						selStart += newAry[j].length()+1;
 					}
-					
-					//先に正しいタブを選んでから見せることで、開き直したときに前回の
-					//(今回開こうとしているのとは違う)スクリプトが一瞬表示されるのを防ぐ
-					tabPane.setSelectedIndex(i);
-					tabPane.setVisible(true);
-					scrPane.setVisible(true);
-					area.setVisible(true);
-
-					if(!activate){
-						PCARD.pc.stack.scriptEditor.raiseQuietly();
-						return;
-					}
-					PCARD.pc.stack.scriptEditor.setVisible(true);
-					PCARD.pc.stack.scriptEditor.toFront();
-					area.requestFocus();
-					return;
+					area.setSelectionStart(selStart);
+					if(selEnd>0) area.setSelectionEnd(selEnd);
 				}
+
+				//先に正しいタブを選んでから見せることで、開き直したときに前回の
+				//(今回開こうとしているのとは違う)スクリプトが一瞬表示されるのを防ぐ
+				tabPane.setSelectedIndex(i);
+				tabPane.setVisible(true);
+				scrPane.setVisible(true);
+				area.setVisible(true);
+				show(editor, area, activate, focus);
+				return area;
 			}
 		}
-		
+
+		//the preview tab is taken over when its script was not changed
+		int insertAt = -1;
+		if(preview){
+			ScriptArea old = previewArea();
+			JScrollPane oldTab = tabOf(old);
+			if(old!=null && old.saved && oldTab!=null){
+				insertAt = tabPane.indexOfComponent(oldTab);
+				tabPane.remove(insertAt);
+			}
+			else if(old!=null) pin(old);
+		}
+
 		JScrollPane scrollpane = new JScrollPane();
 		scrollpane.setName("JScrollPane");
-		scrollpane.setBounds(0, 0, 640, 640);
-		scrollpane.setPreferredSize(new Dimension(640, 640));
+		scrollpane.setPreferredSize(new Dimension(640, 480));
 		scrollpane.getVerticalScrollBar().setValue(0);
 		scrollpane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_ALWAYS);
 		scrollpane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
-		tabPane.addTab(obj.getShortName(), scrollpane);
-		tabPane.setTabComponentAt(tabPane.indexOfComponent(scrollpane), new TabHeader(scrollpane));
+		scrollpane.setBorder(BorderFactory.createEmptyBorder());
 
 		String text = "";
 		for(int i=0; i<scriptList.size(); i++){
@@ -507,30 +768,28 @@ public class ScriptEditor extends JFrame {
 			text = "on mouseUp\n  \nend mouseUp";
 			line = 1;
 		}
-		
+
 		//area
-		ScriptArea area = new ScriptArea(PCARD.pc.stack.scriptEditor, text);
-		area.checkIndentCall();
+		ScriptArea area = new ScriptArea(editor, text);
+		//an unsaved edit left by a crash comes back (unsaved): it is the one draft of this script
+		ScriptHistory.Draft draft = osa ? null : editor.history().takeDraft(ScriptHistory.keyOf(obj));
+		if(draft!=null && !draft.text.equals(text)){
+			area.restoredDraft = true;
+			preview = false;
+		}
+		area.preview = preview;
+		area.checkIndentCall(true);
 		area.setObject(obj);
 		if(osa) area.setEditable(false);
-		area.setMargin(new Insets(2,ScriptArea.MARKER_MARGIN,2,2));
+		area.setMargin(new Insets(2,area.markerMargin(),2,2));
 		area.getPreferredSize();
 		area.setOpaque(false);
 		area.setCaretPosition(0);
-		//scrollpane.add(area);
 		scrollpane.setViewportView(area);
-		
-		
-		if(tabPane.getTabCount()>2){
-			for(int i=0; i<tabPane.getTabCount(); i++){
-				if(!(tabPane.getComponentAt(i) instanceof JScrollPane)) continue;
-				JScrollPane scrPane = (JScrollPane)tabPane.getComponentAt(i);
-				if(scrPane.getViewport().getComponentCount()>=1){
-					ScriptArea a = (ScriptArea)scrPane.getViewport().getComponent(0);
-					if(a!=null) tabPane.setTitleAt(i, a.object.getShortShortName());
-				}
-			}
-		}
+
+		if(insertAt>=0 && insertAt<=tabPane.getTabCount()) tabPane.insertTab(ScriptIndex.label(obj), null, scrollpane, null, insertAt);
+		else tabPane.addTab(ScriptIndex.label(obj), scrollpane);
+		tabPane.setTabComponentAt(tabPane.indexOfComponent(scrollpane), new TabHeader(scrollpane));
 		refreshTabHeaders();
 
 		if(line >= 0){
@@ -560,26 +819,33 @@ public class ScriptEditor extends JFrame {
 			System.out.println("Error: tabPane.setSelectedComponent(scrollpane);");
 		}
 		//addTab時点ではまだScriptAreaが無かったのでここで作り直す
-		PCARD.pc.stack.scriptEditor.refreshHandlerPopup();
+		editor.refreshHandlerPopup();
+		editor.jumpBar.update(area);
+		if(area.restoredDraft){
+			area.replaceAllText(draft.text);
+			area.setCaretPosition(0);
+		}
+		show(editor, area, activate, focus);
+		if(!editor.draftsRestored && !unparking) editor.restoreDrafts(owner, area);
+		return area;
+	}
 
+	private static void show(ScriptEditor editor, ScriptArea area, boolean activate, boolean focus){
 		if(!activate){
-			PCARD.pc.stack.scriptEditor.raiseQuietly();
+			editor.raiseQuietly();
 			return;
 		}
-		PCARD.pc.stack.scriptEditor.toFront();
-
-		try{
-			PCARD.pc.stack.scriptEditor.setVisible(true);
-		} catch(Exception e){
-			System.out.println("Error: PCARD.pc.stack.scriptEditor.setVisible(true);");
-			SwingUtilities.invokeLater(new Runnable() {
-				public void run() {
-					PCARD.pc.stack.scriptEditor.setVisible(true);
-				}
-			});
+		if(GIde.showHosted(editor)){ if(focus) area.requestFocus(); return; } //a tab of the IDE
+		if(!editor.isVisible() || !editor.isActive()){
+			editor.toFront();
+			try{
+				editor.setVisible(true);
+			} catch(Exception e){
+				System.out.println("Error: PCARD.pc.stack.scriptEditor.setVisible(true);");
+				SwingUtilities.invokeLater(() -> editor.setVisible(true));
+			}
 		}
-
-		area.requestFocus();
+		if(focus) area.requestFocus();
 	}
 
 	/** Answers the question asked when a stack with unsaved scripts is left (tests): 0 Save, 1 Don't Save, 2 Cancel. */
@@ -626,10 +892,128 @@ public class ScriptEditor extends JFrame {
 		if(editor==null) return;
 		Runnable close = () -> {
 			if(tabPane==editor.tabs) tabPane = null;
+			if(editor.historyWindow!=null) editor.historyWindow.dispose();
 			editor.dispose();
+			//what was not saved was dropped when the stack was left (Don't Save): it is no draft to bring back
+			editor.draftsChanged(true);
 		};
 		if(SwingUtilities.isEventDispatchThread()) close.run();
 		else SwingUtilities.invokeLater(close);
+	}
+
+	//---------------------------------------------------------------- a stack left for a window of its own
+
+	/** The script tabs of a stack left for a window of its own (GStackWindow): they come back with it (StackParking). */
+	static final class Parked {
+		final ScriptHistory history;
+		final ArrayList<String> keys = new ArrayList<String>();
+		final ArrayList<Boolean> previews = new ArrayList<Boolean>();
+		final ArrayList<Integer> carets = new ArrayList<Integer>();
+		/** The keys of the tabs that had unsaved changes: drafts of the history until the stack comes back */
+		final ArrayList<String> unsaved = new ArrayList<String>();
+		String selected;
+		/** The editor was open (a window, or tabs of the IDE): it opens again */
+		boolean shown;
+		Parked(ScriptHistory history){ this.history = history; }
+	}
+
+	/** Set while parked tabs are opened again: the drafts are this session's, not left by a crash (no restore, no notice) */
+	private static boolean unparking;
+
+	/**
+	 * The stack is left for a window of its own, as HyperCard 2.x keeps a stack's script windows when another stack's window
+	 * comes to the front: nothing is asked. Its tabs are noted and its unsaved scripts become drafts of its history (on disk
+	 * too, so a crash keeps them); its editor then goes with the stack (stackClosed), and {@link #unpark} opens the same tabs
+	 * with the same text when the stack comes back. Null: no editor.
+	 */
+	static Parked park(OStack stack){
+		ScriptEditor editor = stack==null ? null : stack.scriptEditor;
+		if(editor==null) return null;
+		Parked[] out = new Parked[1];
+		onEDT(() -> {
+			if(editor.draftTimer!=null) editor.draftTimer.stop();
+			Parked p = new Parked(editor.history());
+			ScriptArea selected = null;
+			Component front = editor.tabs.getSelectedComponent();
+			if(front instanceof JScrollPane && ((JScrollPane)front).getViewport().getView() instanceof ScriptArea) selected = (ScriptArea)((JScrollPane)front).getViewport().getView();
+			long now = System.currentTimeMillis();
+			for(ScriptArea area : openAreas(editor.tabs)){
+				if(area.object==null) continue;
+				String key = ScriptHistory.keyOf(area.object);
+				p.keys.add(key);
+				p.previews.add(area.preview);
+				p.carets.add(area.getCaretPosition());
+				if(area==selected) p.selected = key;
+				if(!area.saved && area.isEditable()){
+					String base = area.savedText==null ? ScriptHistory.savedText(area.object) : area.savedText;
+					p.history.keepDraft(new ScriptHistory.Draft(key, ScriptHistory.labelOf(area.object), base, area.getText(), now));
+					p.unsaved.add(key);
+					area.saved = true; //kept as a draft: the editor going with the stack asks nothing and drops nothing
+				}
+			}
+			p.shown = editor.isOpen() || GIde.isRemembered(editor);
+			p.history.flushPending();
+			out[0] = p.keys.isEmpty() ? null : p;
+		});
+		return out[0];
+	}
+
+	/** The stack is back on show ({@code stack} is it, read again): its parked tabs open, the unsaved ones with their text. */
+	static void unpark(OStack stack, Parked p){
+		if(p==null || stack==null) return;
+		Runnable r = () -> {
+			if(PCARD.pc==null || PCARD.pc.stack!=stack) return; //gone on to another stack meanwhile: the drafts stay drafts
+			if(!p.shown){ //the editor was closed: the drafts come back when it opens (restoreDrafts)
+				return;
+			}
+			ScriptArea selected = null;
+			unparking = true;
+			try{
+				for(int i=0; i<p.keys.size(); i++){
+					OObject obj = ScriptHistory.find(stack, p.keys.get(i));
+					if(obj==null) continue;
+					ScriptArea area = openIn(PCARD.pc, obj, -1, false, p.previews.get(i), false);
+					if(area==null) continue;
+					area.restoredDraft = false; //this session's draft, not one from a crash
+					int caret = Math.min(p.carets.get(i), area.getDocument().getLength());
+					area.setCaretPosition(Math.max(0, caret));
+					if(p.keys.get(i).equals(p.selected)) selected = area;
+				}
+			}finally{
+				unparking = false;
+			}
+			ScriptEditor editor = stack.scriptEditor;
+			if(editor==null) return;
+			if(selected!=null){
+				JScrollPane tab = tabOf(selected);
+				if(tab!=null) editor.tabs.setSelectedComponent(tab);
+				if(GIde.isHosted(editor)) GIde.showHosted(editor);
+			}
+			editor.restoreDrafts(PCARD.pc, null); //drafts of a crash, if any, as when the editor first opens
+		};
+		if(SwingUtilities.isEventDispatchThread()) r.run(); else SwingUtilities.invokeLater(r);
+	}
+
+	/** The scripts of a parked stack with changes not saved (the drafts kept for it). */
+	static int unsavedCount(Parked p){
+		if(p==null) return 0;
+		int n = 0;
+		for(String key : p.unsaved) if(p.history.hasPending(key)) n++;
+		return n;
+	}
+
+	/** The stack was not left after all (the other stack could not be opened): its tabs are unsaved again, not drafts. */
+	static void cancelPark(OStack stack, Parked p){
+		if(p==null || stack==null || stack.scriptEditor==null) return;
+		ScriptEditor editor = stack.scriptEditor;
+		onEDT(() -> {
+			for(ScriptArea area : openAreas(editor.tabs)){
+				if(area.object==null || !p.unsaved.contains(ScriptHistory.keyOf(area.object))) continue;
+				p.history.dropPending(ScriptHistory.keyOf(area.object));
+				area.syncSavedState();
+			}
+			editor.draftsChanged(true);
+		});
 	}
 
 	private static void onEDT(Runnable r){
@@ -637,6 +1021,35 @@ public class ScriptEditor extends JFrame {
 		try{ SwingUtilities.invokeAndWait(r); }
 		catch(InterruptedException e){ Thread.currentThread().interrupt(); }
 		catch(java.lang.reflect.InvocationTargetException e){ e.getCause().printStackTrace(); }
+	}
+
+	/** The sizes in Navigate > Text Size, and the bounds of Larger/Smaller Text and the ⌘-wheel. */
+	static final int[] TEXT_SIZES = {9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32};
+	static final int MIN_TEXT_SIZE = 8, MAX_TEXT_SIZE = 48, DEFAULT_TEXT_SIZE = 12;
+
+	/** At start-up: the script text size the user chose last time. */
+	static void loadTextSize(){
+		try{
+			java.util.prefs.Preferences p = java.util.prefs.Preferences.userRoot().node("HyperZebra/ScriptEditor");
+			int v = p.getInt("textSize", 0);
+			if(v>=MIN_TEXT_SIZE && v<=MAX_TEXT_SIZE) PCARD.scriptFontSize = v;
+		}catch(RuntimeException e){}
+	}
+
+	/** The user chose a script text size (Text Size menu, ⌘-wheel): every open script shows it, and it is kept. */
+	static void setTextSize(int size){
+		size = Math.max(MIN_TEXT_SIZE, Math.min(MAX_TEXT_SIZE, size));
+		PCARD.scriptFontSize = size;
+		if(ScriptWorkspace.usePrefs){
+			try{ java.util.prefs.Preferences.userRoot().node("HyperZebra/ScriptEditor").putInt("textSize", size); }catch(RuntimeException e){}
+		}
+		applyTextSize();
+	}
+
+	/** Every open script at PCARD.scriptFontSize (the scriptTextSize property set by a script too). */
+	static void applyTextSize(){
+		Runnable r = () -> { for(ScriptArea a : openAreas()) a.applyTextSize(); };
+		if(SwingUtilities.isEventDispatchThread()) r.run(); else SwingUtilities.invokeLater(r);
 	}
 
 	/** 開いている全タブのScriptArea */
@@ -676,7 +1089,7 @@ public class ScriptEditor extends JFrame {
 				}
 				ScriptArea area = areaFor(obj);
 				ScriptEditor editor = PCARD.pc.stack==null ? null : PCARD.pc.stack.scriptEditor;
-				if(area==null || editor==null || !editor.isVisible()){
+				if(area==null || editor==null || !editor.isOpen()){
 					openScriptEditor1(PCARD.pc, obj, line);
 					area = areaFor(obj);
 				}
@@ -748,6 +1161,7 @@ public class ScriptEditor extends JFrame {
 			return;//クローズキャンセル
 		}
 		tabPane.removeTabAt(index);
+		if(area!=null && area.parent!=null) area.parent.draftsChanged(true);
 		if(0 == tabPane.getTabCount()){
 			maybeExit();
 		} else {
@@ -764,12 +1178,42 @@ public class ScriptEditor extends JFrame {
 	static void refreshTabHeaders(){
 		if(tabPane == null) return;
 		boolean showClose = tabPane.getTabCount() > 1;
+		//the title: the object; when two open scripts have the same one, its owner too (Button “OK” ‹ Card “Q”)
+		HashMap<String,Integer> same = new HashMap<String,Integer>();
+		ArrayList<ScriptArea> areas = new ArrayList<ScriptArea>();
 		for(int i=0; i<tabPane.getTabCount(); i++){
+			ScriptArea a = areaAt(i);
+			areas.add(a);
+			if(a!=null && a.object!=null) same.merge(ScriptIndex.label(a.object), 1, Integer::sum);
+		}
+		for(int i=0; i<tabPane.getTabCount(); i++){
+			ScriptArea a = areas.get(i);
+			if(a!=null && a.object!=null){
+				String title = ScriptIndex.label(a.object);
+				OObject own = ScriptIndex.owner(a.object);
+				if(same.getOrDefault(title, 0)>1 && own!=null && !(own instanceof OStack)) title += "  ‹ "+ScriptIndex.label(own);
+				if(!title.equals(tabPane.getTitleAt(i))) tabPane.setTitleAt(i, title);
+				StringBuilder path = new StringBuilder();
+				for(OObject o : ScriptIndex.ownerChain(a.object)){
+					if(path.length()>0) path.append("  ›  ");
+					path.append(o instanceof OStack ? o.name : ScriptIndex.label(o));
+				}
+				if(a.preview) path.append("  —  ").append(International.t("Preview: edit it or double-click the tab to keep it"));
+				tabPane.setToolTipTextAt(i, path.toString());
+			}
 			Component h = tabPane.getTabComponentAt(i);
 			if(h instanceof TabHeader){
 				((TabHeader)h).setCloseVisible(showClose);
+				((TabHeader)h).setState(a!=null && a.preview, a!=null && !a.saved);
 			}
 		}
+	}
+
+	/** The script of the i-th tab, or null */
+	static ScriptArea areaAt(int i){
+		if(tabPane==null || i<0 || i>=tabPane.getTabCount() || !(tabPane.getComponentAt(i) instanceof JScrollPane)) return null;
+		JViewport vp = ((JScrollPane)tabPane.getComponentAt(i)).getViewport();
+		return vp.getComponentCount()>0 && vp.getComponent(0) instanceof ScriptArea ? (ScriptArea)vp.getComponent(0) : null;
 	}
 
 	/** タブ見出し: タイトル + 閉じるボタン */
@@ -792,6 +1236,13 @@ public class ScriptEditor extends JFrame {
 				}
 			};
 			label.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 6));
+			this.label = label;
+			unsavedMark = new JLabel("●");
+			unsavedMark.setForeground(new Color(40, 90, 190));
+			unsavedMark.setFont(label.getFont().deriveFont(9f));
+			unsavedMark.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 4));
+			unsavedMark.setVisible(false);
+			add(unsavedMark);
 			add(label);
 
 			//L&Fのボタン余白で"×"が"…"に省略されるので、文字ではなく自前で描く
@@ -846,6 +1297,30 @@ public class ScriptEditor extends JFrame {
 			};
 			addMouseListener(selectOnClick);
 			label.addMouseListener(selectOnClick);
+			//double-click: keep a preview tab
+			MouseAdapter keepOnDoubleClick = new MouseAdapter() {
+				@Override
+				public void mouseClicked(MouseEvent e) {
+					if(e.getClickCount()==2 && tabComponent instanceof JScrollPane){
+						JViewport vp = ((JScrollPane)tabComponent).getViewport();
+						if(vp.getComponentCount()>0 && vp.getComponent(0) instanceof ScriptArea) pin((ScriptArea)vp.getComponent(0));
+					}
+				}
+			};
+			addMouseListener(keepOnDoubleClick);
+			label.addMouseListener(keepOnDoubleClick);
+		}
+
+		private final JLabel label;
+		private final JLabel unsavedMark;
+
+		/** A preview tab has its title in italics; an unsaved script a dot before it */
+		void setState(boolean preview, boolean unsaved){
+			Font f = label.getFont().deriveFont(preview ? Font.ITALIC : Font.PLAIN);
+			if(!f.equals(label.getFont())) label.setFont(f);
+			label.setForeground(preview ? new Color(90, 90, 90) : UIManager.getColor("Label.foreground"));
+			if(unsavedMark.isVisible()!=unsaved){ unsavedMark.setVisible(unsaved); revalidate(); }
+			repaint();
 		}
 
 		void setCloseVisible(boolean visible){
@@ -900,16 +1375,128 @@ public class ScriptEditor extends JFrame {
 		OObject obj = area.object;
 		
 		if(obj != null){
+			//the code this save replaces is kept (the editor's automatic history)
+			ScriptHistory.recordSave(area.parent!=null ? area.parent.stack : PCARD.pc.stack, obj, ScriptHistory.savedText(obj), allStr);
 			obj.setScript(allStr);
 			OStack.userEdit();
 			area.setRuntimeError(-1, null);
 			area.savedScript();
+			ScriptFolder.scriptSaved(obj); //a linked scripts folder gets the text (another editor sees it)
+			if(area.parent!=null){
+				area.parent.scriptsChanged(true);
+				area.parent.draftsChanged(true);
+				if(area.parent.historyWindow!=null) area.parent.historyWindow.refresh();
+			}
 		} else {
 			System.out.println("スクリプトの保存に失敗しました");
 		}
 	}
 	
 	
+	/** File ▸ Save All: every unsaved script of this editor, kept in the history as one save that can be taken back whole */
+	void saveAll(){
+		ArrayList<ScriptArea> unsaved = new ArrayList<ScriptArea>();
+		for(ScriptArea area : openAreas(tabs)) if(!area.saved && area.isEditable()) unsaved.add(area);
+		if(unsaved.isEmpty()){ Toolkit.getDefaultToolkit().beep(); return; }
+		ScriptHistory.beginBatch();
+		try{
+			for(ScriptArea area : unsaved) saveScript(area);
+		}finally{
+			ScriptHistory.endBatch();
+		}
+		if(unsaved.size()>1) notice(International.t("Saved {0} scripts", unsaved.size()));
+		if(historyWindow!=null) historyWindow.refresh();
+	}
+
+	//---------------------------------------------------------------- changes and history
+
+	/** The Changes and History window, while it is open */
+	ScriptHistoryWindow historyWindow;
+
+	/** The Changes and History window for the selected script (it follows the tab) */
+	void showHistory(){
+		if(historyWindow==null || !historyWindow.isDisplayable()) historyWindow = new ScriptHistoryWindow(this);
+		historyWindow.refresh();
+		historyWindow.setVisible(true);
+		historyWindow.toFront();
+	}
+
+	ScriptHistory history(){
+		return ScriptHistory.of(stack);
+	}
+
+	/** A short message in the status bar (it goes after a while, or when the script shows an error) */
+	void notice(String text){
+		notice = text;
+		noticeArea = selectedArea();
+		if(noticeTimer==null){
+			noticeTimer = new Timer(12000, e -> { notice = null; refreshStatus(selectedArea()); });
+			noticeTimer.setRepeats(false);
+		}
+		noticeTimer.restart();
+		refreshStatus(selectedArea());
+	}
+	private String notice;
+	private ScriptArea noticeArea;
+	private Timer noticeTimer;
+
+	/** Unsaved edits are written as drafts a moment after typing stops, at once when a script is saved or closed */
+	Timer draftTimer;
+
+	void draftsChanged(boolean now){
+		if(now){
+			if(draftTimer!=null) draftTimer.stop();
+			writeDrafts();
+			return;
+		}
+		if(draftTimer==null){
+			draftTimer = new Timer(1500, e -> writeDrafts());
+			draftTimer.setRepeats(false);
+		}
+		draftTimer.restart();
+	}
+
+	/** The unsaved scripts of this editor go to the draft file (no file when there are none) */
+	void writeDrafts(){
+		if(stack==null) return;
+		ArrayList<ScriptHistory.Draft> drafts = new ArrayList<ScriptHistory.Draft>();
+		long now = System.currentTimeMillis();
+		if(isDisplayable()){
+			for(ScriptArea area : openAreas(tabs)){
+				if(area.saved || !area.isEditable() || area.object==null) continue;
+				String base = area.savedText==null ? ScriptHistory.savedText(area.object) : area.savedText;
+				drafts.add(new ScriptHistory.Draft(ScriptHistory.keyOf(area.object), ScriptHistory.labelOf(area.object), base, area.getText(), now));
+			}
+		}
+		history().writeDrafts(drafts);
+	}
+
+	/** Drafts were looked for in this editor (the first script it opened) */
+	private boolean draftsRestored;
+
+	/**
+	 * Unsaved edits left by a crash come back the first time the editor opens a script of the stack: each in its tab,
+	 * unsaved, to be saved as usual (or not). A draft whose object is gone, or that is the saved script, is dropped.
+	 */
+	void restoreDrafts(Frame owner, ScriptArea selected){
+		if(draftsRestored) return;
+		draftsRestored = true;
+		ScriptHistory h = history();
+		int restored = selected!=null && selected.restoredDraft ? 1 : 0;
+		for(ScriptHistory.Draft d : h.pending()){
+			OObject obj = ScriptHistory.find(stack, d.key);
+			if(obj==null || obj.osaScript!=null || d.text.equals(ScriptHistory.savedText(obj))){ h.dropPending(d.key); continue; }
+			ScriptArea area = openIn(owner, obj, -1, false, false, false);
+			if(area!=null && area.restoredDraft) restored++;
+		}
+		if(selected!=null){
+			JScrollPane tab = tabOf(selected);
+			if(tab!=null) tabs.setSelectedComponent(tab);
+		}
+		if(restored>0) notice(International.t("Restored {0} unsaved script(s) from last time — save them to use them", restored));
+		draftsChanged(true);
+	}
+
 	/** デバッグメニューは常にメニューバーにあるので、ここではエディタを用意するだけ */
 	static void setTracemode(){
 		if(PCARD.pc==null || PCARD.pc.stack==null) return;
@@ -968,6 +1555,8 @@ class ScriptArea extends JTextPane {
 	boolean saved = true;
 	//UndoManager undo = null;
 	ScriptEditor parent = null;
+	/** Shown in the preview tab: the next script opened from the list takes the tab over unless this one was edited */
+	boolean preview;
 	//String ParentType;
 	//int ParentId;
 	//String ObjType;
@@ -1042,16 +1631,21 @@ class ScriptArea extends JTextPane {
 		undobuf.add(text);
 		
 		setFont(new Font(PCARD.scriptFont, 0, PCARD.scriptFontSize));
+		//the IDE went dark or light (or the editor left it): the words are coloured again in the colours for it
+		addPropertyChangeListener(IdeTheme.DARK, e -> { scheduleCheckWords(); repaint(); });
 
 		StyleContext scontext = new StyleContext();
 		DefaultStyledDocument doc = new DefaultStyledDocument(scontext);
 		setDocument(doc);
 
 	    try{
-	    	doc.insertString(0, text, scontext.getStyle(StyleContext.DEFAULT_STYLE));
+	    	//no attributes of its own: the lines take the default style's family and size, which follow the editor's font
+	    	//(a copy of the style put 12 pt into every character, and Text Size changed only the line numbers)
+	    	doc.insertString(0, text, null);
 	    }catch (BadLocationException e){
 	    	e.printStackTrace();
 	    }
+		savedText = getText();
 
 		//getDocument().addUndoableEditListener(undo);
 	    //getDocument().addUndoableEditListener(new UndoableEditListener() {
@@ -1090,11 +1684,13 @@ class ScriptArea extends JTextPane {
 		addFocusListener(new SAFocusListener());
 		seListener = new seListener(this);
 		getDocument().addDocumentListener(seListener);
+		ScriptCompletionPopup.install(this);
 		//キャレットの移動に合わせてハンドラポップアップの選択を追従させる
 		addCaretListener(e -> {
 			if(parent != null){
 				parent.syncHandlerPopupToCaret(this);
 				parent.refreshStatus(this);
+				parent.caretMoved(this);
 			}
 			repaint();
 		});
@@ -1112,9 +1708,59 @@ class ScriptArea extends JTextPane {
 					e.consume();
 				}
 			}
+
+			//⌘-click (Ctrl-click elsewhere) on a handler name: Jump to Definition
+			@Override
+			public void mouseClicked(MouseEvent e) {
+				boolean mac = System.getProperty("os.name").toLowerCase().startsWith("mac os x");
+				if(!SwingUtilities.isLeftMouseButton(e) || e.getClickCount()!=1 || e.getX() < getMargin().left) return;
+				if(!(mac ? e.isMetaDown() : e.isControlDown()) || e.isShiftDown() || e.isAltDown()) return;
+				int pos = viewToModel2D(e.getPoint());
+				if(pos<0) return;
+				setCaretPosition(pos);
+				if(parent!=null) parent.jumpToDefinition(ScriptArea.this);
+				e.consume();
+			}
+		});
+		//⌘ (Ctrl elsewhere) with the wheel or a two-finger swipe: the text larger or smaller (Text Size in the menu); without
+		//it the wheel scrolls as always (the scroll pane gets the event)
+		addMouseWheelListener(e -> {
+			boolean mac = System.getProperty("os.name").toLowerCase().startsWith("mac os x");
+			if(mac ? e.isMetaDown() : e.isControlDown()){
+				wheelZoom += e.getPreciseWheelRotation();
+				if(Math.abs(wheelZoom)>=1){
+					ScriptEditor.setTextSize(PCARD.scriptFontSize+(wheelZoom<0 ? 1 : -1));
+					wheelZoom = 0;
+				}
+				e.consume();
+				return;
+			}
+			JScrollPane sp = (JScrollPane)SwingUtilities.getAncestorOfClass(JScrollPane.class, this);
+			if(sp!=null) sp.dispatchEvent(SwingUtilities.convertMouseEvent(this, e, sp));
 		});
 		//空文字でも登録しておくと、行番号上にマウスを置いたとき動的tooltipが呼ばれる
 		setToolTipText("");
+	}
+
+	private double wheelZoom;
+
+	/** The gutter's width (checkpoints, error marks, line numbers) for the text's size: four-digit line numbers fit. */
+	int markerMargin(){
+		Font f = getFont();
+		if(f==null || f.getSize2D()<=12f) return MARKER_MARGIN;
+		FontMetrics fm = getFontMetrics(f.deriveFont(Math.max(10.0f, f.getSize2D()-1.0f)));
+		return Math.max(MARKER_MARGIN, 28+9+fm.stringWidth("0000"));
+	}
+
+	/** The script text at PCARD.scriptFontSize (Text Size, the scriptTextSize property): the gutter grows with it. */
+	void applyTextSize(){
+		Font f = new Font(PCARD.scriptFont, 0, PCARD.scriptFontSize);
+		if(f.equals(getFont())) return;
+		setFont(f);
+		Insets m = getMargin();
+		setMargin(new Insets(m.top, markerMargin(), m.bottom, m.right));
+		revalidate();
+		repaint();
 	}
 
 	//---------------------------------------------------------------- ハンドラポップアップ
@@ -1158,16 +1804,50 @@ class ScriptArea extends JTextPane {
 	/** ハンドラの先頭行を選択し、その行ができるだけ表示範囲の上端に来るようにスクロールする */
 	void jumpToHandler(int line){
 		selectLine(line);
+		scrollToTop(getSelectionStart(), true);
+	}
+
+	/** Scrolls so that the line at pos is at the top; a script just opened is laid out first (then it is tried once more) */
+	private void scrollToTop(int pos, boolean again){
 		try{
-			Rectangle r = modelToView2D(getSelectionStart()).getBounds();
+			java.awt.geom.Rectangle2D at = modelToView2D(pos);
 			Rectangle visible = getVisibleRect();
-			if(r != null && visible.height > 0){
-				//現在位置より下のハンドラは行を上端へ、上のハンドラは行から1画面分を見せる
-				scrollRectToVisible(new Rectangle(0, r.y, 1, visible.height));
-				scrollRectToVisible(new Rectangle(0, r.y, 1, r.height));
+			if(at == null || visible.height <= 0){
+				if(again) SwingUtilities.invokeLater(() -> scrollToTop(pos, false));
+				return;
 			}
+			Rectangle r = at.getBounds();
+			//現在位置より下のハンドラは行を上端へ、上のハンドラは行から1画面分を見せる
+			scrollRectToVisible(new Rectangle(0, r.y, 1, visible.height));
+			scrollRectToVisible(new Rectangle(0, r.y, 1, r.height));
 		}catch(BadLocationException e){
 		}
+	}
+
+	/** Puts the insertion point at the start of a line (0-based) and shows that line */
+	void goToLine(int line){
+		javax.swing.text.Element root = getDocument().getDefaultRootElement();
+		if(line<0 || root.getElementCount()==0) return;
+		line = Math.min(line, root.getElementCount()-1);
+		setCaretPosition(root.getElement(line).getStartOffset());
+		centerLine(line);
+	}
+
+	/** Scrolls so that a line (0-based) is about a third down the visible part */
+	void centerLine(int line){
+		centerLine(line, true);
+	}
+
+	private void centerLine(int line, boolean again){
+		Rectangle r = lineBounds(line);
+		Rectangle visible = getVisibleRect();
+		if(r==null || visible.height<=0){
+			if(again) SwingUtilities.invokeLater(() -> centerLine(line, false));
+			return;
+		}
+		if(r.y>=visible.y && r.y+r.height<=visible.y+visible.height) return;
+		int y = Math.max(0, r.y-visible.height/3);
+		scrollRectToVisible(new Rectangle(0, y, 1, visible.height));
 	}
 
 	/** 編集でハンドラの一覧が変わったかもしれないのでポップアップを更新してもらう */
@@ -1314,19 +1994,19 @@ class ScriptArea extends JTextPane {
 		}
 		for(int line : diagnosticLines){
 			Rectangle r = lineBounds(line);
-			g.setColor(errorLines.contains(line) ? COLOR_STATIC_ERROR_LINE : COLOR_WARNING_LINE);
+			g.setColor(IdeTheme.adapt(this, errorLines.contains(line) ? COLOR_STATIC_ERROR_LINE : COLOR_WARNING_LINE));
 			if(r!=null) g.fillRect(getMargin().left, r.y, Math.max(0, r.width-getMargin().left), r.height);
 		}
 		Rectangle current = lineBounds(caretLine());
 		if(current!=null && debugLine<0 && errorLine!=caretLine() && !diagnosticLines.contains(caretLine())){
-			g.setColor(COLOR_CURRENT_LINE);
+			g.setColor(IdeTheme.adapt(this, COLOR_CURRENT_LINE));
 			g.fillRect(getMargin().left, current.y, Math.max(0, current.width-getMargin().left), current.height);
 		}
 		int highlightedLine = debugLine>=0 ? debugLine : errorLine;
 		if(highlightedLine>=0){
 			Rectangle r = lineBounds(highlightedLine);
 			if(r!=null){
-				g.setColor((debugLine>=0 && !debugError) ? COLOR_DEBUG_LINE : COLOR_ERROR_LINE);
+				g.setColor(IdeTheme.adapt(this, (debugLine>=0 && !debugError) ? COLOR_DEBUG_LINE : COLOR_ERROR_LINE));
 				g.fillRect(r.x, r.y, r.width, r.height);
 			}
 		}
@@ -1335,9 +2015,9 @@ class ScriptArea extends JTextPane {
 		//固定幅のガター: 行番号、チェックポイント、実行時エラー
 		Graphics2D gutter = (Graphics2D)g.create();
 		Rectangle clip = g.getClipBounds();
-		gutter.setColor(COLOR_GUTTER);
+		gutter.setColor(IdeTheme.adapt(this, COLOR_GUTTER));
 		gutter.fillRect(0, clip.y, getMargin().left-3, clip.height);
-		gutter.setColor(new Color(215, 215, 215));
+		gutter.setColor(IdeTheme.adapt(this, new Color(215, 215, 215)));
 		gutter.drawLine(getMargin().left-4, clip.y, getMargin().left-4, clip.y+clip.height);
 		gutter.setFont(getFont().deriveFont(Math.max(10.0f, getFont().getSize2D()-1.0f)));
 		FontMetrics fm = gutter.getFontMetrics();
@@ -1350,11 +2030,11 @@ class ScriptArea extends JTextPane {
 			Rectangle r = lineBounds(line);
 			if(r==null || r.y+r.height<clip.y || r.y>clip.y+clip.height) continue;
 			String number = Integer.toString(line+1);
-			gutter.setColor(line==caretLine() ? Color.DARK_GRAY : COLOR_GUTTER_TEXT);
+			gutter.setColor(IdeTheme.adapt(this, line==caretLine() ? Color.DARK_GRAY : COLOR_GUTTER_TEXT));
 			int baseline = r.y+(r.height-fm.getHeight())/2+fm.getAscent();
 			gutter.drawString(number, getMargin().left-9-fm.stringWidth(number), baseline);
 			if(line==errorLine || diagnosticLines.contains(line)){
-				gutter.setColor(line==errorLine || errorLines.contains(line) ? COLOR_CHECKPOINT : COLOR_WARNING_MARK);
+				gutter.setColor(IdeTheme.adapt(this, line==errorLine || errorLines.contains(line) ? COLOR_CHECKPOINT : COLOR_WARNING_MARK));
 				int[] xs = {3, 11, 3};
 				int mid = r.y+r.height/2;
 				int[] ys = {mid-5, mid, mid+5};
@@ -1368,7 +2048,7 @@ class ScriptArea extends JTextPane {
 		if(checkpoints!=null && !checkpoints.isEmpty()){
 			Graphics2D g2 = (Graphics2D)g.create();
 			g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-			g2.setColor(COLOR_CHECKPOINT);
+			g2.setColor(IdeTheme.adapt(this, COLOR_CHECKPOINT));
 			for(int line : new ArrayList<Integer>(checkpoints)){
 				Rectangle r = lineBounds(line);
 				if(r==null) continue;
@@ -1381,12 +2061,18 @@ class ScriptArea extends JTextPane {
 
 	static boolean flag;
 	
-	void checkIndentCall(){
+	void checkIndentCall(){ checkIndentCall(false); }
+
+	/** {@code opening}: the script was just opened, and its indentation as shown is no change to save (HyperCard formats a
+	 *  script when it shows it; a stored script without indentation asked to be saved when its stack was left or closed). */
+	void checkIndentCall(boolean opening){
 		SwingUtilities.invokeLater(new Runnable() {
 			public void run() {
 				if(flag==false){
 					flag = true;
+					boolean unchanged = opening && !restoredDraft && savedText!=null && getText().equals(savedText);
 					checkIndent();
+					if(unchanged) savedText = getText();
 					scheduleCheckWords();
 					flag = false;
 				}
@@ -1459,6 +2145,46 @@ class ScriptArea extends JTextPane {
 			selectedEndChar--;
 		}
 		
+		String newScript = reindent(script);
+
+		{
+			String[] newAry = (newScript+" ").split("\n");
+			int selStart = 0;
+			int j=0;
+			for(; j<newAry.length; j++){
+				if(selectedStartLine == j) break;
+				selStart += newAry[j].length()+1;
+			}
+			if(j<newAry.length && newAry[j].matches("^[ ]*$")){
+				selStart += newAry[j].length();
+			}else{
+				selStart += selectedStartChar;
+			}
+
+			int selEnd = 0;
+			for(j=0; j<newAry.length; j++){
+				if(selectedEndLine == j) break;
+				selEnd += newAry[j].length()+1;
+			}
+			selEnd += selectedEndChar;
+			
+			
+			//テキストを設定
+			getDocument().removeDocumentListener(seListener);
+			setText(newScript);
+			getDocument().addDocumentListener(seListener);
+
+			setSelectionStart(selStart);
+			setSelectionEnd(selEnd);
+		}
+	}
+		
+	/**
+	 * HyperCard's indentation of a whole script: two spaces per open block (handler, repeat, if…then, switch/case, try,
+	 * closure); after a line it cannot place (an end that closes nothing, a statement outside a handler…) the rest keeps
+	 * that line's level. Also used by the language server's formatting (HyperTalkLanguageServer).
+	 */
+	static String reindent(String script){
 		//インデントを解析
 		String newScript = "";
 		String[] scrAry = (script+" ").split("\n");
@@ -1501,76 +2227,69 @@ class ScriptArea extends JTextPane {
 				}
 			}*/
 			
-			if(words[0].equalsIgnoreCase("on") && words.length >= 2){
-				if(indent == 0){
-					nextIndent = 1;
-					if(words[1].length()>0) nestAry.add("on "+words[1]);
-					else if(words.length >= 3 && words[2].length()>0) nestAry.add("on "+words[2]);
+			//ブロックの入れ子(on/command/function, repeat, if…then, switch/case, try)。行のインデントは閉じた後、次の行のは開いた後
+			String[] w = words;
+			boolean isPrivate = w.length>=3 && w[0].equalsIgnoreCase("private");
+			if(isPrivate) w = java.util.Arrays.copyOfRange(w, 1, w.length);
+			String first = w[0].toLowerCase(java.util.Locale.ROOT);
+			String second = w.length>=2 ? w[1].toLowerCase(java.util.Locale.ROOT) : "";
+			String last = w[w.length-1].toLowerCase(java.util.Locale.ROOT);
+			boolean bad = false;
+			String top = nestAry.isEmpty() ? "" : nestAry.get(nestAry.size()-1);
+			if(first.equals("end")){
+				if(second.equals("repeat") || second.equals("if") || second.equals("switch") || second.equals("try") || second.equals("closure")){
+					if(second.equals("switch") && top.equals("case")){ nestAry.remove(nestAry.size()-1); top = nestAry.isEmpty() ? "" : nestAry.get(nestAry.size()-1); }
+					String expected = second.equals("if") ? "then" : second;
+					if(top.equals(expected)) nestAry.remove(nestAry.size()-1); else bad = true;
 				}
+				else{
+					String name = second.length()>0 ? second : (w.length>=3 ? w[2].toLowerCase(java.util.Locale.ROOT) : "");
+					if(!name.isEmpty() && top.equals("on "+name)) nestAry.remove(nestAry.size()-1); else bad = true;
+				}
+			}
+			else if(first.equals("else")){
+				boolean afterSingleIf = lastwords!=null && (lastwords[0].equalsIgnoreCase("if")&&!lastwords[lastwords.length-1].equalsIgnoreCase("then")
+					|| lastwords[0].equalsIgnoreCase("else")&&lastwords.length>=2&&lastwords[1].equalsIgnoreCase("if"));
+				if(!afterSingleIf && top.equals("then")) nestAry.remove(nestAry.size()-1);
+			}
+			else if(first.equals("case") || first.equals("default")){
+				if(top.equals("case")) nestAry.remove(nestAry.size()-1);
+				else if(!top.equals("switch")) bad = true;
+			}
+			else if(first.equals("catch") || first.equals("finally")){
+				if(!top.equals("try")) bad = true;
+			}
+			if(bad) break;
+			int show = nestAry.size() - (first.equals("catch") || first.equals("finally") ? 1 : 0); //at the level of its try
+			if((first.equals("on") || first.equals("function") || first.equals("command")) && w.length >= 2){
+				if(!nestAry.isEmpty()) break;
+				if(w[1].length()>0) nestAry.add("on "+w[1].toLowerCase(java.util.Locale.ROOT));
+				else if(w.length >= 3 && w[2].length()>0) nestAry.add("on "+w[2].toLowerCase(java.util.Locale.ROOT));
 				else break;
 			}
-			if(words[0].equalsIgnoreCase("function") && words.length >= 2){
-				if(indent == 0){
-					nextIndent = 1;
-					if(words[1].length()>0) nestAry.add("on "+words[1]);
-					else if(words.length >= 3 && words[2].length()>0) nestAry.add("on "+words[2]);
-				}
-				else break;
+			else if(first.equals("repeat")){
+				if(nestAry.isEmpty()) break;
+				nestAry.add("repeat");
 			}
-			if(words[0].equalsIgnoreCase("repeat")){
-				if(indent >= 1){
-					nextIndent = indent+1;
-					nestAry.add("repeat");
-				}
-				else break;
+			else if(first.equals("switch")){
+				if(nestAry.isEmpty()) break;
+				nestAry.add("switch");
 			}
-			if(words[0].equalsIgnoreCase("else")){
-				if(lastwords[0].equalsIgnoreCase("if")&&!lastwords[lastwords.length-1].equalsIgnoreCase("then")||lastwords[0].equalsIgnoreCase("else")&&lastwords.length>=2&&lastwords[1].equalsIgnoreCase("if")){
-					//
-				}
-				else if(nestAry.get(nestAry.size()-1).equalsIgnoreCase("then")){
-					indent -= 1;
-					nextIndent -= 1;
-					nestAry.remove(nestAry.size()-1);
-				}
-				//else break;
+			else if(first.equals("create") && second.equals("closure")){
+				if(nestAry.isEmpty()) break;
+				nestAry.add("closure"); //create closure … end closure (TalkClosure)
 			}
-			if(words[words.length-1].equalsIgnoreCase("then")||words[words.length-1].equalsIgnoreCase("else")){
-				if(indent >= 1){
-					nextIndent = indent+1;
-					nestAry.add("then");
-				}
-				else break;
+			else if(first.equals("case") || first.equals("default")) nestAry.add("case");
+			else if(first.equals("try")){
+				if(nestAry.isEmpty()) break;
+				nestAry.add("try");
 			}
-			if(words[0].equalsIgnoreCase("end")){
-				if(words[1].equalsIgnoreCase("repeat")){
-					if(nestAry.get(nestAry.size()-1).equalsIgnoreCase("repeat")){
-						indent -= 1;
-						nextIndent -= 1;
-						nestAry.remove(nestAry.size()-1);
-					}
-					else break;
-				}
-				else if(words[1].equalsIgnoreCase("if")){
-					if(nestAry.get(nestAry.size()-1).equalsIgnoreCase("then")){
-						indent -= 1;
-						nextIndent -= 1;
-						nestAry.remove(nestAry.size()-1);
-					}
-					else break;
-				}
-				else if(words.length>=2 && nestAry.size()>=1 && nestAry.get(nestAry.size()-1).equalsIgnoreCase("on "+words[1])){
-					indent -= 1;
-					nextIndent -= 1;
-					nestAry.remove(nestAry.size()-1);
-				}
-				else if(words[1].length()==0 && words.length>=3 && nestAry.get(nestAry.size()-1).equalsIgnoreCase("on "+words[2])){
-					indent -= 1;
-					nextIndent -= 1;
-					nestAry.remove(nestAry.size()-1);
-				}
-				else break;
+			else if(last.equals("then") || last.equals("else")){
+				if(nestAry.isEmpty()) break;
+				nestAry.add("then");
 			}
+			indent = show;
+			nextIndent = nestAry.size();
 			
 			lastwords = words;
 			
@@ -1590,42 +2309,17 @@ class ScriptArea extends JTextPane {
 			newScript += scrAry[i].substring(spacing);
 			if(i<scrAry.length-1) newScript += "\n";
 		}
-		if(newScript.substring(newScript.length()).equals(" ")){
-			newScript = newScript.substring(0,newScript.length()-1);
-		}
-
+		//the " " put after the script for split() goes again: it ends the last line unless that line was only spaces (then
+		//the indent loop dropped it with them). Left in, every script opened got a trailing space and showed as unsaved
 		{
-			String[] newAry = (newScript+" ").split("\n");
-			int selStart = 0;
-			int j=0;
-			for(; j<newAry.length; j++){
-				if(selectedStartLine == j) break;
-				selStart += newAry[j].length()+1;
-			}
-			if(j<newAry.length && newAry[j].matches("^[ ]*$")){
-				selStart += newAry[j].length();
-			}else{
-				selStart += selectedStartChar;
-			}
-
-			int selEnd = 0;
-			for(j=0; j<newAry.length; j++){
-				if(selectedEndLine == j) break;
-				selEnd += newAry[j].length()+1;
-			}
-			selEnd += selectedEndChar;
-			
-			
-			//テキストを設定
-			getDocument().removeDocumentListener(seListener);
-			setText(newScript);
-			getDocument().addDocumentListener(seListener);
-
-			setSelectionStart(selStart);
-			setSelectionEnd(selEnd);
+			String lastLine = scrAry[scrAry.length-1];
+			int spacing = 0;
+			while(spacing<lastLine.length() && (lastLine.charAt(spacing)==' ' || lastLine.charAt(spacing)=='　')) spacing++;
+			if(spacing<lastLine.length() && newScript.endsWith(" ")) newScript = newScript.substring(0,newScript.length()-1);
 		}
+		return newScript;
 	}
-		
+
 	@SuppressWarnings("unchecked")
 	void checkWords(int generation){
 		String sourceText = getText();
@@ -1709,6 +2403,7 @@ class ScriptArea extends JTextPane {
 				else{
 					color = COLOR_DEFAULT;
 				}
+				color = oxtKeywordColor(stringList[i], typeList[i], j, color);
 				if(start<0) start = 0;
 				if(start>=text.length()) start = Math.max(0, text.length()-10);
 				start = findColorTokenStart(text, stringList[i].get(j), start);
@@ -1720,6 +2415,24 @@ class ScriptArea extends JTextPane {
 		}
 
 		SwingUtilities.invokeLater(() -> applyAnalysis(sourceText, generation, spans, foundDiagnostics));
+	}
+
+	/** OpenXTalk's keywords (switch/case/default/break, try/catch/finally, command/private, local/constant) in the colour of
+	 *  their kind, where the tokenizer, written for HyperTalk, left them as plain words. */
+	private static Color oxtKeywordColor(ArrayList<String> words, ArrayList<TTalk.wordType> types, int j, Color color){
+		TTalk.wordType type = types.get(j);
+		if(type==TTalk.wordType.STRING || type==TTalk.wordType.COMMENT || type==TTalk.wordType.CONST) return color;
+		String w = words.get(j).toLowerCase(java.util.Locale.ROOT);
+		boolean first = j==0 || j==1 && words.get(0).equalsIgnoreCase("end") || j==1 && words.get(0).equalsIgnoreCase("private");
+		String head = words.get(0).toLowerCase(java.util.Locale.ROOT);
+		switch(w){
+			case "switch": case "try": return j==0 || head.equals("end") ? COLOR_IF : color;
+			case "case": case "default": case "break": case "catch": case "finally": case "throw": return j==0 ? COLOR_IF : color;
+			case "command": return j==0 || j==1 && head.equals("private") ? COLOR_HANDLER : color;
+			case "private": return j==0 && words.size()>1 ? COLOR_HANDLER : color;
+			case "local": case "constant": return j==0 ? COLOR_COMMAND : color;
+			default: return first && head.equals("end") && (w.equals("switch") || w.equals("try")) ? COLOR_IF : color;
+		}
 	}
 
 	/**
@@ -1783,12 +2496,13 @@ class ScriptArea extends JTextPane {
 		int handlerStart = -1;
 		Deque<Integer> repeats = new ArrayDeque<Integer>();
 		for(int line=0; line<words.length; line++){
-			String[] w = words[line];
+			String[] w = TTalk.handlerKeywords(words[line]); //OpenXTalk's command / private headers read as on / function
 			if(w.length==0) continue;
 			boolean handlerOpening = w[0].equals("on") || w[0].equals("function");
 			boolean endRepeat = w[0].equals("end") && w.length>1 && w[1].equals("repeat");
 			boolean endIf = w[0].equals("end") && w.length>1 && w[1].equals("if");
-			boolean handlerClosing = w[0].equals("end") && !endRepeat && !endIf;
+			boolean endOxtBlock = w[0].equals("end") && w.length>1 && (w[1].equals("switch") || w[1].equals("try") || w[1].equals("closure"));
+			boolean handlerClosing = w[0].equals("end") && !endRepeat && !endIf && !endOxtBlock;
 
 			if(handlerOpening){
 				if(w.length<2){
@@ -1934,7 +2648,7 @@ class ScriptArea extends JTextPane {
 				MutableAttributeSet attr = attributes.get(span.color);
 				if(attr == null){
 					attr = new SimpleAttributeSet();
-					StyleConstants.setForeground(attr, span.color);
+					StyleConstants.setForeground(attr, IdeTheme.adapt(this, span.color)); //the IDE in dark mode: the colours for dark
 					attributes.put(span.color, attr);
 				}
 				document.setCharacterAttributes(span.start, span.length, attr, false);
@@ -2035,8 +2749,7 @@ class ScriptArea extends JTextPane {
 	}*/
 	
 	void changedScript(){
-		saved = false;
-		parent.getRootPane().putClientProperty("windowModified", Boolean.TRUE);
+		syncSavedState();
 		if(!getText().equals(undobuf.get(undobuf.size()-1))){
 			undobuf.add(getText());
 			if(undobuf.size()>=2){
@@ -2073,6 +2786,7 @@ class ScriptArea extends JTextPane {
 			}
 		}
 		changedScript();
+		if(preview) ScriptEditor.pin(this);
 		if(parent!=null) parent.refreshStatus(this);
 	}
 
@@ -2102,9 +2816,48 @@ class ScriptArea extends JTextPane {
 		return false;
 	}
 	
+	/** The text as last saved (or opened): an undo or redo back to it is no change to save */
+	String savedText;
+
+	/** Saved or not by comparing the text with the saved one, so undo/redo (and typing it back) keep the mark right */
+	void syncSavedState(){
+		if(savedText!=null && getText().equals(savedText)){
+			boolean was = saved;
+			savedScript();
+			if(!was && parent!=null){
+				parent.draftsChanged(false);
+				if(parent.historyWindow!=null && parent.historyWindow.isVisible()) parent.historyWindow.textChanged(this);
+			}
+			return;
+		}
+		if(saved){
+			saved = false;
+			SwingUtilities.invokeLater(ScriptEditor::refreshTabHeaders);
+		}
+		if(parent!=null){
+			parent.getRootPane().putClientProperty("windowModified", Boolean.TRUE);
+			parent.draftsChanged(false);
+			if(parent.historyWindow!=null && parent.historyWindow.isVisible()) parent.historyWindow.textChanged(this);
+		}
+	}
+
+	/** Its text is an unsaved edit brought back from the last session's drafts */
+	boolean restoredDraft;
+
+	/** The whole text replaced as one edit (Undo takes it back): a version taken from the history, a restored draft */
+	void replaceAllText(String text){
+		if(text==null || getText().equals(text)) return;
+		select(0, getDocument().getLength());
+		replaceSelection(text);
+		ScriptEditor.pin(this);
+	}
+
 	void savedScript(){
+		boolean was = saved;
 		saved = true;
-		parent.getRootPane().putClientProperty("windowModified", Boolean.FALSE);
+		savedText = getText();
+		if(parent!=null) parent.getRootPane().putClientProperty("windowModified", Boolean.FALSE);
+		if(!was) ScriptEditor.refreshTabHeaders();
 	}
 
 	void setCanUndo(){
@@ -2132,7 +2885,10 @@ class ScriptArea extends JTextPane {
 			undobuf.remove(undobuf.size()-1);
 			getDocument().addDocumentListener(seListener);
 			undoStatus();
+			syncSavedState();
+			if(parent!=null) parent.refreshStatus(this);
 			scheduleCheckWords();
+			handlersMayHaveChanged();
 			if(pos>=0 && pos<getText().length()){
 				setCaretPosition(pos);
 			}
@@ -2148,7 +2904,10 @@ class ScriptArea extends JTextPane {
 			redobuf.remove(redobuf.size()-1);
 			getDocument().addDocumentListener(seListener);
 			undoStatus();
+			syncSavedState();
+			if(parent!=null) parent.refreshStatus(this);
 			scheduleCheckWords();
+			handlersMayHaveChanged();
 			if(pos<getText().length()){
 				setCaretPosition(pos);
 			}
@@ -2174,6 +2933,47 @@ class SEMenu {
 	 */
 	static JMenuItem undoMenu = null;
 	static JMenuItem redoMenu = null;
+
+	/** Navigate > Text Size: larger/smaller (⌘⌥= / ⌘⌥-, also ⌘ with the wheel), the usual size, and the sizes to pick. */
+	private static JMenu textSizeMenu(int s_opt){
+		JMenu sizes = new JMenu(International.t("Text Size"));
+		JMenuItem mi;
+		sizes.add(mi = new JMenuItem(International.t("Larger Text")));
+		mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS, s_opt));
+		mi.addActionListener(e -> ScriptEditor.setTextSize(step(PCARD.scriptFontSize, +1)));
+		sizes.add(mi = new JMenuItem(International.t("Smaller Text")));
+		mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_MINUS, s_opt));
+		mi.addActionListener(e -> ScriptEditor.setTextSize(step(PCARD.scriptFontSize, -1)));
+		sizes.add(mi = new JMenuItem(International.t("Default Text Size")));
+		mi.addActionListener(e -> ScriptEditor.setTextSize(ScriptEditor.DEFAULT_TEXT_SIZE));
+		sizes.addSeparator();
+		ButtonGroup group = new ButtonGroup();
+		ArrayList<JRadioButtonMenuItem> items = new ArrayList<>();
+		for(int size : ScriptEditor.TEXT_SIZES){
+			JRadioButtonMenuItem r = new JRadioButtonMenuItem(International.t("{0} pt", size));
+			r.addActionListener(e -> ScriptEditor.setTextSize(size));
+			group.add(r);
+			sizes.add(r);
+			items.add(r);
+		}
+		sizes.addMenuListener(new javax.swing.event.MenuListener(){
+			public void menuSelected(javax.swing.event.MenuEvent e){
+				group.clearSelection();
+				for(int i=0; i<items.size(); i++) if(ScriptEditor.TEXT_SIZES[i]==PCARD.scriptFontSize) items.get(i).setSelected(true);
+			}
+			public void menuDeselected(javax.swing.event.MenuEvent e){}
+			public void menuCanceled(javax.swing.event.MenuEvent e){}
+		});
+		return sizes;
+	}
+
+	/** The next size in the list up or down from {@code now} (one point beyond its ends). */
+	private static int step(int now, int dir){
+		int[] l = ScriptEditor.TEXT_SIZES;
+		if(dir>0){ for(int v : l) if(v>now) return v; return now+1; }
+		for(int i=l.length-1; i>=0; i--) if(l[i]<now) return l[i];
+		return now-1;
+	}
 	
 	public SEMenu(ScriptEditor scriptEditor){
 		ActionListener listener=null;
@@ -2198,6 +2998,12 @@ class SEMenu {
 	    mb.add(m);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Close")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_W, s));mi.addActionListener(listener);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Save")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S, s));mi.addActionListener(listener);
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Save All")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S, s_opt));
+	    mi.addActionListener(e -> scriptEditor.saveAll());
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Changes and History…")));
+	    mi.addActionListener(e -> scriptEditor.showHistory());
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Edit Scripts in Another Editor…")));
+	    mi.addActionListener(e -> ScriptFolder.openInEditor(scriptEditor.stack, scriptEditor));
 	    m.addSeparator();
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Print…")));mi.setEnabled(false);
 
@@ -2250,8 +3056,67 @@ class SEMenu {
 	    keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_CIRCUMFLEX, s), "hzUncomment");
 	    scriptEditor.getRootPane().getActionMap().put("hzUncomment", uncomment);
 	    m.addSeparator();
+	    //Complete: called when wanted, never while typing. ⌥Esc on a Mac (Ctrl-Space is the input source switch there,
+	    //but it works too where it is free), Ctrl-Space elsewhere; Show Parameters adds Shift
+	    boolean mac = System.getProperty("os.name").toLowerCase().startsWith("mac os x");
+	    KeyStroke completeKey = mac ? KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, InputEvent.ALT_DOWN_MASK) : KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK);
+	    KeyStroke paramsKey = mac ? KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK) : KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK);
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Complete")));mi.setAccelerator(completeKey);
+	    mi.addActionListener(e -> scriptEditor.complete());
+	    final JMenuItem completeItem = mi;
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Show Parameters")));mi.setAccelerator(paramsKey);
+	    mi.addActionListener(e -> scriptEditor.showParameters());
+	    final JMenuItem paramsItem = mi;
+	    if(mac){
+	    	keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK), "hzComplete");
+	    	keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), "hzShowParameters");
+	    	scriptEditor.getRootPane().getActionMap().put("hzComplete", new AbstractAction(){ private static final long serialVersionUID = 1L;
+	    		public void actionPerformed(ActionEvent e){ completeItem.doClick(0); } });
+	    	scriptEditor.getRootPane().getActionMap().put("hzShowParameters", new AbstractAction(){ private static final long serialVersionUID = 1L;
+	    		public void actionPerformed(ActionEvent e){ paramsItem.doClick(0); } });
+	    }
+	    m.addSeparator();
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Set Checkpoint")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_D, s));mi.addActionListener(listener);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Clear All Checkpoints")));mi.addActionListener(listener);
+
+	    // Navigateメニュー: the workspace (list, path) and moving between scripts
+	    m=new JMenu(PCARD.pc.intl.getText("Navigate"));
+	    mb.add(m);
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Back")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_OPEN_BRACKET, s));
+	    mi.addActionListener(e -> scriptEditor.navigation.goBack());
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Forward")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_CLOSE_BRACKET, s));
+	    mi.addActionListener(e -> scriptEditor.navigation.goForward());
+	    final JMenu recentMenu = new JMenu(PCARD.pc.intl.getText("Recent Places"));
+	    recentMenu.addMenuListener(new javax.swing.event.MenuListener(){
+	    	public void menuSelected(javax.swing.event.MenuEvent e){ recentMenu.removeAll(); scriptEditor.fillRecentMenu(recentMenu); }
+	    	public void menuDeselected(javax.swing.event.MenuEvent e){}
+	    	public void menuCanceled(javax.swing.event.MenuEvent e){}
+	    });
+	    m.add(recentMenu);
+	    m.addSeparator();
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Jump to Definition")));
+	    mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_J, s | InputEvent.CTRL_DOWN_MASK));
+	    mi.addActionListener(e -> scriptEditor.jumpToDefinition(ScriptEditor.selectedArea()));
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Reveal in Script List")));
+	    mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_J, s_shift));
+	    mi.addActionListener(e -> scriptEditor.revealInList());
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Filter Script List")));
+	    mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_L, s_opt));
+	    mi.addActionListener(e -> { if(!scriptEditor.browser.isVisible()) scriptEditor.setBrowserVisible(true); scriptEditor.browser.focusFilter(); });
+	    m.addSeparator();
+	    JCheckBoxMenuItem cb;
+	    m.add(cb = new JCheckBoxMenuItem(PCARD.pc.intl.getText("Show Script List")));cb.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_0, s));
+	    scriptEditor.showListItem = cb;
+	    cb.setSelected(scriptEditor.browser.isVisible());
+	    final JCheckBoxMenuItem listItem = cb;
+	    cb.addActionListener(e -> scriptEditor.setBrowserVisible(listItem.isSelected()));
+	    m.add(cb = new JCheckBoxMenuItem(PCARD.pc.intl.getText("Show Message Path")));cb.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_0, s_opt));
+	    scriptEditor.showPathItem = cb;
+	    cb.setSelected(scriptEditor.pathPanel.isVisible());
+	    final JCheckBoxMenuItem pathItem = cb;
+	    cb.addActionListener(e -> scriptEditor.setPathVisible(pathItem.isSelected()));
+	    m.addSeparator();
+	    m.add(textSizeMenu(s_opt));
 
 	    // Debugメニュー
 	    m=new JMenu(PCARD.pc.intl.getText("Debug"));
@@ -2638,124 +3503,5 @@ class ReplaceDialog extends JDialog implements ActionListener {
 		((ScriptEditor)getOwner()).FindStr = area1.getText();
 		((ScriptEditor)getOwner()).ReplaceStr = area2.getText();
 		this.dispose();
-	}
-}
-
-/** スタック内のすべてのスクリプトから検索する。モードレスで、結果をダブルクリックするとその箇所をエディタで開く */
-class FindInStackDialog extends JDialog implements ActionListener {
-	private static final long serialVersionUID = 1L;
-	final ScriptEditor editor;
-	JTextField field;
-	JCheckBox caseBox;
-	JTable table;
-	JLabel status;
-	ArrayList<ScriptEditor.StackMatch> matches = new ArrayList<ScriptEditor.StackMatch>();
-
-	FindInStackDialog(ScriptEditor owner){
-		super(owner, false);
-		editor = owner;
-		setTitle(PCARD.pc.intl.getDialogText("Find in Stack"));
-		getContentPane().setLayout(new BorderLayout());
-
-		JPanel top = new JPanel(new BorderLayout(6, 0));
-		top.setBorder(BorderFactory.createEmptyBorder(8, 8, 4, 8));
-		field = new JTextField();
-		field.addActionListener(this);
-		field.setActionCommand("Find");
-		top.add(field, BorderLayout.CENTER);
-		JPanel right = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-		caseBox = new JCheckBox(PCARD.pc.intl.getDialogText("Case Sensitive"));
-		right.add(caseBox);
-		JButton find = new JButton(PCARD.pc.intl.getDialogText("Find"));
-		find.setActionCommand("Find");
-		find.addActionListener(this);
-		right.add(find);
-		top.add(right, BorderLayout.EAST);
-		getContentPane().add(top, BorderLayout.NORTH);
-		getRootPane().setDefaultButton(find);
-
-		table = new JTable(new javax.swing.table.AbstractTableModel() {
-			private static final long serialVersionUID = 1L;
-			final String[] names = {
-				PCARD.pc.intl.getDialogText("Object"),
-				PCARD.pc.intl.getDialogText("Line No."),
-				PCARD.pc.intl.getDialogText("Script")
-			};
-			public int getRowCount(){ return matches.size(); }
-			public int getColumnCount(){ return 3; }
-			public String getColumnName(int c){ return names[c]; }
-			public Object getValueAt(int r, int c){
-				ScriptEditor.StackMatch m = matches.get(r);
-				if(c==0) return ScriptEditor.matchObjectName(m.object);
-				if(c==1) return Integer.valueOf(m.line+1);
-				return m.lineText.trim();
-			}
-		});
-		table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-		table.setAutoCreateRowSorter(false);
-		table.getColumnModel().getColumn(0).setPreferredWidth(260);
-		table.getColumnModel().getColumn(1).setPreferredWidth(40);
-		table.getColumnModel().getColumn(1).setMaxWidth(60);
-		table.getColumnModel().getColumn(2).setPreferredWidth(320);
-		table.addMouseListener(new MouseAdapter() {
-			public void mouseClicked(MouseEvent e){
-				if(e.getClickCount()==2) openSelected();
-			}
-		});
-		table.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "openMatch");
-		table.getActionMap().put("openMatch", new AbstractAction() {
-			private static final long serialVersionUID = 1L;
-			public void actionPerformed(ActionEvent e){ openSelected(); }
-		});
-		getContentPane().add(new JScrollPane(table), BorderLayout.CENTER);
-
-		JPanel bottom = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-		status = new JLabel(" ");
-		bottom.add(status);
-		getContentPane().add(bottom, BorderLayout.SOUTH);
-
-		//Cmd-W / Escape で閉じる(隠すだけ)
-		int s = System.getProperty("os.name").toLowerCase().startsWith("mac os x") ? InputEvent.META_DOWN_MASK : InputEvent.CTRL_DOWN_MASK;
-		getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_W, s), "closeFind");
-		getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "closeFind");
-		getRootPane().getActionMap().put("closeFind", new AbstractAction() {
-			private static final long serialVersionUID = 1L;
-			public void actionPerformed(ActionEvent e){ setVisible(false); }
-		});
-		setDefaultCloseOperation(WindowConstants.HIDE_ON_CLOSE);
-
-		setSize(640, 300);
-		//エディタの下に並べる(画面に収まらなければエディタの下端に重ねる)
-		Rectangle screen = owner.getGraphicsConfiguration().getBounds();
-		Insets ins = Toolkit.getDefaultToolkit().getScreenInsets(owner.getGraphicsConfiguration());
-		int y = Math.min(owner.getY()+owner.getHeight(), screen.y+screen.height-ins.bottom-getHeight());
-		setLocation(owner.getX()+owner.getWidth()/2-getWidth()/2, Math.max(screen.y+ins.top, y));
-	}
-
-	void show(String text){
-		if(text!=null && !text.isEmpty()) field.setText(text);
-		setVisible(true);
-		toFront();
-		field.requestFocusInWindow();
-		field.selectAll();
-	}
-
-	public void actionPerformed(ActionEvent e){
-		String needle = field.getText();
-		editor.FindStr = needle;
-		matches = ScriptEditor.findInStack(PCARD.pc.stack, needle, caseBox.isSelected());
-		((javax.swing.table.AbstractTableModel)table.getModel()).fireTableDataChanged();
-		if(needle.isEmpty()) status.setText(" ");
-		else if(matches.isEmpty()) status.setText(PCARD.pc.intl.getDialogText("Not found."));
-		else status.setText(PCARD.pc.intl.getDialogText("%1 found.").replace("%1", Integer.toString(matches.size())));
-		if(!matches.isEmpty()){
-			table.setRowSelectionInterval(0, 0);
-		}
-	}
-
-	void openSelected(){
-		int row = table.getSelectedRow();
-		if(row<0 || row>=matches.size()) return;
-		ScriptEditor.showMatch(matches.get(row));
 	}
 }

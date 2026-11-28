@@ -158,6 +158,16 @@ public class GPictWindow extends JDialog {
 	/** Picture XCMD window: closePicture goes out when it closes */
 	private boolean pictureMessages;
 	private boolean closePictureSent;
+	private static final java.util.concurrent.atomic.AtomicLong pictureOrder = new java.util.concurrent.atomic.AtomicLong();
+	private volatile OStack pictureOwner;
+	private volatile long pictureLayer;
+
+	boolean recordingPictureOf(OStack stack) { return pictureOwner==stack && isShowing(); }
+	long pictureLayer() { return pictureLayer; }
+
+	private void raisePictureLayer() {
+		if(pictureOwner!=null) pictureLayer = pictureOrder.incrementAndGet();
+	}
 
 	/** Sends a Picture XCMD message (openPicture / closePicture <window name>) to the current card: at once when the script
 	 *  thread is the one opening or closing the window (HyperCard J-2.3: the handler has run before the next statement),
@@ -222,14 +232,45 @@ public class GPictWindow extends JDialog {
 	public void toFront() {
 		if(visibleModalDialog()!=null) return;
 		super.toFront();
+		if(isShowing()) raisePictureLayer();
+		keepMessageBoxAbove();
+	}
+
+	@Override
+	public void toBack() {
+		super.toBack();
+		if(pictureOwner!=null && isShowing()) pictureLayer = -pictureOrder.incrementAndGet();
 	}
 
 	@Override
 	public void setVisible(boolean visible) {
+		boolean newlyVisible = visible && !isVisible();
 		super.setVisible(visible);
 		if(!visible) return;
+		if(newlyVisible) raisePictureLayer();
 		Dialog dialog = visibleModalDialog();
 		if(dialog!=null) SwingUtilities.invokeLater(dialog::toFront);
+		else keepMessageBoxAbove();
+	}
+
+	/**
+	 * HyperCard's message box is a windoid (floating layer): a picture window (rect/shadow/dialog/plain/document)
+	 * shown or brought forward stays under it. シムレストラン shows its shop/parking/pond pictures with
+	 * {@code picture …,rect,false} + show window while msg is on screen; in HZ they came in front of the box.
+	 * The box goes forward without taking key focus (typing stays with the card). Palette windows are windoids too:
+	 * those keep the order they were shown in.
+	 */
+	private void keepMessageBoxAbove() {
+		if(paletteWindow) return;
+		GMsg m = GMsg.msg;
+		if(m==null || !m.isVisible()) return;
+		SwingUtilities.invokeLater(() -> {
+			if(!m.isVisible() || !isVisible() || visibleModalDialog()!=null) return;
+			boolean auto = m.isAutoRequestFocus();
+			m.setAutoRequestFocus(false);
+			m.toFront();
+			m.setAutoRequestFocus(auto);
+		});
 	}
 
 	/**
@@ -446,8 +487,13 @@ public class GPictWindow extends JDialog {
 		});
 	}
 
-	void enablePictureMessages() {
+	void enablePictureMessages(OStack stack) {
 		pictureMessages = true;
+		pictureOwner = stack;
+		raisePictureLayer();
+		addWindowListener(new WindowAdapter() {
+			@Override public void windowActivated(WindowEvent event) { raisePictureLayer(); }
+		});
 		if(label==null) return;
 		label.addMouseListener(new MouseAdapter() {
 			private boolean pressedInside;

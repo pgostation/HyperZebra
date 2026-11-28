@@ -226,6 +226,7 @@ final class ProgramsUI {
 	/** Lines of TTalk.CommandExec13 (the core calls this in their place). */
 	static void virusScanOpened(TTalk self, ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, OStack ostack) throws xTalkException {
 				StackVirusScan.stackOpened(ostack);
+				ScriptFolder.stackOpened(ostack);
 	}
 
 	// from TTalk (instance)
@@ -489,7 +490,7 @@ final class ProgramsUI {
 	// from TTalk (instance)
 	/** Lines of TTalk.goToStack2 (the core calls this in their place). */
 	static void virusScanStack(TTalk self, String stackPath, String cardSpec, MemoryData memData, OObject object, OObject target, boolean res) throws xTalkException {
-		if(res) StackVirusScan.stackOpened(HZ.stack());
+		if(res){ StackVirusScan.stackOpened(HZ.stack()); ScriptFolder.stackOpened(HZ.stack()); }
 	}
 
 	// from TTalk (instance)

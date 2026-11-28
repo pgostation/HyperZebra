@@ -459,14 +459,53 @@ final class LauncherStore {
 
 	// ------------------------------------------------------------------ file
 
+	/**
+	 * The last launcher.properties that loaded with something in it, copied when the store is loaded (once a run). When the
+	 * file is missing, unreadable or not the launcher's (no recent.count: a test or another program wrote over it), the store
+	 * comes back from this copy instead of starting empty - an empty start was saved over everything at the next change.
+	 */
+	File backupFile(){return new File(file.getPath()+".bak");}
+	/** Where a damaged launcher.properties is kept for a look, once the backup has taken its place. */
+	File damagedFile(){return new File(file.getPath()+".damaged");}
+
 	synchronized void load(){
 		loaded=true;
+		Properties p=readStore(file);
+		if(p!=null){fill(p);keepBackup();return;}
+		boolean damaged=file.isFile();
+		if(damaged){
+			try{Files.move(file.toPath(),damagedFile().toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
+			catch(IOException e){System.err.println("Could not set aside "+file+": "+e.getMessage());}
+		}
+		Properties b=readStore(backupFile());
+		fill(b!=null?b:new Properties());
+		if(b!=null){
+			System.err.println("Launcher: "+file+(damaged?" was not the launcher's (kept as "+damagedFile().getName()+")":" was missing")+"; restored from "+backupFile().getName());
+			write();
+		}
+		else if(!damaged)importRecentStacks();
+	}
+	/** The file's properties when it is a store this class wrote (it always writes recent.count), else null. */
+	private static Properties readStore(File f){
+		if(!f.isFile())return null;
+		Properties p=new Properties();
+		try(Reader in=new InputStreamReader(Files.newInputStream(f.toPath()),StandardCharsets.UTF_8)){p.load(in);}
+		catch(IOException|IllegalArgumentException e){System.err.println("Could not read "+f+": "+e.getMessage());return null;}
+		return p.getProperty("recent.count")!=null?p:null;
+	}
+	private boolean hasContent(){
+		if(!recent.isEmpty()||!documents.isEmpty()||!apps.isEmpty()||!openers.isEmpty())return true;
+		for(DockTab t:tabs)if(!t.items.isEmpty())return true;
+		return false;
+	}
+	private void keepBackup(){
+		if(!hasContent())return; // an emptied store never replaces a backup that has something in it
+		try{Files.copy(file.toPath(),backupFile().toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
+		catch(IOException e){System.err.println("Could not back up "+file+": "+e.getMessage());}
+	}
+	private void fill(Properties p){
 		recent.clear();documents.clear();apps.clear();openers.clear();
 		tabs.clear();tabs.add(new DockTab(null));selectedTab=0;
-		if(!file.isFile()){importRecentStacks();return;}
-		Properties p=new Properties();
-		try(Reader in=new InputStreamReader(Files.newInputStream(file.toPath()),StandardCharsets.UTF_8)){p.load(in);}
-		catch(IOException e){System.err.println("Could not read "+file+": "+e.getMessage());return;}
 		int n=intOf(p,"recent.count");
 		for(int i=0;i<n;i++){
 			String path=p.getProperty("recent."+i+".path");if(path==null||path.isEmpty())continue;
@@ -505,32 +544,7 @@ final class LauncherStore {
 		n=intOf(p,"app.count");
 		for(int i=0;i<n;i++){
 			String path=p.getProperty("app."+i+".path");if(path==null||path.isEmpty())continue;
-			AppSettings s=new AppSettings();
-			String v=p.getProperty("app."+i+".depth");if(v!=null)try{s.depth=Integer.valueOf(v);}catch(NumberFormatException ignored){}
-			s.screenSize=p.getProperty("app."+i+".screen");
-			v=p.getProperty("app."+i+".scale");if(v!=null)try{s.screenScale=Integer.valueOf(v);}catch(NumberFormatException ignored){}
-			v=p.getProperty("app."+i+".screenpos");if("topleft".equals(v)||"centre".equals(v))s.screenTopLeft="topleft".equals(v);
-			v=p.getProperty("app."+i+".smooth");if(v!=null){int c=SmoothZoom.parse(v,-1);if(c>=0)s.smoothZoom=c;}
-			v=p.getProperty("app."+i+".wide");if(v!=null)s.wideDialogs=Boolean.valueOf(v);
-			v=p.getProperty("app."+i+".ctrlkeys");if(v!=null)s.controlKeys=Boolean.valueOf(v);
-			v=p.getProperty("app."+i+".speed");if(v!=null)s.realSpeed=Boolean.valueOf(v);
-			v=p.getProperty("app."+i+".mips");if(v!=null)try{double m=Double.parseDouble(v);if(m>0&&m<Double.POSITIVE_INFINITY)s.mips=m;}catch(NumberFormatException ignored){}
-			s.gamepadMapping=p.getProperty("app."+i+".gamepad");
-			v=p.getProperty("app."+i+".ppc");if(v!=null)s.powerPC=Boolean.valueOf(v);
-			v=p.getProperty("app."+i+".jit");if(v!=null)s.ppcJit=Boolean.valueOf(v);
-			v=p.getProperty("app."+i+".sysv");if(v!=null)try{s.systemVersion=Integer.parseInt(v,16);}catch(NumberFormatException ignored){}
-			v=p.getProperty("app."+i+".lang");if("English".equals(v)||"Japanese".equals(v))s.language=v;
-			v=p.getProperty("app."+i+".access");if("ask".equals(v)||"allow".equals(v)||"deny".equals(v))s.accessPolicy=v;
-			v=p.getProperty("app."+i+".modkeys");if(v!=null&&!ModifierKeys.parse(v).isEmpty())s.modifierKeys=v;
-			v=p.getProperty("app."+i+".readonly");if(v!=null)s.readOnly=Boolean.valueOf(v);
-			v=p.getProperty("app."+i+".translate");if(v!=null)s.translate=Boolean.valueOf(v);
-			s.translateTo=p.getProperty("app."+i+".translate.to");s.translateFrom=p.getProperty("app."+i+".translate.from");s.translateEngine=p.getProperty("app."+i+".translate.engine");
-			v=p.getProperty("app."+i+".translate.resources");if(v!=null)s.translatedResources=Boolean.valueOf(v);
-			v=p.getProperty("app."+i+".translate.pictures");if(v!=null)s.translatePictures=Boolean.valueOf(v);
-			int grants=intOf(p,"app."+i+".grant.count");
-			for(int j=0;j<grants;j++){String g=p.getProperty("app."+i+".grant."+j);if(g!=null&&g.indexOf('\t')>0&&!s.grants.contains(g))s.grants.add(g);}
-			int fonts=intOf(p,"app."+i+".font.count");
-			for(int j=0;j<fonts;j++){String f=p.getProperty("app."+i+".font."+j);if(f!=null&&f.indexOf('\t')>0&&!s.fontSubstitutions.contains(f))s.fontSubstitutions.add(f);}
+			AppSettings s=readSettings(p,"app."+i);
 			if(!s.isEmpty())apps.put(path,s);
 			if(oldDocuments){
 				int docs=intOf(p,"app."+i+".doc.count");
@@ -557,6 +571,64 @@ final class LauncherStore {
 				if(!seen&&recent.size()<MAX_RECENT)recent.add(new Item(id,KIND_STACK,0));
 			}
 		}catch(IOException e){System.err.println("Could not read "+old+": "+e.getMessage());}
+	}
+	/** One program's settings stored under {@code k} ("app.3", a portable program's "settings"): {@code k}.depth, {@code k}.screen... */
+	static AppSettings readSettings(Properties p,String k){
+		AppSettings s=new AppSettings();
+		String v=p.getProperty(k+".depth");if(v!=null)try{s.depth=Integer.valueOf(v);}catch(NumberFormatException ignored){}
+		s.screenSize=p.getProperty(k+".screen");
+		v=p.getProperty(k+".scale");if(v!=null)try{s.screenScale=Integer.valueOf(v);}catch(NumberFormatException ignored){}
+		v=p.getProperty(k+".screenpos");if("topleft".equals(v)||"centre".equals(v))s.screenTopLeft="topleft".equals(v);
+		v=p.getProperty(k+".smooth");if(v!=null){int c=SmoothZoom.parse(v,-1);if(c>=0)s.smoothZoom=c;}
+		v=p.getProperty(k+".wide");if(v!=null)s.wideDialogs=Boolean.valueOf(v);
+		v=p.getProperty(k+".ctrlkeys");if(v!=null)s.controlKeys=Boolean.valueOf(v);
+		v=p.getProperty(k+".speed");if(v!=null)s.realSpeed=Boolean.valueOf(v);
+		v=p.getProperty(k+".mips");if(v!=null)try{double m=Double.parseDouble(v);if(m>0&&m<Double.POSITIVE_INFINITY)s.mips=m;}catch(NumberFormatException ignored){}
+		s.gamepadMapping=p.getProperty(k+".gamepad");
+		v=p.getProperty(k+".ppc");if(v!=null)s.powerPC=Boolean.valueOf(v);
+		v=p.getProperty(k+".jit");if(v!=null)s.ppcJit=Boolean.valueOf(v);
+		v=p.getProperty(k+".sysv");if(v!=null)try{s.systemVersion=Integer.parseInt(v,16);}catch(NumberFormatException ignored){}
+		v=p.getProperty(k+".lang");if("English".equals(v)||"Japanese".equals(v))s.language=v;
+		v=p.getProperty(k+".access");if("ask".equals(v)||"allow".equals(v)||"deny".equals(v))s.accessPolicy=v;
+		v=p.getProperty(k+".modkeys");if(v!=null&&!ModifierKeys.parse(v).isEmpty())s.modifierKeys=v;
+		v=p.getProperty(k+".readonly");if(v!=null)s.readOnly=Boolean.valueOf(v);
+		v=p.getProperty(k+".translate");if(v!=null)s.translate=Boolean.valueOf(v);
+		s.translateTo=p.getProperty(k+".translate.to");s.translateFrom=p.getProperty(k+".translate.from");s.translateEngine=p.getProperty(k+".translate.engine");
+		v=p.getProperty(k+".translate.resources");if(v!=null)s.translatedResources=Boolean.valueOf(v);
+		v=p.getProperty(k+".translate.pictures");if(v!=null)s.translatePictures=Boolean.valueOf(v);
+		int grants=intOf(p,k+".grant.count");
+		for(int j=0;j<grants;j++){String g=p.getProperty(k+".grant."+j);if(g!=null&&g.indexOf('\t')>0&&!s.grants.contains(g))s.grants.add(g);}
+		int fonts=intOf(p,k+".font.count");
+		for(int j=0;j<fonts;j++){String f=p.getProperty(k+".font."+j);if(f!=null&&f.indexOf('\t')>0&&!s.fontSubstitutions.contains(f))s.fontSubstitutions.add(f);}
+		return s;
+	}
+	/** Stores {@code s} under {@code k}, as {@link #readSettings} reads it. */
+	static void writeSettings(Properties p,String k,AppSettings s){
+		if(s.depth!=null)p.setProperty(k+".depth",s.depth.toString());
+		if(s.screenSize!=null)p.setProperty(k+".screen",s.screenSize);
+		if(s.screenScale!=null)p.setProperty(k+".scale",s.screenScale.toString());
+		if(s.screenTopLeft!=null)p.setProperty(k+".screenpos",s.screenTopLeft?"topleft":"centre");
+		if(s.smoothZoom!=null)p.setProperty(k+".smooth",s.smoothZoom.toString());
+		if(s.wideDialogs!=null)p.setProperty(k+".wide",s.wideDialogs.toString());
+		if(s.controlKeys!=null)p.setProperty(k+".ctrlkeys",s.controlKeys.toString());
+		if(s.realSpeed!=null)p.setProperty(k+".speed",s.realSpeed.toString());
+		if(s.mips!=null)p.setProperty(k+".mips",mipsText(s.mips));
+		if(s.gamepadMapping!=null)p.setProperty(k+".gamepad",s.gamepadMapping);
+		if(s.powerPC!=null)p.setProperty(k+".ppc",s.powerPC.toString());
+		if(s.ppcJit!=null)p.setProperty(k+".jit",s.ppcJit.toString());
+		if(s.systemVersion!=null)p.setProperty(k+".sysv",String.format("%04x",s.systemVersion));
+		if(s.language!=null)p.setProperty(k+".lang",s.language);
+		if(s.accessPolicy!=null)p.setProperty(k+".access",s.accessPolicy);
+		if(s.modifierKeys!=null)p.setProperty(k+".modkeys",s.modifierKeys);
+		if(s.readOnly!=null)p.setProperty(k+".readonly",s.readOnly.toString());
+		if(s.translate!=null)p.setProperty(k+".translate",s.translate.toString());
+		if(s.translateTo!=null)p.setProperty(k+".translate.to",s.translateTo);
+		if(s.translateFrom!=null)p.setProperty(k+".translate.from",s.translateFrom);
+		if(s.translateEngine!=null)p.setProperty(k+".translate.engine",s.translateEngine);
+		if(s.translatedResources!=null)p.setProperty(k+".translate.resources",s.translatedResources.toString());
+		if(s.translatePictures!=null)p.setProperty(k+".translate.pictures",s.translatePictures.toString());
+		if(!s.grants.isEmpty()){p.setProperty(k+".grant.count",Integer.toString(s.grants.size()));for(int j=0;j<s.grants.size();j++)p.setProperty(k+".grant."+j,s.grants.get(j));}
+		if(!s.fontSubstitutions.isEmpty()){p.setProperty(k+".font.count",Integer.toString(s.fontSubstitutions.size()));for(int j=0;j<s.fontSubstitutions.size();j++)p.setProperty(k+".font."+j,s.fontSubstitutions.get(j));}
 	}
 	private static int intOf(Properties p,String key){try{return Integer.parseInt(p.getProperty(key,"0"));}catch(NumberFormatException e){return 0;}}
 
@@ -591,31 +663,7 @@ final class LauncherStore {
 		for(Map.Entry<String,AppSettings> e:apps.entrySet()){
 			AppSettings s=e.getValue();String k="app."+i;
 			p.setProperty(k+".path",e.getKey());
-			if(s.depth!=null)p.setProperty(k+".depth",s.depth.toString());
-			if(s.screenSize!=null)p.setProperty(k+".screen",s.screenSize);
-			if(s.screenScale!=null)p.setProperty(k+".scale",s.screenScale.toString());
-			if(s.screenTopLeft!=null)p.setProperty(k+".screenpos",s.screenTopLeft?"topleft":"centre");
-			if(s.smoothZoom!=null)p.setProperty(k+".smooth",s.smoothZoom.toString());
-			if(s.wideDialogs!=null)p.setProperty(k+".wide",s.wideDialogs.toString());
-			if(s.controlKeys!=null)p.setProperty(k+".ctrlkeys",s.controlKeys.toString());
-			if(s.realSpeed!=null)p.setProperty(k+".speed",s.realSpeed.toString());
-			if(s.mips!=null)p.setProperty(k+".mips",mipsText(s.mips));
-			if(s.gamepadMapping!=null)p.setProperty(k+".gamepad",s.gamepadMapping);
-			if(s.powerPC!=null)p.setProperty(k+".ppc",s.powerPC.toString());
-			if(s.ppcJit!=null)p.setProperty(k+".jit",s.ppcJit.toString());
-			if(s.systemVersion!=null)p.setProperty(k+".sysv",String.format("%04x",s.systemVersion));
-			if(s.language!=null)p.setProperty(k+".lang",s.language);
-			if(s.accessPolicy!=null)p.setProperty(k+".access",s.accessPolicy);
-			if(s.modifierKeys!=null)p.setProperty(k+".modkeys",s.modifierKeys);
-			if(s.readOnly!=null)p.setProperty(k+".readonly",s.readOnly.toString());
-			if(s.translate!=null)p.setProperty(k+".translate",s.translate.toString());
-			if(s.translateTo!=null)p.setProperty(k+".translate.to",s.translateTo);
-			if(s.translateFrom!=null)p.setProperty(k+".translate.from",s.translateFrom);
-			if(s.translateEngine!=null)p.setProperty(k+".translate.engine",s.translateEngine);
-			if(s.translatedResources!=null)p.setProperty(k+".translate.resources",s.translatedResources.toString());
-			if(s.translatePictures!=null)p.setProperty(k+".translate.pictures",s.translatePictures.toString());
-			if(!s.grants.isEmpty()){p.setProperty(k+".grant.count",Integer.toString(s.grants.size()));for(int j=0;j<s.grants.size();j++)p.setProperty(k+".grant."+j,s.grants.get(j));}
-			if(!s.fontSubstitutions.isEmpty()){p.setProperty(k+".font.count",Integer.toString(s.fontSubstitutions.size()));for(int j=0;j<s.fontSubstitutions.size();j++)p.setProperty(k+".font."+j,s.fontSubstitutions.get(j));}
+			writeSettings(p,k,s);
 			i++;
 		}
 		File dir=file.getParentFile();if(dir!=null&&!dir.isDirectory())dir.mkdirs();

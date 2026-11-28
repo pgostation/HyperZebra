@@ -19,6 +19,29 @@ final class StackLanguages {
 
 	static final String FOLDER = "Languages";
 
+	/**
+	 * -Dhz.stack.languages.record=<file>: every line a field is given and every dialog text, collected for making a stack's
+	 * catalogs (the texts a game puts together while it runs, which no reading of its scripts finds); written to the file,
+	 * one per line, when the program ends. Off otherwise.
+	 */
+	private static final String RECORD=System.getProperty("hz.stack.languages.record");
+	private static final Set<String> recorded=RECORD==null?null:Collections.synchronizedSet(new LinkedHashSet<String>());
+	static{
+		if(RECORD!=null)Platform.get().atQuit(()->{ // (the desktop's; the browser player never records)
+			try{
+				java.util.List<String> lines;
+				synchronized(recorded){lines=new ArrayList<String>(recorded);}
+				java.nio.file.Files.write(new File(RECORD).toPath(),lines,java.nio.charset.StandardCharsets.UTF_8,
+					java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.APPEND);
+			}catch(java.io.IOException ex){ex.printStackTrace();}
+		},"stack texts recorded");
+	}
+	/** Records the lines of a text a stack shows (only with -Dhz.stack.languages.record). */
+	static void record(String text){
+		if(recorded==null||text==null||text.isEmpty())return;
+		for(String line:text.split("\r\n|\r|\n",-1)){String t=line.strip();if(!t.isEmpty()&&t.length()<400)recorded.add(t);}
+	}
+
 	/** The translations of one stack into the language in use: an empty map when it has none. */
 	private static final class Loaded {
 		final File folder;final String language;final long stamp;
@@ -130,8 +153,9 @@ final class StackLanguages {
 		String s=e.get(text);
 		if(s!=null)return s;
 		int a=0,b=text.length();
-		while(a<b&&(text.charAt(a)==' '||text.charAt(a)=='\t'))a++;
-		while(b>a&&(text.charAt(b-1)==' '||text.charAt(b-1)=='\t'))b--;
+		// (an indent of ideographic spaces, as Japanese text indents, is kept like one of spaces or tabs)
+		while(a<b&&(text.charAt(a)==' '||text.charAt(a)=='\t'||text.charAt(a)=='　'))a++;
+		while(b>a&&(text.charAt(b-1)==' '||text.charAt(b-1)=='\t'||text.charAt(b-1)=='　'))b--;
 		if(a==b)return null;
 		String core=text.substring(a,b);
 		if(a>0||b<text.length())s=e.get(core);
@@ -166,10 +190,14 @@ final class StackLanguages {
 			}
 			if(slots.isEmpty())return null;
 			parts.add(part.toString());
-			if(String.join("",parts).trim().length()<2)return null; // ("{1}" would make every text)
+			String fixed=String.join("",parts).trim();
+			// ("{1}" or "{1}." would make every text; one character beyond ASCII, "{1} 秒" or "▶ {1}", is specific enough)
+			if(fixed.length()<2&&(fixed.isEmpty()||fixed.charAt(0)<0x80))return null;
 			int[] s=new int[slots.size()];for(int i=0;i<s.length;i++)s[i]=slots.get(i);
 			return new Template(parts.toArray(new String[0]),s,translation);
 		}
+		/** How many characters of the template are written out (not values) */
+		int fixedLength(){int n=0;for(String p:parts)n+=p.length();return n;}
 		/** The values of a text this template makes (value n at index n-1), or null when it does not make it */
 		String[] values(String text){
 			if(!text.startsWith(parts[0])||!text.endsWith(parts[parts.length-1])||text.length()<parts[0].length()+parts[parts.length-1].length()+slots.length)return null;
@@ -214,14 +242,34 @@ final class StackLanguages {
 		}
 		private static final Map<Map<String,String>,List<Template>> all=Collections.synchronizedMap(new WeakHashMap<Map<String,String>,List<Template>>());
 		/** The text made by one of the catalog's templates, with its values in the translation; null: none makes it */
-		static String fill(Map<String,String> e,String text){
+		static String fill(Map<String,String> e,String text){return fill(e,text,0);}
+		/**
+		 * depth: how many templates the text is already inside. A value has its own translation when the catalog has one
+		 * ("{1}の攻撃！" made with 剣士 shows "Swordsman attacks!" when 剣士 is translated too), two levels deep: a value is
+		 * looked up as it is or through another template, whose values are too ("▶ {1}" around "{1} （MP {2}）" around ほのお).
+		 */
+		private static String fill(Map<String,String> e,String text,int depth){
 			List<Template> list=all.get(e);
 			if(list==null){
 				list=new ArrayList<Template>();
 				for(Map.Entry<String,String> x:e.entrySet())if(x.getKey().indexOf('{')>=0){Template t=of(x.getKey(),x.getValue());if(t!=null)list.add(t);}
+				// the most specific first, whatever the catalog's order ("{1} ×{2}　毎秒 {3}" before "{1} ×{2}"): more written
+				// text, then fewer values, then the text itself, so that the choice never depends on how the catalog was read
+				list.sort(Comparator.comparingInt((Template t)->-t.fixedLength()).thenComparingInt(t->t.slots.length)
+					.thenComparing(t->String.join("|",t.parts)));
 				all.put(e,list);
 			}
-			for(Template t:list){String[] v=t.values(text);if(v!=null)return t.fill(v);}
+			for(Template t:list){
+				String[] v=t.values(text);
+				if(v==null)continue;
+				if(depth<2)for(int i=0;i<v.length;i++){
+					if(v[i]==null||v[i].isEmpty())continue;
+					String own=e.get(v[i]);
+					if(own==null&&v[i].indexOf('{')<0&&v[i].length()<text.length())own=fill(e,v[i],depth+1);
+					if(own!=null)v[i]=own;
+				}
+				return t.fill(v);
+			}
 			return null;
 		}
 	}

@@ -141,6 +141,7 @@ final class PartViews {
 	        else{
 	        	obtn.setIcon(obtn.icon,true);
 	        }
+	        AnimationDesktop.built(((OCardBase)obtn.parent).stack);
 	        /*if(obtn.icon > 0) {
 				File file=new File(obtn.card.stack.file.getParent()+"/resource/icon"+obtn.icon+".png");
 				if(file.exists()) {
@@ -264,6 +265,17 @@ final class PartViews {
 			if(!obtn.showName) obtn.chkbox.setText("");
 			obtn.chkbox.setFocusable(false);
 			PCARD.pc.mainPane.add(obtn.chkbox);
+		}
+		else if(obtn.style==11) {
+			//OpenXTalk scrollbar: horizontal when it is wider than tall
+			obtn.scrollbar = new javax.swing.JScrollBar(obtn.width>obtn.height ? javax.swing.JScrollBar.HORIZONTAL : javax.swing.JScrollBar.VERTICAL);
+			obtn.scrollbar.setBounds(obtn.left, obtn.top, obtn.width, obtn.height);
+			obtn.scrollbar.setEnabled(obtn.enabled);
+			obtn.scrollbar.setFocusable(false);
+			obtn.scrollbar.setVisible(obtn.isShown());
+			PCARD.pc.mainPane.add(obtn.scrollbar);
+			obtn.syncScrollbar();
+			obtn.addListener();
 		}
 		else if(obtn.style==10) {
 			obtn.radio = new MyRadio(obtn, obtn.name);
@@ -414,10 +426,15 @@ final class PartViews {
 		//保存され、読み直すと空の名前になる(nullではない): 空の名前も「無い」(レイヤーだけに描いたカードを開き直すと
 		//レイヤーが見えなかった)
 		boolean noPicture = cd.bitmapName==null || cd.bitmapName.isEmpty();
-		if(cd.hasLayers() && noPicture){
+		//a picture import paint made on a card that had none (not saved yet) needs the label too: the card is built again for
+		//it, and showed nothing of it. (Only that one: another picture a card holds in memory without a file stays unshown, as
+		//before - a label on top takes the clicks for the background's shapes under it)
+		boolean imported = noPicture && cd.pict!=null && cd.pictImported;
+		if((cd.hasLayers() || imported) && noPicture){
 			cd.label = MyLabel.getMyCdLabel(cd);
 			cd.label.setBounds(0,0,cd.stack.width,cd.stack.height);
 			PCARD.pc.mainPane.add(cd.label);
+			if(imported) return cd;
 		}
 		
 		//ピクチャ読み込み(pbm)
@@ -784,8 +801,14 @@ final class PartViews {
 			boolean clearText = false;
 
 			//this.iconImage = null;
+			//the IDE shows an icon chosen but not saved yet (GIde.provisionalIcon) from the resources' working copy
+			BufferedImage provisional = GIde.provisionalImage(self);
+			if(provisional!=null){
+				self.imageForScale = self.scaleIcon || self.blendMode!=0 ? provisional : null;
+				newIcon = self.makeButtonIcon(new ImageIcon(provisional));
+			}
 			//negative IDs other than -1 are ICON resources too (Teka PIM's TCHome: ICON -15743 "person", -16491 "SoundToggle")
-			if(self.icon>0 || self.icon<-1){
+			else if(self.icon>0 || self.icon<-1){
 				//見つからないIDへ変更した場合に、拡大・blend用の旧画像を残さない。
 				self.imageForScale = null;
 				//表示用画像はRsrcの小さな共有キャッシュから取得する。
@@ -900,17 +923,24 @@ final class PartViews {
 				//同期実行する。以前は読み込み完了を待たない別スレッドでアイコンを
 				//差し替えていたため、直後のrepaintと競合してチラついていた。
 				Icon newIcon = null;
+				self.imageForScale = null;
 				try {
-					Image img = Toolkit.getDefaultToolkit().getImage(self.iconURI.toURL());
+					OStack stack = self.card.stack;
+					URI resolved = MediaFiles.resolve(stack, in);
+					ImageIcon loaded = "file".equalsIgnoreCase(resolved.getScheme())
+						? new ImageIcon(MediaFiles.readPicture(MediaFiles.localFile(stack, in))) : new ImageIcon(resolved.toURL());
+					// ImageIcon waits for loading before dimensions/scaling are used. Toolkit.getImage
+					// returned -1 dimensions on the first display and cached replaced files indefinitely.
+					Image img = loaded.getImage();
 					if(self.scaleIcon || self.blendMode!=0) {
-						self.imageForScale = new BufferedImage(img.getWidth(self.btn), img.getHeight(self.btn), BufferedImage.TYPE_INT_ARGB);
-						self.imageForScale.createGraphics().drawImage(img,0,0,self.btn);
+						self.imageForScale = new BufferedImage(loaded.getIconWidth(), loaded.getIconHeight(), BufferedImage.TYPE_INT_ARGB);
+						Graphics2D graphics = self.imageForScale.createGraphics();
+						graphics.drawImage(img,0,0,self.btn);
+						graphics.dispose();
 					}
-					newIcon = self.makeButtonIcon(new ImageIcon(img));
-				} catch (MalformedURLException e) {
-					e.printStackTrace();
-				} catch(IllegalArgumentException e){
-
+					newIcon = self.makeButtonIcon(loaded);
+				} catch (IOException | IllegalArgumentException e) {
+					// A moved/missing link shows no image; it stays a link so it can be repaired later.
 				}
 				final Icon fNewIcon = newIcon;
 				final boolean fShowName = self.btn.btnData.showName;
@@ -1017,6 +1047,7 @@ final class PartViews {
 	static void setTextView284(OField self, String in) {
 		if(self.fld!=null) {
 			Runnable updateAndRepaint = () -> {
+				if(self.fld==null) return;
 				int scroll = 0;
 				if(self.scrollPane!=null) scroll = self.scrollPane.getVerticalScrollBar().getValue();
 				String text = self.getText();
@@ -1035,7 +1066,13 @@ final class PartViews {
 			//すぐに再描画すると、EDT側の描画処理と競合して文字が描画されない
 			//（フィールドが真っ白のまま）ことがあるため、EDT上でまとめて同期実行する。
 			//lock screen 中も保留しない: select・選択範囲・行の位置などはスクリプトスレッドから部品を直接読む
-			Host.get().runOnEDT(updateAndRepaint);
+			//隠れたフィールド(データ置き場)は見えないので保留してまとめる(最後のテキストだけを渡す)。部品を読む前
+			//(OField.view)・表示する前(次の runOnEDT)に渡る
+			//under lock screen a shown field's text waits for the unlock as a moved part does (one update per field, the latest
+			//text): a game's score line each frame was an EDT round trip, and under a lock without a picture the picture of the
+			//whole card first (VEffect.captureBeforeChange). Whoever reads the component first gets it then (OField.syncView)
+			if(!self.isShown()) Host.get().runOnEDTDeferred(self, Host.EDT_TEXT, updateAndRepaint);
+			else Host.get().runOnEDTWhenShown(self, Host.EDT_TEXT, updateAndRepaint, updateAndRepaint);
 		}
 	}
 
@@ -1077,7 +1114,7 @@ final class PartViews {
 				}
 			}, self::applyBounds);
 			if(!HZ.lockedScreen) {
-				if(TTalk.wait>0 && HZ.stack().createdByVersion.charAt(0)=='2'){
+				if(TTalk.wait>0 && HZ.stack().createdByVersion.startsWith("2")){
 					try {
 						Platform.get().sleep(3*TTalk.wait);
 					} catch (InterruptedException e) {
@@ -1111,7 +1148,7 @@ final class PartViews {
 				}
 			}, self::applyBounds);
 			if(!HZ.lockedScreen) {
-				if(TTalk.wait>0 && HZ.stack().createdByVersion.charAt(0)=='2'){
+				if(TTalk.wait>0 && HZ.stack().createdByVersion.startsWith("2")){
 					try {
 						Platform.get().sleep(3*TTalk.wait);
 					} catch (InterruptedException e) {
@@ -1226,20 +1263,17 @@ final class PartViews {
 	// from OCardBase (instance)
 	/** Lines of OCardBase.removeData (the core calls this in their place). */
 	static void clearCardPane(OCardBase self) {
-		if(SwingUtilities.isEventDispatchThread()){
-			PCARDFrame.pc.mainPane.removeAll();
-		}else{
-			try{
-				SwingUtilities.invokeAndWait(new Runnable(){
-					public void run(){
-						PCARDFrame.pc.mainPane.removeAll();
-					}
-				});
-			}catch(Exception e){
-				PCARDFrame.pc.mainPane.removeAll();
-			}
-		}
-	}
+        Runnable clear=()->{
+            // A lazy lock must capture the outgoing widgets before the card tree is removed.
+            VEffect.captureBeforeChange();
+            PCARDFrame.pc.mainPane.removeAll();
+        };
+        if (SwingUtilities.isEventDispatchThread()) clear.run();
+        else {
+            try { SwingUtilities.invokeAndWait(clear); }
+            catch (Exception e) { PCARDFrame.pc.mainPane.removeAll(); }
+        }
+    }
 
 	// from OCardBase (instance)
 	/** Lines of OCardBase.removeData (the core calls this in their place). */
@@ -1334,7 +1368,7 @@ final class PartViews {
     static void updateTextEditable(OField self) {
 		if(self.fld==null) return;
 		//ユーザーレベル1(ブラウズ)ではロックされていないフィールドにも入力できない(HyperCard)
-		boolean editable = !self.enabled && HZ.editMode==0 && !Host.get().authToolActive() && UiHost.get().stackProtectionEffectiveUserLevel()>=2;
+		boolean editable = !self.locked() && HZ.editMode==0 && !Host.get().authToolActive() && UiHost.get().stackProtectionEffectiveUserLevel()>=2;
 		self.fld.setEditable(editable);
 		self.fld.setFocusable(editable);
 		//表・アウトラインはテキスト欄を画面に出さないので、部品の方にも入力の可否を知らせる

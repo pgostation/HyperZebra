@@ -184,7 +184,7 @@ final class InternetConfig68k implements Components68k.Native {
 		int s=selStart==0?0:memory.readLong(selStart),e=selEnd==0?s:memory.readLong(selEnd);
 		if(s<0||e<s||e>len)return null;
 		String hint=hintPtr==0?"":new String(java.util.Arrays.copyOfRange(tb.readPascalBytes(hintPtr),1,1+memory.readByte(hintPtr)),StandardCharsets.ISO_8859_1);
-		PpcUrlAccess.Found f=PpcUrlAccess.findUrl(memory.readBytes(data,len),s,e,hint);
+		PpcKeychainIc.Found f=PpcKeychainIc.findUrl(memory.readBytes(data,len),s,e,hint);
 		if(selStart!=0)memory.writeLong(selStart,f.start);if(selEnd!=0)memory.writeLong(selEnd,f.end);
 		Found r=new Found();r.start=f.start;r.end=f.end;r.url=f.url;return r;
 	}

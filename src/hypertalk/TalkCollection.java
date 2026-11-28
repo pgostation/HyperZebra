@@ -24,6 +24,11 @@ final class TalkCollection {
 	static TalkCollection array() { return new TalkCollection(new ArrayList<>(), null); }
 	static TalkCollection dictionary() { return new TalkCollection(null, new LinkedHashMap<>()); }
 	boolean isArray() { return items != null; }
+	/** An array's elements in order (read only; null for a dictionary) */
+	java.util.List<String> arrayItems() { return items == null ? null : java.util.Collections.unmodifiableList(items); }
+	/** A dictionary's entries (read only; null for an array). In the web player get() on this view scans every entry (TeaVM's
+	 *  unmodifiable map is an AbstractMap): walk entrySet() instead of looking keys up one by one */
+	Map<String,String> dictionaryEntries() { return entries == null ? null : java.util.Collections.unmodifiableMap(entries); }
 	static boolean isCollection(String value) { return value != null && value.startsWith(PREFIX); }
 
 	/** Recently decoded or encoded collections by their encoded text: reading ex[i] in a loop would otherwise decode the whole array every time. */
@@ -125,6 +130,8 @@ final class TalkCollection {
 	}
 
 	private static void write(DataOutputStream out, String value, boolean longForm) throws IOException {
+		//a closure is no element (TalkClosure: it is a value of the script running, a collection is data)
+		if(value.length()>0 && value.charAt(0)=='\u001f' && TalkClosure.isToken(value)) throw new TalkClosure.Misuse(TalkClosure.storedIn(International.t("an array or a dictionary")));
 		if(!longForm){ out.writeUTF(value); return; }
 		byte[] b = value.getBytes(StandardCharsets.UTF_8);
 		out.writeInt(b.length);

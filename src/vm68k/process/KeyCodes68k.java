@@ -63,4 +63,18 @@ final class KeyCodes68k {
 		if((player&4)!=0)m|=0x100;if((player&1)!=0)m|=0x200;if((player&16)!=0)m|=0x400;if((player&2)!=0)m|=0x800;if((player&8)!=0)m|=0x1000;
 		return m;
 	}
+	/** The Mac key code of a character (MacAppHost: a menu's Command key pressed into the key map) */
+	static int keyCodeForChar(int ch){
+		switch(ch){
+			case 13:return 36;case 3:return 76;case 9:return 48;case 8:return 51;case 0x7f:return 117;case 0x1b:return 53;case ' ':return 49;
+			case 0x1c:return 123;case 0x1d:return 124;case 0x1e:return 126;case 0x1f:return 125;case 1:return 115;case 4:return 119;case 0x0b:return 116;case 0x0c:return 121;
+			case ',':case '<':return 43;case '.':case '>':return 47;case '/':case '?':return 44;case ';':case ':':return 41;case '\'':case '"':return 39;
+			case '[':case '{':return 33;case ']':case '}':return 30;case '\\':case '|':return 42;case '`':case '~':return 50;case '-':case '_':return 27;case '=':case '+':return 24;
+		}
+		int upper=Character.toUpperCase(ch);
+		if(upper>='A'&&upper<='Z')return macKeyCode(KeyEvent.VK_A+(upper-'A'),KeyEvent.KEY_LOCATION_STANDARD);
+		String shifted=")!@#$%^&*(";int digit=ch>='0'&&ch<='9'?ch-'0':shifted.indexOf(ch);
+		if(digit>=0)return macKeyCode(KeyEvent.VK_0+digit,KeyEvent.KEY_LOCATION_STANDARD);
+		return 0;
+	}
 }

@@ -42,9 +42,26 @@ import javax.swing.SwingUtilities;
  * goes into the session's working copy (ResSession); File > Save (Cmd-S) writes it back to the stack, and closing
  * this window closes all of them, asking first when there are unsaved changes.
  */
-public class ResEditIndex extends JFrame
+public class ResEditIndex extends JFrame implements IdeHostable
 {
 	private static final long serialVersionUID = -766099048104505721L;
+
+	// the single-window IDE (GIde) shows this window as one of its tabs while it is up
+	@Override public void setVisible(boolean visible){
+		if(visible && GIde.showHosted(this)) return;
+		if(!visible && GIde.isHosted(this)) GIde.unhost(this);
+		super.setVisible(visible);
+	}
+	@Override public void toFront(){
+		if(GIde.showHosted(this)) return;
+		super.toFront();
+	}
+	@Override public void dispose(){
+		GIde.unhost(this);
+		super.dispose();
+	}
+	@Override public void superSetVisible(boolean visible){ super.setVisible(visible); }
+	@Override public boolean belongsTo(OStack stack){ return session!=null && session.stack==stack; }
 
 	private JScrollPane scrollpane;
 	ResEdit TypeIndexEditor;

@@ -1,8 +1,9 @@
 import java.io.File;
 
-/** Ppc68k on the desktop: PpcRuntime and PpcCpu, as the 68K VM called them before P4. */
-final class Ppc68kDesktop extends Ppc68k {
-	Ppc68kDesktop() {}
+/** Ppc68k with PowerPC: PpcRuntime and PpcCpu, as the 68K VM called them before P4 - the desktop's, and the browser's classic
+ *  player's (ClassicPlayer.setUp puts it in: the stack player's build leaves it out) */
+final class Ppc68kRuntime extends Ppc68k {
+	Ppc68kRuntime() {}
 	@Override boolean doTrace() { return PpcRuntime.TRACE; }
 	@Override boolean doPowerPcOnlyFat(byte[] code) { return PpcRuntime.powerPcOnlyFat(code); }
 	@Override boolean doPowerPcFat(byte[] code) { return PpcRuntime.powerPcFat(code); }

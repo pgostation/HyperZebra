@@ -8,6 +8,12 @@
  * </ul>
  */
 class PlayerUiHost extends UiHost {
+	@Override ButtonVideo openButtonVideo(OStack stack,ButtonMedia media) throws java.io.IOException { return loop.host.openButtonVideo(stack,media); }
+	@Override TimelineAudio openTimelineAudio(OStack stack,Timeline.Audio audio) throws java.io.IOException { return loop.host.openTimelineAudio(stack,audio); }
+	@Override TimelineAudio openTimelineWave(OStack stack,TimelineAudio.Wave wave) throws java.io.IOException { return loop.host.openTimelineWave(stack,wave); }
+	@Override void animationChanged(OStack stack) { loop.markDirty(); }
+	/** start task "fetchURL": the page fetches (PlayerNet), when it can */
+	@Override ScriptTasks.Backend scriptTaskBackend() { return PlayerNet.of(loop.host); }
 	/** the player's paint tool: there is a menuItem "Clear Picture" in menu "Edit" (DoodlePaint's Square and Circle buttons
 	 *  rubber-band a shape by drag, Select, Clear Picture while the mouse is down; without it each drag left its shape
 	 *  selected and the last drag only moved the selection) */
@@ -213,7 +219,7 @@ class PlayerUiHost extends UiHost {
 		int x = loop.host.mouseX(), y = loop.host.mouseY();
 		OObject part = HeadlessPointer.partAt(x, y, new boolean[1]);
 		// (OField.enabled false: an unlocked field; a scrolling field's scroll bar keeps the hand)
-		if (part instanceof OField f && !f.enabled && !(f.style == 5 && x >= f.left + f.width - 17)) { String c = HzCursors.css(st, "ibeam"); if (c != null) return c; }
+		if (part instanceof OField f && !f.locked() && !(f.style == 5 && x >= f.left + f.width - 17)) { String c = HzCursors.css(st, "ibeam"); if (c != null) return c; }
 		String c = HzCursors.css(st, "hand");
 		return c != null ? c : "";
 	}
@@ -482,10 +488,16 @@ class PlayerUiHost extends UiHost {
 	}
 
 	// lock screen and visual effects: PlayerLoop plays them on the canvas (VEffect's rules, HzEffects' frames)
+	@Override boolean supportsLiveCardTransition(OStack stack) {
+        return CardOverlay.held==null && CardOverlay.drawn()==null
+            && CardOverlay.windows().isEmpty() && PictureWindows.shown().isEmpty()
+            && PixelOverlay.of(stack)==null && !Host.get().paintToolActive() && !Host.get().authToolActive();
+    }
 	@Override void vEffectSetOldOff() { loop.lockScreen(true); }
 	@Override void vEffectLockLazily() { loop.lockScreen(false); }
 	@Override void vEffectVisualEffect(int effect, int toEffect, int speed) { speedUnlock(); loop.effect(effect, toEffect, speed, true); }
 	@Override void vEffectVisualEffect(int effect, int toEffect, int speed, boolean finish) { speedUnlock(); loop.effect(effect, toEffect, speed, finish); }
+    @Override void pixelTransition(CardVisualEffect stage,boolean finish) { speedUnlock(); loop.effect(stage,finish); }
 	@Override void vEffectHoldPlain(int speed) { loop.holdPlain(speed); }
 	@Override void freezeForCardChange(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException {
 		cardChangeShown = true; // (the screen was not locked: the new card goes to the window)
@@ -676,6 +688,52 @@ class PlayerUiHost extends UiHost {
 		return packed != null ? packed.getParentFile() : super.stackBundleFolderAround(f);
 	}
 
+	// ---- import paint from <image data> | file <path> (the desktop's EditorsUI "import"): HzPaint.importPicture
+	@Override boolean editorsAndPictures(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException {
+		if (!str.equals("import")) return super.editorsAndPictures(self, stringList, typeAry, object, target, memData, result, str);
+		int next = 1;
+		if (next >= stringList.size() || !stringList.get(next).equalsIgnoreCase("paint")) throw new xTalkException("Cannot understand import");
+		next++;
+		if (next >= stringList.size() || !stringList.get(next).equalsIgnoreCase("from")) throw new xTalkException("import paint requires from file");
+		next++;
+		if (next >= stringList.size()) throw new xTalkException("import paint requires from file");
+		HzImage img;
+		Object[] grid = TalkPixels.ofVariable(stringList, typeAry, next, memData);
+		if (grid != null) {
+			Extensions.check(HZ.stack(), Extensions.PIXELS); // (import paint from an array of pixels: Pixel Editing)
+			img = new HzImage((Integer) grid[0], (Integer) grid[1], (int[]) grid[2]);
+		}
+		else if (!stringList.get(next).equalsIgnoreCase("file") || typeAry[next] == TTalk.wordType.STRING) {
+			img = imageOfData(self.Evalution(stringList, typeAry, next, stringList.size() - 1, memData, object, target), "import paint");
+		} else {
+			next++;
+			if (next >= stringList.size()) throw new xTalkException("Cannot understand import paint from file");
+			String path = self.Evalution(stringList, typeAry, next, stringList.size() - 1, memData, object, target);
+			java.io.File f = new java.io.File(path);
+			if (!f.exists()) f = new java.io.File(self.convertFromMacPath(path));
+			byte[] b;
+			try { b = Platform.get().readAllBytes(f); } catch (java.io.IOException e) { throw new xTalkException("Could not read file: {0}", e.getMessage()); }
+			img = decodeImageData(b);
+			if (img == null) throw new xTalkException("Could not read the file as an image");
+		}
+		HzPaint.importPicture(img);
+		return true;
+	}
+
+	/** image data as pixels: what arrayToImage made last is known without decoding it (an animation's frame, made and
+	 *  imported at once), and an array of pixels itself (imageToArray's form) is taken as it is, without PNG between */
+	private static String madeData;
+	private static HzImage madeImage;
+	static HzImage imageOfData(String data, String function) throws xTalkException {
+		if (data != null && data == madeData) return madeImage;
+		Object[] known = TalkPixels.lookup(data);
+		if (known != null) return new HzImage((Integer) known[0], (Integer) known[1], (int[]) known[2]);
+		HzImage img = data == null || data.isEmpty() ? null : decodeImageData(TalkBinary.bytes(data));
+		if (img == null || img.width <= 0 || img.height <= 0) throw new xTalkException("{0}: not image data (PNG, JPEG, GIF, BMP or PICT)", function);
+		if ((long) img.width * img.height > 50_000_000L) throw new xTalkException("{0}: the image is too large", function);
+		return img;
+	}
+
 	// ---- imageToArray / arrayToImage (TalkBinary; EditorsUI with ImageIO on the desktop): PNG, JPEG and PICT data, PNG out
 	@Override String imageToArray(String data) throws xTalkException {
 		HzImage img = data == null || data.isEmpty() ? null : decodeImageData(TalkBinary.bytes(data));
@@ -734,7 +792,10 @@ class PlayerUiHost extends UiHost {
 			}
 		}
 		if (!f.equals("png")) throw new xTalkException("arrayToImage: cannot write {0}", f); // the player writes PNG only
-		return TalkBinary.string(HzPng.encode(new HzImage(w, h, argb)));
+		HzImage made = new HzImage(w, h, argb);
+		String data = TalkBinary.string(HzPng.encode(made));
+		madeData = data; madeImage = made; // (import paint takes these pixels: imageOfData)
+		return data;
 	}
 
 	// ---- HyperCard's Picture and Palette XCMDs (PictureWindows; WindowUI.pictureCommand/paletteCommand on the desktop)
@@ -848,7 +909,7 @@ class PlayerUiHost extends UiHost {
 			loop.markDirty();
 			return true;
 		}
-		if (f != null && !f.enabled) {
+		if (f != null && !f.locked()) {
 			int from = 0;
 			for (int i = 0; i <= typed.length(); i++) {
 				if (i < typed.length() && typed.charAt(i) != '\b') continue;

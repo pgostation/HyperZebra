@@ -31,6 +31,30 @@ class Files68k {
 		try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(new java.io.FileInputStream(f), cs))) { for (String l; (l = r.readLine()) != null; ) out.add(l); }
 		return out;
 	}
+	/** Each file and folder under root, sorted by path, as DiskWorkingCopy.signature stamps them: the relative path, then a
+	 *  link's target, a folder's Finder info (hex), a file's size and modification time (and change time where there is one) */
+	void doStampTree(File root, java.util.function.Consumer<Object> stamp) throws IOException {
+		java.util.List<String> paths = new java.util.ArrayList<>();
+		paths.add(""); // (the root itself, as Files.walk gives it)
+		listTree(root, "", paths);
+		java.util.Collections.sort(paths);
+		for (String rel : paths) {
+			File f = rel.isEmpty() ? root : new File(root, rel);
+			stamp.accept(rel);
+			if (f.isDirectory()) { byte[] info = FinderInfo68k.stored(f); if (info != null) stamp.accept(java.util.HexFormat.of().formatHex(info)); }
+			else { stamp.accept(f.length()); stamp.accept(f.lastModified()); }
+		}
+	}
+	private static void listTree(File dir, String prefix, java.util.List<String> into) {
+		File[] list = dir.listFiles();
+		if (list == null) return;
+		for (File f : list) {
+			if (f.getName().equals(".DS_Store")) continue;
+			String rel = prefix + f.getName();
+			into.add(rel);
+			if (f.isDirectory()) listTree(f, rel + "/", into);
+		}
+	}
 	long[] doTimes(File f) throws IOException { if (!f.exists()) throw new IOException("no such file " + f); long m = f.lastModified(); return new long[] {m, m}; }
 	Object doFileKey(File f) throws IOException { return null; }
 	void doSetModified(File f, long millis) throws IOException { f.setLastModified(millis); }
@@ -56,6 +80,8 @@ class Files68k {
 	static java.util.List<String> lines(File f, java.nio.charset.Charset cs) throws IOException { return IMPL.doLines(f, cs); }
 	/** {creation, last modified} in milliseconds (BasicFileAttributes) */
 	static long[] times(File f) throws IOException { return IMPL.doTimes(f); }
+	/** What DiskWorkingCopy.signature takes of a folder's tree (doStampTree) */
+	static void stampTree(File root, java.util.function.Consumer<Object> stamp) throws IOException { IMPL.doStampTree(root, stamp); }
 	/** BasicFileAttributes.fileKey (an inode), null when the host has none */
 	static Object fileKey(File f) throws IOException { return IMPL.doFileKey(f); }
 	static void setModified(File f, long millis) throws IOException { IMPL.doSetModified(f, millis); }
@@ -64,5 +90,8 @@ class Files68k {
 	/** File.setWritable(writable, ownerOnly) */
 	static boolean setWritable(File f, boolean writable, boolean ownerOnly) { return IMPL.doSetWritable(f, writable, ownerOnly); }
 	static long totalSpace(File f) { return IMPL.doTotalSpace(f); }
-	static long usableSpace(File f) { return IMPL.doUsableSpace(f); }
+	static long usableSpace(File f) { long u = IMPL.doUsableSpace(f), l = freeSpaceLimit; return l >= 0 ? Math.min(u, l) : u; }
+	/** What the classic player's page may still keep (ClassicPlayer.keepFiles: the browser's storage), the free space every
+	 *  volume shows; -1: no limit */
+	static volatile long freeSpaceLimit = -1;
 }

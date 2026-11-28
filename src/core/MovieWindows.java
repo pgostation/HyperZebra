@@ -153,11 +153,11 @@ final class MovieWindows {
 		candidates.add(requested);
 		if (supplied.indexOf(':') >= 0 && !requested.isAbsolute()) candidates.add(new File("/" + path));
 		String name = requested.getName();
-		File folder = st == null || st.file == null ? null : UiHost.get().stackFolderOf(st.file);
-		if (folder != null) {
-			if (supplied.startsWith(":")) candidates.add(new File(folder, supplied.substring(1).replace(':', '/'))); // a relative Mac path
-			candidates.add(new File(folder, name));
-			candidates.add(new File(new File(folder, "BGMs"), name));
+		if (st != null && st.file != null) {
+			File contents=st.file.getParentFile();
+			File beside=UiHost.get().stackFolderOf(st.file);
+			addLocations(candidates,contents,supplied,name);
+			if (beside!=null && !beside.equals(contents)) addLocations(candidates,beside,supplied,name);
 		}
 		for (String global : new String[] {"documents", "stacks"}) for (File f : TTalk.searchPathFolders(global)) candidates.add(new File(f, name));
 		for (File c : candidates) {
@@ -167,6 +167,13 @@ final class MovieWindows {
 			if (!c.getName().contains(".")) { File mp3 = new File(c.getPath() + ".mp3"); if (mp3.isFile()) return mp3; }
 		}
 		return null;
+	}
+
+	private static void addLocations(List<File> candidates,File folder,String supplied,String name) {
+		if (folder==null) return;
+		if (supplied.startsWith(":")) candidates.add(new File(folder,supplied.substring(1).replace(':','/')));
+		candidates.add(new File(folder,name));
+		candidates.add(new File(new File(folder,"BGMs"),name));
 	}
 
 	static Playback of(String handle) { synchronized (active) { return handle == null ? null : active.get(handle); } }

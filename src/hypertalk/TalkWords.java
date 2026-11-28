@@ -37,8 +37,90 @@ final class TalkWords {
 		"the", "cd", "card", "bg", "bkgnd", "background", "btn", "button", "fld", "field", "stack",
 		"window", "part", "menu", "menuitem", "program", "shape", "panel", "movie", "picture", "pict");
 
+	/** OpenXTalk's graphic is HyperZebra's shape: the word graphic outside quotes and comments */
+	private static boolean hasAliasWord(String lower){ return lower.indexOf("graphic")>=0 || lower.indexOf("image")>=0 || lower.indexOf("b2kcamgroup")>=0; }
+	static String graphicAsShape(String script){
+		if(script==null || script.length()<7 || !hasAliasWord(script.toLowerCase(java.util.Locale.ROOT))) return script;
+		StringBuilder out=new StringBuilder(script.length());
+		boolean quoted=false;
+		for(int i=0; i<script.length(); i++){
+			char c=script.charAt(i);
+			if(c=='"'){ quoted=!quoted; out.append(c); continue; }
+			if(!quoted && c=='-' && i+1<script.length() && script.charAt(i+1)=='-'){ out.append(script, i, script.length()); break; }
+			if(!quoted && (c=='g' || c=='G') && i+7<=script.length() && script.regionMatches(true, i, "graphic", 0, 7) &&
+					(i==0 || !Character.isLetterOrDigit(script.charAt(i-1)) && script.charAt(i-1)!='_') &&
+					(i+7==script.length() || !Character.isLetterOrDigit(script.charAt(i+7)) && script.charAt(i+7)!='_')){
+				out.append("shape"); i+=6; continue;
+			}
+			if(!quoted && (c=='i' || c=='I') && i+5<=script.length() && script.regionMatches(true, i, "image", 0, 5) &&
+					(i==0 || !Character.isLetterOrDigit(script.charAt(i-1)) && script.charAt(i-1)!='_') &&
+					(i+5==script.length() || !Character.isLetterOrDigit(script.charAt(i+5)) && script.charAt(i+5)!='_')){
+				//OpenXTalk's image object is a textured shape here: image <name|id|quote> (not "import paint from image" …)
+				int j=i+5; while(j<script.length() && script.charAt(j)==' ') j++;
+				char nx=j<script.length() ? script.charAt(j) : ' ';
+				String before=out.toString().trim().toLowerCase(java.util.Locale.ROOT);
+				boolean named=j>i+5 && (Character.isLetterOrDigit(nx) || nx=='"' || nx=='(' || nx=='_');
+				if(named && !before.endsWith("import") && !before.endsWith("export") && !before.endsWith("overlay") && !before.endsWith("paint") && !before.endsWith("snapshot")){
+					out.append("shape"); i+=4; continue;
+				}
+			}
+			out.append(c);
+		}
+		String result = out.toString();
+		if(result.toLowerCase(java.util.Locale.ROOT).contains("b2kcamgroup")){
+			//the scroll of the Kit's camera group: the extension's camera has no group, it answers these
+			result = result.replaceAll("(?i)the\\s+hscroll\\s+of\\s+b2kcamgroup\\s*\\(\\s*\\)", "b2kCamHScroll()")
+				.replaceAll("(?i)the\\s+vscroll\\s+of\\s+b2kcamgroup\\s*\\(\\s*\\)", "b2kCamVScroll()");
+		}
+		return result;
+	}
+
+	/** The ")" at close ends a bracket that follows the word control. */
+	private static boolean controlBracketEndsHere(ArrayList<String> words, ArrayList<TTalk.wordType> types, int close){
+		int depth=0;
+		for(int k=close; k>=1; k--){
+			if(types.get(k)==TTalk.wordType.STRING) continue;
+			String w=words.get(k);
+			if(w.equals(")")) depth++;
+			else if(w.equals("(") && --depth==0) return words.get(k-1).equals("control") || words.get(k-1).equals("shape") || words.get(k-1).equals("panel");
+		}
+		return false;
+	}
+
+	/** control ( … ) of …: the bracket that closes is followed by of (the control a computed name or number gives) */
+	private static boolean controlParenBeforeOf(ArrayList<String> words, int open){
+		int depth=0;
+		for(int k=open; k<words.size(); k++){
+			String w=words.get(k);
+			if(w.equals("(")) depth++;
+			else if(w.equals(")") && --depth==0) return k+1<words.size() && words.get(k+1).equals("of");
+		}
+		return false;
+	}
+
 	static void checkWordsLine(String script, ArrayList<String> stringList, ArrayList<TTalk.wordType> typeList, boolean isCmd, boolean isEditor)
 	{
+		if(!isEditor){
+			script = graphicAsShape(script);
+			//OpenXTalk: card "Art" of me / of this stack (a stack script naming its own card) is the card
+			if(script!=null && script.length()>12 && script.indexOf(" of ")>0) script = script.replaceAll("(?i)\\b((?:card|cd|bkgnd|bg|background)\\s+\"[^\"]*\")\\s+of\\s+(?:me|this\\s+stack)\\b", "$1");
+			//OpenXTalk: every field and button is a control of the card, so last field is the card's (HyperCard's would be the background's)
+			if(script!=null && script.length()>9 && HZ.stack()!=null && HZ.stack().oxtOrigin)
+				script = script.replaceAll("(?i)(?<![\\w\"])((?:the\\s+)?(?:first|last)\\s+)(?<!card\\s)(field|fld|button|btn)\\b", "$1card $2");
+			if(script!=null && script.length()>=20 && script.toLowerCase(java.util.Locale.ROOT).contains("working")) script = script.replaceAll("(?i)\\bthe\\s+working\\s+screenrects\\b", "the workingscreenrects");
+			//OpenXTalk's scrollbar is a button of the style scrollbar here
+			if(script!=null && script.length()>12 && HZ.stack()!=null && HZ.stack().oxtOrigin && script.toLowerCase(java.util.Locale.ROOT).contains("scrollbar"))
+				script = script.replaceAll("(?i)(?<![\\w\"])scrollbar(?=\\s+(?:\"|id\\b|\\())", "button");
+			//OpenXTalk abbreviations: sb "X" (scrollbar); thumbpos (thumbPosition)
+			if(script!=null && script.length()>8){
+				script = script.replaceAll("(?i)(?<![\\w\"])sb(?=\\s+(?:\"|id\\b|\\())", "button");
+				script = script.replaceAll("(?i)\\b(the\\s+)thumbpos\\b", "$1thumbposition");
+				script = script.replaceAll("(?i)(?<![\\w\"])(?:grp|group)(?=\\s+(?:\"|id\\b|\\())", "panel");
+			}
+			//OpenXTalk's the effective filename of a stack is its file name here as well
+			if(script!=null && script.length()>=18 && script.toLowerCase(java.util.Locale.ROOT).contains("effective")) script = script.replaceAll("(?i)\\beffective\\s+(filename)\\b", "$1");
+		}
+		if(System.getProperty("hz.dbgw")!=null && script!=null && script.contains("control")) System.out.println("DBGW ["+script+"]");
 		StringBuilder str = new StringBuilder(16);
 		boolean inFunc = false;
 		int dictionaryDepth = 0;
@@ -103,6 +185,7 @@ final class TalkWords {
 							funcstr=="bg" || funcstr=="bkgnd" ||funcstr=="background" ||
 							funcstr=="btn" || funcstr=="button" ||
 							funcstr=="fld" || funcstr=="field" ||
+							funcstr=="shape" || funcstr=="panel" || funcstr=="control" ||
 							funcstr=="stack"||
 							funcstr=="char" || funcstr=="character"||
 							funcstr=="item" || funcstr=="word" ||
@@ -482,6 +565,15 @@ final class TalkWords {
 	}
 	
 	
+	/** the word after "of" that starts an object a custom property belongs to */
+	private static boolean isCustomPropertyOwnerWord(String w){
+		switch(w){
+			case "this": case "me": case "target": case "the": return true;
+			default: return isObjectKindWord(w) && !w.equals("window") ||
+				w.equals("panel") || w.equals("shape") || w.equals("graphic") || w.equals("group") || w.equals("grp");
+		}
+	}
+
 	/** a word that names the kind of object before its name: card field <name>, bg btn <name>, stack <name>… */
 	private static boolean isObjectKindWord(String w){
 		switch(w.toLowerCase(java.util.Locale.ROOT)){
@@ -585,6 +677,15 @@ final class TalkWords {
 						stringList.get(i-1)=="to"))
 					typeAry[i]=wordType.LBRACKET;
 			}*/
+		}
+		//OpenXTalk: x begins with y / x ends with y (a variable named begins or ends is still one when no "with" follows)
+		for(int i=1; i+1<typeList.size(); i++){
+			if(typeList.get(i)==TTalk.wordType.X && typeList.get(i+1)==TTalk.wordType.X &&
+					(stringList.get(i).equalsIgnoreCase("begins") || stringList.get(i).equalsIgnoreCase("ends")) &&
+					stringList.get(i+1).equalsIgnoreCase("with")){
+				typeList.set(i, TTalk.wordType.OPERATOR);
+				typeList.set(i+1, TTalk.wordType.OPERATOR_SUB);
+			}
 		}
 		//An operator word is no function name: x contains (y & comma) groups its right side (Myst Preview's go handler)
 		for(int i=1; i<typeList.size(); i++){
@@ -796,6 +897,11 @@ final class TalkWords {
 							typeList.set(i, TTalk.wordType.OF_PROP);
 							continue;
 						}
+						//control (expr) of card "x": the bracket closed just before this of belongs to a control
+						if(stringList.get(i-1)==")" && controlBracketEndsHere(stringList, typeList, i-1)){
+							typeList.set(i, TTalk.wordType.OF_OBJ);
+							continue;
+						}
 						if(i>=2){
 							if(typeList.get(i-2)==TTalk.wordType.OBJECT){
 								typeList.set(i, TTalk.wordType.OF_OBJ);
@@ -807,7 +913,8 @@ final class TalkWords {
 							}
 						}
 					}
-					else if(typeList.get(0)==TTalk.wordType.GLOBAL)
+					//global (the value of x): an expression naming the global, not a list of variable names (its words stay ordinary words)
+					else if(typeList.get(0)==TTalk.wordType.GLOBAL && !(stringList.size()>2 && stringList.get(1).equals("(") && stringList.get(2).equalsIgnoreCase("the")))
 					{
 						//グローバル変数
 						typeList.set(i, TTalk.wordType.VARIABLE);
@@ -922,6 +1029,8 @@ final class TalkWords {
 						|| str=="menu" || str=="part" || str=="menuitem"
 						|| (str=="panel" && !(i+1<stringList.size() && stringList.get(i+1)=="of"))
 						|| str=="shape"
+						|| (str=="control" && i+1<stringList.size() && (i+3<stringList.size() && stringList.get(i+2)=="of"
+							|| stringList.get(i+1)=="id" || stringList.get(i+1)=="(" && controlParenBeforeOf(stringList, i+1)))
 						|| ((str=="menubar" || str=="titlebar" || str=="msg" || str=="message" || str=="hypercard") && !afterPartWord(stringList, typeList, i))
 						|| str=="me"
 						|| (str=="id" && i+1<stringList.size() && stringList.get(i+1)!="of"))
@@ -965,6 +1074,15 @@ final class TalkWords {
 						//外部ウィンドウ(XCMD の windoid)の独自プロパティ: the buttonClick of window "Progress"(UxProgressBar)。
 						//HyperCard と同じく the は無くてもよい: get displayMonth of window "Calendario"(wCalendar の説明どおりの書き方)。
 						//式の先頭でも(Chartoid 2.7: if chartType of window wName = "pie")
+						typeList.set(i, TTalk.wordType.PROPERTY);
+						continue;
+					}
+					else if(i>=1 && stringList.get(i-1)=="the" && !TTalk.funcSet.contains(str) && !TTalk.isRelativeChunkSpecifier(str) &&
+							!str.equals("target") && !str.equals("me") && !str.equals("this") && !str.equals("the") &&
+							i+2<stringList.size() && stringList.get(i+1)=="of" && (isCustomPropertyOwnerWord(stringList.get(i+2)) || typeList.get(i+2)!=TTalk.wordType.STRING && TTalk.CUSTOM_NAME.matcher(stringList.get(i+2)).matches()) &&
+							TTalk.CUSTOM_NAME.matcher(str).matches())
+					{
+						//a custom property (OpenXTalk): the uLevel of this stack, the uState of me
 						typeList.set(i, TTalk.wordType.PROPERTY);
 						continue;
 					}

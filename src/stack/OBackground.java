@@ -152,7 +152,9 @@ public class OBackground extends OCardBase {
 	            int eventType = reader.next();
 	            if (eventType == XmlIn.START_ELEMENT) {
 	            	String elm = reader.getLocalName().intern();
-	            	if(elm.equals("id")){ id = Integer.valueOf(reader.getElementText()); }
+				if(elm.equals("effects")){ effects=VisualEffects.readXML(reader); }
+				else if(elm.equals("pictureEffects")){ pictureEffects=VisualEffects.readXML(reader); }
+				else if(elm.equals("id")){ id = Integer.valueOf(reader.getElementText()); }
 	            	else if(elm.equals("filler1")){ filler1 = reader.getElementText(); }
 	            	else if(elm.equals("bitmap")){ bitmapName = reader.getElementText(); }
 	            	else if(elm.equals("paintLayer")){ { PaintLayer layer = UiHost.get().readPaintLayer(reader); if(layer!=null) layers.add(layer); } }
@@ -168,6 +170,7 @@ public class OBackground extends OCardBase {
 	            		name = reader.getElementText();
 	            	}
 	            	else if(elm.equals("osaScript")) osaScript = UiHost.get().readOsaScript(reader);
+	            	else if(elm.equals("userProps")) readUserProps(reader);
 	            	else if(elm.equals("script"))
 	            	{
 	            		String scrStr = reader.getElementText();
@@ -301,6 +304,8 @@ public class OBackground extends OCardBase {
 	
 	public void writeXML(XmlOut writer) throws XmlException {
         writer.writeStartElement("background");
+        effects.writeXML(writer,"effects");
+        pictureEffects.writeXML(writer,"pictureEffects");
         writer.writeCharacters("\n\t\t");
 
         writer.writeStartElement("id");
@@ -406,6 +411,7 @@ public class OBackground extends OCardBase {
         writer.writeEndElement();
         writer.writeCharacters("\n\t\t");
         
+        writeUserProps(writer);
         writer.writeStartElement("script");
         for(int i=0; i<scriptList.size(); i++){
         	writer.writeCharacters(scriptList.get(i));

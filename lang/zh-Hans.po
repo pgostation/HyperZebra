@@ -46,6 +46,16 @@ msgstr "保存副本…"
 
 #: GMenu.java
 msgctxt "menu"
+msgid "Export"
+msgstr "导出"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Record & Replay"
+msgstr "录制与回放"
+
+#: GMenu.java
+msgctxt "menu"
 msgid "Export HyperCard Stack…"
 msgstr "导出 HyperCard 堆栈…"
 
@@ -79,7 +89,7 @@ msgctxt "menu"
 msgid "Stack Settings…"
 msgstr "堆栈设置…"
 
-#: GMenu.java JapaneseMenuNames.java
+#: GMenu.java JapaneseMenuNames.java TimelineEditor.java
 msgctxt "menu"
 msgid "Settings…"
 msgstr "设置…"
@@ -93,11 +103,6 @@ msgstr "虚拟机设置…"
 msgctxt "menu"
 msgid "Mac Application Settings…"
 msgstr "Mac 应用程序设置…"
-
-#: GMenu.java
-msgctxt "menu"
-msgid "Show Launcher"
-msgstr "显示启动器"
 
 #: BuiltinCommandMessage.java ExternalMenusUI.java GMenu.java HyperZebra.java JapaneseMenuNames.java TTalk.java
 msgctxt "menu"
@@ -154,7 +159,7 @@ msgctxt "menu"
 msgid "Paste"
 msgstr "粘贴"
 
-#: GMenu.java ResEditIndex.java
+#: BehaviorChooser.java GMenu.java PanelTemplateWindow.java ResEditIndex.java TimelineDialog.java
 msgctxt "menu"
 msgid "Delete"
 msgstr "删除"
@@ -189,7 +194,7 @@ msgctxt "menu"
 msgid "Paste Card"
 msgstr "粘贴卡片"
 
-#: GMenu.java
+#: GIde.java GMenu.java
 msgctxt "menu"
 msgid "Background"
 msgstr "背景"
@@ -214,7 +219,7 @@ msgctxt "menu"
 msgid "Sound Editor"
 msgstr "声音编辑器"
 
-#: FileManager68k.java GAppInfoWindow.java JapaneseMenuNames.java ResEdit.java ShapeInfoPanel.java SoundEditor.java StandardFile68k.java StrEditor.java TTalk.java VariableWatcher.java
+#: FileManager68k.java GAppInfoWindow.java JapaneseMenuNames.java OPanelTemplate.java PixelEffectDialog.java PortableExport.java ResEdit.java ShapeInfoPanel.java SoundEditor.java StandardFile68k.java StrEditor.java TTalk.java TimelineDialog.java VariableWatcher.java
 msgctxt "menu"
 msgid "Name"
 msgstr "名称"
@@ -229,12 +234,12 @@ msgctxt "menu"
 msgid "Format"
 msgstr "格式"
 
-#: GVisualEffectWindow.java JapaneseMenuNames.java SoundEditor.java WindowUI.java
+#: ButtonMediaDialog.java GVisualEffectWindow.java JapaneseMenuNames.java ReplayWindow.java SoundEditor.java TimelineDialog.java WindowUI.java
 msgctxt "menu"
 msgid "Play"
 msgstr "播放"
 
-#: GTranslateAheadDialog.java GVisualEffectWindow.java JapaneseMenuNames.java SoundEditor.java Toolbox68kDesktopParts.java Toolbox68kParts.java VMTranslation.java
+#: GTranslateAheadDialog.java GVisualEffectWindow.java JapaneseMenuNames.java PixelEffectDialog.java SoundEditor.java TimelineDialog.java Toolbox68kDesktopParts.java Toolbox68kParts.java VMTranslation.java
 msgctxt "menu"
 msgid "Stop"
 msgstr "停止"
@@ -264,7 +269,7 @@ msgctxt "menu"
 msgid "semitones"
 msgstr "半音"
 
-#: GLlmTranslationDialog.java JapaneseMenuNames.java SoundEditor.java VMTranslation.java
+#: ButtonMediaDialog.java EffectsDialog.java GLlmTranslationDialog.java JapaneseMenuNames.java PixelEffectDialog.java SoundEditor.java TimelineDialog.java TimelineEditor.java VMTranslation.java
 msgctxt "menu"
 msgid "Apply"
 msgstr "应用"
@@ -354,7 +359,7 @@ msgctxt "menu"
 msgid "Go"
 msgstr "转到"
 
-#: GMenu.java
+#: GMenu.java ScriptEditor.java
 msgctxt "menu"
 msgid "Back"
 msgstr "返回"
@@ -379,12 +384,12 @@ msgctxt "menu"
 msgid "First"
 msgstr "第一张"
 
-#: GMenu.java
+#: GIde.java GMenu.java
 msgctxt "menu"
 msgid "Prev"
 msgstr "上一张"
 
-#: GMenu.java
+#: GIde.java GMenu.java
 msgctxt "menu"
 msgid "Next"
 msgstr "下一张"
@@ -399,7 +404,7 @@ msgctxt "menu"
 msgid "Find…"
 msgstr "查找…"
 
-#: GMenu.java
+#: GIde.java GMenu.java
 msgctxt "menu"
 msgid "Message"
 msgstr "消息"
@@ -429,7 +434,7 @@ msgctxt "menu"
 msgid "Show ToolBar"
 msgstr "显示工具栏"
 
-#: GMenu.java GToolBar.java
+#: GIde.java GMenu.java GToolBar.java
 msgctxt "menu"
 msgid "Browse"
 msgstr "浏览"
@@ -449,12 +454,12 @@ msgctxt "menu"
 msgid "Objects"
 msgstr "对象"
 
-#: ExternalMenusUI.java FieldTextMenus.java GFontDialog.java HyperCardResources68k.java JapaneseMenuNames.java ShapeInfoPanel.java TTalk.java VMTranslation.java
+#: ExternalMenusUI.java FieldTextMenus.java FontMenuOrder.java GFontDialog.java HyperCardResources68k.java JapaneseMenuNames.java ShapeInfoPanel.java TTalk.java VMTranslation.java
 msgctxt "menu"
 msgid "Font"
 msgstr "字体"
 
-#: GMenu.java IconEditor.java
+#: GIde.java GMenu.java GToolBar.java IconEditor.java
 msgctxt "menu"
 msgid "Paint"
 msgstr "绘图"
@@ -469,7 +474,7 @@ msgctxt "menu"
 msgid "Select All"
 msgstr "全选"
 
-#: GMenu.java IconEditor.java
+#: GIde.java GMenu.java IconEditor.java
 msgctxt "menu"
 msgid "FatBits"
 msgstr "FatBits"
@@ -742,12 +747,12 @@ msgctxt "menu"
 msgid "Background Layers"
 msgstr "背景图层"
 
-#: JapaneseMenuNames.java PaintLayers.java
+#: GIde.java JapaneseMenuNames.java PaintLayers.java
 msgctxt "menu"
 msgid "Card Paint"
 msgstr "卡片绘图"
 
-#: JapaneseMenuNames.java PaintLayers.java
+#: GIde.java JapaneseMenuNames.java PaintLayers.java
 msgctxt "menu"
 msgid "Background Paint"
 msgstr "背景绘图"
@@ -943,7 +948,7 @@ msgctxt "menu"
 msgid "Opaque"
 msgstr "不透明"
 
-#: GMenu.java IconEditor.java
+#: GMenu.java IconEditor.java IdePaintSwatches.java
 msgctxt "menu"
 msgid "Transparent"
 msgstr "透明"
@@ -1293,7 +1298,7 @@ msgctxt "menu"
 msgid "New Background"
 msgstr "新建背景"
 
-#: GToolBar.java IconEditor.java ResEditIndex.java ScriptEditor.java
+#: GIde.java GToolBar.java IconEditor.java ResEditIndex.java ScriptEditor.java
 msgctxt "menu"
 msgid "Close"
 msgstr "关闭"
@@ -1423,7 +1428,7 @@ msgctxt "menu"
 msgid "Message Watcher"
 msgstr "消息监视器"
 
-#: ScriptEditor.java
+#: ScriptEditor.java ScriptWorkspace.java
 msgctxt "menu"
 msgid "HyperTalk Reference"
 msgstr "HyperTalk 参考"
@@ -1488,7 +1493,7 @@ msgctxt "menu"
 msgid "Create Color Version…"
 msgstr "创建彩色版本…"
 
-#: FileSystem68k.java KaleidoscopeScheme68k.java PpcCoreFoundation.java SystemResources68k.java VMTranslation.java
+#: FileSystem68k.java KaleidoscopeScheme68k.java PortableMaker.java PpcCoreFoundation.java SystemResources68k.java VMTranslation.java
 msgid "Preferences"
 msgstr "偏好设置"
 
@@ -1499,7 +1504,7 @@ msgstr "堆栈设置"
 msgid "Settings"
 msgstr "设置"
 
-#: GMenu.java JapaneseMenuNames.java
+#: GMenu.java JapaneseMenuNames.java TimelineEditor.java
 msgid "Settings…"
 msgstr "设置…"
 
@@ -1567,7 +1572,7 @@ msgstr "主题"
 msgid "Light"
 msgstr "浅色"
 
-#: GLauncher.java
+#: GLauncher.java IdeTheme.java
 msgid "Dark"
 msgstr "深色"
 
@@ -1611,7 +1616,7 @@ msgstr "紧凑"
 msgid "Dock size"
 msgstr "Dock 大小"
 
-#: GLauncher.java
+#: IdeScale.java
 msgid "Small"
 msgstr "小"
 
@@ -1619,7 +1624,7 @@ msgstr "小"
 msgid "Medium"
 msgstr "中"
 
-#: GLauncher.java
+#: IdeScale.java
 msgid "Large"
 msgstr "大"
 
@@ -1919,7 +1924,7 @@ msgstr "正在运行的程序将在下次启动时使用它们。"
 msgid "Don't use (its own resources)"
 msgstr "不使用（使用其自身的资源）"
 
-#: GTranslationSettingsDialog.java
+#: GIdeResources.java
 msgid "Delete…"
 msgstr "删除…"
 
@@ -1975,11 +1980,11 @@ msgstr "完成。堆栈的按钮和字段已显示为翻译后的内容。"
 msgid "File > Translation Settings… turns it off."
 msgstr "“文件 > 翻译设置…”可将其关闭。"
 
-#: GVisualEffectWindow.java
+#: GVisualEffectWindow.java PixelEffectDialog.java
 msgid "Stop"
 msgstr "停止"
 
-#: AuthDialog.java GLlmTranslationDialog.java ShapeEditor.java
+#: AuthDialog.java ButtonMediaDialog.java EffectsDialog.java GLlmTranslationDialog.java ScriptHistoryWindow.java ShapeEditor.java
 msgid "Close"
 msgstr "关闭"
 
@@ -2204,7 +2209,7 @@ msgstr "手柄控件"
 msgid "Types"
 msgstr "类型"
 
-#: ClassicToolBitmaps.java ControlManager68k.java EventManager68k.java GMenu.java GToolBar.java GamepadHost.java HyperTalkReference.java JapaneseMenuNames.java OButton.java PanelChooser.java PlayerLoop.java PpcCarbon.java PpcGameSprockets.java StandardMenus.java TTalk.java
+#: ClassicToolBitmaps.java ControlManager68k.java EventManager68k.java GIde.java GMenu.java GToolBar.java GamepadHost.java HyperTalkReference.java JapaneseMenuNames.java OButton.java PanelChooser.java PartNavigator.java PartToolSwitch.java PlayerLoop.java PpcCarbon.java PpcGameSprockets.java ScriptIndex.java StandardMenus.java TTalk.java TimelineDialog.java TimelineEditor.java
 msgid "Button"
 msgstr "按钮"
 
@@ -2288,7 +2293,7 @@ msgstr "Shift"
 msgid "Control"
 msgstr "Control"
 
-#: DiskImages.java ExternalMenusUI.java FileManager68k.java GMenu.java GToolBar.java GamepadHost.java HeadlessMenus.java HyperCard68kCallbacks.java JapaneseMenuNames.java ResEdit.java ResEditIndex.java StandardMenus.java VMTranslation.java
+#: PixelEffectDialog.java
 msgid "Delete"
 msgstr "删除"
 
@@ -2345,7 +2350,7 @@ msgstr "堆栈窗口的菜单和对话框将在下次启动时使用新语言。
 msgid "Bottom"
 msgstr "底部"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgid "Left"
 msgstr "左"
 
@@ -2379,10 +2384,6 @@ msgstr "HyperCard和Macintosh是苹果公司的商标。 这个项目与苹果�
 #: GLauncher.java
 msgid "Launcher"
 msgstr "启动器"
-
-#: GLauncher.java GMenu.java JapaneseMenuNames.java
-msgid "Show Launcher"
-msgstr "显示启动器"
 
 #: PpcCarbonToolbox.java VMTranslation.java
 msgid "Window"
@@ -2492,7 +2493,7 @@ msgstr "强制“%s”退出吗？正在运行的处理程序会立即停止，�
 msgid "No Mac program is running."
 msgstr "没有正在运行的 Mac 程序。"
 
-#: GAppInfoWindow.java ResourceTranslation.java
+#: GAppInfoWindow.java PortableProgram.java ResourceTranslation.java
 msgid "Program"
 msgstr "程序"
 
@@ -2520,7 +2521,7 @@ msgstr "颜色"
 msgid "Addressing"
 msgstr "寻址"
 
-#: GAppInfoWindow.java PpcDataBrowser.java
+#: GAppInfoWindow.java PortableMaker.java PpcDataBrowser.java
 msgid "Item"
 msgstr "项目"
 
@@ -2540,7 +2541,7 @@ msgstr "32位"
 msgid "File"
 msgstr "文件"
 
-#: GAppInfoWindow.java StandardFile68k.java
+#: GAppInfoWindow.java PixelEffectDialog.java StandardFile68k.java
 msgid "Kind"
 msgstr "种类"
 
@@ -2612,7 +2613,7 @@ msgstr "SIZE 资源"
 msgid "preferred"
 msgstr "首选"
 
-#: AppleEvents68k.java FileSystem68k.java GAppInfoWindow.java HeadlessProps.java HyperCard68kCallbacks.java HzCursors.java MacApp68k.java MacAppHost.java MenuManager68k.java MidiHost68k.java OShape.java PCARD.java PaintTexture.java PaintTool.java PictureOcr.java PpcCarbonToolbox.java PpcRave.java PpcTextServices.java ShapeSvg.java SmoothZoom.java SoundManager68k.java TQTMovie.java TUtil.java TalkImage.java Toolbox68k.java ToolsUI.java VMTranslation.java
+#: AppleEvents68k.java ButtonVideoTools.java EffectsDialog.java FileSystem68k.java GAppInfoWindow.java GifImport.java HeadlessProps.java HyperCard68kCallbacks.java HzCursors.java MacApp68k.java MacAppHost.java MenuManager68k.java MidiHost68k.java OShape.java PCARD.java PaintTexture.java PaintTool.java PictureOcr.java PpcCarbonToolbox.java PpcRave.java PpcTextServices.java ShapeSvg.java SmoothZoom.java SoundManager68k.java SvgAnimation.java SvgFilter.java TQTMovie.java TUtil.java TalkImage.java Toolbox68k.java ToolsUI.java VMTranslation.java VisualEffects.java
 msgid "none"
 msgstr "无"
 
@@ -2684,7 +2685,7 @@ msgstr "位置"
 msgid "Home Folder"
 msgstr "主文件夹"
 
-#: FileChooserPlaces.java FileManager68k.java FileSystem68k.java StandardFile68k.java VMTranslation.java VirusScan68k.java WorkingCopies.java
+#: FileChooserPlaces.java FileManager68k.java FileSystem68k.java PortableMaker.java StandardFile68k.java VMTranslation.java VirusScan68k.java WorkingCopies.java
 msgid "Desktop"
 msgstr "桌面"
 
@@ -2703,7 +2704,7 @@ msgstr "显示历史记录"
 msgid "Recently opened programs, stacks and documents"
 msgstr "最近打开的程序、堆栈和文稿"
 
-#: FileChooserPlaces.java FileSystem68k.java GLauncher.java HomeStack.java StackSaving.java StandardFile68k.java VMTranslation.java WorkingCopies.java
+#: FileChooserPlaces.java FileSystem68k.java GLauncher.java HomeStack.java PortableMaker.java StackSaving.java StandardFile68k.java VMTranslation.java WorkingCopies.java
 msgid "Documents"
 msgstr "文稿"
 
@@ -2719,7 +2720,7 @@ msgstr "以{0}打开"
 msgid "Open with \"{0}\""
 msgstr "使用“{0}”打开"
 
-#: GScriptReference.java
+#: GIdeResources.java GScriptReference.java
 msgid "All"
 msgstr "全部"
 
@@ -2735,19 +2736,19 @@ msgstr "堆栈"
 msgid "Mac program"
 msgstr "Mac程序"
 
-#: GLauncher.java HyperTalkReference.java PlayerSaving.java
+#: GLauncher.java HyperTalkReference.java PlayerSaving.java ScriptIndex.java ScriptWorkspace.java
 msgid "Stack"
 msgstr "堆栈"
 
-#: GLauncher.java ThreadManager68k.java
+#: GLauncher.java SvgAnimation.java ThreadManager68k.java
 msgid "running"
 msgstr "运行中"
 
-#: BuiltinCommandMessage.java GLauncher.java IconServices68k.java MacApp68k.java MidiHost68k.java MiscManagers68k.java OStack.java PpcStdio.java ProgramsUI.java ResEdit.java ScriptLint.java TTalk.java TUtil.java TalkWords.java
+#: BuiltinCommandMessage.java GLauncher.java IconServices68k.java MacApp68k.java MidiHost68k.java MiscManagers68k.java OStack.java PpcStdio.java ProgramsUI.java ResEdit.java ScriptFolder.java ScriptLint.java TTalk.java TUtil.java TalkWords.java
 msgid "open"
 msgstr "已打开"
 
-#: EventManager68k.java ExternalMenusUI.java GLauncher.java GMenu.java GStackWindow.java HeadlessMenus.java JapaneseMenuNames.java PCARD.java StandardMenus.java
+#: GIde.java
 msgid "Close Stack"
 msgstr "关闭堆栈"
 
@@ -2783,7 +2784,7 @@ msgstr "打开HyperZebra HD"
 msgid "Home stack not found"
 msgstr "未找到主页堆栈"
 
-#: AppPaths.java FileChooserPlaces.java FileManager68k.java FileSystem68k.java GLauncher.java StandardFile68k.java TUtil.java
+#: AppPaths.java FileChooserPlaces.java FileManager68k.java FileSystem68k.java GLauncher.java PortableProgram.java StandardFile68k.java TUtil.java
 msgid "HyperZebra HD"
 msgstr "HyperZebra HD"
 
@@ -2791,7 +2792,7 @@ msgstr "HyperZebra HD"
 msgid "Drop programs or stacks here to open them."
 msgstr "将程序或堆栈拖放到这里即可打开。"
 
-#: PlayerUiHost.java
+#: GIdeResources.java PlayerUiHost.java
 msgid "Open"
 msgstr "打开"
 
@@ -2803,7 +2804,7 @@ msgstr "移到最前面"
 msgid "Recent Documents"
 msgstr "最近使用的文稿"
 
-#: AuthDialog.java GPaintDialog.java MacAppHost.java PaintFilter.java PanelChooser.java ShapeInfoPanel.java
+#: AuthDialog.java BehaviorChooser.java GPaintDialog.java MacAppHost.java PaintFilter.java PanelChooser.java ShapeInfoPanel.java
 msgid "None"
 msgstr "无"
 
@@ -2839,7 +2840,7 @@ msgstr "点击这里更改“{0}”的颜色、屏幕尺寸或速度"
 msgid "Also: right-click the program in the history or the dock > Application Settings…"
 msgstr "另外：右键单击历史记录中的程序或Dock > 应用程序设置…"
 
-#: GLauncher.java
+#: GLauncher.java PortableMaker.java
 msgid "Show in Finder"
 msgstr "在 Finder 中显示"
 
@@ -3261,33 +3262,17 @@ msgstr "先打开一次该程序，或将其放入 Dock，然后再次拖放该�
 msgid "Open With"
 msgstr "打开方式"
 
-#: GLauncher.java TUtil.java VMTranslation.java
+#: TUtil.java VMTranslation.java
 msgid "Install"
 msgstr "安装"
 
 #: GLauncher.java
-msgid "No program that opens this archive is registered."
-msgstr "没有注册可打开此归档的程序。"
+msgid "Expanding"
+msgstr "正在解压"
 
 #: GLauncher.java
-msgid "Install %s now? The installation runs by itself in the 68K VM; there is nothing to click."
-msgstr "现在安装 %s 吗？安装会在 68K VM 中自动进行，无需任何点击。"
-
-#: GLauncher.java
-msgid "Installing means accepting the license, which is installed alongside in HyperZebra HD."
-msgstr "安装即表示接受其许可协议，许可协议会一同安装到 HyperZebra HD 中。"
-
-#: GLauncher.java
-msgid "Can't install the expanders."
-msgstr "无法安装解压程序。"
-
-#: GLauncher.java
-msgid "Installing %s"
-msgstr "正在安装 %s"
-
-#: GLauncher.java
-msgid "No expander program was found in HyperZebra HD after the installation."
-msgstr "安装后在 HyperZebra HD 中未找到解压程序。"
+msgid "Encrypted archives can't be expanded."
+msgstr "无法解压加密的压缩文件。"
 
 #: GLauncher.java
 msgid "Open %s with:"
@@ -3380,7 +3365,7 @@ msgstr "脚本编辑器"
 msgid "Script is not saved."
 msgstr "脚本未保存。"
 
-#: PlayerUiHost.java ScriptEditor.java StationeryPads.java
+#: GIde.java PlayerUiHost.java ScriptEditor.java StationeryPads.java
 msgid "Save"
 msgstr "保存"
 
@@ -3388,7 +3373,7 @@ msgstr "保存"
 msgid "Discard"
 msgstr "丢弃"
 
-#: ScriptEditor.java
+#: GIde.java ScriptEditor.java
 msgid "Don't Save"
 msgstr "不保存"
 
@@ -3396,7 +3381,7 @@ msgstr "不保存"
 msgid "Save changes to the resources of “%1” before closing?"
 msgstr "在关闭之前保存“%1”资源的更改吗？"
 
-#: StrEditor.java
+#: StrEditor.java TimelineEditor.java
 msgid "Don't Apply"
 msgstr "不应用"
 
@@ -3464,27 +3449,25 @@ msgstr "查找上一个"
 msgid "Find Next"
 msgstr "查找下一个"
 
-#: ScriptEditor.java
+#: ScriptWorkspace.java
 msgid "Find in Stack"
 msgstr "在堆栈中查找"
 
-#: ScriptEditor.java
+#: JapaneseMenuNames.java ReplayDebugPanel.java ScriptEditor.java VMTranslation.java
 msgid "Find"
 msgstr "查找"
 
-#: ScriptEditor.java
+#: ScriptWorkspace.java
 msgid "Case Sensitive"
 msgstr "区分大小写"
 
-#: ScriptEditor.java
 msgid "Line No."
 msgstr "行号"
 
-#: ScriptEditor.java
+#: ScriptWorkspace.java
 msgid "Not found."
 msgstr "未找到。"
 
-#: ScriptEditor.java
 msgid "%1 found."
 msgstr "找到 %1 处。"
 
@@ -3511,7 +3494,7 @@ msgstr "没有处理程序"
 msgid "Icon Editor"
 msgstr "图标编辑器"
 
-#: IconEditor.java ResEdit.java StrEditor.java
+#: AuthDialog.java
 msgid "Name:"
 msgstr "名称："
 
@@ -3539,11 +3522,11 @@ msgstr "宽度："
 msgid "Height:"
 msgstr "高度："
 
-#: EditionDialogs.java GColorDialog.java GMenu.java GPaintDialog.java GTesseractLanguagesDialog.java OklabColorChooserPanel.java PaintFilter.java PanelDataDialog.java PlayerUiHost.java QuickTimeMusic68k.java ResEditIndex.java ScriptEditor.java StationeryPads.java TTalk.java WebExport.java
+#: BehaviorChooser.java EditionDialogs.java GColorDialog.java GIde.java GIdeResources.java GMenu.java GPaintDialog.java GTesseractLanguagesDialog.java OklabColorChooserPanel.java PaintFilter.java PanelDataDialog.java PanelTemplateWindow.java PlayerUiHost.java QuickTimeMusic68k.java ResEdit.java ResEditIndex.java ScriptEditor.java StationeryPads.java TTalk.java WebExport.java
 msgid "Cancel"
 msgstr "取消"
 
-#: ScriptEditor.java TTalk.java
+#: TTalk.java
 msgid "Script"
 msgstr "脚本"
 
@@ -3559,7 +3542,7 @@ msgstr "变量监视器"
 msgid "Message Watcher"
 msgstr "消息监视器"
 
-#: ScriptEditor.java
+#: ScriptWorkspace.java
 msgid "Reference"
 msgstr "参考"
 
@@ -3571,11 +3554,11 @@ msgstr "名称"
 msgid "Value"
 msgstr "值"
 
-#: CardWindow68k.java ExternalMenusUI.java GMenu.java GMsg.java JapaneseMenuNames.java MessageWatcher.java PlayerUiHost.java StandardMenus.java TUtil.java WindowUI.java
+#: CardWindow68k.java ExternalMenusUI.java GIde.java GMenu.java GMsg.java JapaneseMenuNames.java MessageWatcher.java PlayerUiHost.java ReplayDebugPanel.java StandardMenus.java TUtil.java WindowUI.java
 msgid "Message"
 msgstr "消息"
 
-#: ScriptEditor.java
+#: MessageWatcher.java
 msgid "Object"
 msgstr "对象"
 
@@ -3623,18 +3606,19 @@ msgstr "双击某个值即可更改。"
 msgid "Pause the script to change values."
 msgstr "暂停脚本后才能更改值。"
 
+#: TalkClosure.java
 msgid "globals"
 msgstr "全局变量"
 
-#: TalkJit.java
+#: TalkJit.java TalkWasmJvm.java
 msgid "locals"
 msgstr "局部变量"
 
-#: TTalk.java
+#: AuthGUI.java TTalk.java
 msgid "New Button"
 msgstr "新建按钮"
 
-#: AuthDialog.java
+#: PartInfo.java
 msgid "Button Name:"
 msgstr "按钮名称："
 
@@ -3674,7 +3658,7 @@ msgstr "部件编号： "
 msgid "Style:"
 msgstr "样式："
 
-#: AuthDialog.java GLlmTranslationDialog.java
+#: AuthDialog.java GLlmTranslationDialog.java IdeScale.java
 msgid "Standard"
 msgstr "标准"
 
@@ -3770,7 +3754,7 @@ msgstr "视觉效果…"
 msgid "LinkTo…"
 msgstr "链接到…"
 
-#: AuthDialog.java ShapeInfoPanel.java
+#: AuthDialog.java BehaviorChooser.java ShapeInfoPanel.java
 msgid "Script…"
 msgstr "脚本…"
 
@@ -3802,7 +3786,7 @@ msgstr "名称： "
 msgid "(no name)"
 msgstr "（无名称）"
 
-#: AuthDialog.java
+#: PartInfo.java
 msgid "Field Name:"
 msgstr "字段名称："
 
@@ -3942,7 +3926,7 @@ msgstr "新堆栈名称："
 msgid "Color Convert"
 msgstr "颜色转换"
 
-#: GColorDialog.java
+#: GColorDialog.java IdePaintSwatches.java
 msgid "Mac System Colors"
 msgstr "Mac 系统颜色"
 
@@ -3982,7 +3966,7 @@ msgstr "字符串列表"
 msgid "Text"
 msgstr "文本"
 
-#: ShapeInfoPanel.java
+#: PixelEffectDialog.java ShapeInfoPanel.java
 msgid "Preview"
 msgstr "预览"
 
@@ -4006,7 +3990,7 @@ msgstr "向上移动"
 msgid "Move Down"
 msgstr "向下移动"
 
-#: CommToolbox68k.java PpcAtsui.java PpcCarbon.java PpcCarbonUtilities.java PpcGameSprockets.java PpcHtmlRendering.java PpcLibraries.java StrEditor.java VMTranslation.java
+#: CommToolbox68k.java PixelEffectDialog.java PpcAtsui.java PpcCarbon.java PpcCarbonUtilities.java PpcGameSprockets.java PpcHtmlRendering.java PpcLibraries.java StrEditor.java VMTranslation.java
 msgid "New"
 msgstr "新建"
 
@@ -4018,7 +4002,7 @@ msgstr "无法读取"
 msgid "strings"
 msgstr "个字符串"
 
-#: StrEditor.java TTalk.java TalkWords.java
+#: StrEditor.java TTalk.java TalkClosure.java TalkWords.java
 msgid "bytes"
 msgstr "字节"
 
@@ -4114,12 +4098,12 @@ msgstr "保持宽高比"
 msgid "Choose from Screen"
 msgstr "从屏幕取色"
 
-#: GPaintPalette.java
+#: GPaintPalette.java IdePaintSwatches.java
 msgctxt "menu"
 msgid "Other Colors…"
 msgstr "其他颜色…"
 
-#: GPaintPalette.java JapaneseMenuNames.java
+#: GPaintPalette.java IdePaintSwatches.java JapaneseMenuNames.java
 msgctxt "menu"
 msgid "Foreground Color"
 msgstr "前景颜色"
@@ -4154,7 +4138,7 @@ msgctxt "menu"
 msgid "Pen Pressure"
 msgstr "压感"
 
-#: GToolOptions.java JapaneseMenuNames.java ResEdit.java ShapeFilterPanel.java ShapeInfoPanel.java StandardFile68k.java VMTranslation.java
+#: AuthDialog.java GToolOptions.java JapaneseMenuNames.java PortableMaker.java ResEdit.java ShapeFilterPanel.java ShapeInfoPanel.java StandardFile68k.java VMTranslation.java
 msgctxt "menu"
 msgid "Size"
 msgstr "大小"
@@ -4214,7 +4198,7 @@ msgctxt "menu"
 msgid "Color / Pattern"
 msgstr "颜色/图案"
 
-#: GToolOptions.java JapaneseMenuNames.java Q3Metafile.java
+#: TimelineDialog.java
 msgctxt "menu"
 msgid "Linear"
 msgstr "线性"
@@ -4319,12 +4303,12 @@ msgctxt "menu"
 msgid "Export All Patterns…"
 msgstr "导出所有图案…"
 
-#: AuthDialog.java GPaintPalette.java JapaneseMenuNames.java
+#: AuthDialog.java
 msgctxt "menu"
 msgid "Background Color"
 msgstr "背景颜色"
 
-#: AuthDialog.java JapaneseMenuNames.java
+#: AuthDialog.java
 msgctxt "menu"
 msgid "Text Color"
 msgstr "文本颜色"
@@ -4354,7 +4338,7 @@ msgctxt "menu"
 msgid "Outline"
 msgstr "轮廓"
 
-#: AuthDialog.java FieldTextMenus.java GFontDialog.java HyperCardResources68k.java JapaneseMenuNames.java PartInfo.java TTalk.java VMTranslation.java
+#: AuthDialog.java FieldTextMenus.java GFontDialog.java GIde.java HyperCardResources68k.java JapaneseMenuNames.java PartInfo.java TTalk.java VMTranslation.java
 msgctxt "menu"
 msgid "Shadow"
 msgstr "阴影"
@@ -4555,7 +4539,7 @@ msgstr "Alpha 通道"
 msgid "Font"
 msgstr "字体"
 
-#: GToolOptions.java JapaneseMenuNames.java ResEdit.java ShapeFilterPanel.java ShapeInfoPanel.java StandardFile68k.java VMTranslation.java
+#: AuthDialog.java GToolOptions.java JapaneseMenuNames.java PortableMaker.java ResEdit.java ShapeFilterPanel.java ShapeInfoPanel.java StandardFile68k.java VMTranslation.java
 msgid "Size"
 msgstr "大小"
 
@@ -4811,6 +4795,42 @@ msgid "The disk \"%1\" was mounted (locked)."
 msgstr "已装载磁盘“%1”（锁定）。"
 
 #: DiskImages.java
+msgid "This disk is write-protected. Extract its files to edit them."
+msgstr "此磁盘有写入保护。请先展开文件再编辑。"
+
+#: DiskWorkingCopy.java
+msgid "Choose a folder outside the mounted disks."
+msgstr "请选择已挂载的磁盘之外的文件夹。"
+
+#: DiskWorkingCopy.java
+msgid "The disk changed during export. Try exporting it again."
+msgstr "磁盘在导出过程中发生了更改。请重新导出。"
+
+#: DiskImages.java
+msgid "The disk \"{0}\" is mounted as a writable copy."
+msgstr "磁盘“{0}”已挂载为可写的工作副本。"
+
+#: DiskImages.java
+msgid "Export Mounted Disk to Folder…"
+msgstr "将已挂载的磁盘导出到文件夹…"
+
+#: DiskImages.java
+msgid "Close the stacks and programs using \"{0}\" before unmounting it."
+msgstr "请先关闭正在使用“{0}”的堆栈和程序，再卸载它。"
+
+#: DiskImages.java
+msgid "Save the changes to the disk \"{0}\"?"
+msgstr "是否保存对磁盘“{0}”的更改？"
+
+#: DiskImages.java
+msgid "Disk exported to {0}."
+msgstr "已将磁盘导出到 {0}。"
+
+#: DiskImages.java
+msgid "Could not export the mounted disk."
+msgstr "无法导出已挂载的磁盘。"
+
+#: DiskImages.java
 msgid "The disk \"%1\" is mounted (locked)."
 msgstr "磁盘“%1”已处于装载状态（锁定）。"
 
@@ -4818,7 +4838,7 @@ msgstr "磁盘“%1”已处于装载状态（锁定）。"
 msgid "Mac programs see it from now on, the ones running now included."
 msgstr "从现在起 Mac 程序都能看到它，包括正在运行的程序。"
 
-#: DiskImages.java GLauncher.java MacAppHost.java Xcmd68k.java
+#: DiskImages.java GLauncher.java MacAppHost.java TTalk.java TUtil.java Xcmd68k.java
 msgid "files"
 msgstr "文件"
 
@@ -4910,7 +4930,7 @@ msgstr "无法打开文件“%1”。"
 msgid "This resource is not in this stack. Make a copy?"
 msgstr "此资源不在此堆栈中。要拷贝一份吗？"
 
-#: StackSaving.java
+#: GIde.java
 msgid "Not Saved"
 msgstr "未保存"
 
@@ -5067,7 +5087,7 @@ msgstr "已更新 %d 处引用"
 msgid "\"%s\" is running; quit it first to open it read-only."
 msgstr "“%s”正在运行；请先退出它以将其打开为只读。"
 
-#: GLauncher.java Sandbox.java
+#: DiskImages.java GLauncher.java Sandbox.java
 msgid "Open Read-Only"
 msgstr "以只读方式打开"
 
@@ -5075,7 +5095,7 @@ msgstr "以只读方式打开"
 msgid "Files outside HyperZebra HD are not changed."
 msgstr "HyperZebra HD 之外的文件没有被更改。"
 
-#: GLauncher.java
+#: DiskImages.java GLauncher.java
 msgid "Open a Working Copy…"
 msgstr "打开工作副本…"
 
@@ -5151,7 +5171,7 @@ msgid ""
 "Settings and returning to the launcher\n"
 "The buttons under Open File… are tabs: History, Settings, Mac Application Settings, Translation, Appearance and About each show their page and stay selected (View > Cmd-1 to Cmd-6 and the arrow keys switch too).\n"
 "Settings controls language, zoom and access confirmation. Mac Application Settings controls the compatibility environment for 68K and PowerPC programs - speed (a 68040 Macintosh or a G3 iMac for PowerPC programs), screen colours and size; an application's own settings can override shared values. Translation sets the language and engine for programs (Resource Translation…) and stacks (File > Translation Settings…); a program or stack can have its own (Translation Settings…). Appearance changes the theme, list density and dock size/position.\n"
-"Tools > Open Home Stack opens the HyperCard-compatible Home stack, Tools > Resource Editor… opens the resources of a chosen file, and Tools > Running Programs Info… shows each running program's CPU usage, speed, memory, screen size, colours and 24-bit mode. Open HyperZebra HD opens the folder used by the compatibility environment. From a stack, choose Go > Show Launcher to return. Close Stack closes the current stack. Quit (Cmd-Q) in a stack window also closes the stack and returns to the launcher; Quit in the launcher exits HyperZebra."
+"Tools > Open Home Stack opens the HyperCard-compatible Home stack, Tools > Resource Editor… opens the resources of a chosen file, and Tools > Running Programs Info… shows each running program's CPU usage, speed, memory, screen size, colours and 24-bit mode. Open HyperZebra HD opens the folder used by the compatibility environment. Close Stack closes the current stack. Quit (Cmd-Q) in a stack window also closes the stack and returns to the launcher; Quit in the launcher exits HyperZebra."
 msgstr ""
 "启动器是打开堆栈和经典 Mac 应用程序的起点。\n"
 "\n"
@@ -5166,7 +5186,7 @@ msgstr ""
 "设置与返回启动器\n"
 "“打开文件…”下方的按钮是标签：“历史记录”“设置”“Mac 应用程序设置”“翻译”“外观”和“关于”分别显示各自的页面并保持选中（“视图”中的 Cmd-1 到 Cmd-6 以及箭头键也可切换）。\n"
 "“设置”控制语言、缩放和访问确认。“Mac 应用程序设置”控制 68K 和 PowerPC 程序的兼容环境——速度（68040 Macintosh，PowerPC 程序则为 G3 iMac）、屏幕颜色和大小；应用程序自己的设置可覆盖共用的值。“翻译”设置程序（“资源翻译…”）和堆栈（“文件 > 翻译设置…”）的语言和引擎；程序或堆栈也可以有自己的设置（“翻译设置…”）。“外观”更改主题、列表密度以及 Dock 的大小和位置。\n"
-"“工具 > 打开主页堆栈”打开与 HyperCard 兼容的 Home 堆栈，“工具 > 资源编辑器…”打开所选文件的资源，“工具 > 正在运行的程序信息…”显示每个正在运行的程序的 CPU 使用情况、速度、内存、屏幕尺寸、颜色和 24 位模式。“打开HyperZebra HD”打开兼容环境使用的文件夹。在堆栈中选择“转到 > 显示启动器”即可返回。“关闭堆栈”关闭当前堆栈。在堆栈窗口中选择“退出”（Cmd-Q）也会关闭堆栈并返回启动器；在启动器中选择“退出”则退出 HyperZebra。"
+"“工具 > 打开主页堆栈”打开与 HyperCard 兼容的 Home 堆栈，“工具 > 资源编辑器…”打开所选文件的资源，“工具 > 正在运行的程序信息…”显示每个正在运行的程序的 CPU 使用情况、速度、内存、屏幕尺寸、颜色和 24 位模式。“打开HyperZebra HD”打开兼容环境使用的文件夹。“关闭堆栈”关闭当前堆栈。在堆栈窗口中选择“退出”（Cmd-Q）也会关闭堆栈并返回启动器；在启动器中选择“退出”则退出 HyperZebra。"
 
 #: GHelpWindow.java
 msgctxt "help"
@@ -5248,7 +5268,7 @@ msgid ""
 "Movie XCMDs can use the built-in decoders, FFmpeg or classic QuickTime; see Movie playback. Missing sounds, icons or external commands may indicate a lost resource fork; see the file-transfer topics.\n"
 "\n"
 "Returning to HyperCard\n"
-"Use File > Export HyperCard Stack… to write a HyperCard-format stack. Check any warnings shown after export and test the result in the target HyperCard environment. Features and data do not necessarily make a lossless round trip; retain the original and the .hzb working copy.\n"
+"Use File > Export > Export HyperCard Stack… to write a HyperCard-format stack. Check any warnings shown after export and test the result in the target HyperCard environment. Features and data do not necessarily make a lossless round trip; retain the original and the .hzb working copy.\n"
 "\n"
 "Beyond HyperCard\n"
 "HyperZebra also adds shapes, panels with data and scripts, table and outline fields, collections, JSON and regular expressions to HyperCard and HyperTalk. See \"Beyond HyperCard: overview\" and the topics after it."
@@ -5264,7 +5284,7 @@ msgstr ""
 "Movie XCMD 可以使用内置解码器、FFmpeg 或经典 QuickTime；请参阅“影片播放”。缺少声音、图标或外部命令，可能表示资源分支已丢失；请参阅有关文件传输的主题。\n"
 "\n"
 "返回 HyperCard\n"
-"用“文件 > 导出 HyperCard 堆栈…”写出 HyperCard 格式的堆栈。请检查导出后显示的警告，并在目标 HyperCard 环境中测试结果。功能和数据不一定能无损往返；请保留原件和 .hzb 工作副本。\n"
+"用“文件 > 导出 > 导出 HyperCard 堆栈…”写出 HyperCard 格式的堆栈。请检查导出后显示的警告，并在目标 HyperCard 环境中测试结果。功能和数据不一定能无损往返；请保留原件和 .hzb 工作副本。\n"
 "\n"
 "超越 HyperCard\n"
 "HyperZebra 还为 HyperCard 和 HyperTalk 添加了形状、带数据和脚本的面板、表格和大纲字段、集合、JSON 和正则表达式。请参阅“超越 HyperCard：概述”及其后的主题。"
@@ -5298,7 +5318,7 @@ msgid ""
 "  Layers, full colour, anti-aliasing, gradients and selections that scale and rotate: see \"Using the paint tools\" and \"Paint feature list\".\n"
 "\n"
 "HyperCard itself\n"
-"  HyperCard does not know these additions. A stack that relies on them works fully only in HyperZebra; File > Export HyperCard Stack… keeps what HyperCard can hold (a table or outline field keeps its text, for example) and leaves the rest out. Keep the .hzb file as the working copy."
+"  HyperCard does not know these additions. A stack that relies on them works fully only in HyperZebra; File > Export > Export HyperCard Stack… keeps what HyperCard can hold (a table or outline field keeps its text, for example) and leaves the rest out. Keep the .hzb file as the working copy."
 msgstr ""
 "HyperZebra 按原样运行 HyperCard 堆栈，并添加了一些 HyperCard 和 HyperTalk 从未有过的东西。其思路是：提供少数几种随时可以查看和更改的对象，而不是许多特殊的控件。不使用这些新增功能的脚本，其行为与在 HyperCard 中相同。\n"
 "\n"
@@ -5322,7 +5342,7 @@ msgstr ""
 "  图层、全彩、抗锯齿、渐变，以及可缩放和旋转的选区：请参阅“使用绘图工具”和“绘图功能列表”。\n"
 "\n"
 "HyperCard 本身\n"
-"  HyperCard 不认识这些新增功能。依赖它们的堆栈只有在 HyperZebra 中才能完整运行；“文件 > 导出 HyperCard 堆栈…”会保留 HyperCard 能容纳的内容（例如表格或大纲字段会保留其文本），其余部分则舍去。请将 .hzb 文件作为工作副本保留。"
+"  HyperCard 不认识这些新增功能。依赖它们的堆栈只有在 HyperZebra 中才能完整运行；“文件 > 导出 > 导出 HyperCard 堆栈…”会保留 HyperCard 能容纳的内容（例如表格或大纲字段会保留其文本），其余部分则舍去。请将 .hzb 文件作为工作副本保留。"
 
 #: GHelpWindow.java
 msgctxt "help"
@@ -5345,7 +5365,7 @@ msgid ""
 "  Shapes share one stacking order with buttons and fields: Objects > Bring Closer and Send Farther move them past parts of any kind.\n"
 "\n"
 "SVG and images\n"
-"  File > Import SVG… turns paths, basic shapes, text, images, gradients and many filters into editable shapes grouped in one panel. File > Export Card Image… (or export card to file \"card.png\") saves the card with its shapes as PNG.\n"
+"  File > Import SVG… turns paths, basic shapes, text, images, gradients and many filters into editable shapes grouped in one panel. File > Export Card Image… (or export card to file \"card.png\") saves the card with its shapes as PNG. Animations in the SVG (SMIL animate, animateTransform, animateMotion and set, and CSS @keyframes) become a card timeline named after the panel that plays when the card opens: movement, rotation, scale, opacity, fill and stroke colours and showing or hiding come across; changes of shape do not.\n"
 "\n"
 "Scripts\n"
 "  A shape has a script like a button (Script… in Shape Info, Shift-double-click with the Shape tool, Command-Option-click with the Browse tool, edit script of shape \"Logo\"). With the Browse tool it gets mouseDown, mouseStillDown, mouseUp, mouseDoubleClick, mouseEnter, mouseWithin and mouseLeave. Only what it draws takes clicks: its fill (even a transparent one), stroke and outlines; with no fill, clicks inside go through to the parts beneath.\n"
@@ -5383,7 +5403,7 @@ msgstr ""
 "  形状与按钮和字段共用同一个叠放顺序：“对象 > 前移一层”和“后移一层”可以让它们越过任何种类的部件。\n"
 "\n"
 "SVG 和图像\n"
-"  “文件 > 导入SVG…”会将路径、基本形状、文本、图像、渐变和许多滤镜转换为可编辑的形状，并归入一个面板。“文件 > 导出卡片图像…”（或 export card to file \"card.png\"）会将卡片及其形状保存为 PNG。\n"
+"  “文件 > 导入SVG…”会将路径、基本形状、文本、图像、渐变和许多滤镜转换为可编辑的形状，并归入一个面板。“文件 > 导出卡片图像…”（或 export card to file \"card.png\"）会将卡片及其形状保存为 PNG。SVG 中的动画（SMIL 的 animate、animateTransform、animateMotion、set 以及 CSS @keyframes）会成为以面板命名的卡片时间线，在打开卡片时播放：移动、旋转、缩放、不透明度、填充和描边颜色以及显示和隐藏会被保留，形状的变化则不会。\n"
 "\n"
 "脚本\n"
 "  形状和按钮一样有脚本（“形状信息”中的“脚本…”、用形状工具按住 Shift 双击、用浏览工具按住 Command-Option 点按，或 edit script of shape \"Logo\"）。使用浏览工具时，它会收到 mouseDown、mouseStillDown、mouseUp、mouseDoubleClick、mouseEnter、mouseWithin 和 mouseLeave。只有它绘制出的部分才接受点按：填充（即使是透明的填充）、描边和轮廓；没有填充时，内部的点按会穿透到下面的部件。\n"
@@ -5810,17 +5830,17 @@ msgstr "磁盘映像（.img、.dsk、.smi、.image）"
 
 msgctxt "help"
 msgid ""
-"Open or drop a classic Macintosh disk image and HyperZebra mounts it for Mac programs: Disk Copy 4.2 images (.image, .dc42), Disk Copy 6 images (.img), self-mounting images (.smi, also as .smi.bin) and bare HFS, HFS Plus or MFS volumes (.dsk, .hfv, an HFS CD saved as .toast or .iso), .dmg files (stored, zlib or bzip2 compressed) and ISO 9660 CDs (.iso, .cdr). The kind is found from the file's contents, so the name does not matter.\n"
+"Open or drop a classic Macintosh disk image and HyperZebra mounts it for Mac programs: Disk Copy 4.2 images (.image, .dc42), Disk Copy 6 images (.img), self-mounting images (.smi, also as .smi.bin) and bare HFS, HFS Plus or MFS volumes (.dsk, .hfv, an HFS CD saved as .toast or .iso), .dmg files (stored, zlib or bzip2 compressed) and ISO 9660 CDs (.iso, .cdr). HyperZebra detects the format from the image contents.\n"
 "\n"
-"The disk is locked, like a CD: programs can open and read everything on it but cannot change it, and nothing is ever written back into the image. Programs started afterwards see the disk among their volumes, and programs already running see it arrive as if a disk had been inserted. When the disk holds a single program (or a single stack), the dialog offers to launch it; Show Contents opens the folder that holds the disk's files.\n"
+"Writable data disks open as working copies. CDs, locked volumes and read-only image formats open read-only. File > Disk Images lets you open a disk read-only or request a writable copy of an unlocked data volume. Export Mounted Disk to Folder… saves the current files. HyperZebra asks about changes before removing a working copy. Programs started afterwards see the disk among their volumes, and programs already running see it arrive as if a disk had been inserted. When the disk holds a single program (or a single stack), the dialog offers to launch it; Show Contents opens the folder that holds the disk's files.\n"
 "\n"
 "File > Disk Images lists the mounted disks. Unmount takes a disk away from programs launched from then on (the ones running keep it until they quit) and deletes the files HyperZebra extracted for it - at once, or when the last program using the disk quits. Quitting HyperZebra deletes them too, and Delete Extracted Disk Data… unmounts every disk and deletes all of them (it shows how much room they take); the image files themselves are never touched. Extract Disk Image to Folder… writes the contents of an image into a new folder beside it as ordinary files, with their resource forks and Finder info, which you can change.\n"
 "\n"
 "Not supported yet: .dmg files compressed with LZFSE or LZMA (made on Mac OS X 10.11 and later) and APFS volumes."
 msgstr ""
-"打开或拖放经典 Macintosh 磁盘映像，HyperZebra 就会为 Mac 程序装载它：Disk Copy 4.2 映像（.image、.dc42）、Disk Copy 6 映像（.img）、自装载映像（.smi，也包括 .smi.bin）和裸 HFS、HFS Plus 或 MFS 卷（.dsk、.hfv、存储为 .toast 或 .iso 的 HFS CD）、.dmg 文件（未压缩、zlib 或 bzip2 压缩）以及 ISO 9660 CD（.iso、.cdr）。种类根据文件内容判断，因此文件名无关紧要。\n"
+"打开或拖放经典 Macintosh 磁盘映像，HyperZebra 就会为 Mac 程序装载它：Disk Copy 4.2 映像（.image、.dc42）、Disk Copy 6 映像（.img）、自装载映像（.smi，也包括 .smi.bin）和裸 HFS、HFS Plus 或 MFS 卷（.dsk、.hfv、存储为 .toast 或 .iso 的 HFS CD）、.dmg 文件（未压缩、zlib 或 bzip2 压缩）以及 ISO 9660 CD（.iso、.cdr）。HyperZebra 根据映像内容识别格式。\n"
 "\n"
-"磁盘像 CD 一样是锁定的：程序可以打开并读取其中的所有内容，但不能更改，也不会有任何内容写回映像。之后启动的程序会在其卷中看到该磁盘，已在运行的程序则会像插入了磁盘一样看到它出现。磁盘中只有一个程序（或一个堆栈）时，对话框会提供启动它的选项；“显示内容”会打开存放磁盘文件的文件夹。\n"
+"可写的数据磁盘以工作副本打开。CD、锁定的卷和只读格式以只读方式打开。可在“文件”＞“磁盘映像”中选择只读打开，或创建未锁定数据卷的可写副本。可将当前文件导出到文件夹。移除工作副本之前，HyperZebra 会询问如何处理更改。之后启动的程序会在其卷中看到该磁盘，已在运行的程序则会像插入了磁盘一样看到它出现。磁盘中只有一个程序（或一个堆栈）时，对话框会提供启动它的选项；“显示内容”会打开存放磁盘文件的文件夹。\n"
 "\n"
 "“文件 > 磁盘映像”列出已装载的磁盘。“推出”会让之后启动的程序看不到该磁盘（正在运行的程序会保留它直到退出），并删除 HyperZebra 为它展开的文件——立即删除，或在最后一个使用该磁盘的程序退出时删除。退出 HyperZebra 也会删除这些文件；“删除已展开的磁盘数据…”会推出所有磁盘并删除全部展开的数据（并显示它们占用了多少空间）；映像文件本身绝不会被改动。“将磁盘映像展开到文件夹…”会将映像的内容以普通文件的形式（带有资源分支和 Finder 信息）写入映像旁边的新文件夹中，这些文件可以更改。\n"
 "\n"
@@ -5938,7 +5958,7 @@ msgctxt "reference"
 msgid "Object references"
 msgstr "对象引用"
 
-#: HyperTalkReference.java
+#: HyperTalkReference.java ReplayDebugPanel.java
 msgctxt "reference"
 msgid "Messages"
 msgstr "消息"
@@ -5948,37 +5968,37 @@ msgctxt "reference"
 msgid "Properties"
 msgstr "属性"
 
-#: ClassicToolBitmaps.java ControlManager68k.java EventManager68k.java GMenu.java GToolBar.java GamepadHost.java HyperTalkReference.java JapaneseMenuNames.java OButton.java PanelChooser.java PlayerLoop.java PpcCarbon.java PpcGameSprockets.java StandardMenus.java TTalk.java
+#: TimelineDialog.java TimelineEditor.java
 msgctxt "reference"
 msgid "Button"
 msgstr "按钮"
 
-#: ClassicToolArt.java ClassicToolBitmaps.java GMenu.java GScriptReference.java GToolBar.java HyperTalkReference.java JapaneseMenuNames.java PanelChooser.java PlayerLoop.java StandardMenus.java TTalk.java
+#: TimelineDialog.java TimelineEditor.java
 msgctxt "reference"
 msgid "Field"
 msgstr "字段"
 
-#: CardUI.java ClassicToolArt.java ClassicToolBitmaps.java GMenu.java GToolBar.java HyperTalkReference.java JapaneseMenuNames.java PanelChooser.java PlayerLoop.java Q3.java ShapeEditor.java ShapeInfoPanel.java SwingUiHost.java TTalk.java
+#: TimelineDialog.java TimelineEditor.java
 msgctxt "reference"
 msgid "Shape"
 msgstr "形状"
 
-#: HyperTalkReference.java ShapeInfoPanel.java
+#: TimelineDialog.java TimelineEditor.java
 msgctxt "reference"
 msgid "Card"
 msgstr "卡片"
 
-#: ExternalMenusUI.java GMenu.java GPaintMenu.java GToolBar.java HyperTalkReference.java JapaneseMenuNames.java PlayerLoop.java ProgramsUI.java ShapeInfoPanel.java StandardMenus.java TUtil.java
+#: TimelineDialog.java
 msgctxt "reference"
 msgid "Background"
 msgstr "背景"
 
-#: GLauncher.java HyperTalkReference.java PlayerSaving.java
+#: GLauncher.java HyperTalkReference.java PlayerSaving.java ScriptIndex.java ScriptWorkspace.java
 msgctxt "reference"
 msgid "Stack"
 msgstr "堆栈"
 
-#: HyperTalkReference.java ShapeInfoPanel.java
+#: TimelineDialog.java TimelineEditor.java
 msgctxt "reference"
 msgid "Panel"
 msgstr "面板"
@@ -5993,7 +6013,7 @@ msgctxt "reference"
 msgid "Menu"
 msgstr "菜单"
 
-#: CommToolbox68k.java GLayerPalette.java GMenu.java GPaintMenu.java HyperCardResources68k.java HyperTalkReference.java IconEditor.java JapaneseMenuNames.java PaintFile.java PaintTool.java PpcRuntime.java StandardMenus.java TTalk.java
+#: CommToolbox68k.java GIde.java GLayerPalette.java GMenu.java GPaintMenu.java GToolBar.java HyperCardResources68k.java HyperTalkReference.java IconEditor.java JapaneseMenuNames.java PaintFile.java PaintTool.java PpcRuntime.java StandardMenus.java TTalk.java
 msgctxt "reference"
 msgid "Paint"
 msgstr "绘图"
@@ -6568,6 +6588,10 @@ msgstr "点击的行或块"
 msgctxt "reference"
 msgid "A modifier key (up or down); commandKey is also cmdKey"
 msgstr "修饰键状态（up 或 down）；commandKey 也可写作 cmdKey"
+
+msgctxt "reference"
+msgid "Held keys' codes (LiveCode): arrows 65361-65364, space 32, letters 97-122"
+msgstr "按住的键的代码（LiveCode）：方向键 65361-65364，空格 32，字母 97-122"
 
 msgctxt "reference"
 msgid "What find found and where"
@@ -7239,6 +7263,7 @@ msgctxt "reference"
 msgid "Opacity (0–100)"
 msgstr "不透明度（0-100）"
 
+#: TimelineDialog.java TimelineEditor.java
 msgctxt "reference"
 msgid "Rotation (degrees)"
 msgstr "旋转（度）"
@@ -7864,7 +7889,7 @@ msgstr "涂抹强度（1–100）及仿制图章的源点 x,y（为空则清除�
 msgid "Line {0}, Column {1}"
 msgstr "第 {0} 行，第 {1} 列"
 
-#: ScriptEditor.java
+#: ScriptEditor.java ScriptWorkspace.java
 msgid "Error (line {0}): {1}"
 msgstr "错误（第 {0} 行）：{1}"
 
@@ -7889,7 +7914,7 @@ msgstr "{0} — {1}：{2}"
 msgid "Warning: {0}"
 msgstr "警告：{0}"
 
-#: ScriptEditor.java
+#: ReplayDebugPanel.java ScriptEditor.java
 msgid "Error: {0}"
 msgstr "错误：{0}"
 
@@ -8142,12 +8167,12 @@ msgctxt "shape"
 msgid "Bézier curve"
 msgstr "贝塞尔曲线"
 
-#: ShapeInfoPanel.java
+#: PartNavigator.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Card"
 msgstr "卡片"
 
-#: ShapeInfoPanel.java
+#: PartNavigator.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Background"
 msgstr "背景"
@@ -8187,27 +8212,27 @@ msgctxt "shape"
 msgid "Panel"
 msgstr "面板"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java TimelineDialog.java TimelineEditor.java
 msgctxt "shape"
 msgid "Position"
 msgstr "位置"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Top"
 msgstr "上"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Size"
 msgstr "大小"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Width"
 msgstr "宽度"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Height"
 msgstr "高度"
@@ -8317,22 +8342,22 @@ msgctxt "shape"
 msgid "To"
 msgstr "终点"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Fill"
 msgstr "填充"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Stroke"
 msgstr "描边"
 
-#: ShapeInfoPanel.java
+#: ShapeInfoPanel.java TimelineEditor.java
 msgctxt "shape"
 msgid "Color"
 msgstr "颜色"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape stroke"
 msgid "Width"
 msgstr "宽度"
@@ -8377,7 +8402,7 @@ msgctxt "shape"
 msgid "Filters"
 msgstr "滤镜"
 
-#: ShapeInfoPanel.java
+#: AuthDialog.java ShapeInfoPanel.java
 msgctxt "shape"
 msgid "Edit Points…"
 msgstr "编辑控制点…"
@@ -8509,10 +8534,15 @@ msgstr "无法导入 SVG： "
 
 #: ShapeEditor.java
 msgctxt "shape"
+msgid "Some animations of the SVG could not be imported (the timeline shows position, rotation, scale, opacity and visibility only): {0}"
+msgstr "SVG 中的部分动画无法导入（时间线只支持位置、旋转、缩放、不透明度和可见性）：{0}"
+
+#: ShapeEditor.java
+msgctxt "shape"
 msgid "Could not paste shape: "
 msgstr "无法粘贴形状： "
 
-#: ShapeEditor.java
+#: AuthDialog.java ShapeEditor.java
 msgctxt "shape"
 msgid "Shape Info"
 msgstr "形状信息"
@@ -8537,32 +8567,32 @@ msgctxt "shape"
 msgid "Glow"
 msgstr "发光"
 
-#: PaintFilter.java ShapeFilterPanel.java
+#: EffectsDialog.java PaintFilter.java ShapeFilterPanel.java
 msgctxt "shape"
 msgid "Grayscale"
 msgstr "灰度"
 
-#: ShapeFilterPanel.java
+#: EffectsDialog.java ShapeFilterPanel.java
 msgctxt "shape"
 msgid "Sepia"
 msgstr "棕褐色"
 
-#: ShapeFilterPanel.java
+#: EffectsDialog.java ShapeFilterPanel.java
 msgctxt "shape"
 msgid "Brightness"
 msgstr "亮度"
 
-#: ShapeFilterPanel.java
+#: EffectsDialog.java ShapeFilterPanel.java
 msgctxt "shape"
 msgid "Contrast"
 msgstr "对比度"
 
-#: GMenu.java GPaintMenu.java GPaintPalette.java HyperCardResources68k.java IconEditor.java JapaneseMenuNames.java PaintTool.java PpcRuntime.java ShapeFilterPanel.java StandardMenus.java
+#: EffectsDialog.java GMenu.java GPaintMenu.java GPaintPalette.java HyperCardResources68k.java IconEditor.java JapaneseMenuNames.java PaintTool.java PpcRuntime.java ShapeFilterPanel.java StandardMenus.java
 msgctxt "shape"
 msgid "Invert"
 msgstr "反相"
 
-#: CompactColorChooserPanel.java GLayerPalette.java GToolOptions.java JapaneseMenuNames.java ShapeFilterPanel.java
+#: CompactColorChooserPanel.java EffectsDialog.java GLayerPalette.java GToolOptions.java JapaneseMenuNames.java ShapeFilterPanel.java
 msgctxt "shape"
 msgid "Opacity"
 msgstr "不透明度"
@@ -8701,7 +8731,7 @@ msgstr "{0} 的条件需要 true 或 false：{1}"
 msgid "The wait duration is not a number: {0}"
 msgstr "等待时间不是数字：{0}"
 
-#: PlayerExternals68k.java TTalk.java TXcmd.java
+#: PlayerExternals68k.java TTalk.java TXcmd.java TalkClosure.java
 msgid "Too much handler recursion: {0} [{1}]"
 msgstr "处理程序递归过深：{0} [{1}]"
 
@@ -8937,11 +8967,11 @@ msgstr "send需要to"
 msgid "Cannot understand send to"
 msgstr "无法理解send到"
 
-#: FilesUI.java TTalk.java
+#: FilesUI.java TTalk.java TUtil.java
 msgid "No such stack: {0}"
 msgstr "没有这样的堆栈：{0}"
 
-#: TTalk.java
+#: ReplayRecorder.java TTalk.java
 msgid "Cannot open stack: {0}"
 msgstr "无法打开堆栈：{0}"
 
@@ -8953,7 +8983,7 @@ msgstr "无法识别要发送消息的对象"
 msgid "Cannot understand edit"
 msgstr "无法理解edit"
 
-#: EditorsUI.java ScriptWeb.java
+#: EditorsUI.java ScriptWeb.java TTalk.java
 msgid "File access was denied: {0}"
 msgstr "文件访问被拒绝：{0}"
 
@@ -9009,23 +9039,23 @@ msgstr "{0}的宽度必须是数字：{1}"
 msgid "The width for {0} must be at least 0"
 msgstr "{0}的宽度必须至少为0"
 
-#: EditorsUI.java
+#: EditorsUI.java PlayerUiHost.java
 msgid "Cannot understand import"
 msgstr "无法理解import"
 
-#: EditorsUI.java
+#: EditorsUI.java PlayerUiHost.java
 msgid "import paint requires from file"
 msgstr "import paint 需要 from file"
 
-#: EditorsUI.java
+#: EditorsUI.java PlayerUiHost.java
 msgid "Cannot understand import paint from file"
 msgstr "无法理解 import paint from file"
 
-#: EditorsUI.java
+#: EditorsUI.java PlayerUiHost.java
 msgid "Could not read file: {0}"
 msgstr "无法读取文件：{0}"
 
-#: EditorsUI.java
+#: EditorsUI.java PlayerUiHost.java
 msgid "Could not read the file as an image"
 msgstr "无法将文件读取为图像"
 
@@ -9176,7 +9206,6 @@ msgstr "ask file不受支持"
 msgid "Cannot understand domenu"
 msgstr "无法理解domenu"
 
-#: TTalk.java
 msgid "Cannot understand copy (only copy template is supported)"
 msgstr "无法理解 copy（仅支持 copy template）"
 
@@ -9367,6 +9396,38 @@ msgstr "无法理解 write to file at"
 #: TTalk.java
 msgid "Error writing to file: {0}"
 msgstr "写入文件时出错：{0}"
+
+#: SwingUiHost.java
+msgid ""
+"Could not save \"{0}\".\n"
+"Write access was not granted.\n"
+"Check Files and Access in Individual Stack Settings,\n"
+"then restart HyperZebra and allow write access when asked."
+msgstr ""
+"无法保存“{0}”。\n"
+"未授予写入权限。\n"
+"请在“堆栈单独设置…”中检查“文件与访问”设置，\n"
+"然后重启 HyperZebra，并在提示时允许写入。"
+
+#: SwingUiHost.java
+msgid ""
+"Could not save \"{0}\".\n"
+"The disk image is mounted read-only.\n"
+"Use Extract Disk Image to Folder…,\n"
+"then open the stack from the extracted folder."
+msgstr ""
+"无法保存“{0}”。\n"
+"磁盘映像以只读方式挂载。\n"
+"请使用“将磁盘映像展开到文件夹…”，\n"
+"然后从展开后的文件夹打开堆栈。"
+
+#: UiHost.java
+msgid ""
+"Could not save \"{0}\".\n"
+"Check the file's lock and write permissions."
+msgstr ""
+"无法保存“{0}”。\n"
+"请检查文件是否锁定以及是否具有写入权限。"
 
 #: TTalk.java
 msgid "Cannot understand convert"
@@ -9915,7 +9976,6 @@ msgstr "mark cards by finding … in 需要一个字段"
 msgid "Missing expression in mark cards where"
 msgstr "mark cards where 中缺少表达式"
 
-#: TTalk.java
 msgid "Use into to add an indexed element"
 msgstr "向下标位置添加请使用 into"
 
@@ -10592,7 +10652,7 @@ msgstr "无法在此对象上设置样式"
 msgid "Invalid value for property {1} of {0}"
 msgstr "{0}的属性{1}的值无效"
 
-#: TUtil.java
+#: TTalk.java TUtil.java
 msgid "Color must be specified as r,g,b"
 msgstr "颜色必须指定为r、g、b"
 
@@ -10644,11 +10704,11 @@ msgstr "缺少重定向目的地（HTTP {0}）"
 msgid "Too many redirects"
 msgstr "重定向太多"
 
-#: ScriptWeb.java
+#: ScriptTasks.java ScriptWeb.java
 msgid "Could not fetch URL (HTTP {0})"
 msgstr "无法获取URL（HTTP {0}）"
 
-#: ScriptWeb.java
+#: ScriptTasks.java ScriptWeb.java
 msgid "URL content is too large (16 MB limit)"
 msgstr "URL内容太大（限制16 MB）"
 
@@ -10656,7 +10716,7 @@ msgstr "URL内容太大（限制16 MB）"
 msgid "Fetching URL was interrupted"
 msgstr "获取URL被中断了"
 
-#: ScriptWeb.java
+#: PlayerNet.java ScriptWeb.java
 msgid "Could not fetch URL: {0}"
 msgstr "无法获取URL：{0}"
 
@@ -10664,11 +10724,11 @@ msgstr "无法获取URL：{0}"
 msgid "An HTTP or HTTPS URL is required"
 msgstr "需要HTTP或HTTPS URL"
 
-#: ScriptWeb.java
+#: ScriptTasks.java ScriptWeb.java
 msgid "Unknown character encoding: {0}"
 msgstr "未知字符编码：{0}"
 
-#: ScriptWeb.java
+#: ScriptTasks.java ScriptWeb.java
 msgid "Cannot read URL content as text"
 msgstr "无法将URL内容读取为文本"
 
@@ -10724,7 +10784,6 @@ msgstr "每条轮廓线必须是\"width,color\""
 msgid "Each shadows line must be \"x,y,width,blur,color\""
 msgstr "shadows 的每一行必须是 \"x,y,width,blur,color\""
 
-#: OShape.java
 msgid "Shape type must be rectangle, line, ellipse, regularPolygon, polygon, freehand or bezier"
 msgstr "形状类型必须是 rectangle、line、ellipse、regularPolygon、polygon、freehand 或 bezier"
 
@@ -11023,7 +11082,7 @@ msgstr "键盘与控制器"
 msgid "Files and Access"
 msgstr "文件与访问"
 
-#: FileSystem68k.java GAppSettingsDialog.java InstalledFonts68k.java SystemResources68k.java
+#: FileSystem68k.java GAppSettingsDialog.java InstalledFonts68k.java PortableMaker.java SystemResources68k.java
 msgid "Fonts"
 msgstr "字体"
 
@@ -11146,7 +11205,7 @@ msgstr "效果速度："
 msgid "Ends on:"
 msgstr "结束画面："
 
-#: GVisualEffectWindow.java
+#: ButtonMediaDialog.java GVisualEffectWindow.java
 msgid "Play"
 msgstr "播放"
 
@@ -11576,7 +11635,7 @@ msgstr "也包括已翻译的文本"
 msgid "Paste and Apply"
 msgstr "粘贴并应用"
 
-#: GLlmTranslationDialog.java
+#: ButtonMediaDialog.java EffectsDialog.java GLlmTranslationDialog.java
 msgid "Apply"
 msgstr "应用"
 
@@ -11786,6 +11845,50 @@ msgstr "Tesseract {0} 读取图片中的文字：{1} 种语言（{2}…）。"
 #: GTesseractLanguagesDialog.java
 msgid "Add Files…"
 msgstr "添加文件…"
+
+#: ResEdit.java
+msgid "Add Image File…"
+msgstr "添加图像文件…"
+
+#: ResEdit.java
+msgid "Add File…"
+msgstr "添加文件…"
+
+#: ResEdit.java
+msgid "Image Files"
+msgstr "图像文件"
+
+#: ResEdit.java
+msgid "Image and Video Files"
+msgstr "图像和视频文件"
+
+#: ResEdit.java
+msgid "Link Image File…"
+msgstr "链接图像文件…"
+
+#: ResEdit.java
+msgid "File path:"
+msgstr "文件路径："
+
+#: ButtonMediaDialog.java ResEdit.java
+msgid "Browse…"
+msgstr "浏览…"
+
+#: ResEdit.java
+msgid "Relative paths start in the folder containing the stack."
+msgstr "相对路径以堆栈所在文件夹为起点。"
+
+#: ResEdit.java
+msgid "Choose a resource, import an image, or link a file."
+msgstr "选择资源、导入图像或链接文件。"
+
+#: ResEdit.java
+msgid "Linked file: {0}"
+msgstr "链接的文件：{0}"
+
+#: LinkedMediaExport.java
+msgid "Linked image not found or unreadable (the button shows none): {0}"
+msgstr "找不到链接的图像或无法读取（按钮不显示图像）：{0}"
 
 #: GTesseractLanguagesDialog.java
 msgid "Languages for Text in Pictures"
@@ -12011,7 +12114,7 @@ msgstr "HyperZebra 媒体播放器"
 msgid "This is no sound or movie file."
 msgstr "这不是声音或影片文件。"
 
-#: GMediaPlayerWindow.java
+#: GMediaPlayerWindow.java TimelineDialog.java TimelineEditor.java
 msgid "Loop"
 msgstr "循环"
 
@@ -12451,7 +12554,7 @@ msgstr "修复并打开"
 msgid "Open Anyway"
 msgstr "仍然打开"
 
-#: ScriptWeb.java
+#: ScriptWeb.java SwingUiHost.java
 msgid "No such file: {0}"
 msgstr "没有该文件：{0}"
 
@@ -12543,7 +12646,7 @@ msgstr "arrayToImage：图像太大"
 msgid "arrayToImage: the format must be png, jpeg, gif or bmp: {0}"
 msgstr "arrayToImage：格式必须是 png、jpeg、gif 或 bmp：{0}"
 
-#: EditorsUI.java PlayerUiHost.java TalkImage.java
+#: EditorsUI.java PlayerUiHost.java
 msgid "arrayToImage: cannot write {0}"
 msgstr "arrayToImage：无法写出 {0}"
 
@@ -12717,7 +12820,7 @@ msgstr ""
 msgid "{0}: not image data (PNG, JPEG, GIF, BMP or PICT)"
 msgstr "{0}：不是图像数据（PNG、JPEG、GIF、BMP 或 PICT）"
 
-#: TalkImage.java
+#: PlayerUiHost.java TalkImage.java
 msgid "{0}: the image is too large"
 msgstr "{0}：图像太大"
 
@@ -12758,8 +12861,12 @@ msgid "The paint picture, the card with its parts, or the card window as it look
 msgstr "绘图图像、带部件的卡片或当前所见的卡片窗口，作为 PNG 数据"
 
 msgctxt "reference"
-msgid "Draws image data on the card picture (the background's while editing it)"
-msgstr "把图像数据画到卡片图像上（编辑背景时画到背景图像上）"
+msgid "Draws image data, or an array of pixels as imageToArray gives (the quickest way to show each frame of an animation), on the card picture (the background's while editing it)"
+msgstr "把图像数据或 imageToArray 给出的像素数组画到卡片图像上（显示动画每一帧最快的方法；编辑背景时画到背景图像上）"
+
+msgctxt "reference"
+msgid "Shows a snapshot of rectangular RGBA pixels without text or PNG conversion. Placement and bilinear scaling happen when drawing. Replaces the screenOverlay; set it to empty to clear. On the desktop the screenFilter also applies to this overlay."
+msgstr "直接显示矩形 RGBA 像素的快照，不转换为文本或 PNG。位置和双线性缩放在绘制时应用。替换 screenOverlay；将其设为 empty 可清除。在桌面版中，screenFilter 也会应用于此叠加层。"
 
 #: GHelpWindow.java
 msgctxt "help"
@@ -13046,6 +13153,38 @@ msgid "Compiling the scripts for the web…"
 msgstr "正在为网页编译脚本…"
 
 #: WebExport.java
+msgid "Preparing the stack…"
+msgstr "正在准备堆栈…"
+
+#: WebAotBuild.java
+msgid "Compiling the handlers…"
+msgstr "正在编译处理程序…"
+
+#: WebAotBuild.java
+msgid "Building the web player…"
+msgstr "正在生成网页播放器…"
+
+#: WebAotBuild.java
+msgid "Writing the web player…"
+msgstr "正在写入网页播放器…"
+
+#: WebAotBuild.java
+msgid "The scripts are unchanged: using the player built before."
+msgstr "脚本未更改：使用之前生成的播放器。"
+
+#: ClassicAppWebExport.java
+msgid "Compiling the PowerPC code…"
+msgstr "正在编译 PowerPC 代码…"
+
+#: ClassicAppWebExport.java
+msgid "Building the web player with the compiled code…"
+msgstr "正在用编译后的代码生成 Web 播放器…"
+
+#: WebAotBuild.java
+msgid "The code is unchanged: using the player built before."
+msgstr "代码未更改：使用之前生成的播放器。"
+
+#: WebExport.java
 msgid "The scripts were not compiled (they run as they are, more slowly): %s"
 msgstr "脚本未编译(按原样运行,速度较慢):%s"
 
@@ -13117,3 +13256,3755 @@ msgstr "无法打开URL：{0}"
 msgid "Done"
 msgstr "完成"
 
+#: JapaneseMenuNames.java
+msgctxt "menu"
+msgid "Appearance Effects…"
+msgstr "显示效果…"
+
+#: AuthDialog.java EffectsDialog.java ShapeInfoPanel.java
+msgid "Appearance Effects"
+msgstr "显示效果"
+
+#: EffectsDialog.java
+msgid "Whole visible card"
+msgstr "整个可见卡片"
+
+#: EffectsDialog.java
+msgid "Picture only"
+msgstr "仅图片"
+
+#: EffectsDialog.java
+msgid "Effect target:"
+msgstr "效果目标："
+
+#: EffectsDialog.java
+msgid "Effect:"
+msgstr "效果："
+
+#: EffectsDialog.java
+msgid "Effect amount:"
+msgstr "效果数值："
+
+#: EffectsDialog.java
+msgid "Effect strength (%):"
+msgstr "效果强度 (%)："
+
+#: PartInfo.java
+msgid "Effects:"
+msgstr "效果："
+
+#: EffectsDialog.java
+msgid "Effects in order, separated by semicolons, or an SVG filter:"
+msgstr "按顺序输入效果，以分号分隔，或输入 SVG 滤镜："
+
+#: EffectsDialog.java
+msgid "Hue rotation"
+msgstr "色相旋转"
+
+#: EffectsDialog.java
+msgid "Custom / SVG"
+msgstr "自定义 / SVG"
+
+#: EffectProperties.java
+msgid "pictureEffects requires a card or background"
+msgstr "pictureEffects 需要卡片或背景"
+
+#: VisualEffects.java
+msgid "effectStrength requires a number from 0 to 100"
+msgstr "effectStrength 需要 0 到 100 之间的数字"
+
+#: VisualEffects.java
+msgid "An effect requires a name and a number"
+msgstr "效果需要名称和数字"
+
+#: VisualEffects.java
+msgid "Unknown visual effect: {0}"
+msgstr "未知的视觉效果：{0}"
+
+#: VisualEffects.java
+msgid "An effect requires a finite number"
+msgstr "效果需要有限数值"
+
+#: VisualEffects.java
+msgid "Effect amount is out of range"
+msgstr "效果数值超出范围"
+
+#: TalkImage.java
+msgid "screenOverlay: the image is too large"
+msgstr "screenOverlay：图像过大"
+
+#: TalkPixels.java
+msgid "import overlay requires a variable containing rectangular RGBA pixels"
+msgstr "import overlay 需要包含矩形 RGBA 像素的变量"
+
+#: TalkPixels.java
+msgid "import overlay: the size is too large or empty"
+msgstr "import overlay：尺寸过大或为空"
+
+#: EffectsDialog.java ShapeFilterPanel.java
+msgid "Sepia"
+msgstr "棕褐色"
+
+#: EffectsDialog.java GMenu.java GPaintMenu.java GPaintPalette.java HyperCardResources68k.java IconEditor.java JapaneseMenuNames.java PaintTool.java PpcRuntime.java ShapeFilterPanel.java StandardMenus.java
+msgid "Invert"
+msgstr "反相"
+
+#: EffectsDialog.java ShapeFilterPanel.java
+msgid "Brightness"
+msgstr "亮度"
+
+#: EffectsDialog.java ShapeFilterPanel.java
+msgid "Contrast"
+msgstr "对比度"
+
+#: CompactColorChooserPanel.java EffectsDialog.java GLayerPalette.java GToolOptions.java JapaneseMenuNames.java ShapeFilterPanel.java
+msgid "Opacity"
+msgstr "不透明度"
+
+msgctxt "reference"
+msgid "Persistent appearance effects on a stack (whole visible card), card/background (own picture and parts), panel, button, field, shape or card picture. Also accepts SVG filter markup."
+msgstr "为堆栈（整个可见卡片）、卡片或背景（自身的图片和部件）、面板、按钮、字段、形状或卡片图片设置持续的显示效果。也支持 SVG 滤镜。"
+
+msgctxt "reference"
+msgid "Affect only the card/background picture and paint layers; parts stay separate. pictureEffectStrength is 0–100 percent."
+msgstr "仅影响卡片或背景的图片与绘画图层，不影响部件。pictureEffectStrength 为 0–100%。"
+
+#: HyperTalkReference.java
+msgctxt "reference"
+msgid "Appearance effects"
+msgstr "显示效果"
+
+msgctxt "reference"
+msgid "Overall effect strength, 0–100 percent (default 100). Zero disables the effect while keeping its definition. Changing effects preserves this value; each step has its own amount."
+msgstr "整体效果强度为 0–100%，默认 100。0 会保留定义并暂停效果。修改 effects 时保持此值；每一步的效果数值单独指定。"
+
+msgctxt "reference"
+msgid "Strength of pictureEffects, 0–100 percent (default 100), independent of the card/background effectStrength. Also read or set effectStrength of card picture or background picture."
+msgstr "pictureEffects 的强度为 0–100%，默认 100，与卡片/背景的 effectStrength 相互独立。也可通过 card picture 或 background picture 的 effectStrength 读写相同数值。"
+
+msgctxt "reference"
+msgid "Amounts: blur 0–32 card pixels; grayscale, sepia, invert, opacity 0–100; brightness, contrast, saturate 0–400 (100 unchanged); hue -360–360 degrees (0 unchanged). Omitted amount: blur 4, others 100. Steps run in order, separated by semicolons or newlines."
+msgstr "范围：blur 为 0–32 卡片像素；grayscale、sepia、invert、opacity 为 0–100；brightness、contrast、saturate 为 0–400（100 不变）；hue 为 -360–360 度（0 不变）。省略时 blur 为 4，其他为 100。以分号或换行分隔，按顺序应用。"
+
+msgctxt "reference"
+msgid "Empty or none removes the effect definition. A strength of zero only suspends it. Settings persist in the stack, including after changing cards."
+msgstr "empty 或 none 删除效果定义。强度为 0 只暂停效果。设置会保存在堆栈中，切换卡片后仍然保持。"
+
+msgctxt "reference"
+msgid "Applied in order: part, panel, card/background, stack. A card effect excludes the background. Panels preserve stacking order and filter adjacent members together. A shape's SVG filter runs before its effects."
+msgstr "按部件、面板、卡片/背景、堆栈的顺序应用。卡片效果不包含背景。面板保持叠放顺序，并一起处理相邻成员。形状的 SVG 滤镜先于 effects 应用。"
+
+msgctxt "reference"
+msgid "effects also accepts SVG filter markup. Desktop and Wasm use the same supported primitives; unsupported steps are ignored. The filter property remains available for a shape. See the SVG entries in this category."
+msgstr "effects 也接受 SVG 滤镜。桌面版和 Wasm 使用相同的已支持基础操作，忽略不支持的步骤。形状仍可使用 filter 属性。请参阅此分类中的 SVG 项目。"
+
+msgctxt "reference"
+msgid "Choose Appearance Effects in Button, Field, Card, Background or Panel Info. In Shape Info use the Effects tab. Set stack and picture-only effects in scripts."
+msgstr "在按钮、字段、卡片、背景或面板的信息窗口中选择显示效果。在形状信息中使用效果选项卡。堆栈整体和仅图片的效果可通过脚本设置。"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Navigate"
+msgstr "导航"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Forward"
+msgstr "前进"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Recent Places"
+msgstr "最近的位置"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Jump to Definition"
+msgstr "跳到定义"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Reveal in Script List"
+msgstr "在脚本列表中显示"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Filter Script List"
+msgstr "筛选脚本列表"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Show Script List"
+msgstr "显示脚本列表"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Show Message Path"
+msgstr "显示消息路径"
+
+#: ScriptEditor.java ScriptWorkspace.java
+msgid "line {0}"
+msgstr "第 {0} 行"
+
+#: ScriptEditor.java
+msgid "Recent Scripts"
+msgstr "最近的脚本"
+
+#: ScriptEditor.java
+msgid "No places yet"
+msgstr "暂无位置"
+
+#: ScriptEditor.java
+msgid "No handler named “{0}” in this stack"
+msgstr "此堆栈中没有名为“{0}”的处理程序"
+
+#: ScriptEditor.java ScriptWorkspace.java
+msgid "on this script's path"
+msgstr "在此脚本的路径上"
+
+#: ScriptEditor.java
+msgid "Preview: edit it or double-click the tab to keep it"
+msgstr "预览：编辑它或双击标签以保留"
+
+#: ScriptIndex.java
+msgid "{0} “{1}”"
+msgstr "{0}“{1}”"
+
+#: ScriptIndex.java
+msgid "{0} id {1}"
+msgstr "{0} id {1}"
+
+#: ScriptIndex.java ScriptWorkspace.java
+msgid "in {0}"
+msgstr "属于{0}"
+
+#: ScriptIndex.java
+msgid "the card on show"
+msgstr "显示中的卡片"
+
+#: ScriptIndex.java
+msgid "stack in use"
+msgstr "使用中的堆栈"
+
+#: ScriptIndex.java
+msgid "dynamic path"
+msgstr "动态路径"
+
+#: ScriptIndex.java
+msgid "Handler · passes it on"
+msgstr "有处理程序 · pass 传给下一个"
+
+#: ScriptIndex.java
+msgid "Handler · may pass it on"
+msgstr "有处理程序 · 可能 pass"
+
+#: ScriptIndex.java
+msgid "Handler · ends here"
+msgstr "有处理程序 · 在此结束"
+
+#: ScriptIndex.java
+msgid "No handler · goes on"
+msgstr "无处理程序 · 继续"
+
+#: ScriptIndex.java
+msgid "HyperCard's own handling"
+msgstr "HyperCard 的内置处理"
+
+#: ScriptIndex.java
+msgid "Ran · passed it on"
+msgstr "已执行 · pass 传给下一个"
+
+#: ScriptIndex.java
+msgid "Ran · ended here"
+msgstr "已执行 · 在此结束"
+
+#: ScriptIndex.java
+msgid "Ran · stopped by an error"
+msgstr "已执行 · 因错误中断"
+
+#: ScriptIndex.java
+msgid "Went through"
+msgstr "经过"
+
+#: ScriptIndex.java
+msgid "Not reached"
+msgstr "未到达"
+
+#: ScriptIndex.java
+msgid "If passed: {0}"
+msgstr "若被 pass：{0}"
+
+#: ScriptIndex.java ScriptWorkspace.java
+msgctxt "script"
+msgid "Stack"
+msgstr "堆栈"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Background"
+msgstr "背景"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Card"
+msgstr "卡片"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Button"
+msgstr "按钮"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Field"
+msgstr "字段"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Shape"
+msgstr "形状"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Panel"
+msgstr "面板"
+
+#: ScriptWorkspace.java
+msgid "Objects"
+msgstr "对象"
+
+#: ScriptWorkspace.java
+msgid "Handlers"
+msgstr "处理程序"
+
+#: ScriptWorkspace.java
+msgid "Search"
+msgstr "搜索"
+
+#: ScriptWorkspace.java
+msgid "Include objects without scripts"
+msgstr "包括没有脚本的对象"
+
+#: ScriptWorkspace.java
+msgid "Text in any script of the stack"
+msgstr "堆栈中所有脚本的文本"
+
+#: ScriptWorkspace.java
+msgid "Name or script text"
+msgstr "名称或脚本文本"
+
+#: ScriptWorkspace.java
+msgid "Handler name"
+msgstr "处理程序名称"
+
+#: ScriptWorkspace.java
+msgid "Open in a Tab of Its Own"
+msgstr "在单独的标签中打开"
+
+#: ScriptWorkspace.java
+msgid "Cards on This Background"
+msgstr "使用此背景的卡片"
+
+#: ScriptWorkspace.java
+msgid "No scripts in this stack yet"
+msgstr "此堆栈中还没有脚本"
+
+#: ScriptWorkspace.java
+msgid "Nothing matches"
+msgstr "没有匹配项"
+
+#: ScriptWorkspace.java
+msgid "{0} scripts · {1} handlers"
+msgstr "{0} 个脚本 · {1} 个处理程序"
+
+#: ScriptWorkspace.java
+msgid "The number by each script is how many handlers it defines itself"
+msgstr "每个脚本旁的数字是它自己定义的处理程序数"
+
+#: ScriptWorkspace.java
+msgid "{0} cards"
+msgstr "{0} 张卡片"
+
+#: ScriptWorkspace.java
+msgid "{0} backgrounds"
+msgstr "{0} 个背景"
+
+#: ScriptWorkspace.java
+msgid "may pass"
+msgstr "可能 pass"
+
+#: HyperTalkLanguageServer.java ScriptCompletion.java ScriptWorkspace.java
+msgid "this script"
+msgstr "此脚本"
+
+#: ScriptWorkspace.java
+msgid "No handlers in this stack yet"
+msgstr "此堆栈中还没有处理程序"
+
+#: ScriptWorkspace.java
+msgid "{0} handler names"
+msgstr "{0} 个处理程序名称"
+
+#: ScriptWorkspace.java
+msgid "The number by each handler name is how many scripts define it"
+msgstr "每个处理程序名称旁的数字是定义它的脚本数"
+
+#: ScriptWorkspace.java
+msgid "Type text to find in every script"
+msgstr "输入要在所有脚本中查找的文本"
+
+#: ScriptWorkspace.java
+msgid "Unsaved changes are searched too"
+msgstr "未保存的更改也会被搜索"
+
+#: ScriptWorkspace.java
+msgid "outside handlers"
+msgstr "处理程序之外"
+
+#: ScriptWorkspace.java
+msgid "{0} found in {1} scripts"
+msgstr "在 {1} 个脚本中找到 {0} 处"
+
+#: ScriptWorkspace.java
+msgid "(first {0} shown)"
+msgstr "（显示前 {0} 个）"
+
+#: ScriptWorkspace.java
+msgid "Not saved yet"
+msgstr "尚未保存"
+
+#: ScriptWorkspace.java
+msgid "Back"
+msgstr "后退"
+
+#: ScriptWorkspace.java
+msgid "Forward"
+msgstr "前进"
+
+#: ScriptWorkspace.java
+msgid "List"
+msgstr "列表"
+
+#: ScriptWorkspace.java
+msgid "Show Script List"
+msgstr "显示脚本列表"
+
+#: ScriptWorkspace.java
+msgid "Path"
+msgstr "路径"
+
+#: ScriptWorkspace.java
+msgid "Show Message Path"
+msgstr "显示消息路径"
+
+#: ScriptWorkspace.java
+msgid "Reveal in Script List"
+msgstr "在脚本列表中显示"
+
+#: ScriptWorkspace.java
+msgid "Open the script of {0}"
+msgstr "打开{0}的脚本"
+
+#: ScriptWorkspace.java
+msgid "Latest"
+msgstr "最新"
+
+#: ScriptWorkspace.java
+msgid "Message Path"
+msgstr "消息路径"
+
+#: ScriptWorkspace.java
+msgid "The message to follow (the handler at the insertion point unless you choose one)"
+msgstr "要跟踪的消息（未选择时为插入点所在的处理程序）"
+
+#: ScriptWorkspace.java
+msgid "Predicted"
+msgstr "预测"
+
+#: ScriptWorkspace.java
+msgid "As Run"
+msgstr "实际执行"
+
+#: ScriptWorkspace.java
+msgid "Nothing has run yet"
+msgstr "尚未执行任何内容"
+
+#: ScriptWorkspace.java
+msgid "Use the stack (click, go to a card…): each message's handlers are shown here in the order they ran."
+msgstr "使用堆栈（点按、前往卡片等）后，每条消息的处理程序会按执行顺序显示在这里。"
+
+#: ScriptWorkspace.java
+msgid "As it ran: the handlers that took the message, in order. Between them it went on without a handler."
+msgstr "实际执行的路径：按顺序列出接收消息的处理程序，其间消息未经处理程序继续传递。"
+
+#: ScriptWorkspace.java
+msgid "Predicted from the code being edited. A conditional pass, send, do and what changes while it runs show in As Run."
+msgstr "根据正在编辑的代码预测。条件 pass、send、do 以及运行中的变化请在“实际执行”中查看。"
+
+#: ScriptWorkspace.java
+msgid "Sends messages with send or do"
+msgstr "使用 send 或 do 发送消息"
+
+#: ScriptWorkspace.java
+msgid "Click to read its script"
+msgstr "点按以阅读其脚本"
+
+#: ScriptCompletion.java
+msgid "this handler"
+msgstr "此处理程序"
+
+#: ScriptCompletion.java
+msgid "handles {0}"
+msgstr "处理 {0}"
+
+#: ScriptCompletion.java
+msgid "global"
+msgstr "全局"
+
+#: ScriptCompletion.java
+msgid "parameter"
+msgstr "参数"
+
+#: ScriptCompletion.java
+msgid "variable"
+msgstr "变量"
+
+#: ScriptCompletionPopup.java
+msgid "No completions"
+msgstr "无候选项"
+
+#: ScriptCompletionPopup.java
+msgid "No parameters here"
+msgstr "此处没有参数"
+
+#: ScriptCompletionPopup.java
+msgid "Return insert   esc close"
+msgstr "Return 插入   esc 关闭"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Complete"
+msgstr "补全"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Show Parameters"
+msgstr "显示参数"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Save All"
+msgstr "全部保存"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Changes and History…"
+msgstr "更改与历史记录…"
+
+#: ScriptEditor.java
+msgid "Saved {0} scripts"
+msgstr "已保存 {0} 个脚本"
+
+#: ScriptEditor.java
+msgctxt "menu"
+msgid "Edit Scripts in Another Editor…"
+msgstr "在其他编辑器中编辑脚本…"
+
+#: ScriptFolder.java
+msgid "The scripts folder could not be written: {0}"
+msgstr "无法写入脚本文件夹：{0}"
+
+#: ScriptFolder.java
+msgid "Scripts are linked with {0}: files saved there come into the stack, scripts saved here are written there"
+msgstr "脚本已与 {0} 关联：在那里保存的文件会进入堆栈，在这里保存的脚本会写到那里"
+
+#: ScriptEditor.java
+msgid "Restored {0} unsaved script(s) from last time — save them to use them"
+msgstr "已恢复上次未保存的 {0} 个脚本，保存后即可生效"
+
+#: ScriptWorkspace.java
+msgid "Changes & History"
+msgstr "更改与历史"
+
+#: ScriptWorkspace.java
+msgid "Compare with the saved code and earlier saves, and take a version back"
+msgstr "与已保存的代码及之前的保存进行比较，并取回某个版本"
+
+#: ScriptHistoryWindow.java
+msgid "Changes and History"
+msgstr "更改与历史记录"
+
+#: ScriptHistoryWindow.java
+msgid "Each save keeps the code it replaces. Compare it, and take a version back into the editor."
+msgstr "每次保存都会保留被替换的代码。可以进行比较，并将某个版本取回编辑器。"
+
+#: ScriptHistoryWindow.java
+msgid "Take This Version"
+msgstr "取回此版本"
+
+#: ScriptHistoryWindow.java
+msgid "Put this version into the editor. It is not saved: save it to use it"
+msgstr "将此版本放回编辑器。尚未保存，保存后即可生效"
+
+#: ScriptHistoryWindow.java
+msgid "Open a script to see its changes and history"
+msgstr "打开脚本即可查看其更改与历史记录"
+
+#: ScriptHistoryWindow.java
+msgid "Saved code (running now)"
+msgstr "已保存的代码（当前运行中）"
+
+#: ScriptHistoryWindow.java
+msgid "No saves recorded yet"
+msgstr "尚无保存记录"
+
+#: ScriptHistoryWindow.java
+msgid "Saved {0}"
+msgstr "{0} 保存的版本"
+
+#: ScriptHistoryWindow.java
+msgid "From before {0}"
+msgstr "{0} 之前的版本"
+
+#: ScriptHistoryWindow.java
+msgid "Replaced {0} by Save All of {1} scripts"
+msgstr "{0} 被“全部保存”（{1} 个脚本）替换"
+
+#: ScriptHistoryWindow.java
+msgid "Replaced {0}"
+msgstr "{0} 保存时被替换"
+
+#: ScriptHistoryWindow.java
+msgid "Saved {0} by Save All of {1} scripts"
+msgstr "{0} 通过“全部保存”（{1} 个脚本）保存"
+
+#: ScriptHistoryWindow.java
+msgid "{0} → the code in the editor"
+msgstr "{0} → 编辑器中的代码"
+
+#: ScriptHistoryWindow.java
+msgid "(not saved)"
+msgstr "（未保存）"
+
+#: ScriptHistoryWindow.java
+msgid "No differences"
+msgstr "没有差异"
+
+#: ScriptHistoryWindow.java
+msgid "Take Back the Whole Save ({0} scripts)"
+msgstr "整次取回（{0} 个脚本）"
+
+#: ScriptHistoryWindow.java
+msgid "Put every script of the Save All of {0} back as it was before it. They are not saved: Save All to use them"
+msgstr "将 {0} “全部保存”的每个脚本恢复为之前的状态。尚未保存，执行“全部保存”后即可生效"
+
+#: ScriptHistoryWindow.java
+msgid "{0} unchanged line(s)"
+msgstr "{0} 行未更改"
+
+#: ScriptHistoryWindow.java
+msgid "The version is in the editor, not saved yet. Save to use it"
+msgstr "取回的版本尚未保存，保存后即可生效"
+
+#: ScriptHistoryWindow.java
+msgid "{0} script(s) are in the editor as before {1}, not saved yet. Save All to use them"
+msgstr "已将 {0} 个脚本取回为 {1} 之前的状态，执行“全部保存”后即可生效"
+
+#: ScriptHistoryWindow.java
+msgid "({0} skipped: the object is gone)"
+msgstr "（跳过 {0} 个：对象已不存在）"
+
+msgid "GIF Animation…"
+msgstr "GIF 动画…"
+
+#: ButtonMediaDialog.java
+msgid "Embed in stack"
+msgstr "嵌入堆栈"
+
+#: ButtonMediaDialog.java
+msgid "Link to file"
+msgstr "链接到文件"
+
+msgid "Fit inside"
+msgstr "适应区域"
+
+msgid "Fill area"
+msgstr "填充区域"
+
+#: GMenu.java GPaintMenu.java IconEditor.java JapaneseMenuNames.java
+msgid "Stretch"
+msgstr "拉伸"
+
+msgid "Original size"
+msgstr "原始大小"
+
+#: ButtonMediaDialog.java
+msgid "Start automatically"
+msgstr "自动开始"
+
+msgid "Start on click"
+msgstr "点击时开始"
+
+#: ButtonMediaDialog.java
+msgid "Start by script"
+msgstr "通过脚本开始"
+
+msgid "GIF repeat setting"
+msgstr "GIF 重复设置"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "Play once"
+msgstr "播放一次"
+
+msgid "Repeat forever"
+msgstr "无限重复"
+
+msgid "GIF file:"
+msgstr "GIF 文件："
+
+#: ButtonMediaDialog.java
+msgid "Storage:"
+msgstr "存储方式："
+
+#: ButtonMediaDialog.java
+msgid "Display:"
+msgstr "显示方式："
+
+#: ButtonMediaDialog.java
+msgid "Start:"
+msgstr "开始："
+
+msgid "Repeat:"
+msgstr "重复："
+
+msgid "Playback controls use the applied GIF."
+msgstr "播放控件用于已应用的 GIF。"
+
+#: ButtonMediaDialog.java
+msgid "Pause / Stop"
+msgstr "暂停 / 停止"
+
+#: ButtonMediaDialog.java
+msgid "Rewind"
+msgstr "返回开头"
+
+#: ButtonMediaDialog.java
+msgid "Seek"
+msgstr "跳转到指定位置"
+
+msgid "Remove GIF"
+msgstr "移除 GIF"
+
+msgid "No GIF assigned"
+msgstr "未指定 GIF"
+
+msgid "Reading GIF…"
+msgstr "正在读取 GIF…"
+
+msgid "Linked GIF not found or unreadable: {0}"
+msgstr "找不到链接的 GIF 或无法读取：{0}"
+
+#: AnimationProperties.java TTalk.java
+msgid "Animation requires a card"
+msgstr "动画需要一张卡片"
+
+#: AnimationProperties.java
+msgid "Invalid value for {0}"
+msgstr "{0} 的值无效"
+
+#: AnimationProperties.java
+msgid "{0} is read-only"
+msgstr "{0} 为只读"
+
+#: ButtonMediaDialog.java ResEdit.java
+msgid "GIF / MP4…"
+msgstr "GIF / MP4…"
+
+#: ButtonMediaDialog.java ResEdit.java
+msgid "Media file:"
+msgstr "媒体文件："
+
+#: ButtonMediaDialog.java
+msgid "Media type:"
+msgstr "媒体类型："
+
+#: ButtonMediaDialog.java
+msgid "Volume:"
+msgstr "音量："
+
+#: ButtonMediaDialog.java
+msgid "Mute"
+msgstr "静音"
+
+#: ButtonMediaDialog.java
+msgid "Start / End (ms, 0 = full):"
+msgstr "开始／结束（毫秒，0＝全部）："
+
+#: ButtonMediaDialog.java
+msgid "Color key"
+msgstr "指定颜色透明"
+
+#: ButtonMediaDialog.java
+msgid "Key color…"
+msgstr "透明颜色…"
+
+#: ButtonMediaDialog.java
+msgid "Tolerance:"
+msgstr "容差："
+
+#: ButtonMediaDialog.java
+msgid "Feather:"
+msgstr "边缘柔化："
+
+msgid "Poster:"
+msgstr "静止图像："
+
+msgid "Poster image…"
+msgstr "静止图像…"
+
+#: ButtonMediaDialog.java
+msgid "Playback controls use the applied media."
+msgstr "播放控件用于已应用的媒体。"
+
+#: ButtonMediaDialog.java
+msgid "Remove media"
+msgstr "移除媒体"
+
+#: ButtonMediaDialog.java
+msgid "No media assigned"
+msgstr "未指定媒体"
+
+#: ButtonMediaDialog.java
+msgid "Loading media…"
+msgstr "正在加载媒体…"
+
+#: ButtonMediaDialog.java
+msgid "Waiting for media…"
+msgstr "正在准备播放…"
+
+#: ButtonMediaDialog.java
+msgid "Click to start media"
+msgstr "点击开始播放"
+
+#: ButtonMediaDialog.java
+msgid "Media unavailable"
+msgstr "无法播放媒体"
+
+#: LinkedMediaExport.java
+msgid "Linked media not found or unreadable: {0}"
+msgstr "找不到链接的媒体或无法读取：{0}"
+
+msgid "Default repeat setting"
+msgstr "默认重复设置"
+
+msgctxt "reference"
+msgid "GIF/MP4 playback; stopped holds the current frame, rewind pauses at the start. MP4 can also report loading, buffering, blocked or unavailable. Does not change saved settings."
+msgstr "GIF/MP4播放控制。stopped保留当前画面，rewind回到起点并暂停。MP4还可返回loading、buffering、blocked或unavailable。不修改保存的设置。"
+
+msgctxt "reference"
+msgid "Seeks GIF/MP4; reading gives total elapsed media time across repeats. MP4 time starts at the configured in point. Does not change saved settings."
+msgstr "定位GIF/MP4；读取值为包含重复播放的累计毫秒。MP4以配置的起点为0。不修改保存的设置。"
+
+msgctxt "reference"
+msgid "MP4 playback volume; runtime only, does not change saved settings."
+msgstr "MP4音量0至100。仅在运行期间生效，不保存。"
+
+msgctxt "reference"
+msgid "MP4 audio mute; runtime only, does not change saved settings."
+msgstr "MP4静音。仅在运行期间生效，不保存。"
+
+msgctxt "reference"
+msgid "Duration of one GIF/MP4 cycle in milliseconds; MP4 uses the configured start/end range (read-only)."
+msgstr "GIF/MP4单次播放的毫秒长度，只读。MP4使用配置的开始/结束区间。"
+
+msgctxt "reference"
+msgid "Empty when the assigned GIF/MP4 is readable; otherwise its load, decode or audio output error (read-only)."
+msgstr "GIF/MP4可读取时为空，否则返回加载、解码或音频输出错误。只读。"
+
+msgctxt "reference"
+msgid "Duration of subsequent presentation moves and fades; 0 changes immediately. Runtime only."
+msgstr "后续显示移动和淡入淡出的毫秒时长；0立即生效。仅在运行期间使用。"
+
+msgctxt "reference"
+msgid "Animates the displayed center without changing saved coordinates; uses animationDuration and holds the final position."
+msgstr "不改变保存坐标，移动显示中心；使用animationDuration并保留最终位置。"
+
+msgctxt "reference"
+msgid "Fades the whole displayed button using animationDuration. Runtime only."
+msgstr "使用animationDuration改变整个按钮的不透明度。仅在运行期间生效。"
+
+msgctxt "reference"
+msgid "Clears the runtime position and opacity, returning to editing values."
+msgstr "清除运行时位置和不透明度，恢复编辑值。"
+
+#: ShapeInfoPanel.java
+msgid "Animation…"
+msgstr "动画…"
+
+msgid "Selected part only"
+msgstr "仅所选部件"
+
+#: TimelineDialog.java
+msgid "New animation"
+msgstr "新建动画"
+
+msgid "Trigger:"
+msgstr "触发条件："
+
+#: TimelineDialog.java
+msgid "Duration (ms):"
+msgstr "时长（毫秒）："
+
+msgid "Delay (ms):"
+msgstr "延迟（毫秒）："
+
+msgid "Repeats (0 = forever):"
+msgstr "重复次数（0 为无限）："
+
+#: TimelineDialog.java
+msgid "Add track"
+msgstr "添加轨道"
+
+#: TimelineDialog.java
+msgid "Remove track"
+msgstr "移除轨道"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Add keyframe"
+msgstr "添加关键帧"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Remove keyframe"
+msgstr "移除关键帧"
+
+msgid "Stop preview"
+msgstr "停止预览"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Missing part"
+msgstr "缺失部件"
+
+#: TimelineDialog.java
+msgid "That animation name is already used."
+msgstr "该动画名称已在使用。"
+
+#: TimelineDialog.java
+msgid "Reload the animation before editing."
+msgstr "编辑前请重新加载动画。"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Time (ms)"
+msgstr "时间（毫秒）"
+
+#: TimelineDialog.java
+msgid "Value / X"
+msgstr "值 / X"
+
+#: Q3.java TimelineDialog.java
+msgid "Interpolation"
+msgstr "插值"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Rotation (degrees)"
+msgstr "旋转（度）"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Scale (%)"
+msgstr "缩放（%）"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Opacity (%)"
+msgstr "不透明度（%）"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Visible (0 / 1)"
+msgstr "可见（0 / 1）"
+
+#: TimelineDialog.java
+msgid "On first openCard"
+msgstr "首次 openCard"
+
+msgid "On every openCard"
+msgstr "每次 openCard"
+
+#: TimelineDialog.java
+msgid "On idle"
+msgstr "idle 时"
+
+msgid "On mouseUp"
+msgstr "mouseUp 时"
+
+#: TimelineDialog.java
+msgid "Hold"
+msgstr "保持"
+
+#: TimelineDialog.java
+msgid "Ease in and out"
+msgstr "缓入缓出"
+
+#: Timeline.java TimelineDialog.java TimelineEditor.java
+msgid "Invalid or duplicate keyframe"
+msgstr "关键帧无效或重复"
+
+#: Timeline.java
+msgid "Invalid animation settings"
+msgstr "动画设置无效"
+
+#: Timeline.java
+msgid "Invalid keyframe count"
+msgstr "关键帧数量无效"
+
+#: Timeline.java
+msgid "Invalid keyframe"
+msgstr "关键帧无效"
+
+#: Timeline.java
+msgid "Duplicate track or keyframe after the end"
+msgstr "轨道重复或关键帧超出时长"
+
+#: AnimationSession.java
+msgid "No animation named {0}"
+msgstr "找不到动画 {0}"
+
+#: TTalk.java
+msgid "Animation requires an action and a name"
+msgstr "请指定动画操作和名称"
+
+#: TTalk.java
+msgid "Use animation seek <name> to <milliseconds>"
+msgstr "使用 animation seek <name> to <milliseconds>"
+
+#: TTalk.java
+msgid "Invalid animation time: {0}"
+msgstr "动画时间无效：{0}"
+
+#: TTalk.java
+msgid "Unknown animation action: {0}"
+msgstr "未知动画操作：{0}"
+
+msgctxt "reference"
+msgid "Controls a named timeline of the current card. Status and time are returned in the result; seek pauses at the specified time."
+msgstr "控制当前卡片上的命名动画。状态和时间通过 the result 返回。seek 在指定时间暂停。"
+
+#: ShapeEditor.java ShapeInfoPanel.java
+msgid "Motion path"
+msgstr "运动路径"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Path settings…"
+msgstr "路径设置…"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Constant speed along path"
+msgstr "沿路径匀速移动"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Rotate along path"
+msgstr "沿路径方向旋转"
+
+#: TimelineDialog.java
+msgid "Path offset X / Y:"
+msgstr "路径偏移 X / Y："
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Path progress (%)"
+msgstr "路径进度（%）"
+
+#: TimelineEditor.java
+msgid "Fill color"
+msgstr "填充颜色"
+
+#: TimelineEditor.java
+msgid "Stroke color"
+msgstr "描边颜色"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Create a shape to use as a motion path first."
+msgstr "请先创建用作运动路径的形状。"
+
+#: Timeline.java TimelineDialog.java
+msgid "Invalid motion path"
+msgstr "运动路径无效"
+
+#: ShapeInfoPanel.java
+msgid "Show only while editing shapes"
+msgstr "仅在编辑形状时显示"
+
+#: TimelineEditor.java
+msgid "Import WAV…"
+msgstr "导入 WAV…"
+
+#: TimelineEditor.java
+msgid "Missing sound"
+msgstr "缺少音频"
+
+#: Timeline.java TimelineEditor.java
+msgid "Invalid timeline marker"
+msgstr "时间轴标记无效"
+
+#: Timeline.java
+msgid "Too many timeline markers"
+msgstr "时间轴标记过多"
+
+#: Timeline.java
+msgid "A marker is after the end of the animation."
+msgstr "有标记超出动画结束时间。"
+
+#: Show.java Timeline.java
+msgid "Invalid timeline sound settings"
+msgstr "时间轴音频设置无效"
+
+#: Timeline.java
+msgid "The sound must start before the first cycle ends."
+msgstr "音频必须在第一周期结束前开始。"
+
+#: TimelineAudio.java TimelineEditor.java
+msgid "Use a 16-bit PCM WAV file (mono or stereo, 8–48 kHz, up to 64 MiB)."
+msgstr "请使用 16 位 PCM WAV（单声道或立体声，8–48 kHz，最多 64 MiB）。"
+
+#: DesktopTimelineAudio.java PlayerHost.java ShowPlayer.java TimelineEditor.java TimelinePlayer.java UiHost.java
+msgid "Timeline audio output is unavailable."
+msgstr "时间轴音频输出不可用。"
+
+#: DesktopTimelineAudio.java
+msgid "The timeline sound no longer matches its saved duration."
+msgstr "音频时长与保存的时长不符。"
+
+msgid "Timeline audio could not be played by this browser."
+msgstr "浏览器无法播放时间轴音频。"
+
+#: OShape.java
+msgid "Shape type must be rectangle, line, ellipse, regularPolygon, polygon, freehand, bezier or motionPath"
+msgstr "形状类型须为 rectangle、line、ellipse、regularPolygon、polygon、freehand、bezier 或 motionPath"
+
+msgctxt "reference"
+msgid "Controls a named timeline of the current card. Status, time and error are returned in the result. Seek pauses at the specified time."
+msgstr "按名称控制当前卡片的动画。状态、时间和错误通过 the result 返回。Seek 在指定时间暂停。"
+
+msgctxt "reference"
+msgid "Sent to the card when a playing timeline crosses a marker. The time is relative to the cycle."
+msgstr "播放中的时间轴经过标记时向卡片发送。时间是相对于当前周期的位置。"
+
+#: AuthDialog.java PixelEffectDialog.java
+msgid "Pixel Effects…"
+msgstr "像素效果…"
+
+#: EffectsDialog.java PixelEffectDialog.java
+msgid "Pixel filter"
+msgstr "像素滤镜"
+
+#: PixelEffectDialog.java
+msgid "Pixel transition"
+msgstr "像素转场"
+
+#: PixelEffectDialog.java
+msgid "Preview resolution (%)"
+msgstr "预览分辨率（%）"
+
+#: PixelEffectDialog.java
+msgid "Time (seconds)"
+msgstr "时间（秒）"
+
+#: PixelEffectDialog.java
+msgid "Progress (%)"
+msgstr "进度（%）"
+
+#: PixelEffects.java
+msgid "Enter a pixel effect name of up to 80 characters without commas"
+msgstr "输入不含逗号且不超过 80 个字符的像素效果名称"
+
+#: PixelEffects.java
+msgid "Enter a pixel effect script"
+msgstr "输入像素效果脚本"
+
+#: PixelEffects.java
+msgid "A pixel effect name is required"
+msgstr "请输入像素效果名称"
+
+#: TTalk.java
+msgid "A pixel transition name is required"
+msgstr "请输入像素转场名称"
+
+#: PixelEffects.java
+msgid "A pixel effect accepts up to 16 parameters"
+msgstr "像素效果最多接受 16 个参数"
+
+#: PixelEffects.java
+msgid "Pixel effect parameters must be finite numbers"
+msgstr "像素效果参数必须是有限数值"
+
+#: PixelEffects.java
+msgid "Unknown pixel transition: {0}"
+msgstr "未知的像素转场：{0}"
+
+#: VisualEffects.java
+msgid "Unknown pixel filter: {0}"
+msgstr "未知的像素滤镜：{0}"
+
+#: PixelEffects.java
+msgid "A stack can save up to 64 pixel effects"
+msgstr "一个堆栈最多可以保存 64 个像素效果"
+
+#: TalkPixelScript.java
+msgid "Pixel effect exceeded its frame budget"
+msgstr "像素效果超出单帧处理限制"
+
+#: TalkPixelScript.java
+msgid "Pixel effect interrupted"
+msgstr "像素效果已中断"
+
+#: PixelEffects.java TalkPixelScript.java
+msgid "Pixel effect script is too large"
+msgstr "像素效果脚本过长"
+
+msgctxt "reference"
+msgid "Uses a named HyperTalk pixel filter saved in Stack Info → Pixel Effects. Scripts can read time in seconds, strength from 0 to 1, and numeric arguments with param(1), param(2), etc."
+msgstr "使用在“堆栈信息 → 像素效果”中保存的命名 HyperTalk 滤镜。time 以秒为单位，strength 为 0 到 1。用 param(1)、param(2) 等读取数值参数。"
+
+msgctxt "reference"
+msgid "Uses a two-image HyperTalk pixel effect saved in Stack Info → Pixel Effects. Scripts read progress from 0 to 1 and the incoming image with get next pixel x,y or nextRed(x,y), nextGreen, nextBlue and nextAlpha."
+msgstr "使用“像素效果”中保存的双图像 HyperTalk 转场。progress 为 0 到 1。使用 get next pixel x,y 或 nextRed(x,y)、nextGreen、nextBlue 和 nextAlpha 读取目标图像。"
+
+#: GMenu.java JapaneseMenuNames.java MovieExportDialog.java ReplayWindow.java StandardMenus.java TimelineEditor.java
+msgid "Export MP4…"
+msgstr "导出 MP4…"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Export MP4…"
+msgstr "导出 MP4…"
+
+#: GIde.java
+msgid "Card"
+msgstr "卡片"
+
+#: ImageCodecs68k.java MediaDocument.java MovieExportDialog.java StandardCompression68k.java
+msgid "Animation"
+msgstr "动画"
+
+#: MovieExportDialog.java
+msgid "Width (pixels)"
+msgstr "宽度（像素）"
+
+#: MovieExportDialog.java
+msgid "Height (pixels)"
+msgstr "高度（像素）"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "Frames per second"
+msgstr "每秒帧数"
+
+#: MovieExportDialog.java TimelineEditor.java
+msgid "Start (ms)"
+msgstr "开始（毫秒）"
+
+#: MovieExportDialog.java
+msgid "End (ms)"
+msgstr "结束（毫秒）"
+
+#: MovieExportDialog.java
+msgid "Background color"
+msgstr "背景颜色"
+
+#: MovieExportDialog.java TimelineEditor.java
+msgid "Color…"
+msgstr "颜色…"
+
+#: MovieExportDialog.java
+msgid "Include synchronized audio"
+msgstr "包含同步音频"
+
+#: MovieExportDialog.java
+msgid "Choose a card with a finite animation to export."
+msgstr "请选择一个含有固定时长动画的卡片进行导出。"
+
+#: MovieExport.java MovieExportDialog.java
+msgid "Choose a time range within a finite animation."
+msgstr "请选择长度有限的动画中的时间范围。"
+
+#: MovieExport.java
+msgid "Use even video dimensions up to 4K and a frame rate from 1 to 60."
+msgstr "请使用最大为 4K 的偶数尺寸，以及 1 到 60 的帧率。"
+
+#: MovieExport.java
+msgid "The video end time must be after its start time."
+msgstr "视频结束时间必须晚于开始时间。"
+
+#: MovieExportDialog.java ReplayDebugPanel.java ReplayWindow.java
+msgid "Replace the existing file {0}?"
+msgstr "要替换现有文件 {0} 吗？"
+
+#: MovieExportDialog.java
+msgid "Rendering video…"
+msgstr "正在渲染视频…"
+
+#: MovieExportDialog.java
+msgid "Cancelling…"
+msgstr "正在取消…"
+
+#: MovieExportDialog.java
+msgid "Finishing MP4…"
+msgstr "正在完成 MP4…"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "Video saved to {0}"
+msgstr "视频已保存至 {0}"
+
+#: MovieExport.java
+msgid "FFmpeg is needed to export MP4. Install it or set hz.ffmpeg."
+msgstr "导出 MP4 需要 FFmpeg。请安装，或设置 hz.ffmpeg。"
+
+#: MovieExport.java
+msgid "FFmpeg could not finish the video."
+msgstr "FFmpeg 无法完成视频。"
+
+#: MovieScene.java
+msgid "Cannot prepare the card for video export."
+msgstr "无法为视频导出准备卡片。"
+
+#: MovieExport.java MovieExportDialog.java
+msgid "Cannot render the card for video."
+msgstr "无法渲染卡片以生成视频。"
+
+#: MovieScene.java
+msgid "The card is too large to render for video."
+msgstr "卡片过大，无法渲染为视频。"
+
+#: MovieMedia.java
+msgid "Choose a different file from the card's source video."
+msgstr "请选择与卡片源视频不同的文件。"
+
+#: MovieExport.java
+msgid "Choose an MP4 file, not a folder."
+msgstr "请选择 MP4 文件而非文件夹。"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Record Stack…"
+msgstr "录制堆栈…"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Open Recording…"
+msgstr "打开录制…"
+
+#: DesktopTimelineAudio.java GMenu.java JapaneseMenuNames.java ReplayRecorder.java StandardMenus.java
+msgid "Record Stack…"
+msgstr "录制堆栈…"
+
+#: GMenu.java JapaneseMenuNames.java ReplayWindow.java StandardMenus.java
+msgid "Open Recording…"
+msgstr "打开录制…"
+
+#: ReplayWindow.java
+msgid "Stack Replay"
+msgstr "堆栈回放"
+
+#: GMenu.java ReplayRecorder.java
+msgid "Open and Record Stack…"
+msgstr "打开并录制堆栈…"
+
+#: ReplayRecorder.java
+msgid "Record Mouse Cursor"
+msgstr "录制鼠标光标"
+
+#: ReplayRecorder.java Toolbox68kDesktopParts.java Toolbox68kParts.java
+msgid "Record"
+msgstr "开始录制"
+
+#: ReplayRecorder.java
+msgid "Stop Recording"
+msgstr "停止录制"
+
+#: ReplayWindow.java VMTranslation.java
+msgid "Pause"
+msgstr "暂停"
+
+#: ReplayWindow.java
+msgid "Replay Position"
+msgstr "回放位置"
+
+#: ReplayWindow.java
+msgid "Resume Operations Here"
+msgstr "从此处继续操作…"
+
+#: ReplayWindow.java
+msgid "Resume checkpoint at {0}"
+msgstr "从 {0} 时的状态继续"
+
+#: ReplayWindow.java
+msgid "No resume checkpoint here. Open the recorded stack to resume."
+msgstr "此处没有可继续的状态。请打开录制时的堆栈。"
+
+#: ReplayWindow.java
+msgid "Save Recording…"
+msgstr "保存录制…"
+
+#: ReplayWindow.java
+msgid "Recording saved to {0}"
+msgstr "录制已保存到 {0}"
+
+#: TTalk.java
+msgid "Open the recorded stack to resume."
+msgstr "请打开录制时的堆栈以继续操作。"
+
+#: ReplayCheckpoint.java ReplayWindow.java
+msgid "Choose a new stack outside the original stack folder."
+msgstr "请选择原堆栈文件夹以外的新堆栈位置。"
+
+#: CardRecording.java ReplayCheckpoint.java ReplayTrace.java ReplayWindow.java
+msgid "The recording is damaged or unsupported."
+msgstr "录制文件已损坏或不受支持。"
+
+#: ReplayAudio.java
+msgid "The recording sound is damaged or unsupported."
+msgstr "录制音频已损坏或不受支持。"
+
+#: CardRecording.java
+msgid "The recording reached its storage limit."
+msgstr "录制已达到存储上限。"
+
+#: ReplayWindow.java
+msgid "Choose a different recording filename."
+msgstr "请选择其他录制文件名。"
+
+#: TTalk.java
+msgid "Cannot open the resumed stack."
+msgstr "无法打开恢复后的堆栈。"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Starts:"
+msgstr "开始："
+
+#: TimelineDialog.java
+msgid "From a script"
+msgstr "由脚本"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "When the card opens"
+msgstr "打开卡片时"
+
+#: TimelineDialog.java
+msgid "When clicked:"
+msgstr "点击时："
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Script:"
+msgstr "脚本："
+
+#: ButtonMediaDialog.java
+msgid "Scale to button"
+msgstr "缩放到按钮大小"
+
+#: ButtonMediaDialog.java
+msgid "Preserve aspect ratio"
+msgstr "保持宽高比"
+
+#: ButtonMediaDialog.java
+msgid "Repeat"
+msgstr "重复"
+
+#: ButtonMediaDialog.java
+msgid "Show controller"
+msgstr "显示控制条"
+
+#: ButtonMediaDialog.java
+msgid "Playback:"
+msgstr "播放："
+
+#: ButtonMediaDialog.java
+msgid "Choose a GIF or MP4 file."
+msgstr "请选择 GIF 或 MP4 文件。"
+
+#: TimelineEditor.java
+msgid "Stack Timeline…"
+msgstr "堆栈时间线…"
+
+#: AuthDialog.java
+msgid "Timeline…"
+msgstr "时间线…"
+
+#: MovieExportDialog.java TimelineEditor.java
+msgid "Timeline"
+msgstr "时间线"
+
+#: TimelineEditor.java
+msgid "▶ Play"
+msgstr "▶ 播放"
+
+#: TimelineEditor.java
+msgid "❚❚ Pause"
+msgstr "❚❚ 暂停"
+
+#: TimelineEditor.java
+msgid "■ Stop"
+msgstr "■ 停止"
+
+#: TimelineEditor.java
+msgid "+ Add"
+msgstr "+ 添加"
+
+#: TimelineEditor.java
+msgid "Play without sound"
+msgstr "无声播放"
+
+#: BehaviorChooser.java
+msgid "New…"
+msgstr "新建…"
+
+#: TimelineEditor.java
+msgid "Choose New… in the list to make a timeline."
+msgstr "在列表中选择“新建…”来创建时间线。"
+
+#: TimelineEditor.java
+msgid "That timeline name is already used."
+msgstr "该时间线名称已被使用。"
+
+#: Show.java TimelineEditor.java
+msgid "The timeline has too many items."
+msgstr "时间线的项目过多。"
+
+#: TimelineEditor.java
+msgid "BGM"
+msgstr "背景音乐"
+
+#: TimelineEditor.java
+msgid "Sound effect"
+msgstr "音效"
+
+msgid "Motion"
+msgstr "动作"
+
+#: TimelineEditor.java
+msgid "Card switch"
+msgstr "切换卡片"
+
+#: PpcQ3Geometry.java Q3.java TimelineEditor.java
+msgid "Marker"
+msgstr "标记"
+
+#: TimelineEditor.java
+msgid "Missing card"
+msgstr "缺少的卡片"
+
+#: TimelineEditor.java
+msgid "BGM…"
+msgstr "背景音乐…"
+
+#: TimelineEditor.java
+msgid "Replace BGM…"
+msgstr "替换背景音乐…"
+
+#: TimelineEditor.java
+msgid "Sound effect…"
+msgstr "音效…"
+
+#: TimelineEditor.java
+msgid "Motion…"
+msgstr "动作…"
+
+#: TimelineEditor.java
+msgid "Motion from an animation…"
+msgstr "来自动画的动作…"
+
+#: TimelineEditor.java
+msgid "Choose the BGM: music or speech"
+msgstr "选择背景音乐：音乐或台词"
+
+#: TimelineEditor.java
+msgid "Choose a sound effect"
+msgstr "选择音效"
+
+#: TimelineEditor.java
+msgid "Part"
+msgstr "部件"
+
+#: TimelineEditor.java
+msgid "Property"
+msgstr "属性"
+
+#: TimelineEditor.java
+msgid "Move the playhead and press Add keyframe."
+msgstr "移动播放头并按“添加关键帧”。"
+
+#: TimelineEditor.java
+msgid "{0} tracks were already in the timeline."
+msgstr "有 {0} 条轨道已在时间线中。"
+
+#: TimelineEditor.java
+msgid "End at (ms):"
+msgstr "结束于（毫秒）："
+
+#: TimelineEditor.java
+msgid "Delete this timeline"
+msgstr "删除此时间线"
+
+#: TimelineEditor.java
+msgid "Delete the timeline {0}? Its sounds stay in the stack."
+msgstr "删除时间线 {0}？其声音仍保留在堆栈中。"
+
+#: Show.java TimelineEditor.java
+msgid "Give the timeline a name."
+msgstr "请为时间线命名。"
+
+#: TimelineEditor.java
+msgid "Choose the part to click."
+msgstr "请选择要点击的部件。"
+
+#: TimelineEditor.java
+msgid "Manually (from a script)"
+msgstr "手动（由脚本）"
+
+#: TimelineEditor.java
+msgid "When this part is clicked:"
+msgstr "点击此部件时："
+
+#: TimelineEditor.java
+msgid "When the stack opens"
+msgstr "打开堆栈时"
+
+#: TimelineEditor.java
+msgid "Length: {0} ms"
+msgstr "长度：{0} 毫秒"
+
+#: TimelineEditor.java
+msgid "Remove motion"
+msgstr "移除动作"
+
+#: TimelineEditor.java
+msgid "Click a keyframe (◆) to edit it."
+msgstr "点击关键帧（◆）进行编辑。"
+
+#: TimelineEditor.java
+msgid "Go to"
+msgstr "转到"
+
+msgid "A switch goes as go card does; write a visual effect in an animationMarker handler."
+msgstr "切换与 go card 相同；视觉效果写在 animationMarker 处理程序中。"
+
+#: TimelineEditor.java
+msgid "Click a card switch (◆) to edit it."
+msgstr "点击卡片切换（◆）进行编辑。"
+
+#: TimelineEditor.java
+msgid "Click a marker (◆) to edit it."
+msgstr "点击标记（◆）进行编辑。"
+
+#: TimelineEditor.java
+msgid "Use + Add to place a BGM, sound effects or motions."
+msgstr "用“+ 添加”放置背景音乐、音效或动作。"
+
+msgid "Click an item to edit it. Drag clips and keyframes to move them."
+msgstr "点击项目进行编辑。拖动声音和关键帧可移动它们。"
+
+#: TimelineEditor.java
+msgid "Cannot show the preview."
+msgstr "无法显示预览。"
+
+#: TimelineEditor.java
+msgid "{0} s"
+msgstr "{0} 秒"
+
+#: TimelineEditor.java
+msgid "Drop a WAV file."
+msgstr "请拖入 WAV 文件。"
+
+#: ShowMix.java
+msgid "A sound of this timeline is missing from the stack."
+msgstr "堆栈中缺少此时间线的声音。"
+
+#: ShowMix.java
+msgid "This sound cannot be read as a waveform."
+msgstr "此声音无法作为波形读取。"
+
+#: ShowMix.java
+msgid "The timeline's sound is too long (up to 64 MiB of mixed sound)."
+msgstr "时间线的声音过长（混合后最多 64 MiB）。"
+
+#: Show.java
+msgid "Invalid timeline motion"
+msgstr "无效的时间线动作"
+
+#: Show.java
+msgid "Invalid card switch"
+msgstr "无效的卡片切换"
+
+#: Show.java
+msgid "Invalid timeline settings"
+msgstr "无效的时间线设置"
+
+#: Show.java
+msgid "Card switches belong in a stack timeline."
+msgstr "卡片切换应放在堆栈时间线中。"
+
+#: Show.java
+msgid "The part already has a motion for that property."
+msgstr "该部件的此属性已有动作。"
+
+#: AnimationSession.java
+msgid "No timeline named {0}"
+msgstr "没有名为 {0} 的时间线"
+
+#: TTalk.java
+msgid "Use animation play <name> of this card or of this stack without sound"
+msgstr "请写 animation play <名称> of this card 或 of this stack without sound"
+
+#: TTalk.java
+msgid "Use animation seek <name> of this stack to <milliseconds>"
+msgstr "请写 animation seek <名称> of this stack to <毫秒>"
+
+msgctxt "reference"
+msgid "Controls a timeline made in the Timeline editor: one of the current card, or one of the stack, which keeps playing across card changes. Stop goes back to the start and removes what the timeline showed."
+msgstr "控制在时间线编辑器中创建的时间线：当前卡片的，或在切换卡片时继续播放的堆栈的。stop 回到开头并移除时间线所显示的内容。"
+
+#: TimelineEditor.java
+msgid "Drag a part to put it there at the playhead. The arrow keys move a selected position motion by 1 pixel (Shift: 10)."
+msgstr "拖动部件，即可在播放头处把它放到那里。选中位置运动时，方向键每次移动 1 像素（Shift：10）。"
+
+#: TimelineEditor.java
+msgid "This part moves along a motion path. Change its path progress instead."
+msgstr "此部件沿运动路径移动。请改为更改路径进度。"
+
+#: TimelineEditor.java
+msgid "Try in the Card Window"
+msgstr "在卡片窗口中试用"
+
+#: TimelineDialog.java TimelineEditor.java
+msgid "Card Animations…"
+msgstr "卡片动画…"
+
+#: TimelineEditor.java
+msgid "Not applied"
+msgstr "未应用"
+
+#: TimelineEditor.java
+msgid "The timeline {0} has changes that are not applied."
+msgstr "时间线“{0}”有未应用的更改。"
+
+#: TimelineEditor.java
+msgid "Go back to the card {0} to edit its timelines."
+msgstr "返回卡片“{0}”以编辑其时间线。"
+
+#: TimelineEditor.java
+msgid "{0} items copied. Move the playhead and paste them."
+msgstr "已复制 {0} 个项目。移动播放头后粘贴。"
+
+#: TimelineEditor.java
+msgid "{0} items could not be pasted here."
+msgstr "有 {0} 个项目无法粘贴到这里。"
+
+#: TimelineEditor.java
+msgid "{0} items selected. Drag one of them to move them all; ⌘C copies them."
+msgstr "已选择 {0} 个项目。拖动其中一个即可一起移动；⌘C 复制。"
+
+#: TimelineEditor.java
+msgid "A ◆ in this row is every keyframe of the part at that time: drag it to move them together."
+msgstr "此行中的 ◆ 是部件在该时刻的全部关键帧：拖动即可一起移动。"
+
+#: TimelineEditor.java
+msgid "No effect"
+msgstr "无效果"
+
+#: TimelineEditor.java
+msgid "A switch goes as go card does (closeCard, openCard…), with this visual effect."
+msgstr "切换与 go card 走相同的流程（closeCard、openCard…），并带有此视觉效果。"
+
+#: TimelineEditor.java
+msgid "Click {0} in the card window to start it."
+msgstr "在卡片窗口中点按 {0} 即可开始。"
+
+#: TimelineEditor.java
+msgid "Running in the card window: scripts and card switches work as usual."
+msgstr "正在卡片窗口中运行：脚本和切换卡片照常工作。"
+
+#: TimelineEditor.java
+msgid "Click an item to edit it, and drag it to move it. Shift-click, or drag a box over empty space, to select several."
+msgstr "点按项目即可编辑，拖动即可移动。按住 Shift 点按，或在空白处拖出方框，可选择多个。"
+
+#: GMenu.java JapaneseMenuNames.java MovieExportDialog.java ReplayWindow.java StandardMenus.java TimelineEditor.java
+msgid "Export GIF…"
+msgstr "导出 GIF…"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Export GIF…"
+msgstr "导出 GIF…"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "Loop forever"
+msgstr "无限循环"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "Play a set number of times"
+msgstr "播放指定次数"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "Number of plays"
+msgstr "播放次数"
+
+#: MovieExportDialog.java
+msgid "Make the background color transparent"
+msgstr "将背景色设为透明"
+
+#: MovieExportDialog.java
+msgid "Rendering GIF…"
+msgstr "正在渲染 GIF…"
+
+#: MovieExportDialog.java ReplayWindow.java
+msgid "GIF saved to {0}"
+msgstr "GIF 已存储到 {0}"
+
+#: MovieExport.java
+msgid "Use GIF dimensions up to 4K and a frame rate from 1 to 50."
+msgstr "GIF 尺寸不超过 4K，帧速率为 1 至 50。"
+
+#: MovieExport.java ReplayWindow.java
+msgid "Choose a play count from 1 to 65536."
+msgstr "播放次数请设为 1 至 65536。"
+
+#: MovieExport.java
+msgid "Choose a GIF file, not a folder."
+msgstr "请选择 GIF 文件，而不是文件夹。"
+
+#: ReplayWindow.java
+msgid "Set Start Here"
+msgstr "设为开始"
+
+#: ReplayWindow.java
+msgid "Set End Here"
+msgstr "设为结束"
+
+#: ReplayWindow.java
+msgid "Whole Recording"
+msgstr "整个录制"
+
+#: ReplayWindow.java
+msgid "Export range: {0} – {1} ({2} s)"
+msgstr "导出范围：{0} – {1}（{2} 秒）"
+
+#: TimelineEditor.java
+msgid "Range ▾"
+msgstr "范围 ▾"
+
+#: TimelineEditor.java
+msgid "Range: {0} – {1} ms"
+msgstr "范围：{0}–{1} 毫秒"
+
+#: TimelineEditor.java
+msgid "Set Range Start at Playhead"
+msgstr "将播放位置设为范围开始"
+
+#: TimelineEditor.java
+msgid "Set Range End at Playhead"
+msgstr "将播放位置设为范围结束"
+
+#: TimelineEditor.java
+msgid "Clear Range"
+msgstr "清除范围"
+
+#: TimelineEditor.java
+msgid "Repeat Range"
+msgstr "重复范围"
+
+#: TimelineEditor.java
+msgid "Shift-drag on the ruler to choose the range."
+msgstr "在标尺上按住 Shift 拖移也可选择范围。"
+
+#: TimelineDialog.java
+msgid "Ease in (speed up)"
+msgstr "加速（越来越快）"
+
+#: TimelineDialog.java
+msgid "Ease out (slow down)"
+msgstr "减速（越来越慢）"
+
+#: TimelineEditor.java
+msgid "Motion Preset"
+msgstr "动作预设"
+
+#: TimelineEditor.java
+msgid "Fade In…"
+msgstr "淡入…"
+
+#: TimelineEditor.java
+msgid "Fade Out…"
+msgstr "淡出…"
+
+#: TimelineEditor.java
+msgid "Slide In…"
+msgstr "滑入…"
+
+#: TimelineEditor.java
+msgid "From the left"
+msgstr "从左侧"
+
+#: TimelineEditor.java
+msgid "From the right"
+msgstr "从右侧"
+
+#: TimelineEditor.java
+msgid "From the top"
+msgstr "从上方"
+
+#: TimelineEditor.java
+msgid "From the bottom"
+msgstr "从下方"
+
+#: TimelineEditor.java
+msgid "Length (ms)"
+msgstr "长度（毫秒）"
+
+#: TimelineEditor.java
+msgid "Direction"
+msgstr "方向"
+
+#: TimelineEditor.java
+msgid "Starts at the playhead ({0} ms)."
+msgstr "从播放位置（{0} 毫秒）开始。"
+
+#: TimelineEditor.java
+msgid "{0} added at {1} ms."
+msgstr "已在 {1} 毫秒添加{0}。"
+
+#: TimelineEditor.java
+msgid "This part moves along a path. Remove its path motion first."
+msgstr "此部件沿路径移动。请先删除其路径动作。"
+
+#: MovieExportDialog.java
+msgid "Stack Timeline"
+msgstr "堆栈时间轴"
+
+#: MovieExportDialog.java
+msgid "Starting card"
+msgstr "起始卡片"
+
+#: StackMovie.java
+msgid "A card the timeline switches to is missing."
+msgstr "找不到时间轴要切换到的卡片。"
+
+#: FieldTextMenus.java
+msgid "All Fonts"
+msgstr "所有字体"
+
+#: FieldTextMenus.java
+msgid "Other Scripts"
+msgstr "其他文字"
+
+#: AuthDialog.java
+msgid "Kind: {0}"
+msgstr "类型：{0}"
+
+#: AuthDialog.java
+msgid "Fill & Effects…"
+msgstr "填充、描边和滤镜…"
+
+#: AuthDialog.java
+msgid "Opens Shape Info with all of the shape's settings."
+msgstr "打开包含形状全部设置的形状信息。"
+
+#: AuthDialog.java
+msgid "Card Button"
+msgstr "卡片按钮"
+
+#: AuthDialog.java
+msgid "Background Button"
+msgstr "背景按钮"
+
+#: AuthDialog.java
+msgid "Card Field"
+msgstr "卡片字段"
+
+#: AuthDialog.java
+msgid "Background Field"
+msgstr "背景字段"
+
+#: AuthDialog.java
+msgid "Card Shape"
+msgstr "卡片形状"
+
+#: AuthDialog.java
+msgid "Background Shape"
+msgstr "背景形状"
+
+#: AuthDialog.java
+msgid "Background shared part"
+msgstr "背景共享部件"
+
+#: AuthDialog.java
+msgid "Every card with this background shows this part."
+msgstr "使用此背景的所有卡片都会显示此部件。"
+
+#: PartNavigator.java
+msgid "(hidden)"
+msgstr "（隐藏）"
+
+#: PartNavigator.java
+msgid "Show the part list"
+msgstr "显示部件列表"
+
+#: PartNavigator.java
+msgid "Hide the part list"
+msgstr "收起部件列表"
+
+#: PartNavigator.java
+msgid "Parts on this card"
+msgstr "此卡片上的部件"
+
+#: PartNavigator.java
+msgid "Front to back, as they are stacked. Hidden parts are grey."
+msgstr "按叠放顺序从前到后排列。隐藏的部件显示为灰色。"
+
+#: GPreferencesDialog.java
+msgid "Clicking a part while editing parts chooses its tool"
+msgstr "编辑部件时，点按部件会切换到它的工具"
+
+#: GPreferencesDialog.java
+msgid "With the Button, Field or Shape tool, a click on another kind of part selects it with its own tool. Browse and paint clicks are not changed."
+msgstr "使用按钮、字段或形状工具时，点按另一种部件会用它自己的工具选中它。浏览和绘画的点按不受影响。"
+
+#: WebExport.java
+msgid "Include {0} (official extension)"
+msgstr "包含 {0}(官方扩展)"
+
+#: WebExport.java
+msgid "(the scripts use it)"
+msgstr "(脚本使用了它)"
+
+#: WebExport.java
+msgid "Left out, the page is smaller and the stack's calls of it are errors in the browser"
+msgstr "不包含时页面更小,但堆栈对该扩展的调用在浏览器中会出错"
+
+#: WebExport.java
+msgid "The scripts use the %s extension, which this page leaves out: its words are errors in the browser."
+msgstr "脚本使用了 %s 扩展,但此页面未包含它:它的词语在浏览器中会出错。"
+
+#: WebExport.java
+msgid "The %s extension is not in this copy of HyperZebra's web player: its words are errors in the browser."
+msgstr "此 HyperZebra 网页播放器中没有 %s 扩展:它的词语在浏览器中会出错。"
+
+#: Extensions.java
+msgid "This stack needs version {0} of the {1} extension; this HyperZebra has version {2}."
+msgstr "此堆栈需要 {1} 扩展的版本 {0};此 HyperZebra 为版本 {2}。"
+
+#: Extensions.java
+msgid "The {0} extension is not part of this stack (Export for Web leaves it out)."
+msgstr "{0} 扩展不属于此堆栈(网页导出不包含它)。"
+
+#: Extensions.java
+msgid "The {0} extension is missing from this copy of HyperZebra."
+msgstr "此 HyperZebra 中缺少 {0} 扩展。"
+
+#: Extensions.java Physics2D.java
+msgid "The {0} extension cannot be started: {1}"
+msgstr "无法启动 {0} 扩展:{1}"
+
+#: Physics2D.java
+msgid "There is no card for {0}"
+msgstr "没有可用于 {0} 的卡片"
+
+#: Physics2D.java
+msgid "Unknown Box2D word: {0}"
+msgstr "未知的 Box2D 词语:{0}"
+
+#: Physics2D.java
+msgid "No such object: {0}"
+msgstr "没有这样的对象:{0}"
+
+#: Physics2D.java
+msgid "Box2D needs a button, field or shape of this card: {0}"
+msgstr "Box2D 需要此卡片上的按钮、字段或形状:{0}"
+
+#: Extensions.java
+msgid "Animation & Timelines"
+msgstr "动画与时间轴"
+
+#: Extensions.java
+msgid "Pixel Editing"
+msgstr "像素编辑"
+
+#: WebExport.java
+msgid "(the stack uses it)"
+msgstr "(堆栈在使用)"
+
+#: WebExport.java
+msgid "Left out, the player is smaller when the scripts are compiled, the stack's calls of it are errors in the browser and its data does nothing there"
+msgstr "不包含时，编译脚本后播放器更小；在浏览器中调用此扩展会出错，其数据不起作用"
+
+#: WebExport.java
+msgid "The stack has data of the %s extension, which this page leaves out: it does nothing in the browser."
+msgstr "堆栈含有 %s 扩展的数据，但此页面未包含该扩展：在浏览器中不起作用。"
+
+msgid "Make Portable…"
+msgstr "便携化…"
+
+msgid "Make Portable"
+msgstr "便携化"
+
+msgid "Packs it with the System Folder items, disks and settings it needs, to start on its own on a Mac, Windows or Linux."
+msgstr "将所需的系统文件夹项目、磁盘和设置打包在一起,使其能在 Mac、Windows 或 Linux 上独立启动。"
+
+msgid "Packs the program with its own HyperZebra HD (the System Folder items it uses), its disk images and its settings into one folder. The folder runs on its own in HyperZebra on a Mac, Windows or Linux, and can be exported as a standalone application."
+msgstr "将程序与专用的 HyperZebra HD(其使用的系统文件夹项目)、磁盘映像和设置打包到一个文件夹中。该文件夹可在 Mac、Windows 或 Linux 的 HyperZebra 中独立运行,也可导出为独立的应用程序。"
+
+msgid "(with its folder)"
+msgstr "(连同文件夹)"
+
+#: PortableMaker.java
+msgid "Program:"
+msgstr "程序:"
+
+msgid "Disk images:"
+msgstr "磁盘映像:"
+
+msgid "none mounted"
+msgstr "未装载"
+
+msgid "From the System Folder of HyperZebra HD (its own preferences are chosen):"
+msgstr "来自 HyperZebra HD 的系统文件夹(已选中此程序自身的偏好设置文件):"
+
+msgid "Where to save the portable program"
+msgstr "便携化程序的保存位置"
+
+#: CommToolbox68k.java PortableExport.java PortableMaker.java StandardFile68k.java
+msgid "Choose"
+msgstr "选择"
+
+#: PortableMaker.java
+msgid "Copying"
+msgstr "正在复制:"
+
+msgid "The portable program could not be made."
+msgstr "无法便携化。"
+
+msgid "The portable program was made:"
+msgstr "已便携化:"
+
+#: HyperTalkLanguageServer.java PortableMaker.java PpcNibs.java ScriptCompletion.java ScriptLint.java TTalk.java TalkClosure.java TalkJit.java TaskFunction.java
+msgid "items"
+msgstr "项"
+
+#: ClassicAppWebExport.java GLauncher.java PortableExport.java PortableMaker.java PpcAotCode.java
+msgid "Export as Application…"
+msgstr "导出为应用程序…"
+
+#: PortableExport.java PortableMaker.java
+msgid "Export as Application"
+msgstr "导出为应用程序"
+
+#: GLauncher.java
+msgid "Starting \"{0}\"…"
+msgstr "正在启动“{0}”…"
+
+#: GLauncher.java
+msgid "The portable program could not be started."
+msgstr "无法启动便携化的程序。"
+
+#: PortableProgram.java
+msgid "The portable program could not be read."
+msgstr "无法读取便携化的程序。"
+
+#: PortableProgram.java
+msgid "This portable program is running already."
+msgstr "此便携化的程序已在运行。"
+
+#: PortableProgram.java
+msgid "The program is missing from the portable program."
+msgstr "便携化的文件夹中没有程序。"
+
+#: PCARD.java
+msgid "The program could not be started."
+msgstr "无法启动程序。"
+
+msgid ""
+"Export \"{0}\" as an application that starts on its own.\n"
+"Which HyperZebra goes with it?"
+msgstr ""
+"将“{0}”导出为可独立启动的应用程序。\n"
+"与哪个 HyperZebra 搭配?"
+
+#: PortableExport.java
+msgid "This computer"
+msgstr "这台电脑"
+
+#: PortableExport.java
+msgid "Java (any OS with Java 25)"
+msgstr "Java(任何装有 Java 25 的系统)"
+
+#: PortableExport.java
+msgid "Another HyperZebra (a release for Windows, Linux or macOS)…"
+msgstr "另一个 HyperZebra(Windows、Linux 或 macOS 版)…"
+
+#: PortableExport.java
+msgid "Choose the HyperZebra release folder (or HyperZebra.app, or HyperZebra.jar)"
+msgstr "请选择 HyperZebra 发行版文件夹(或 HyperZebra.app、HyperZebra.jar)"
+
+#: PortableExport.java
+msgid "No HyperZebra application was found there. Choose an expanded release folder (HyperZebra-…-windows-x64, …-mac-arm64, …), HyperZebra.app or HyperZebra.jar."
+msgstr "在那里找不到 HyperZebra 应用程序。请选择解压后的发行版文件夹(HyperZebra-…-windows-x64、…-mac-arm64 等)、HyperZebra.app 或 HyperZebra.jar。"
+
+#: PortableMaker.java
+msgid "Where to save the application"
+msgstr "应用程序的保存位置"
+
+msgid "Exporting"
+msgstr "正在导出:"
+
+#: PortableMaker.java
+msgid "The application was exported:"
+msgstr "已导出应用程序:"
+
+#: PortableMaker.java
+msgid "The application could not be exported."
+msgstr "无法导出应用程序。"
+
+#: PortableExport.java
+msgid "It is signed for this Mac only. To give it to others, sign and notarize it with your Developer ID."
+msgstr "仅为这台 Mac 签名。要分发给他人,请用你的 Developer ID 签名并公证。"
+
+#: PortableExport.java
+msgid "Sign it on a Mac before it runs there (codesign)."
+msgstr "在 Mac 上运行前,请先在 Mac 上签名(codesign)。"
+
+#: PortableExport.java
+msgid "Start it with the script for your OS; Java 25 must be installed."
+msgstr "请使用适合你系统的脚本启动;需要安装 Java 25。"
+
+#: PortableExport.java
+msgid "Copy the whole folder; start the program file inside it."
+msgstr "请复制整个文件夹,并从其中的程序文件启动。"
+
+#: PortableExport.java
+msgid "This HyperZebra is too old to run portable programs. Use HyperZebra 3.0.4 or later."
+msgstr "此 HyperZebra 版本太旧,无法运行便携化的程序。请使用 HyperZebra 3.0.4 或更高版本。"
+
+#: PpcCarbon.java StandardFile68k.java
+msgid "Folder"
+msgstr "文件夹"
+
+#: PortableMaker.java VMTranslation.java
+msgid "Select None"
+msgstr "全不选"
+
+#: PortableMaker.java
+msgid "Checks the rows that are selected, or every row."
+msgstr "勾选所选的行(未选择时为所有行)。"
+
+#: PortableMaker.java
+msgid "Unchecks the rows that are selected, or every row."
+msgstr "取消勾选所选的行(未选择时为所有行)。"
+
+#: GMenu.java GPaintDialog.java GPaintMenu.java GToolBar.java HzPaint.java IconEditor.java JapaneseMenuNames.java PaintFilter.java PaintTool.java PortableMaker.java ResEdit.java ScriptEditor.java SoundEditor.java StandardMenus.java TextEditor.java VMTranslation.java
+msgid "Select All"
+msgstr "全选"
+
+#: PortableExport.java
+msgid "a Mac application (.app)"
+msgstr "Mac 应用程序(.app)"
+
+#: PortableExport.java
+msgid "an application with its own Java"
+msgstr "内含 Java 的应用程序"
+
+#: PortableExport.java
+msgid "Double-click it to start. It is signed for this Mac only. To give it to others, sign and notarize it with your Developer ID."
+msgstr "双击即可启动。仅为这台 Mac 签名。要分发给他人,请用你的 Developer ID 签名并公证。"
+
+#: PortableMaker.java VMTranslation.java
+msgid "Export…"
+msgstr "导出…"
+
+#: PortableMaker.java
+msgid "Export as:"
+msgstr "导出格式:"
+
+#: PortableMaker.java
+msgid "The application only"
+msgstr "仅应用程序"
+
+#: PortableMaker.java
+msgid "All the files in the application's folder"
+msgstr "应用程序所在文件夹中的所有文件"
+
+#: PortableMaker.java
+msgid "The application is not in a folder of its own."
+msgstr "此应用程序不在单独的文件夹中。"
+
+#: PortableMaker.java
+msgid "The application"
+msgstr "应用程序"
+
+#: PortableMaker.java
+msgid "The application's folder"
+msgstr "应用程序的文件夹"
+
+#: PortableMaker.java
+msgid "Disk images"
+msgstr "磁盘映像"
+
+#: PortableMaker.java
+msgid "(always)"
+msgstr "(始终包含)"
+
+#: PortableMaker.java
+msgid "Contents of the application (the program's own preferences are chosen):"
+msgstr "应用程序包含的内容(已选中此程序自身的偏好设置文件):"
+
+#: PortableMaker.java
+msgid "Goes into the application:"
+msgstr "包含:"
+
+#: AppleEvents68k.java BuiltinCommandMessage.java PortableExport.java PortableMaker.java PortableProgram.java ProgramsUI.java StackTranslation.java TTalk.java TalkWords.java
+msgid "program"
+msgstr "程序"
+
+#: FileManager68k.java FileSystem68k.java InstalledFonts68k.java MacApp68k.java PortableMaker.java QuickTimeService.java
+msgid "System Folder"
+msgstr "系统文件夹"
+
+#: PortableMaker.java
+msgid "disk images"
+msgstr "磁盘映像"
+
+#: GLauncher.java PortableMaker.java ScriptLint.java TTalk.java
+msgid "about"
+msgstr "合计约"
+
+#: PortableMaker.java
+msgid "with HyperZebra and Java"
+msgstr "(含 HyperZebra 和 Java)"
+
+#: GLauncher.java
+msgid "Makes an application that starts it with a double-click, with the System Folder items, disks and settings it needs."
+msgstr "连同所需的系统文件夹项目、磁盘和设置,制作可双击启动的应用程序。"
+
+#: PortableMaker.java
+msgid "Makes an application that starts this program with a double-click. Everything checked in the list below goes into it, with the program's settings: the application needs nothing else from this computer."
+msgstr "制作可双击启动此程序的应用程序。下方列表中勾选的所有内容以及程序的设置都会包含在内,无需这台电脑上的其他任何东西。"
+
+#: ReplayDebugPanel.java
+msgid "CPU (% of one core)"
+msgstr "CPU(单核的 %)"
+
+#: ReplayDebugPanel.java
+msgid "CPU and Memory"
+msgstr "CPU 和内存"
+
+#: ReplayDebugPanel.java
+msgid "CPU {0}%  (script {1}%, display {2}%)"
+msgstr "CPU {0}%(脚本 {1}%,显示 {2}%)"
+
+#: ReplayDebugPanel.java
+msgid "Debug log saved to {0}"
+msgstr "调试记录已保存到 {0}"
+
+#: ReplayDebugPanel.java
+msgid "Display"
+msgstr "显示"
+
+#: ReplayDebugPanel.java
+msgid "Duration (ms)"
+msgstr "耗时(毫秒)"
+
+#: ReplayDebugPanel.java
+msgid "Export Debug Log…"
+msgstr "导出调试记录…"
+
+#: ReplayDebugPanel.java
+msgid "Follow replay"
+msgstr "跟随回放"
+
+#: ReplayRecorder.java
+msgid "For debugging: message paths, CPU and memory"
+msgstr "用于调试:消息路径、CPU 和内存"
+
+#: ReplayDebugPanel.java
+msgid "Garbage collections: {0} ({1} ms)"
+msgstr "垃圾回收:{0} 次({1} 毫秒)"
+
+#: ReplayDebugPanel.java
+msgid "Hide idle and mouseWithin"
+msgstr "隐藏 idle 和 mouseWithin"
+
+#: ReplayDebugPanel.java
+msgid "Memory (MB)"
+msgstr "内存(MB)"
+
+#: ReplayDebugPanel.java
+msgid "Memory {0} MB used of {1} MB"
+msgstr "内存已用 {0} MB / 已分配 {1} MB"
+
+#: ReplayDebugPanel.java
+msgid "Only messages a handler took"
+msgstr "仅显示被处理程序接收的消息"
+
+#: ReplayDebugPanel.java
+msgid "Path:"
+msgstr "路径:"
+
+#: ReplayRecorder.java
+msgid "Record Messages, CPU and Memory"
+msgstr "记录消息、CPU 和内存"
+
+#: ReplayDebugPanel.java
+msgid "Reserved"
+msgstr "已分配"
+
+#: ReplayDebugPanel.java
+msgid "Script Errors ({0})"
+msgstr "脚本错误({0})"
+
+#: ReplayDebugPanel.java
+msgid "Sent by HyperCard (an event, a menu item or the message box)"
+msgstr "由 HyperCard 发送(事件、菜单项或消息框)"
+
+#: ReplayDebugPanel.java
+msgid "Sent from the handler of {0} ({1})"
+msgstr "由 {0} 的处理程序发送({1})"
+
+#: ReplayDebugPanel.java
+msgid "Show messages whose name, target or path contains this text"
+msgstr "显示名称、目标或路径包含此文本的消息"
+
+#: ReplayDebugPanel.java
+msgid "Target"
+msgstr "目标"
+
+#: ReplayDebugPanel.java
+msgid "Target: {0}"
+msgstr "目标:{0}"
+
+#: ReplayDebugPanel.java
+msgid "Time"
+msgstr "时间"
+
+#: ReplayDebugPanel.java
+msgid "Took {0} ms"
+msgstr "耗时 {0} 毫秒"
+
+#: ReplayDebugPanel.java
+msgid "Used"
+msgstr "已用"
+
+#: ReplayDebugPanel.java
+msgid "Whole program"
+msgstr "整个程序"
+
+#: ReplayTrace.java
+msgid "error"
+msgstr "错误"
+
+#: HCResource.java HCResourceExport.java HyperCard68kCallbacks.java LspWorkspace.java Mac68kResourceManager.java PlayerExternals68k.java PlayerUiHost.java ReplayDebugPanel.java ReplayTrace.java Rsrc.java ScriptCompletion.java ScriptCompletionScope.java ScriptEditor.java ScriptFolder.java ScriptIndex.java ScriptLint.java ScriptTasks.java StackGuard.java TTalk.java TUtil.java TXcmd.java TalkClosure.java TalkJit.java TalkJitAot.java TalkWasmLoops.java TalkWasmStatements.java TalkWords.java TaskFunction.java
+msgid "function"
+msgstr "函数"
+
+#: ReplayTrace.java
+msgid "handled"
+msgstr "已接收"
+
+#: ReplayDebugPanel.java
+msgid "handler {0}"
+msgstr "处理程序 {0}"
+
+#: BuiltinCommandMessage.java CardWindow68k.java GIde.java HeadlessMenus.java HyperTalkLanguageServer.java OObject.java ReplayDebugPanel.java ReplayTrace.java Rsrc.java ScriptCompletion.java TTalk.java TalkClosure.java TalkJit.java TalkWords.java
+msgid "message"
+msgstr "消息"
+
+#: AppleEvents68k.java ReplayDebugPanel.java
+msgid "no handler"
+msgstr "无处理程序"
+
+#: ReplayTrace.java
+msgid "passed"
+msgstr "pass"
+
+#: ReplayDebugPanel.java
+msgid "{0} idle/mouseWithin without a handler left out"
+msgstr "已省略 {0} 条无处理程序的 idle/mouseWithin"
+
+#: ReplayDebugPanel.java
+msgid "{0} more not recorded (limit reached)"
+msgstr "另有 {0} 条未记录(已达上限)"
+
+#: ReplayDebugPanel.java
+msgid "{0} of {1} messages shown"
+msgstr "显示 {1} 条消息中的 {0} 条"
+
+#: HyperTalkReference.java ReplayDebugPanel.java
+msgid "Messages"
+msgstr "消息"
+
+#: PortableExport.java
+msgid "Web — a folder for a web site (runs in the browser)"
+msgstr "网页 — 网站用文件夹(在浏览器中运行)"
+
+#: PortableExport.java
+msgid "Put the whole folder on a web server (HTTPS) and open it there; README.txt in it says how. \"Try in Browser\" runs it on this computer now."
+msgstr "请将整个文件夹放到网页服务器(HTTPS)上并在那里打开;其中的 README.txt 说明了方法。“在浏览器中试用”会立即在这台电脑上运行。"
+
+#: PortableMaker.java
+msgid "with the web player"
+msgstr "(含网页播放器)"
+
+#: PortableMaker.java
+msgid "Anyone who opens the page can download everything checked here."
+msgstr "打开页面的人可以下载此处勾选的所有内容。"
+
+#: PortableMaker.java
+msgid "Cannot export for the web:"
+msgstr "无法导出为网页版:"
+
+#: PortableMaker.java
+msgid "It has PowerPC and 68K code: the browser runs its 68K code. Try it there before you publish it."
+msgstr "它同时含有 PowerPC 和 68K 代码:浏览器运行其 68K 代码。发布前请先在浏览器中试用。"
+
+#: PortableMaker.java
+msgid "Where to save the web folder"
+msgstr "网页文件夹的保存位置"
+
+#: PortableMaker.java
+msgid "The web folder was exported:"
+msgstr "已导出网页文件夹:"
+
+#: ClassicAppWebExport.java
+msgid "It needs {0}, which the browser does not have."
+msgstr "它需要 {0},但浏览器中没有。"
+
+#: ClassicAppWebExport.java
+msgid "It has neither 68K code (CODE 0) nor PowerPC code: the browser cannot run it."
+msgstr "它既没有 68K 代码(CODE 0)也没有 PowerPC 代码,浏览器无法运行它。"
+
+#: ClassicAppWebExport.java
+msgid "The application could not be read:"
+msgstr "无法读取该应用程序:"
+
+#: ClassicAppWebExport.java
+msgid "The web player is missing (Support Files/WebPlayer)."
+msgstr "缺少网页播放器(Support Files/WebPlayer)。"
+
+#: ClassicAppWebExport.java
+msgid "the web player"
+msgstr "网页播放器"
+
+#: ClassicAppWebExport.java
+msgid "The exported folder is not complete:"
+msgstr "导出的文件夹不完整:"
+
+#: PortableMaker.java
+msgid "Makes a folder for a web site that runs this program in the browser. Everything checked in the list below goes into it, and visitors can download it."
+msgstr "创建一个网站用文件夹,在浏览器中运行此程序。下方列表中勾选的内容都会放入其中,访问者可以下载。"
+
+msgctxt "reference"
+msgid "Makes a folder (the result is empty, or why it failed)"
+msgstr "Makes a folder (the result is empty, or why it failed)"
+
+msgctxt "reference"
+msgid "The text in lower case"
+msgstr "The text in lower case"
+
+msgctxt "reference"
+msgid "The text in upper case"
+msgstr "The text in upper case"
+
+msgctxt "reference"
+msgid "MacOS, Win32 or Linux"
+msgstr "MacOS, Win32 or Linux"
+
+msgctxt "reference"
+msgid "The path of a special folder"
+msgstr "The path of a special folder"
+
+msgctxt "reference"
+msgid "For each line, word, item (itemDelimiter) or character of a text, in a variable of its own; a trailing delimiter adds no empty chunk"
+msgstr "For each line, word, item (itemDelimiter) or character of a text, in a variable of its own; a trailing delimiter adds no empty chunk"
+
+msgctxt "reference"
+msgid "Compares the expression (read once, as text; none: with true) with each case and runs from the first match on until break"
+msgstr "Compares the expression (read once, as text; none: with true) with each case and runs from the first match on until break"
+
+msgctxt "reference"
+msgid "Leaves the switch"
+msgstr "Leaves the switch"
+
+msgctxt "reference"
+msgid "Command handler (the same as on)"
+msgstr "Command handler (the same as on)"
+
+msgctxt "reference"
+msgid "A handler for this script (HyperZebra does not restrict who can call it)"
+msgstr "A handler for this script (HyperZebra does not restrict who can call it)"
+
+msgctxt "reference"
+msgid "In a handler: variables of its own. Before the first handler: variables shared by this script's handlers"
+msgstr "In a handler: variables of its own. Before the first handler: variables shared by this script's handlers"
+
+msgctxt "reference"
+msgid "A name with a fixed value, in the handler or the whole script"
+msgstr "A name with a fixed value, in the handler or the whole script"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Behaviors…"
+msgstr "行为…"
+
+#: ScriptIndex.java
+msgctxt "script"
+msgid "Behavior"
+msgstr "行为"
+
+#: BehaviorChooser.java
+msgid "Behavior"
+msgstr "行为"
+
+#: BehaviorChooser.java
+msgid "Behaviors"
+msgstr "行为"
+
+#: BehaviorChooser.java
+msgid "Behavior:"
+msgstr "行为:"
+
+#: BehaviorChooser.java
+msgid "New Behavior…"
+msgstr "新建行为…"
+
+#: BehaviorChooser.java
+msgid "A shared script: its handlers run after this object's own, with me as this object."
+msgstr "共享脚本：其处理程序在此对象自身的处理程序之后运行，me 为此对象。"
+
+#: BehaviorChooser.java
+msgid "Name of the new behavior:"
+msgstr "新行为的名称:"
+
+#: BehaviorChooser.java
+msgid "New name of the behavior:"
+msgstr "行为的新名称:"
+
+#: BehaviorChooser.java
+msgid "not used"
+msgstr "未使用"
+
+#: BehaviorChooser.java
+msgid "1 object"
+msgstr "1 个对象"
+
+#: BehaviorChooser.java
+msgid "{0} objects"
+msgstr "{0} 个对象"
+
+#: BehaviorChooser.java PanelTemplateWindow.java
+msgid "Rename…"
+msgstr "重命名…"
+
+#: BehaviorChooser.java
+msgid "Choose a behavior in Button, Field, Shape or Panel Info."
+msgstr "在按钮、字段、形状或面板信息中选择行为。"
+
+#: ScriptIndex.java
+msgid "behavior of {0}"
+msgstr "{0} 的行为"
+
+#: OBehavior.java
+msgid "No such behavior: {0}"
+msgstr "没有这样的行为: {0}"
+
+#: OBehavior.java
+msgid "There is already a behavior named {0}"
+msgstr "已有名为 {0} 的行为"
+
+#: OBehavior.java
+msgid "Behavior {0} is still used by {1}"
+msgstr "行为 {0} 仍被 {1} 使用"
+
+#: OBehavior.java
+msgid "A behavior needs a name"
+msgstr "行为需要名称"
+
+#: OBehavior.java
+msgid "Behavior names cannot contain quotes or returns"
+msgstr "行为名称不能包含引号或换行"
+
+#: OBehavior.java
+msgid "Only buttons, fields, shapes and panels have a behavior"
+msgstr "只有按钮、字段、形状和面板才有行为"
+
+msgctxt "reference"
+msgid "The shared behavior (Objects > Behaviors…) whose handlers run after its own, with me as the object; empty: none"
+msgstr "共享行为（对象 > 行为…），其处理程序在对象自身的之后运行，me 为该对象；empty：无"
+
+#: BehaviorChooser.java
+msgid "Missing behavior (id {0})"
+msgstr "缺失的行为 (id {0})"
+
+#: BehaviorChooser.java
+msgid "{0} objects have a behavior this stack does not define."
+msgstr "{0} 个对象的行为未在此堆栈中定义。"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Panel Templates…"
+msgstr "面板模板…"
+
+#: AuthDialog.java
+msgid "Save as Template…"
+msgstr "存为模板…"
+
+#: PanelTemplateWindow.java
+msgid "Panel Templates"
+msgstr "面板模板"
+
+#: PanelTemplateWindow.java
+msgid "Insert"
+msgstr "插入"
+
+#: PanelTemplateWindow.java
+msgid "1 part"
+msgstr "1 个部件"
+
+#: PanelTemplateWindow.java
+msgid "{0} parts"
+msgstr "{0} 个部件"
+
+#: PanelTemplateWindow.java
+msgid "Name of the panel template:"
+msgstr "面板模板名称："
+
+#: PanelTemplateWindow.java
+msgid "New name of the panel template:"
+msgstr "面板模板的新名称："
+
+#: PanelTemplateWindow.java
+msgid "Save a panel as a template in Panel Info."
+msgstr "可在面板信息中将面板存为模板。"
+
+#: PanelTemplateWindow.java
+msgid "Insert puts a copy on this card."
+msgstr "“插入”会在此卡片上放置副本。"
+
+#: PanelTemplateWindow.java
+msgid "Insert puts a copy on this background."
+msgstr "“插入”会在此背景上放置副本。"
+
+#: PanelTemplateWindow.java
+msgid "Saved as panel template “{0}”. Insert it with Objects > Panel Templates…."
+msgstr "已存为面板模板“{0}”。可通过对象 > 面板模板…插入。"
+
+#: PanelTemplateWindow.java
+msgid "Check these places before reusing it:"
+msgstr "重复使用前请检查以下位置："
+
+msgctxt "reference"
+msgid "A new panel from a template of the stack (Panel Info > Save as Template…); it = its long id"
+msgstr "由堆栈中的模板（面板信息 > 存为模板…）新建面板；it = 其长 ID"
+
+#: TTalk.java
+msgid "A panel needs a name"
+msgstr "面板需要名称"
+
+#: OPanelTemplate.java TTalk.java
+msgid "A panel template is inserted into a card or a background"
+msgstr "面板模板只能插入卡片或背景"
+
+#: OPanelTemplate.java
+msgid "A panel template needs a name"
+msgstr "面板模板需要名称"
+
+#: TTalk.java
+msgid "Can't modify this stack."
+msgstr "无法修改此堆栈。"
+
+#: OPanelTemplate.java
+msgid "Cannot save the panel as a template: {0}"
+msgstr "无法将面板存为模板：{0}"
+
+#: TTalk.java
+msgid "No such panel template: {0}"
+msgstr "没有此面板模板：{0}"
+
+#: OPanelTemplate.java
+msgid "Panel names cannot contain returns"
+msgstr "面板名称不能包含换行"
+
+#: OPanelTemplate.java
+msgid "Panel script, line {0}"
+msgstr "面板脚本第 {0} 行"
+
+#: OPanelTemplate.java
+msgid "Panel template names cannot contain quotes or returns"
+msgstr "面板模板名称不能包含引号或换行"
+
+#: OPanelTemplate.java
+msgid "Panel template {0} cannot be inserted: {1}"
+msgstr "无法插入面板模板 {0}：{1}"
+
+#: OPanelTemplate.java
+msgid "Panel template {0} cannot be read: {1}"
+msgstr "无法读取面板模板 {0}：{1}"
+
+#: OPanelTemplate.java
+msgid "Panel template {0} is not in the stack of {1}"
+msgstr "面板模板 {0} 不在 {1} 所在的堆栈中"
+
+#: OPanelTemplate.java
+msgid "The panel is not in a stack"
+msgstr "面板不属于任何堆栈"
+
+#: OPanelTemplate.java
+msgid "There is already a panel named {0} on {1}"
+msgstr "{1} 上已有名为 {0} 的面板"
+
+#: OPanelTemplate.java
+msgid "There is already a panel template named {0}"
+msgstr "已有名为 {0} 的面板模板"
+
+#: TTalk.java
+msgid "Use insert panel template <name> into <card or background> [as <panel name>]"
+msgstr "请写成 insert panel template <名称> into <卡片或背景> [as <面板名称>]"
+
+#: OPanelTemplate.java
+msgid "icon {0} of {1} is not in the stack"
+msgstr "{1} 的图标 {0} 不在堆栈中"
+
+#: OPanelTemplate.java
+msgid "the behavior of {0} (id {1}) is not in the stack"
+msgstr "{0} 的行为（id {1}）不在堆栈中"
+
+#: OPanelTemplate.java
+msgid "the panel's behavior (id {0}) is not in the stack"
+msgstr "面板的行为（id {0}）不在堆栈中"
+
+#: OPanelTemplate.java
+msgid "{0} finds the first part of that name on the card; let the panel's script handle it with {1} of me"
+msgstr "{0} 会找到卡片上第一个同名部件；请在面板脚本中用 {1} of me 处理"
+
+#: OPanelTemplate.java
+msgid "{0} finds the first shape of that name on the card"
+msgstr "{0} 会找到卡片上第一个同名形状"
+
+#: OPanelTemplate.java
+msgid "{0} is a member by id: copies give it a new id"
+msgstr "{0} 按 ID 指向成员：副本会得到新 ID"
+
+#: OPanelTemplate.java
+msgid "{0} is outside the panel"
+msgstr "{0} 在面板之外"
+
+#: OPanelTemplate.java
+msgid "{0} names more than one member"
+msgstr "{0} 对应多个成员"
+
+#: OPanelTemplate.java
+msgid "{0} reaches the panel by its name; an inserted copy has a name of its own (use me in the panel's script, or let the message go on to the panel)"
+msgstr "{0} 按名称指向面板；插入的副本有自己的名称（在面板脚本中使用 me，或让消息继续传到面板）"
+
+#: OPanelTemplate.java
+msgid "{0} written as {1}"
+msgstr "{0} 已改写为 {1}"
+
+#: OPanelTemplate.java
+msgid "{0}, line {1}"
+msgstr "{0}，第 {1} 行"
+
+#: ScriptTasks.java
+msgid "Unknown task kind: {0}"
+msgstr "未知的任务类型：{0}"
+
+#: ScriptTasks.java
+msgid "The input of the task is too large ({0} characters at most)"
+msgstr "任务的输入过大（最多 {0} 个字符）"
+
+#: ScriptTasks.java
+msgid "fetchURL needs an HTTP or HTTPS URL: {0}"
+msgstr "fetchURL 需要 HTTP 或 HTTPS 网址：{0}"
+
+#: ScriptTasks.java
+msgid "start task needs an open stack"
+msgstr "start task 需要已打开的堆栈"
+
+#: ScriptTasks.java
+msgid "A task can only notify an object of the stack that starts it"
+msgstr "任务只能通知启动它的堆栈中的对象"
+
+#: ScriptTasks.java
+msgid "A task cannot notify this object"
+msgstr "任务无法通知此对象"
+
+#: ScriptTasks.java
+msgid "start task … for this card needs a card"
+msgstr "start task … for this card 需要卡片"
+
+#: ScriptTasks.java
+msgid "Tasks are not available in this player"
+msgstr "此播放器不支持任务"
+
+#: ScriptTasks.java
+msgid "Too many tasks: {0} running and {1} waiting at most"
+msgstr "任务过多：最多 {0} 个运行、{1} 个等待"
+
+#: ScriptTasks.java ScriptWeb.java
+msgid "URL content is too large ({0} bytes at most)"
+msgstr "网址内容过大（最多 {0} 字节）"
+
+#: ScriptTasks.java
+msgid "Fetching URL took too long ({0} ms)"
+msgstr "获取网址超时（{0} 毫秒）"
+
+#: TTalk.java
+msgid "Cannot understand start task: start task <kind> with <input> [notifying <object>] [for this card]"
+msgstr "无法理解 start task：start task <类型> with <输入> [notifying <对象>] [for this card]"
+
+#: TTalk.java
+msgid "start task … notifying needs an object"
+msgstr "start task … notifying 需要一个对象"
+
+#: TTalk.java
+msgid "No such object to notify"
+msgstr "没有要通知的对象"
+
+#: ScriptLint.java
+msgid "start task needs the form: start task <kind> with <input> [notifying <object>] [for this card]."
+msgstr "start task 的格式：start task <类型> with <输入> [notifying <对象>] [for this card]。"
+
+#: ScriptLint.java
+msgid "start task … notifying needs an object."
+msgstr "start task … notifying 后面缺少对象。"
+
+msgctxt "reference"
+msgid "Fetches a URL in the background while the stack goes on: the task's id into it; taskCompleted, taskFailed or taskCancelled comes once after the handler ends"
+msgstr "在后台获取网址，堆栈可继续使用：任务 ID 放入 it；处理程序结束后会收到一次 taskCompleted、taskFailed 或 taskCancelled"
+
+msgctxt "reference"
+msgid "Stops a task this stack started: it is true when it was still going (taskCancelled follows), false for one that ended or an unknown id"
+msgstr "取消此堆栈启动的任务：仍在进行时 it 为 true（随后收到 taskCancelled），已结束或未知 ID 时为 false"
+
+msgctxt "reference"
+msgid "A task ended: taskValue is what it got (fetchURL: the response body as text)"
+msgstr "任务完成：taskValue 为结果（fetchURL：响应正文）"
+
+msgctxt "reference"
+msgid "A task failed: errorCode is httpError, networkError, timeout, permissionDenied, responseTooLarge or decodeError"
+msgstr "任务失败：errorCode 为 httpError、networkError、timeout、permissionDenied、responseTooLarge 或 decodeError"
+
+msgctxt "reference"
+msgid "A task was stopped with cancel task"
+msgstr "任务已被 cancel task 取消"
+
+#: TaskFunction.java
+msgid "A comparison gives true or false, no number: a task function compares only in if"
+msgstr "比较的结果是 true 或 false，不是数字：任务函数只能在 if 中比较"
+
+#: TaskFunction.java
+msgid "A number is missing here"
+msgstr "此处缺少数字"
+
+#: TaskFunction.java
+msgid "A task function counts only the elements of its list {0}"
+msgstr "任务函数只能计算其列表 {0} 的元素"
+
+#: TaskFunction.java
+msgid "A task function repeats only with a counter and two bounds: repeat with <variable> = <number> to <number>"
+msgstr "任务函数只能用计数器和两个界限重复：repeat with <变量> = <数字> to <数字>"
+
+#: TaskFunction.java
+msgid "A task function takes one parameter, the list of numbers ({0} has {1})"
+msgstr "任务函数只有一个参数，即数字列表（{0} 有 {1} 个）"
+
+#: TaskFunction.java
+msgid "Global variables cannot be used in a task function"
+msgstr "任务函数中不能使用全局变量"
+
+msgid "Text in quotes cannot be used in a task function: only numbers"
+msgstr "任务函数中不能使用引号中的文本：只能用数字"
+
+#: TaskFunction.java
+msgid "The constant {0} cannot be used in a task function: write the number"
+msgstr "任务函数中不能使用常量 {0}：请写出数字"
+
+#: TaskFunction.java
+msgid "The function {0} has no end {0}"
+msgstr "函数 {0} 没有 end {0}"
+
+#: TaskFunction.java
+msgid "The list {0} cannot be changed: put the number into a local variable"
+msgstr "列表 {0} 不能更改：请把数字放入局部变量"
+
+#: TaskFunction.java
+msgid "The list {0} is read an element at a time: {0}[i]"
+msgstr "列表 {0} 逐个元素读取：{0}[i]"
+
+#: TaskFunction.java
+msgid "There is no function {0} in this script"
+msgstr "此脚本中没有函数 {0}"
+
+#: TaskFunction.java
+msgid "This if has no end if"
+msgstr "此 if 没有 end if"
+
+#: TaskFunction.java
+msgid "This repeat has no end repeat"
+msgstr "此 repeat 没有 end repeat"
+
+#: TaskFunction.java
+msgid "\"{0}\" cannot be used here in a task function"
+msgstr "任务函数此处不能使用“{0}”"
+
+#: TaskFunction.java
+msgid "\"{0}\" cannot be used in a task function"
+msgstr "任务函数中不能使用“{0}”"
+
+#: TaskFunction.java
+msgid "if in a task function compares numbers: =, <>, <, >, <= or >="
+msgstr "任务函数中的 if 比较数字：=、<>、<、>、<= 或 >="
+
+#: TaskFunction.java
+msgid "if needs then"
+msgstr "if 需要 then"
+
+#: TaskFunction.java
+msgid "if … then on one line needs its statement after then"
+msgstr "单行 if … then 需要在 then 后写语句"
+
+#: TaskFunction.java
+msgid "put in a task function needs the form: put <number> into <variable>"
+msgstr "任务函数中 put 的格式：put <数字> into <变量>"
+
+#: TaskFunction.java
+msgid "put in a task function puts a number into a local variable only"
+msgstr "任务函数中的 put 只能把数字放入局部变量"
+
+#: TaskFunction.java
+msgid "repeat must start its own line"
+msgstr "repeat 必须单独起一行"
+
+#: TaskFunction.java
+msgid "repeat with needs the form: repeat with <variable> = <number> to <number>"
+msgstr "repeat with 的格式：repeat with <变量> = <数字> to <数字>"
+
+#: TaskFunction.java
+msgid "repeat with needs to and the last value"
+msgstr "repeat with 需要 to 和最后的值"
+
+#: TaskFunction.java
+msgid "return in a task function needs a number"
+msgstr "任务函数中的 return 需要数字"
+
+#: TaskFunction.java
+msgid "{0} cannot be a variable of a task function"
+msgstr "{0} 不能作为任务函数的变量"
+
+#: TaskFunction.java
+msgid "{0} cannot be used in a task function"
+msgstr "任务函数中不能使用 {0}"
+
+#: TaskFunction.java
+msgid "{0} cannot be used in a task function: it has no cards, parts or stacks"
+msgstr "任务函数中不能使用 {0}：其中没有卡片、部件或堆栈"
+
+#: TaskFunction.java
+msgid "{0} cannot be used in a task function: only +, - and *"
+msgstr "任务函数中不能使用 {0}：只能用 +、- 和 *"
+
+#: TaskFunction.java
+msgid "{0} cannot be used in a task function: only put, add, subtract, if, repeat with and return"
+msgstr "任务函数中不能使用 {0}：只能用 put、add、subtract、if、repeat with 和 return"
+
+#: TaskFunction.java
+msgid "{0} cannot be used in a task function: only the number of elements of {1}"
+msgstr "任务函数中不能使用 {0}：只能用 the number of elements of {1}"
+
+#: TaskFunction.java
+msgid "{0} does not belong here"
+msgstr "{0} 不能写在这里"
+
+#: TaskFunction.java
+msgid "{0} has no number yet on this line: put one into it first"
+msgstr "此行中 {0} 还没有数字：请先放入数字"
+
+#: TaskFunction.java
+msgid "{0} in a task function needs the form: {0} <number> {1} <variable>"
+msgstr "任务函数中 {0} 的格式：{0} <数字> {1} <变量>"
+
+#: TaskFunction.java
+msgid "{0} is a command handler: start task function needs a function"
+msgstr "{0} 是命令处理程序：start task function 需要函数"
+
+#: TaskFunction.java
+msgid "{0} is not a number"
+msgstr "{0} 不是数字"
+
+#: TaskFunction.java
+msgid "{0} is not closed"
+msgstr "{0} 没有闭合"
+
+#: TaskFunction.java
+msgid "{0} is too large a number"
+msgstr "{0} 数字过大"
+
+#: TaskFunction.java
+msgid "{0}() cannot be called from a task function: it only computes with its own numbers"
+msgstr "任务函数不能调用 {0}()：它只用自己的数字计算"
+
+#: TaskFunction.java
+msgid "Element {0} of the list is not a finite number"
+msgstr "列表的元素 {0} 不是有限数字"
+
+#: TaskFunction.java
+msgid "Element {0} of the list is not a number: {1}"
+msgstr "列表的元素 {0} 不是数字：{1}"
+
+#: TaskFunction.java
+msgid "The list has {0} elements; a task takes {1} at most"
+msgstr "列表有 {0} 个元素；任务最多接受 {1} 个"
+
+#: TaskFunction.java
+msgid "start task function needs a list of numbers, such as [3, 8, 21]"
+msgstr "start task function 需要数字列表，例如 [3, 8, 21]"
+
+#: TaskFunction.java
+msgid "start task function needs a list whose keys are 1 to {0} without gaps"
+msgstr "start task function 需要键为 1 到 {0} 且无间隔的列表"
+
+#: TaskFunction.java
+msgid "{0}, line {1}: the result is not a finite number"
+msgstr "{0} 第 {1} 行：结果不是有限数字"
+
+#: TaskFunction.java
+msgid "{0}, line {1}: the list has no element {2}"
+msgstr "{0} 第 {1} 行：列表没有元素 {2}"
+
+#: TaskFunction.java
+msgid "{0}: the computation took more than {1} steps"
+msgstr "{0}：计算超过了 {1} 步"
+
+#: TaskFunction.java
+msgid "{0}, line {1}: the function ended without returning a number"
+msgstr "{0} 第 {1} 行：函数没有返回数字就结束了"
+
+#: TaskFunction.java
+msgid "{0}: the computation could not run"
+msgstr "{0}：无法运行计算"
+
+#: ScriptTasks.java
+msgid "The function {0} cannot run as a task (line {1}): {2}"
+msgstr "函数 {0} 不能作为任务运行（第 {1} 行）：{2}"
+
+#: ScriptTasks.java
+msgid "This player cannot run start task function"
+msgstr "此播放器无法运行 start task function"
+
+#: ScriptTasks.java
+msgid "load URL needs an HTTP or HTTPS URL: {0}"
+msgstr "load URL 需要 HTTP 或 HTTPS 网址：{0}"
+
+#: TTalk.java
+msgid "start task function needs the name of a function of this script"
+msgstr "start task function 需要此脚本中函数的名称"
+
+#: TTalk.java
+msgid "Cannot understand start task: start task function <name> with <list> [notifying <object>] [for this card]"
+msgstr "无法理解 start task：start task function <名称> with <列表> [notifying <对象>] [for this card]"
+
+#: TTalk.java
+msgid "load … with message needs a message name"
+msgstr "load … with message 需要消息名称"
+
+#: TTalk.java
+msgid "load needs a URL"
+msgstr "load 需要网址"
+
+#: TTalk.java
+msgid "unload needs a URL"
+msgstr "unload 需要网址"
+
+#: TUtil.java
+msgid "{0} requires a URL"
+msgstr "{0} 需要网址"
+
+#: ScriptLint.java
+msgid "start task function needs the form: start task function <name> with <list> [notifying <object>] [for this card]."
+msgstr "start task function 的格式：start task function <名称> with <列表> [notifying <对象>] [for this card]。"
+
+#: ScriptLint.java
+msgid "start task function {0}: there is no function {0} in this script"
+msgstr "start task function {0}：此脚本中没有函数 {0}"
+
+#: ScriptLint.java
+msgid "The function {0} cannot run as a task (line {1})"
+msgstr "函数 {0} 不能作为任务运行（第 {1} 行）"
+
+#: ScriptLint.java
+msgid "The function {0} cannot run as a task: {1}"
+msgstr "函数 {0} 不能作为任务运行：{1}"
+
+msgctxt "reference"
+msgid "Runs a function of this script on a copy of a list of numbers in the background (put, add, subtract, + - *, if comparisons, repeat with, return): its number comes as taskCompleted, an error as computationError"
+msgstr "在后台用数字列表的副本运行此脚本中的函数（put、add、subtract、+ - *、if 比较、repeat with、return）：结果通过 taskCompleted 送达，错误为 computationError"
+
+msgctxt "reference"
+msgid "Fetches a URL into a cache that URL reads use, while the stack goes on; then sends the message with the URL and its URLStatus"
+msgstr "在堆栈继续使用时把网址取到缓存中（读取网址时使用缓存）；然后发送带有网址及其 URLStatus 的消息"
+
+msgctxt "reference"
+msgid "Removes a URL from the cache, or stops its loading (the result is \"can't find url\" when neither)"
+msgstr "从缓存中删除网址或停止其加载（两者都不是时 the result 为 \"can't find url\"）"
+
+msgctxt "reference"
+msgid "What load URL has done with a URL: loading, cached, error, timeout or empty"
+msgstr "load URL 对网址的处理状态：loading、cached、error、timeout 或空"
+
+msgctxt "reference"
+msgid "The URLs load URL has cached, one a line"
+msgstr "load URL 已缓存的网址，每行一个"
+
+msgctxt "reference"
+msgid "Why load URL could not fetch a URL"
+msgstr "load URL 无法获取网址的原因"
+
+#: TalkClosure.java
+msgid "A closure cannot be stored in {0}"
+msgstr "闭包不能存入{0}"
+
+#: TalkClosure.java
+msgid "A closure cannot be used as text"
+msgstr "闭包不能用作文本"
+
+#: TalkClosure.java
+msgid "create closure needs end closure"
+msgstr "create closure 缺少 end closure"
+
+#: TalkClosure.java
+msgid "create closure needs the form: create closure [<parameters>] [capturing <names>] into <variable>"
+msgstr "create closure 的形式：create closure [<参数>] [capturing <名称>] into <变量>"
+
+#: TalkClosure.java
+msgid "create closure: {0} is named twice"
+msgstr "create closure：{0} 出现了两次"
+
+#: TalkClosure.java
+msgid "create closure: {0} cannot be a name of the closure"
+msgstr "create closure：{0} 不能用作闭包的名称"
+
+#: TalkClosure.java
+msgid "The closure cannot read {0}: it is not a parameter, a captured name or a local set above"
+msgstr "闭包不能读取 {0}：它不是参数、捕获的名称，也不是上面赋过值的局部变量"
+
+#: TalkClosure.java
+msgid "The closure cannot use {0}"
+msgstr "闭包中不能使用 {0}"
+
+#: TalkClosure.java
+msgid "The closure cannot run {0}"
+msgstr "闭包中不能执行 {0}"
+
+#: TalkClosure.java
+msgid "create closure capturing {0}: the handler has no variable {0}"
+msgstr "create closure capturing {0}：处理程序中没有变量 {0}"
+
+#: TalkClosure.java
+msgid "{0} does not hold a closure"
+msgstr "{0} 中没有闭包"
+
+#: TalkClosure.java
+msgid "The closure in {0} has expired: its script was changed, its object deleted or its stack closed"
+msgstr "{0} 中的闭包已失效：其脚本已更改、对象已删除或堆栈已关闭"
+
+#: TalkClosure.java
+msgid "The closure takes {0} arguments, not {1}"
+msgstr "此闭包接受 {0} 个参数，而不是 {1} 个"
+
+#: TalkClosure.java
+msgid "invoke closure needs the form: invoke closure <variable> [with <arguments>] [into <variable>]"
+msgstr "invoke closure 的形式：invoke closure <变量> [with <参数>] [into <变量>]"
+
+#: TTalk.java TalkJit.java
+msgid "the global variable {0}"
+msgstr "全局变量 {0}"
+
+#: TalkCollection.java
+msgid "an array or a dictionary"
+msgstr "数组或字典"
+
+#: TTalk.java TalkClosure.java
+msgid "the message box"
+msgstr "消息框"
+
+msgctxt "reference"
+msgid "Makes a closure: lines to run later, with the values the captured variables have now; its lines use only its parameters, the captured names and its own locals"
+msgstr "创建闭包：稍后运行的行，以及所捕获变量的当前值；这些行只能使用其参数、捕获的名称和自己的局部变量"
+
+msgctxt "reference"
+msgid "Runs the closure in the variable with these arguments: its return value into the variable (or it); each call starts from the captured values"
+msgstr "用这些参数运行变量中的闭包：返回值存入 into 的变量（省略时为 it）；每次调用都从捕获的值开始"
+
+#: GIde.java
+msgid "Browse"
+msgstr "浏览"
+
+#: GIde.java
+msgid "Try the stack in the card window (the browse tool)"
+msgstr "在卡片窗口中试用堆栈（浏览工具）"
+
+#: GIde.java
+msgid "Save Stack"
+msgstr "保存堆栈"
+
+#: GIde.java
+msgid "Write the stack, its scripts and its resources to disk"
+msgstr "将堆栈及其脚本和资源写入磁盘"
+
+msgid "Save and Browse"
+msgstr "保存并浏览"
+
+msgid "Cards"
+msgstr "卡片"
+
+msgid "Parts"
+msgstr "部件"
+
+#: GLayerPalette.java GMenu.java JapaneseMenuNames.java
+msgid "Layers"
+msgstr "图层"
+
+msgid "Inspector"
+msgstr "检查器"
+
+#: GIde.java
+msgid "Edit the shared background (every card of the background shows the change)"
+msgstr "编辑共享背景（该背景的所有卡片都会显示更改）"
+
+#: GIde.java
+msgid "Tool Options…"
+msgstr "工具选项…"
+
+#: GIde.java
+msgid "Shared background {0}"
+msgstr "共享背景{0}"
+
+#: GIde.java
+msgid "Card {0}"
+msgstr "卡片{0}"
+
+#: GIde.java
+msgid "Every card of this background shares what is painted here"
+msgstr "此背景的所有卡片共享在此绘制的内容"
+
+#: GIde.java
+msgid "Card {0} of {1}"
+msgstr "卡片 {0} / {1}"
+
+#: GIde.java
+msgid "Some scripts were not saved"
+msgstr "有些脚本未保存"
+
+#: GIde.java
+msgid "The resources were not saved"
+msgstr "资源未保存"
+
+#: GIde.java
+msgid "Saved"
+msgstr "已保存"
+
+#: GMenu.java
+msgctxt "menu"
+msgid "Return to Editing"
+msgstr "返回编辑"
+
+#: GIde.java
+msgid "Resources"
+msgstr "资源"
+
+#: GIdeResources.java
+msgid "Type"
+msgstr "类型"
+
+#: GIdeResources.java
+msgid "Name or ID"
+msgstr "名称或 ID"
+
+#: GIdeResources.java
+msgid "Import Picture…"
+msgstr "导入图片…"
+
+#: GIdeResources.java
+msgid "Change ID…"
+msgstr "更改 ID…"
+
+#: GIdeResources.java
+msgid "Type Window…"
+msgstr "类型窗口…"
+
+#: GIdeResources.java
+msgid "Save Resources"
+msgstr "保存资源"
+
+#: GIdeResources.java
+msgid "file outside the stack"
+msgstr "堆栈外的文件"
+
+#: GIdeResources.java
+msgid "file missing"
+msgstr "文件缺失"
+
+#: GIdeResources.java
+msgid "used by {0} button(s)"
+msgstr "被 {0} 个按钮使用"
+
+#: GIdeResources.java
+msgid "{0} resources"
+msgstr "{0} 个资源"
+
+#: GIdeResources.java
+msgid "not saved yet"
+msgstr "尚未保存"
+
+#: GIdeResources.java
+msgid "in the stack's folder"
+msgstr "在堆栈的文件夹中"
+
+#: GIdeResources.java
+msgid "Buttons using it: {0}"
+msgstr "使用它的按钮：{0}"
+
+#: GIdeResources.java
+msgid "scripts that set an icon by number or name are not counted"
+msgstr "未计入按编号或名称设置图标的脚本"
+
+#: GIdeResources.java
+msgid "The picture could not be imported."
+msgstr "无法导入图片。"
+
+#: GIdeResources.java
+msgid "New ID for {0} #{1}:"
+msgstr "{0} #{1} 的新 ID："
+
+#: GIdeResources.java
+msgid "{0} #{1} already exists."
+msgstr "{0} #{1} 已存在。"
+
+#: GIdeResources.java
+msgid "Change Both"
+msgstr "同时更改"
+
+#: GIdeResources.java
+msgid "Only the ID"
+msgstr "仅更改 ID"
+
+#: GIdeResources.java
+msgid "{0} button(s) use this icon. Change them to the new ID too? The resources are saved first, so that the buttons never point to an icon the stack does not have."
+msgstr "有 {0} 个按钮使用此图标。是否也将它们改为新 ID？会先保存资源，以免按钮指向堆栈中没有的图标。"
+
+#: GIdeResources.java
+msgid "Delete and Clear the Buttons' Icon"
+msgstr "删除并清除按钮的图标"
+
+#: GIdeResources.java ResEdit.java
+msgid "Delete Only"
+msgstr "仅删除"
+
+#: GIdeResources.java
+msgid "{0} button(s) use this icon. Delete it anyway? The resources are saved first when the buttons are cleared."
+msgstr "有 {0} 个按钮使用此图标。仍要删除吗？清除按钮的图标时会先保存资源。"
+
+#: GIdeResources.java
+msgid "Delete {0} #{1}? It goes when the resources are saved."
+msgstr "删除 {0} #{1}？保存资源时将被删除。"
+
+#: ResEdit.java
+msgid "{0} button(s) use this icon. Delete it anyway?"
+msgstr "有 {0} 个按钮使用此图标。仍要删除吗？"
+
+#: AuthDialog.java
+msgid "#{0} on save"
+msgstr "保存时 #{0}"
+
+#: AuthDialog.java GIde.java
+msgid "The icon is assigned when the stack is saved"
+msgstr "保存堆栈时分配图标"
+
+#: GIde.java
+msgid "{0} icon(s) assigned when the stack is saved"
+msgstr "保存堆栈时分配的图标：{0} 个"
+
+#: GIdeResources.java
+msgid "from {0}"
+msgstr "来自 {0}"
+
+#: GIdeResources.java
+msgid "open it to copy it into this stack"
+msgstr "打开即可复制到此堆栈"
+
+#: GIdeResources.java
+msgid "{0} #{1} belongs to {2}. Copy it into this stack to edit it?"
+msgstr "{0} #{1} 属于 {2}。复制到此堆栈中编辑吗？"
+
+#: GIdeResources.java
+msgid "{0} #{1} belongs to {2}. Copy it into this stack first."
+msgstr "{0} #{1} 属于 {2}。请先复制到此堆栈。"
+
+#: GIde.java
+msgid "Whole Card"
+msgstr "整张卡片"
+
+#: GIde.java
+msgid "Show the whole card in the tab (only while editing; Browse shows it at its size)"
+msgstr "在标签页中显示整张卡片（仅在编辑时；浏览时按原尺寸显示）"
+
+#: GIde.java
+msgid "The stacks that are open: choose one to edit it here"
+msgstr "打开的堆栈：选择一个在此编辑"
+
+#: GIde.java
+msgid "panel {0}"
+msgstr "面板 {0}"
+
+#: GIde.java
+msgid "These changes in the stack are not saved yet:"
+msgstr "此堆栈中的以下更改尚未保存："
+
+#: GIde.java
+msgid "Scripts: {0}"
+msgstr "脚本：{0}"
+
+#: GIde.java
+msgid "Pictures being edited: {0}"
+msgstr "正在编辑的图片：{0}"
+
+#: GIde.java
+msgid "Put it in the strip below the card"
+msgstr "放到卡片下方的条带中"
+
+#: GIde.java
+msgid "Make it a tab with the whole width and height"
+msgstr "改为占满宽度和高度的标签页"
+
+#: GMenu.java
+msgid "IDE Size"
+msgstr "{'de': 'IDE-Größe', 'es': 'Tamaño del IDE', 'fr': \"Taille de l'IDE\", 'it': 'Dimensione IDE', 'ko': 'IDE 크기', 'pt': 'Tamanho do IDE', 'zh-Hans': 'IDE 大小'}"
+
+#: IdeScale.java
+msgid "Extra Large"
+msgstr "{'de': 'Sehr groß', 'es': 'Muy grande', 'fr': 'Très grand', 'it': 'Molto grande', 'ko': '아주 크게', 'pt': 'Muito grande', 'zh-Hans': '特大'}"
+
+#: IdeScale.java
+msgid "Largest"
+msgstr "{'de': 'Am größten', 'es': 'Máximo', 'fr': 'Le plus grand', 'it': 'Massimo', 'ko': '가장 크게', 'pt': 'Máximo', 'zh-Hans': '最大'}"
+
+#: ScriptEditor.java
+msgid "Text Size"
+msgstr "{'de': 'Textgröße', 'es': 'Tamaño del texto', 'fr': 'Taille du texte', 'it': 'Dimensione del testo', 'ko': '글자 크기', 'pt': 'Tamanho do texto', 'zh-Hans': '文字大小'}"
+
+#: ScriptEditor.java
+msgid "Larger Text"
+msgstr "{'de': 'Text größer', 'es': 'Texto más grande', 'fr': 'Texte plus grand', 'it': 'Testo più grande', 'ko': '글자 크게', 'pt': 'Texto maior', 'zh-Hans': '放大文字'}"
+
+#: ScriptEditor.java
+msgid "Smaller Text"
+msgstr "{'de': 'Text kleiner', 'es': 'Texto más pequeño', 'fr': 'Texte plus petit', 'it': 'Testo più piccolo', 'ko': '글자 작게', 'pt': 'Texto menor', 'zh-Hans': '缩小文字'}"
+
+#: ScriptEditor.java
+msgid "Default Text Size"
+msgstr "{'de': 'Standardtextgröße', 'es': 'Tamaño predeterminado', 'fr': 'Taille par défaut', 'it': 'Dimensione predefinita', 'ko': '기본 크기', 'pt': 'Tamanho padrão', 'zh-Hans': '默认大小'}"
+
+#: ScriptEditor.java
+msgid "{0} pt"
+msgstr "{'de': '{0} pt', 'es': '{0} pt', 'fr': '{0} pt', 'it': '{0} pt', 'ko': '{0}pt', 'pt': '{0} pt', 'zh-Hans': '{0} 磅'}"
+
+msgid "Click: foreground color  ·  Right-click or Option-click: background color"
+msgstr "单击：前景色  ·  右键单击或 Option 单击：背景色"
+
+#: IdePaintSwatches.java
+msgid "Double-click or right-click to edit the pattern"
+msgstr "双击或右键单击以编辑图案"
+
+#: IdePaintSwatches.java
+msgctxt "paint tab"
+msgid "Foreground"
+msgstr "前景色"
+
+#: IdePaintSwatches.java
+msgctxt "paint tab"
+msgid "Background"
+msgstr "背景色"
+
+#: IdePaintSwatches.java
+msgctxt "paint tab"
+msgid "Pattern"
+msgstr "图案"
+
+#: IdePaintSwatches.java
+msgctxt "paint tab"
+msgid "Fill"
+msgstr "填充"
+
+#: IdePaintSwatches.java
+msgctxt "paint tab"
+msgid "Transparency"
+msgstr "透明度"
+
+#: GIde.java
+msgid "Choose, move and resize parts"
+msgstr "选择、移动部件并调整其大小"
+
+#: GIde.java
+msgid "Draw: {0}"
+msgstr "绘制：{0}"
+
+#: AuthDialog.java
+msgid "The fill is a gradient or an image: a colour picked here replaces it (Shape Info edits it)"
+msgstr "填充为渐变或图像：在此选择颜色会替换它（在形状信息中编辑）"
+
+#: OShape.java
+msgid "fillGradient requires an array"
+msgstr ""
+
+#: OShape.java
+msgid "Each fillGradient ramp line must be \"position,red,green,blue[,alpha]\""
+msgstr ""
+
+#: OShape.java
+msgid "fillGradient {0} requires a point such as 100,200"
+msgstr ""
+
+#: OShape.java
+msgid "The {0} needs {1} bytes for each pixel of the image"
+msgstr ""
+
+#: OShape.java
+msgid "Cannot make the picture"
+msgstr ""
+
+#: OShape.java
+msgid "roundRadius must not be negative"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot understand the declaration of {0}"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot find end switch"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot find end try"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot understand cancel"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot understand replace"
+msgstr ""
+
+#: TTalk.java
+msgid "Use {0} <data> using <cipher> with password|key <value>"
+msgstr ""
+
+#: TTalk.java
+msgid "Use with password or with key"
+msgstr ""
+
+#: TTalk.java
+msgid "Use dispatch <message> [to <object>] [with <parameters>]"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot identify the object to dispatch to"
+msgstr ""
+
+#: TTalk.java
+msgid "Use insert the script of <object> into back|front"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot identify the object to move"
+msgstr ""
+
+#: TTalk.java
+msgid "Use move <object> to <point>"
+msgstr ""
+
+#: TTalk.java
+msgid "The move duration is not a number: {0}"
+msgstr ""
+
+#: TTalk.java
+msgid "A point is required here"
+msgstr ""
+
+#: TTalk.java
+msgid "The delay of send is not a number"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot identify the panel to copy"
+msgstr ""
+
+#: TTalk.java
+msgid "A panel is copied to a card or a background"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot copy the panel: {0}"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot understand copy (only copy template and copy panel are supported)"
+msgstr ""
+
+#: TTalk.java
+msgid "Cannot understand create folder"
+msgstr ""
+
+#: TTalk.java
+msgid "There is no panel named {0}"
+msgstr ""
+
+#: TTalk.java
+msgid "Invalid among operator"
+msgstr ""
+
+#: TTalk.java
+msgid "No such object: control {0}"
+msgstr ""
+
+#: TTalk.java
+msgid "No such shape: {0}"
+msgstr ""
+
+#: TUtil.java
+msgid "Invalid number for baseConvert"
+msgstr ""
+
+#: TUtil.java
+msgid "That is not a URL-encoded text"
+msgstr ""
+
+#: TUtil.java
+msgid "A graphic needs at least two points"
+msgstr ""
+
+#: AuthDialog.java
+msgctxt "inspector"
+msgid "Options"
+msgstr "选项"
+
+#: AuthDialog.java
+msgctxt "inspector"
+msgid "Panel & Behavior"
+msgstr "面板与行为"
+
+#: AuthDialog.java
+msgctxt "inspector"
+msgid "Text"
+msgstr "文本"
+
+#: AuthDialog.java
+msgctxt "inspector"
+msgid "Background"
+msgstr "背景"
+
+#: AuthDialog.java
+msgctxt "inspector"
+msgid "Hilite"
+msgstr "高亮"

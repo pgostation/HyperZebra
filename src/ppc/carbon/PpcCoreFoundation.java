@@ -204,7 +204,7 @@ final class PpcCoreFoundation {
 			}
 			int k=(a.length()-i)-(b.length()-j);return k<0?-1:k>0?1:0;
 		}
-		if((flags&COMPARE_LOCALIZED)!=0){java.text.Collator c=java.text.Collator.getInstance();c.setStrength((flags&COMPARE_CASE_INSENSITIVE)!=0?java.text.Collator.SECONDARY:java.text.Collator.TERTIARY);int k=c.compare(a,b);return k<0?-1:k>0?1:0;}
+		if((flags&COMPARE_LOCALIZED)!=0){int k=CarbonHost.IMPL.collator(null,(flags&COMPARE_CASE_INSENSITIVE)!=0?CarbonHost.SECONDARY:CarbonHost.TERTIARY,false).compare(a,b);return k<0?-1:k>0?1:0;}
 		int k=(flags&COMPARE_CASE_INSENSITIVE)!=0?a.compareToIgnoreCase(b):a.compareTo(b);return k<0?-1:k>0?1:0;
 	}
 	/** CFStringFindWithOptions over [from, to): the found range {location, length}, or null. */
@@ -846,16 +846,16 @@ final class PpcCoreFoundation {
 		l.register(null,"CFTimeZoneSetDefault",(r,c)->{CFTimeZone z=object(arg(0),CFTimeZone.class);if(z!=null)defaultZone=z.zone;});
 		l.register(null,"CFTimeZoneCopyKnownNames",(r,c)->{List<Integer> names=new ArrayList<Integer>();for(String id:java.util.TimeZone.getAvailableIDs())if(id.contains("/")&&!id.startsWith("Etc/")&&!id.startsWith("SystemV/"))names.add(newString(id));int a=newObjectArray(names);for(int n:names)release(n);ret(a);});
 		l.register(null,"CFTimeZoneCreateWithName",(r,c)->{String n=text(arg(1));if(n==null){ret(0);return;}java.util.TimeZone z=java.util.TimeZone.getTimeZone(n);
-			if(z.getID().equals("GMT")&&!n.equals("GMT")&&!n.equals("UTC")){if((arg(2)&0xff)==0){ret(0);return;}String id=java.time.ZoneId.SHORT_IDS.get(n.toUpperCase());if(id==null){ret(0);return;}z=java.util.TimeZone.getTimeZone(id);}
+			if(z.getID().equals("GMT")&&!n.equals("GMT")&&!n.equals("UTC")){if((arg(2)&0xff)==0){ret(0);return;}String id=CarbonHost.SHORT_IDS.get(n.toUpperCase());if(id==null){ret(0);return;}z=java.util.TimeZone.getTimeZone(id);}
 			ret(register(new CFTimeZone(z)));});
-		l.register(null,"CFTimeZoneCreateWithTimeIntervalFromGMT",(r,c)->{int s=(int)r.farg(0);ret(register(new CFTimeZone(new java.util.SimpleTimeZone(s*1000,String.format("GMT%+03d%02d",s/3600,Math.abs(s/60)%60)))));});
+		l.register(null,"CFTimeZoneCreateWithTimeIntervalFromGMT",(r,c)->{int s=(int)r.farg(0);ret(register(new CFTimeZone(CarbonHost.IMPL.fixedZone(s*1000,String.format("GMT%+03d%02d",s/3600,Math.abs(s/60)%60)))));});
 		l.register(null,"CFTimeZoneCreate",(r,c)->{String n=text(arg(1));ret(n==null?0:register(new CFTimeZone(java.util.TimeZone.getTimeZone(n))));});
 		l.register(null,"CFTimeZoneGetName",(r,c)->{CFTimeZone z=object(arg(0),CFTimeZone.class);ret(z==null?0:constantString(z.zone.getID().getBytes(StandardCharsets.ISO_8859_1)));});
 		l.register(null,"CFTimeZoneGetData",(r,c)->{CFTimeZone z=object(arg(0),CFTimeZone.class);ret(z==null?0:newData(z.zone.getID().getBytes(StandardCharsets.ISO_8859_1),false));}); // CF returns the zone's TZif data; here its name
 		l.register(null,"CFTimeZoneGetSecondsFromGMT",(r,c)->{java.util.TimeZone z=zone(arg(0));r.retD(z.getOffset((long)((r.farg(0)+SINCE_1970)*1000))/1000.0);}); // (tz, at: slots 1-2)
 		l.register(null,"CFTimeZoneIsDaylightSavingTime",(r,c)->{java.util.TimeZone z=zone(arg(0));ret(z.inDaylightTime(new java.util.Date((long)((r.farg(0)+SINCE_1970)*1000)))?1:0);});
 		l.register(null,"CFTimeZoneCopyAbbreviation",(r,c)->{java.util.TimeZone z=zone(arg(0));boolean dst=z.inDaylightTime(new java.util.Date((long)((r.farg(0)+SINCE_1970)*1000)));ret(newString(z.getDisplayName(dst,java.util.TimeZone.SHORT,java.util.Locale.US)));});
-		l.register(null,"CFTimeZoneCopyAbbreviationDictionary",(r,c)->{int d=newTypeDictionary();for(String k:new String[]{"GMT","UTC","EST","EDT","CST","CDT","MST","MDT","PST","PDT","JST","CET","CEST","BST"}){String id=k.equals("GMT")||k.equals("UTC")?"GMT":java.time.ZoneId.SHORT_IDS.getOrDefault(k,k);int v=newString(id);put(d,k,v);release(v);}ret(d);});
+		l.register(null,"CFTimeZoneCopyAbbreviationDictionary",(r,c)->{int d=newTypeDictionary();for(String k:new String[]{"GMT","UTC","EST","EDT","CST","CDT","MST","MDT","PST","PDT","JST","CET","CEST","BST"}){String id=k.equals("GMT")||k.equals("UTC")?"GMT":CarbonHost.SHORT_IDS.getOrDefault(k,k);int v=newString(id);put(d,k,v);release(v);}ret(d);});
 		l.register(null,"CFTimeZoneSetAbbreviationDictionary",(r,c)->{});
 	}
 
@@ -904,7 +904,7 @@ final class PpcCoreFoundation {
 		List<String> parts=new ArrayList<String>();FileManager68k fm=rt.toolbox.files.fileManager;
 		try{
 			java.io.File c=f.getCanonicalFile();
-			if(!fm.onVolume(c)){for(java.nio.file.Path p:c.toPath())parts.add(p.toString());return parts;}
+			if(!fm.onVolume(c)){for(java.io.File x=c;x!=null&&x.getParentFile()!=null;x=x.getParentFile())parts.add(0,x.getName());return parts;} // (Path's names: no root)
 			java.io.File x=c;
 			while(x!=null&&!fm.volumeRoot(x)){parts.add(0,fm.macNameOf(x));x=x.getParentFile();}
 			parts.add(0,fm.volumeNameOf(c));
@@ -1008,8 +1008,8 @@ final class PpcCoreFoundation {
 			CFURL u=url(arg(1));java.io.File f=u==null?null:fileOf(u);int err=0;
 			if(u==null||u.uri()==null||!"file".equalsIgnoreCase(u.uri().getScheme()))err=-10;          // kCFURLUnknownSchemeError
 			else if(f==null||!f.exists())err=-12;                                                       // kCFURLResourceNotFoundError
-			else if(!Sandbox.allowFile(f,Sandbox.Access.READ,rt.toolbox.name))err=-15;                 // kCFURLResourceAccessViolationError
-			if(err==0&&arg(2)!=0){if(f.isDirectory())memory.writeLong(arg(2),newData(new byte[0],false));else try{memory.writeLong(arg(2),newData(java.nio.file.Files.readAllBytes(f.toPath()),false));}catch(java.io.IOException e){err=-12;}}
+			else if(!Sandbox68k.allowFile(f,Sandbox68k.Access.READ,rt.toolbox.name))err=-15;                 // kCFURLResourceAccessViolationError
+			if(err==0&&arg(2)!=0){if(f.isDirectory())memory.writeLong(arg(2),newData(new byte[0],false));else try{memory.writeLong(arg(2),newData(Files68k.read(f),false));}catch(java.io.IOException e){err=-12;}}
 			if(err==0&&arg(3)!=0)memory.writeLong(arg(3),resourceProperties(f,arg(4)));
 			if(arg(5)!=0)memory.writeLong(arg(5),err);ret(err==0?1:0);});
 		l.register(null,"CFURLCreatePropertyFromResource",(r,c)->{ // (alloc, url, property, *errorCode)
@@ -1020,10 +1020,10 @@ final class PpcCoreFoundation {
 		l.register(null,"CFURLWriteDataAndPropertiesToResource",(r,c)->{ // (url, data, properties, *errorCode)
 			CFURL u=url(arg(0));java.io.File f=u==null?null:fileOf(u);int err=0;
 			if(f==null){String p=u==null?null:fileSystemPath(u,1);if(p!=null){int colon=p.lastIndexOf(':',p.length()-2);java.io.File parent=colon<0?null:fileForHFSPath(p.substring(0,colon+1));if(parent!=null)f=new java.io.File(parent,p.substring(colon+1).replace(':',' ').replace('/',':'));}}
-			if(f==null)err=-12;else if(!Sandbox.allowFile(f,Sandbox.Access.WRITE,rt.toolbox.name))err=-15;
-			else{CFData d=object(arg(1),CFData.class);try{if(u.string.endsWith("/"))f.mkdirs();else java.nio.file.Files.write(f.toPath(),d==null?new byte[0]:d.bytes(this));}catch(java.io.IOException e){err=-15;}}
+			if(f==null)err=-12;else if(!Sandbox68k.allowFile(f,Sandbox68k.Access.WRITE,rt.toolbox.name))err=-15;
+			else{CFData d=object(arg(1),CFData.class);try{if(u.string.endsWith("/"))f.mkdirs();else Files68k.write(f,d==null?new byte[0]:d.bytes(this));}catch(java.io.IOException e){err=-15;}}
 			if(arg(3)!=0)memory.writeLong(arg(3),err);ret(err==0?1:0);});
-		l.register(null,"CFURLDestroyResource",(r,c)->{CFURL u=url(arg(0));java.io.File f=u==null?null:fileOf(u);int err=f==null||!f.exists()?-12:!Sandbox.allowFile(f,Sandbox.Access.DELETE,rt.toolbox.name)?-15:DeletedFiles.delete(f,rt.toolbox.name)?0:-15;if(arg(1)!=0)memory.writeLong(arg(1),err);ret(err==0?1:0);});
+		l.register(null,"CFURLDestroyResource",(r,c)->{CFURL u=url(arg(0));java.io.File f=u==null?null:fileOf(u);int err=f==null||!f.exists()?-12:!Sandbox68k.allowFile(f,Sandbox68k.Access.DELETE,rt.toolbox.name)?-15:DeletedFiles.delete(f,rt.toolbox.name)?0:-15;if(arg(1)!=0)memory.writeLong(arg(1),err);ret(err==0?1:0);});
 		for(String[] k:new String[][]{{"kCFURLFileExists","kCFURLFileExists"},{"kCFFileURLExists","kCFURLFileExists"},{"kCFURLFileDirectoryContents","kCFURLFileDirectoryContents"},{"kCFFileURLDirectoryContents","kCFURLFileDirectoryContents"},
 			{"kCFURLFileLength","kCFURLFileLength"},{"kCFFileURLSize","kCFURLFileLength"},{"kCFURLFileLastModificationTime","kCFURLFileLastModificationTime"},{"kCFFileURLLastModificationTime","kCFURLFileLastModificationTime"},
 			{"kCFURLFilePOSIXMode","kCFURLFilePOSIXMode"},{"kCFFileURLPOSIXMode","kCFURLFilePOSIXMode"},{"kCFURLFileOwnerID","kCFURLFileOwnerID"},{"kCFURLHTTPStatusCode","kCFURLHTTPStatusCode"},{"kCFHTTPURLStatusCode","kCFURLHTTPStatusCode"},
@@ -1087,7 +1087,7 @@ final class PpcCoreFoundation {
 		if(b.info!=0)return b.info;
 		byte[] xml=null;
 		java.io.File plist=infoPlist(b.contents());
-		if(b.packaged()&&plist!=null)try{xml=java.nio.file.Files.readAllBytes(plist.toPath());}catch(java.io.IOException ignored){}
+		if(b.packaged()&&plist!=null)try{xml=Files68k.read(plist);}catch(java.io.IOException ignored){}
 		if(xml==null&&b.main){ResourceFile68k.Resource res=rt.toolbox.resources.find(0x706c7374,(short)0);if(res!=null)xml=rt.toolbox.resources.data(res);}
 		Object parsed=xml==null?null:parsePropertyList(xml);
 		b.info=parsed instanceof Map?toCF(parsed,true):newTypeDictionary();
@@ -1156,7 +1156,7 @@ final class PpcCoreFoundation {
 		String key=b.directory+"/"+table;Map<String,Object> t=stringTables.get(key);if(t!=null)return t;
 		t=new java.util.LinkedHashMap<String,Object>();
 		java.io.File f=resource(b,table,"strings",null);
-		if(f!=null)try{Object o=parsePropertyList(java.nio.file.Files.readAllBytes(f.toPath()));if(o instanceof Map)t=(Map<String,Object>)o;}catch(java.io.IOException ignored){}
+		if(f!=null)try{Object o=parsePropertyList(Files68k.read(f));if(o instanceof Map)t=(Map<String,Object>)o;}catch(java.io.IOException ignored){}
 		stringTables.put(key,t);return t;
 	}
 	private int urlOf(java.io.File f) throws M68kCpuException {return f==null?0:newURL(fileURLString(f,f.isDirectory()),0);}
@@ -1190,7 +1190,7 @@ final class PpcCoreFoundation {
 			CFDictionary d=dictionary(infoDictionary(b));int[] e=d==null?null:d.find(arg(1));ret(e==null?0:e[1]);});
 		l.register(null,"CFBundleGetDevelopmentRegion",(r,c)->{CFBundle b=bundle(arg(0));ret(b==null?0:lookup(infoDictionary(b),"CFBundleDevelopmentRegion"));});
 		l.register(null,"CFBundleCopyInfoDictionaryInDirectory",(r,c)->{CFURL u=url(arg(0));java.io.File d=u==null?null:fileOf(u);java.io.File p=d==null?null:infoPlist(new java.io.File(d,"Contents"));
-			if(p==null){ret(0);return;}try{Object o=parsePropertyList(java.nio.file.Files.readAllBytes(p.toPath()));ret(o instanceof Map?toCF(o,false):0);}catch(java.io.IOException e){ret(0);}});
+			if(p==null){ret(0);return;}try{Object o=parsePropertyList(Files68k.read(p));ret(o instanceof Map?toCF(o,false):0);}catch(java.io.IOException e){ret(0);}});
 		l.register(null,"CFBundleGetPackageInfo",(r,c)->{CFBundle b=bundle(arg(0));int[] tc=b==null?new int[]{0x3f3f3f3f,0x3f3f3f3f}:packageInfo(b.directory,b);if(arg(1)!=0)memory.writeLong(arg(1),tc[0]);if(arg(2)!=0)memory.writeLong(arg(2),tc[1]);});
 		l.register(null,"CFBundleGetPackageInfoInDirectory",(r,c)->{CFURL u=url(arg(0));java.io.File d=u==null?null:fileOf(u);int[] tc=d==null?null:packageInfo(d,null);if(tc!=null){if(arg(1)!=0)memory.writeLong(arg(1),tc[0]);if(arg(2)!=0)memory.writeLong(arg(2),tc[1]);}ret(tc!=null?1:0);});
 		l.register(null,"CFBundleGetVersionNumber",(r,c)->{CFBundle b=bundle(arg(0));String v=b==null?null:infoString(b,"CFBundleVersion");ret(versionNumber(v));});
@@ -1229,7 +1229,7 @@ final class PpcCoreFoundation {
 	/** A package's type and creator: Contents/PkgInfo, else the Info.plist, else '????'. */
 	private int[] packageInfo(java.io.File dir,CFBundle b) throws M68kException {
 		java.io.File pkg=new java.io.File(new java.io.File(dir,"Contents"),"PkgInfo");
-		if(pkg.isFile())try{byte[] d=java.nio.file.Files.readAllBytes(pkg.toPath());if(d.length>=8)return new int[]{u4(d,0),u4(d,4)};}catch(java.io.IOException ignored){}
+		if(pkg.isFile())try{byte[] d=Files68k.read(pkg);if(d.length>=8)return new int[]{u4(d,0),u4(d,4)};}catch(java.io.IOException ignored){}
 		if(b==null&&!new java.io.File(dir,"Contents").isDirectory())return null;
 		CFBundle x=b!=null?b:bundleFor(dir);String t=x==null?null:infoString(x,"CFBundlePackageType"),s=x==null?null:infoString(x,"CFBundleSignature");
 		return new int[]{fourcc(t),fourcc(s)};
@@ -1265,17 +1265,17 @@ final class PpcCoreFoundation {
 	private Map<String,Object> preferences(String id){
 		Map<String,Object> p=preferences.get(id);if(p!=null)return p;
 		p=new java.util.LinkedHashMap<String,Object>();java.io.File f=preferencesFile(id);
-		if(f.isFile()&&Sandbox.allowFile(f,Sandbox.Access.READ,rt.toolbox.name))try{Object o=parsePropertyList(java.nio.file.Files.readAllBytes(f.toPath()));if(o instanceof Map)p.putAll((Map<String,Object>)o);}catch(java.io.IOException ignored){}
+		if(f.isFile()&&Sandbox68k.allowFile(f,Sandbox68k.Access.READ,rt.toolbox.name))try{Object o=parsePropertyList(Files68k.read(f));if(o instanceof Map)p.putAll((Map<String,Object>)o);}catch(java.io.IOException ignored){}
 		preferences.put(id,p);return p;
 	}
 	/** Writes an application's preferences (CFPreferencesAppSynchronize); false when the file cannot be written. */
 	private boolean synchronize(String id){
 		if(!dirtyPreferences.remove(id))return true;
 		java.io.File f=preferencesFile(id);
-		if(!Sandbox.allowFile(f,Sandbox.Access.WRITE,rt.toolbox.name))return false;
+		if(!Sandbox68k.allowFile(f,Sandbox68k.Access.WRITE,rt.toolbox.name))return false;
 		try{
-			if(preferences(id).isEmpty()){java.nio.file.Files.deleteIfExists(f.toPath());return true;} // nothing left: no file
-			f.getParentFile().mkdirs();java.nio.file.Files.write(f.toPath(),writePropertyList(preferences(id)));return true;
+			if(preferences(id).isEmpty()){if(f.exists())Files68k.delete(f);return true;} // nothing left: no file
+			f.getParentFile().mkdirs();Files68k.write(f,writePropertyList(preferences(id)));return true;
 		}catch(java.io.IOException e){return false;}
 	}
 	private int copyPreference(String key,String id) throws M68kException {
@@ -1339,11 +1339,8 @@ final class PpcCoreFoundation {
 		String t=text.trim();
 		if(t.startsWith("<?xml")||t.startsWith("<!DOCTYPE")||t.startsWith("<plist")){
 			try{
-				javax.xml.parsers.DocumentBuilderFactory f=XmlSafe.dom();
-				f.setValidating(false);f.setNamespaceAware(false);f.setExpandEntityReferences(false);
-				org.w3c.dom.Document doc=f.newDocumentBuilder().parse(new org.xml.sax.InputSource(new java.io.StringReader(text)));
-				org.w3c.dom.Element root=doc.getDocumentElement();
-				if(root.getTagName().equals("plist")){for(org.w3c.dom.Node n=root.getFirstChild();n!=null;n=n.getNextSibling())if(n instanceof org.w3c.dom.Element)return xmlValue((org.w3c.dom.Element)n);return null;}
+				PpcXml root=CarbonHost.IMPL.parseXml(text).root();
+				if(root.name.equals("plist")){for(PpcXml n:root.children)if(n.type==PpcXml.ELEMENT)return xmlValue(n);return null;}
 				return xmlValue(root);
 			}catch(Exception e){return null;}
 		}
@@ -1357,18 +1354,18 @@ final class PpcCoreFoundation {
 			Object v=p.value();p.skip();return p.at>=p.s.length()?v:v;
 		}catch(RuntimeException e){return null;}
 	}
-	private static Object xmlValue(org.w3c.dom.Element e){
-		String tag=e.getTagName(),body=e.getTextContent();
+	private static Object xmlValue(PpcXml e){
+		String tag=e.name,body=e.text();
 		switch(tag){
 			case "string":return body;
 			case "integer":try{return Long.parseLong(body.trim());}catch(NumberFormatException x){return new java.math.BigInteger(body.trim()).longValue();}
 			case "real":return Double.parseDouble(body.trim());
 			case "true":return Boolean.TRUE;case "false":return Boolean.FALSE;
-			case "data":return java.util.Base64.getMimeDecoder().decode(body.replaceAll("\\s",""));
-			case "date":try{return new PlistDate(java.time.Instant.parse(body.trim()).toEpochMilli()/1000.0-SINCE_1970);}catch(Exception x){return new PlistDate(0);}
-			case "array":{List<Object> l=new ArrayList<Object>();for(org.w3c.dom.Node n=e.getFirstChild();n!=null;n=n.getNextSibling())if(n instanceof org.w3c.dom.Element)l.add(xmlValue((org.w3c.dom.Element)n));return l;}
+			case "data":return java.util.Base64.getDecoder().decode(body.replaceAll("\\s",""));
+			case "date":try{return new PlistDate(Math.floor(CarbonHost.parseInstant(body)*1000)/1000.0-SINCE_1970);}catch(Exception x){return new PlistDate(0);}
+			case "array":{List<Object> l=new ArrayList<Object>();for(PpcXml n:e.children)if(n.type==PpcXml.ELEMENT)l.add(xmlValue(n));return l;}
 			case "dict":{Map<String,Object> m=new java.util.LinkedHashMap<String,Object>();String key=null;
-				for(org.w3c.dom.Node n=e.getFirstChild();n!=null;n=n.getNextSibling()){if(!(n instanceof org.w3c.dom.Element))continue;org.w3c.dom.Element x=(org.w3c.dom.Element)n;if(x.getTagName().equals("key"))key=x.getTextContent();else if(key!=null){m.put(key,xmlValue(x));key=null;}}
+				for(PpcXml x:e.children){if(x.type!=PpcXml.ELEMENT)continue;if(x.name.equals("key"))key=x.text();else if(key!=null){m.put(key,xmlValue(x));key=null;}}
 				return m;}
 			default:return body;
 		}
@@ -1407,7 +1404,7 @@ final class PpcCoreFoundation {
 		else if(v instanceof Double||v instanceof Float)sb.append(in).append("<real>").append(v).append("</real>\n");
 		else if(v instanceof Number)sb.append(in).append("<integer>").append(((Number)v).longValue()).append("</integer>\n");
 		else if(v instanceof byte[])sb.append(in).append("<data>\n").append(in).append(java.util.Base64.getEncoder().encodeToString((byte[])v)).append("\n").append(in).append("</data>\n");
-		else if(v instanceof PlistDate)sb.append(in).append("<date>").append(java.time.Instant.ofEpochMilli((long)((((PlistDate)v).at+SINCE_1970)*1000)).toString().replaceAll("\\.\\d+Z$","Z")).append("</date>\n");
+		else if(v instanceof PlistDate)sb.append(in).append("<date>").append(CarbonHost.instantText((long)((((PlistDate)v).at+SINCE_1970)*1000))).append("</date>\n");
 		else sb.append(in).append("<string>").append(escapeXml(String.valueOf(v))).append("</string>\n");
 	}
 	private static String escapeXml(String s){return s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;");}
@@ -1468,7 +1465,7 @@ final class PpcCoreFoundation {
 			case 6:return Character.isLowerCase(ch);
 			case 7:return Character.isUpperCase(ch)||Character.isTitleCase(ch);
 			case 8:{int t=Character.getType(ch);return t==Character.NON_SPACING_MARK||t==Character.COMBINING_SPACING_MARK||t==Character.ENCLOSING_MARK;}
-			case 9:return !java.text.Normalizer.normalize(String.valueOf((char)ch),java.text.Normalizer.Form.NFD).equals(String.valueOf((char)ch));
+			case 9:return !Platform.get().normalize(String.valueOf((char)ch),UnicodeNorm.Form.NFD).equals(String.valueOf((char)ch));
 			case 10:return Character.isLetterOrDigit(ch)||predefinedMember(8,ch);
 			case 11:{int t=Character.getType(ch);return t==Character.CONNECTOR_PUNCTUATION||t==Character.DASH_PUNCTUATION||t==Character.START_PUNCTUATION||t==Character.END_PUNCTUATION||t==Character.INITIAL_QUOTE_PUNCTUATION||t==Character.FINAL_QUOTE_PUNCTUATION||t==Character.OTHER_PUNCTUATION;}
 			case 12:return !Character.isDefined(ch)||(ch>=0xfffe);
@@ -1538,7 +1535,7 @@ final class PpcCoreFoundation {
 		l.register(null,"CFStringCreateByCombiningStrings",(r,c)->{CFArray a=array(arg(1));String sep=text(arg(2));StringBuilder sb=new StringBuilder();if(a!=null)for(int i=0;i<a.values.size();i++){if(i>0&&sep!=null)sb.append(sep);String t=text(a.values.get(i));if(t!=null)sb.append(t);}ret(newString(sb.toString()));});
 		// UUIDs
 		l.register(null,"CFUUIDGetTypeID",(r,c)->ret(TYPE_UUID));
-		l.register(null,"CFUUIDCreate",(r,c)->{java.util.UUID u=java.util.UUID.randomUUID();java.nio.ByteBuffer b=java.nio.ByteBuffer.allocate(16);b.putLong(u.getMostSignificantBits());b.putLong(u.getLeastSignificantBits());ret(uuid(b.array()));});
+		l.register(null,"CFUUIDCreate",(r,c)->{ret(uuid(CarbonHost.IMPL.randomUuid()));});
 		l.register(null,"CFUUIDCreateWithBytes",(r,c)->{byte[] b=new byte[16];for(int i=0;i<16;i++)b[i]=(byte)arg(1+i);ret(uuid(b));}); // (alloc, 16 byte arguments)
 		l.register(null,"CFUUIDGetConstantUUIDWithBytes",(r,c)->{byte[] b=new byte[16];for(int i=0;i<16;i++)b[i]=(byte)arg(1+i);ret(uuid(b));});
 		l.register(null,"CFUUIDCreateFromUUIDBytes",(r,c)->{byte[] b=new byte[16];for(int i=0;i<16;i++)b[i]=(byte)(arg(1+i/4)>>>(24-8*(i%4)));ret(uuid(b));}); // CFUUIDBytes by value: 4 slots
@@ -1651,24 +1648,20 @@ final class PpcCoreFoundation {
 		else if(d!=null)for(int[] e:d.entries)m.put(text(e[0]),text(e[1]));
 		return m;
 	}
-	/** Parses XML into a DOM (no validation, no external DTD). */
-	private static org.w3c.dom.Document parseXML(byte[] data) throws Exception {
-		javax.xml.parsers.DocumentBuilderFactory f=XmlSafe.dom();
-		f.setValidating(false);f.setNamespaceAware(false);f.setExpandEntityReferences(true);f.setCoalescing(false);
-		return f.newDocumentBuilder().parse(new java.io.ByteArrayInputStream(data));
-	}
+	/** Parses XML into a tree (no validation, no external DTD). */
+	private static PpcXml parseXML(byte[] data) throws Exception { return CarbonHost.IMPL.parseXml(data,true); }
 	/** Walks a DOM, calling {@code visitor} for every node CF's parser reports (skipping white space when asked). */
-	private interface XmlVisitor { Object create(org.w3c.dom.Node n,int type,String string,Map<String,String> attributes,boolean empty,String data) throws M68kException; void add(Object parent,Object child) throws M68kException; void end(Object node,int type) throws M68kException; }
-	private void walk(org.w3c.dom.Node n,Object parent,XmlVisitor v,boolean skipWhitespace,boolean skipMeta) throws M68kException {
-		for(org.w3c.dom.Node c=n.getFirstChild();c!=null;c=c.getNextSibling()){
+	private interface XmlVisitor { Object create(PpcXml n,int type,String string,Map<String,String> attributes,boolean empty,String data) throws M68kException; void add(Object parent,Object child) throws M68kException; void end(Object node,int type) throws M68kException; }
+	private void walk(PpcXml n,Object parent,XmlVisitor v,boolean skipWhitespace,boolean skipMeta) throws M68kException {
+		for(PpcXml c:n.children){
 			int type;String string;Map<String,String> attrs=null;boolean empty=false;String data=null;
-			switch(c.getNodeType()){
-				case org.w3c.dom.Node.ELEMENT_NODE:{type=XML_ELEMENT;string=c.getNodeName();attrs=new java.util.LinkedHashMap<String,String>();org.w3c.dom.NamedNodeMap m=c.getAttributes();for(int i=0;i<m.getLength();i++)attrs.put(m.item(i).getNodeName(),m.item(i).getNodeValue());empty=!c.hasChildNodes();break;}
-				case org.w3c.dom.Node.TEXT_NODE:{string=c.getNodeValue();type=string.trim().isEmpty()?XML_WHITESPACE:XML_TEXT;if(type==XML_WHITESPACE&&skipWhitespace)continue;break;}
-				case org.w3c.dom.Node.CDATA_SECTION_NODE:type=XML_CDATA;string=c.getNodeValue();break;
-				case org.w3c.dom.Node.COMMENT_NODE:if(skipMeta)continue;type=XML_COMMENT;string=c.getNodeValue();break;
-				case org.w3c.dom.Node.PROCESSING_INSTRUCTION_NODE:if(skipMeta)continue;type=XML_PROCESSING_INSTRUCTION;string=c.getNodeName();data=c.getNodeValue();break;
-				case org.w3c.dom.Node.DOCUMENT_TYPE_NODE:if(skipMeta)continue;type=XML_DOCUMENT_TYPE;string=c.getNodeName();break;
+			switch(c.type){
+				case PpcXml.ELEMENT:{type=XML_ELEMENT;string=c.name;attrs=new java.util.LinkedHashMap<String,String>(c.attributes);empty=c.children.isEmpty();break;}
+				case PpcXml.TEXT:{string=c.value;type=string.trim().isEmpty()?XML_WHITESPACE:XML_TEXT;if(type==XML_WHITESPACE&&skipWhitespace)continue;break;}
+				case PpcXml.CDATA:type=XML_CDATA;string=c.value;break;
+				case PpcXml.COMMENT:if(skipMeta)continue;type=XML_COMMENT;string=c.value;break;
+				case PpcXml.PROCESSING_INSTRUCTION:if(skipMeta)continue;type=XML_PROCESSING_INSTRUCTION;string=c.name;data=c.value;break;
+				case PpcXml.DOCUMENT_TYPE:if(skipMeta)continue;type=XML_DOCUMENT_TYPE;string=c.name;break;
 				default:continue;
 			}
 			Object node=v.create(c,type,string,attrs,empty,data);
@@ -1679,11 +1672,11 @@ final class PpcCoreFoundation {
 		}
 	}
 	/** A CFXMLTree from a DOM: a tree whose nodes' infos are CFXMLNodes. */
-	private int xmlTree(org.w3c.dom.Document doc,int version,int options,int sourceURL) throws M68kException {
+	private int xmlTree(PpcXml doc,int version,int options,int sourceURL) throws M68kException {
 		int docNode=newXMLNode(XML_DOCUMENT,"",version,null,false,null);CFXMLNode dn=xmlNode(docNode);if(sourceURL!=0){memory.writeLong(dn.info,retain(sourceURL));dn.infoObjects.add(sourceURL);}
 		CFTree root=new CFTree();register(root);int ctx=cfTreeContext(docNode);setContext(root,ctx);memory.free(ctx);release(docNode);
 		walk(doc,root,new XmlVisitor(){
-			@Override public Object create(org.w3c.dom.Node n,int type,String string,Map<String,String> attributes,boolean empty,String data) throws M68kException {
+			@Override public Object create(PpcXml n,int type,String string,Map<String,String> attributes,boolean empty,String data) throws M68kException {
 				int node=newXMLNode(type,string,version,attributes,empty,data);CFTree t=new CFTree();register(t);int c=cfTreeContext(node);setContext(t,c);memory.free(c);release(node);return t;}
 			@Override public void add(Object parent,Object child) throws M68kException {addChild((CFTree)parent,(CFTree)child,Integer.MAX_VALUE);release(((CFTree)child).address);}
 			@Override public void end(Object node,int type){}
@@ -1713,7 +1706,7 @@ final class PpcCoreFoundation {
 	}
 	/** Runs a parser: the DOM walked in document order, each node offered to createXMLStructure, linked with addChild and closed with endXMLStructure. */
 	private boolean parse(CFXMLParser p) throws M68kException {
-		org.w3c.dom.Document doc;
+		PpcXml doc;
 		try{doc=parseXML(p.data);}catch(Exception e){p.status=-1;p.error=e.getMessage();
 			int handleError=memory.readLong(p.callbacks+20);if(handleError!=0)rt.cpu.call(handleError,p.address,5,p.context==0?0:memory.readLong(p.context+4)); // kCFXMLErrorMalformedDocument... (reported, the parse fails anyway)
 			return false;}
@@ -1725,7 +1718,7 @@ final class PpcCoreFoundation {
 		p.document=top;
 		if(top==0)return !p.aborted;
 		walk(doc,top,new XmlVisitor(){
-			@Override public Object create(org.w3c.dom.Node n,int type,String string,Map<String,String> attributes,boolean empty,String data) throws M68kException {
+			@Override public Object create(PpcXml n,int type,String string,Map<String,String> attributes,boolean empty,String data) throws M68kException {
 				if(p.aborted)return null;int node=newXMLNode(type,string,p.version,attributes,empty,data);int s=create==0?0:rt.cpu.call(create,p.address,node,info);release(node);return s==0?null:(Object)s;}
 			@Override public void add(Object parent,Object child) throws M68kException {if(!p.aborted&&add!=0)rt.cpu.call(add,p.address,(Integer)parent,(Integer)child,info);}
 			@Override public void end(Object node,int type) throws M68kException {if(!p.aborted&&end!=0)rt.cpu.call(end,p.address,(Integer)node,info);}
@@ -1733,7 +1726,7 @@ final class PpcCoreFoundation {
 		if(end!=0&&!p.aborted)rt.cpu.call(end,p.address,top,info);
 		return !p.aborted;
 	}
-	private byte[] urlData(int url) throws M68kCpuException {CFURL u=url(url);java.io.File f=u==null?null:fileOf(u);if(f==null||!f.isFile()||!Sandbox.allowFile(f,Sandbox.Access.READ,rt.toolbox.name))return null;try{return java.nio.file.Files.readAllBytes(f.toPath());}catch(java.io.IOException e){return null;}}
+	private byte[] urlData(int url) throws M68kCpuException {CFURL u=url(url);java.io.File f=u==null?null:fileOf(u);if(f==null||!f.isFile()||!Sandbox68k.allowFile(f,Sandbox68k.Access.READ,rt.toolbox.name))return null;try{return Files68k.read(f);}catch(java.io.IOException e){return null;}}
 
 	private void defineXML(PpcLibraries l){
 		// ---- trees

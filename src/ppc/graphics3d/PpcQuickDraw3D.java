@@ -24,7 +24,7 @@ final class PpcQuickDraw3D implements Q3.Owner {
 	/** The version it answers: 1.6 final (Q3GetReleaseVersion, Gestalt 'q3v '). */
 	static final int MAJOR=1,MINOR=6,RELEASE=0x01608000;
 	static final int SUCCESS=1,FAILURE=0;
-	static final java.nio.charset.Charset MAC_ROMAN=java.nio.charset.Charset.forName("MacRoman");
+	static final java.nio.charset.Charset MAC_ROMAN=Platform.get().charset("MacRoman");
 
 	final PpcRuntime rt;final M68kMemory memory;
 	PpcQ3Geometry geometry;PpcQ3Math math;PpcQ3IO io;PpcQ3Viewer viewer;
@@ -929,10 +929,11 @@ final class PpcQuickDraw3D implements Q3.Owner {
 		int ox=Math.round(pane[0]),oy=Math.round(pane[1]);
 		int bpp=d.pixelType==Q3.PIXEL_RGB24?3:d.pixelType>=Q3.PIXEL_RGB16?2:4;boolean little=d.byteOrder==1;
 		byte[] row=new byte[r.width*bpp];
+		int[] colour=r.pixels();
 		for(int y=0;y<r.height;y++){
 			int py=oy+y;if(py<0||py>=d.height)continue;
 			int x0=Math.max(0,-ox),x1=Math.min(r.width,d.width-ox);if(x1<=x0)continue;
-			for(int x=x0;x<x1;x++){int c=r.color[y*r.width+x];int o=(x-x0)*bpp;
+			for(int x=x0;x<x1;x++){int c=colour[y*r.width+x];int o=(x-x0)*bpp;
 				switch(d.pixelType){
 					case Q3.PIXEL_RGB32:case Q3.PIXEL_ARGB32:{int v=d.pixelType==Q3.PIXEL_RGB32?c&0xffffff:c;if(little){row[o]=(byte)v;row[o+1]=(byte)(v>>>8);row[o+2]=(byte)(v>>>16);row[o+3]=(byte)(v>>>24);}else{row[o]=(byte)(v>>>24);row[o+1]=(byte)(v>>>16);row[o+2]=(byte)(v>>>8);row[o+3]=(byte)v;}break;}
 					case Q3.PIXEL_RGB24:{if(little){row[o]=(byte)c;row[o+1]=(byte)(c>>>8);row[o+2]=(byte)(c>>>16);}else{row[o]=(byte)(c>>>16);row[o+1]=(byte)(c>>>8);row[o+2]=(byte)c;}break;}
@@ -950,11 +951,13 @@ final class PpcQuickDraw3D implements Q3.Owner {
 		float[] pane=d.paneState?d.pane:new float[]{0,0,d.width,d.height};
 		int ox=Math.round(pane[0]),oy=Math.round(pane[1]);
 		int bpp=d.pixelType==Q3.PIXEL_RGB24?3:d.pixelType>=Q3.PIXEL_RGB16?2:4;
+		int[] colour=r.pixels(); // (the rows outside the pixmap keep what was drawn)
 		for(int y=0;y<r.height;y++){int py=oy+y;if(py<0||py>=d.height)continue;
 			int x0=Math.max(0,-ox),x1=Math.min(r.width,d.width-ox);if(x1<=x0)continue;
 			byte[] b=memory.readBytes(d.image+py*d.rowBytes+(ox+x0)*bpp,(x1-x0)*bpp);
 			int[] px=decode(b,0,x1-x0,1,b.length,d.pixelType,d.byteOrder);
-			System.arraycopy(px,0,r.color,y*r.width+x0,x1-x0);}
+			System.arraycopy(px,0,colour,y*r.width+x0,x1-x0);}
+		r.pixelsChanged();
 	}
 
 	private void defineRenderers(){
