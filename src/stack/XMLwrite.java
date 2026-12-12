@@ -51,6 +51,7 @@ public class XMLwrite {
 
 	/** Writes the stack when it has unsaved changes. Waits for a write in progress (the autosave's) and reports its outcome. */
 	synchronized boolean saveIfNeeded(){
+		if(stack.tooNew!=null) return true; //(nor its .hzb rewritten from the working folder)
 		if(!needsSave()) return syncBundle();
 		return saveStackNow(false);
 	}
@@ -59,7 +60,7 @@ public class XMLwrite {
 	private boolean syncBundle(){
 		String failure = StackBundle.sync(targetFile());
 		if(failure==null){
-			if(lastError!=null || failureReported){ lastError = null; failureReported = false; StackSaving.recovered(stack); }
+			if(lastError!=null || failureReported){ lastError = null; failureReported = false; UiHost.get().stackSavingRecovered(stack); }
 			return true;
 		}
 		lastError = failure;
@@ -75,7 +76,19 @@ public class XMLwrite {
 	 *  saved stack: the autosave tries again and closing the stack asks the user (StackSaving). */
 	synchronized boolean saveStackNow(boolean initial){
 		//"can't modify"のスタックは書き出さない(仕様)。ただしユーザーが編集画面で変えたもの(スクリプト・部品など)は捨てない
+		if(stack.tooNew!=null) return true; //a newer HyperZebra's stack: never written here (StackFormat), so nothing in it is lost
 		if(stack.cantModify && !initial && !stack.userEdited) return true;
+		//keepChanges false (SAVE-INSPECT-SPEC-ja.md §3.4): what playing changed is not written, only the author's edits
+		//(a stack not written yet is written: a builder's, Save As)
+		if(!stack.keepChanges && !initial && !stack.userEdited && stack.file!=null && stack.file.exists()) return true;
+		//a stack brought to the current format when it was read: the file as it was is copied first (StackBackup)
+		String notKept = StackBackup.beforeFirstSave(stack);
+		if(notKept!=null){
+			lastError = notKept;
+			lastFailureAt = System.currentTimeMillis();
+			System.err.println("Could not save the stack "+StackBackup.sourceOf(stack)+": "+notKept);
+			return false;
+		}
 		boolean userEdits = stack.userEdited;
 		stack.userEdited = false;
 		ArrayList<OCardBase> cleared = new ArrayList<OCardBase>();
@@ -91,7 +104,7 @@ public class XMLwrite {
 			boolean wasFailing = lastError!=null || failureReported;
 			lastError = null;
 			failureReported = false;
-			if(wasFailing) StackSaving.recovered(stack); //「未保存」の表示を消す
+			if(wasFailing) UiHost.get().stackSavingRecovered(stack); //「未保存」の表示を消す
 			return true;
 		}
 		//ディスクに書けなかった: 消した変更フラグを全部戻す(次の自動保存・閉じるときの確認の対象に残す)
@@ -124,23 +137,26 @@ public class XMLwrite {
 			e.printStackTrace();
 			return "Could not build the stack file: "+e.getMessage();
 		}
+		byte[] plainXml = xml; //(what the 3D files are checked against after the save)
 		//パスワード付きのスタックはフォルダを開いても中身(スクリプト・テキスト)が読めないよう封印する
-		if(StackProtection.sealsXml(stack)){
+		if(StackSeal.sealsXml(stack)){
 			try {
-				xml = StackProtection.seal(xml, StackProtection.sealPassword(stack));
+				xml = StackSeal.seal(xml, StackSeal.sealPassword(stack));
 			} catch (java.security.GeneralSecurityException e) {
 				e.printStackTrace();
 				return "Could not seal the protected stack: "+e.getMessage(); //平文で書き出してしまわない
 			}
 		}
-		HomeGuard.beforeSave(file);
+		UiHost.get().homeGuardBeforeSave(file);
 		try {
 			writeAtomically(file, xml);
 		} catch (IOException e) {
 			e.printStackTrace();
 			return describe(e, file);
 		}
-		HomeGuard.saved(file);
+		UiHost.get().homeGuardSaved(file);
+		//3D model and texture files no longer used by the stack (nor by this session): removed (3D-BASIC-SPEC-ja.md §6.1)
+		try{ Scene3DAssets.removeUnused(stack, dir, plainXml); }catch(RuntimeException e){ e.printStackTrace(); }
 		//1ファイル形式のスタック(.hzb の ZIP)は作業フォルダに書いたものをファイルへ書き戻す(書けなければ未保存のまま)
 		return StackBundle.sync(file);
 	}
@@ -201,8 +217,9 @@ public class XMLwrite {
 			        //this.interrupt();
 				}
 				//if(isInterrupted()) break;
-				if(PCARD.pc !=stack.pcard) break;
+				if(!stack.inCardWindow()) break;
 				if(stack.cdCacheList==null) break;
+				try{ SaveData.flushIfDue(); }catch(RuntimeException e){ e.printStackTrace(); } //the save data (SAVE-INSPECT-SPEC-ja.md §3.2): a second after a change
 				
 				if(TTalk.idle){
 					try{
@@ -215,7 +232,7 @@ public class XMLwrite {
 							boolean busy = TTalk.idleHandlerAt!=0 && now-TTalk.idleHandlerAt < 2_000_000_000L;
 							if(!busy || stack.userEdited || now-unsavedSince >= BUSY_SAVE_NANOS){
 								unsavedSince = 0;
-								if(!saveStackNow() && !failureReported) StackSaving.autosaveFailed(stack);
+								if(!saveStackNow() && !failureReported) UiHost.get().stackSavingAutosaveFailed(stack);
 							}
 						}
 						else unsavedSince = 0;

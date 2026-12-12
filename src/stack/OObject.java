@@ -8,6 +8,11 @@ import javax.swing.JDialog;
 import javax.swing.JFrame;
 
 public class OObject {
+	/** Child elements a later HyperZebra wrote that this one does not know (XmlKeep): written back when the stack is saved. */
+	java.util.List<XmlKeep.Node> keptXml;
+	/** Made by spawn while playing (SPRITE-GAMELOOP-SPEC-ja.md §4.1: a sprite, a 3D node, a button, field or shape): never
+	 *  saved, gone when its card is left */
+	transient boolean spawned;
 	/**
 	 * A host font for a stack object's font name. The stacks were laid out with the classic Japanese system fonts, whose
 	 * two-byte glyphs all take a full em: macOS's own "Osaka" is the proportional face (kana narrower than an em, full-width
@@ -100,6 +105,8 @@ public class OObject {
 	Object scriptState;
 	/** User-defined (custom) properties set by scripts, by lower-case name (OpenXTalk: set the uLevel of this stack to 3); null while there are none */
 	java.util.LinkedHashMap<String,String> userProps;
+	/** A button, field or shape put in the card's 3D space (Part3DPlace, 3D-BASIC-SPEC-ja.md §4.6); null: on the screen */
+	Part3DPlace place3d;
 	String userProp(String name){ return userProps==null ? null : userProps.get(name.toLowerCase(java.util.Locale.ROOT)); }
 	void setUserProp(String name,String value){
 		if(userProps==null) userProps=new java.util.LinkedHashMap<String,String>();
@@ -146,6 +153,9 @@ public class OObject {
 	/** 最後にスクリプトエラーになった行(scriptListの行番号、無ければ-1)とそのメッセージ。スクリプトエディタが赤く示す */
 	int lastErrorLine = -1;
 	String lastErrorMessage = null;
+	/** What its lines did that is most likely a mistake while they ran (TalkWarnings); null when nothing. The Script Editor marks
+	 *  the lines; a new script forgets them */
+	java.util.ArrayList<TalkWarnings.Warning> runWarnings;
 	/** デバッガのチェックポイント(scriptListの行番号)。無ければnull */
 	TreeSet<Integer> checkpoints;
 	private boolean visible=true;
@@ -201,7 +211,7 @@ public class OObject {
 		int next = panel==null ? 0 : panel.id;
 		if(next==panelId) return;
 		panelId = next;
-		if(parent instanceof OCardBase) ((OCardBase)parent).changed = true;
+		partChanged();
 		applyShown();
 	}
 	/** Whether it is drawn: its own visible, and its panel's (a hidden panel hides its members; their visible stays). */
@@ -226,7 +236,7 @@ public class OObject {
 		if(objectType.equals("button")) sName += "btn";
 		if(objectType.equals("field")) sName += "fld";
 		if(objectType.equals("panel")) sName += "panel";
-		if(objectType.equals("shape")) sName += "shape";
+		if(objectType.equals("shape")) sName += this instanceof OShape sh3 && sh3.scene3d!=null ? "scene3D" : "shape";
 		if(name.equals("")) sName += " id "+id;
 		else if(name.length()>9) sName += " \""+name.substring(0,8)+"...\"";
 		else sName += " \""+name+"\"";
@@ -235,6 +245,7 @@ public class OObject {
 	/** HyperTalkでの種類名: card button / bkgnd field / card / bkgnd / stack など */
 	public String typeName(){
 		String t = objectType.equals("background") ? "bkgnd" : objectType.toLowerCase();
+		if(this instanceof OShape sh3 && sh3.scene3d!=null) t = "scene3D"; //a 3D scene part (a shape of kind scene3d)
 		if((objectType.equals("button") || objectType.equals("field") || objectType.equals("panel") || objectType.equals("shape")) && parent!=null){
 			if(parent instanceof OCardBase cb && cb.stack!=null && cb.stack.oxtOrigin){
 				// OpenXTalk: its images and graphics are told apart by the name (the name of target is image "x")
@@ -295,19 +306,34 @@ public class OObject {
 		}
 		return parent;
 	}
-	/** スタックのパス: "<volume>:<folder>:…:<stack>" (TTalk.macStackPath) */
+	/**
+	 * スタックのパス: "<volume>:<folder>:…:<stack>" (TTalk.macStackPath). Every long name under the stack ends with it, and the 3D
+	 * physics sends collide3D with long names hundreds of times a step; macStackPath asks the file system for canonical paths
+	 * (on Windows each one is a call to the disk: 300 bodies settling spent 130 ms a frame there), so the answer is kept for
+	 * the same host path for up to a second (a disk image mounted over the stack's folder renames it within that).
+	 */
 	String stackPathName(){
-		File file = UiHost.get().stackBundleHost(((OStack)this).file); //a stack file (.hzb ZIP) is where its file is, not its working folder
+		OStack st = (OStack)this;
+		File file = UiHost.get().stackBundleHost(st.file); //a stack file (.hzb ZIP) is where its file is, not its working folder
 		if(file==null) return name;
-		return TTalk.macStackPath(file.getPath());
+		String host = file.getPath();
+		long now = System.nanoTime();
+		OStack.PathMemo memo = st.pathMemo;
+		if(memo!=null && memo.host().equals(host) && now-memo.at()>=0 && now-memo.at()<STACK_PATH_MEMO_NANOS) return memo.mac();
+		String mac = TTalk.macStackPath(host);
+		st.pathMemo = new OStack.PathMemo(host, mac, now);
+		return mac;
 	}
+	private static final long STACK_PATH_MEMO_NANOS = 1_000_000_000L;
 
+	/** A button, field or shape changed: its card or background has changes to save, unless it was spawned (not kept,
+	 *  SPRITE-GAMELOOP-SPEC-ja.md §4.4) */
+	final void partChanged(){
+		if(!spawned && parent instanceof OCardBase ow) ow.changed = true;
+	}
 	public void setVisible(boolean in) {
 		visible = in;
-		if(parent!=null && 
-				(parent.getClass()==OCard.class || parent.getClass()==OBackground.class)){
-			((OCardBase)parent).changed = true;
-		}
+		partChanged();
 	}
 	public void setText(String in){
 		text = in;
@@ -378,6 +404,7 @@ public class OObject {
 		checkpoints = remapCheckpoints(checkpoints, oldScript, scriptList);
 		lastErrorLine = -1;
 		lastErrorMessage = null;
+		runWarnings = null;
 		
 		stringList = new ArrayList[scriptList.size()];
 		typeList = new ArrayList[scriptList.size()];
@@ -393,10 +420,7 @@ public class OObject {
 		else if((getClass()==OCard.class || getClass()==OBackground.class)){
 			((OCardBase)this).changed = true;
 		}
-		else if(parent!=null && 
-				(parent.getClass()==OCard.class || parent.getClass()==OBackground.class)){
-			((OCardBase)parent).changed = true;
-		}
+		else partChanged();
 		
 		wrapFlag = false;
 	}
@@ -448,8 +472,8 @@ class OWindow extends OObject {
 	static ArrayList<OWindow>list = new ArrayList<OWindow>();
 	JFrame frame;
 	JDialog dlog;
-	TMP3 mp3;
-	GPictWindow gpw;
+	/** the desktop's Picture or Palette window (GPictWindow), else null */
+	Object gpw;
 	/** A Picture or Palette window of the browser player (PictureWindows), else null */
 	PictureWindows.Pict pict;
 	String movieHandle;
@@ -500,19 +524,11 @@ class OWindow extends OObject {
     	list.add(this);
 	}
 	
-	//メイン(Movieウィンドウ)
-	public OWindow(TMP3 in_mp3) {
-    	objectType="window";
-    	mp3 = in_mp3;
-    	this.name = mp3.name;
-    	
-    	list.add(this);
-	}
-
-	public OWindow(GPictWindow in_gpw) {
+	/** A Picture or Palette window of the desktop (GPictWindow) named name */
+	public OWindow(Object in_gpw, String name) {
     	objectType="window";
     	gpw = in_gpw;
-    	this.name = gpw.name;
+    	this.name = name;
     	id = nextWindowId++; //window ID n で指せるように(openPalette/closePaletteの第2引数)
     	
 		list.add(this);
@@ -521,7 +537,7 @@ class OWindow extends OObject {
 	private static int nextWindowId = 1;
 
 	/** このGPictWindowを持つOWindow */
-	static OWindow find(GPictWindow gpw) {
+	static OWindow find(Object gpw) {
 		for(OWindow w : list) if(w.gpw==gpw) return w;
 		return null;
 	}
@@ -603,43 +619,79 @@ class OWindow extends OObject {
  * xGetPropEvt/xSetPropEvt, and "send" as an xSendEvt.
  */
 class OXWindow extends OObject {
-	final Xcmd68k.ExternalWindow external;
+	/**
+	 * The VM side of an external's window (Xcmd68k.ExternalWindow): what HyperCard keeps of it, and the events HyperCard sends
+	 * the external about it as from its event loop. A call answers null (does nothing) once the window is gone; Failed is
+	 * the VM's error while it handled the event.
+	 */
+	interface External {
+		/** Its record (its WindowPtr): the id scripts name it by. */
+		int id();
+		/** Its title, place and size in the VM's global coordinates and whether it shows; null once it is gone. */
+		Frame frame();
+		/** The card window's top left in the external's global coordinates ({0,0} when it is not known). */
+		int[] cardOrigin();
+		/** The external that made it: its name, or the one its resource file's name gives. */
+		String owner();
+		void show(boolean visible) throws Failed;
+		void move(int left,int top) throws Failed;
+		/** Moves it and gives it a size in one event. */
+		void setBounds(int left,int top,int width,int height) throws Failed;
+		/** xSetPropEvt: true when the external took the property. */
+		Boolean setProperty(String property,String value) throws Failed;
+		/** xGetPropEvt: the external's value, null when it passes. */
+		String getProperty(String property) throws Failed;
+		/** xSendEvt: the external's return value. */
+		String send(String message) throws Failed;
+		/** xCloseEvt, then the window closes. */
+		void closeFromScript() throws Failed;
+	}
+	/** An external window's title, rectangle and visibility at one moment. */
+	static final class Frame {
+		final String title;final int left,top,width,height;final boolean visible;
+		Frame(String title,int left,int top,int width,int height,boolean visible){this.title=title;this.left=left;this.top=top;this.width=width;this.height=height;this.visible=visible;}
+	}
+	/** The VM's error while it handled an event for the window. */
+	static final class Failed extends Exception {
+		private static final long serialVersionUID=1L;
+		Failed(String message,Throwable cause){super(message,cause);}
+	}
 
-	OXWindow(Xcmd68k.ExternalWindow external){
+	final External external;
+
+	OXWindow(External external){
 		objectType="window";
 		this.external=external;
-		WindowManager68k.Window win=external.session.xwindows.record(external.window);
+		Frame win=external.frame();
 		this.name=win==null?"":win.title;
-		this.id=external.window.record;
+		this.id=external.id();
 	}
 
 	/** The external window titled {@code name}, or null (no external keeps one). */
 	static OXWindow find(String name){
 		// "" too: TrueIdle's window has no title, and its documented way to stop it is close window ""
 		if(name==null||!UiHost.get().xcmd68kHasWindowSessions())return null;
-		Xcmd68k.ExternalWindow w=UiHost.get().xcmd68kFindWindow(name);
-		return w==null?null:UiHost.get().newXWindow(w);
+		External w=UiHost.get().xcmd68kFindWindow(name);
+		return w==null?null:new OXWindow(w);
 	}
 
 	/** The external window whose id (WindowPtr) is {@code id}, or null. */
 	static OXWindow findById(int id){
 		if(!UiHost.get().xcmd68kHasWindowSessions())return null;
-		Xcmd68k.ExternalWindow w=UiHost.get().xcmd68kFindWindowById(id);
-		return w==null?null:UiHost.get().newXWindow(w);
+		External w=UiHost.get().xcmd68kFindWindowById(id);
+		return w==null?null:new OXWindow(w);
 	}
 
-	private WindowManager68k.Window record(){return external.session.xwindows.record(external.window);}
-
 	@Override
-	public boolean getVisible(){WindowManager68k.Window win=record();return win!=null&&win.visible;}
+	public boolean getVisible(){Frame win=external.frame();return win!=null&&win.visible;}
 
 	@Override
 	public void setVisible(boolean in){
 		try{
 			if(offeredToExternal("visible",Boolean.toString(in)))return;
-			external.call((x,w)->{x.show(w,in);return null;});
+			external.show(in);
 		}
-		catch(M68kException e){throw new RuntimeException(e.getMessage(),e);}
+		catch(Failed e){throw new RuntimeException(e.getMessage(),e);}
 	}
 
 	/**
@@ -648,8 +700,8 @@ class OXWindow extends OObject {
 	 * not use - HyperCard's own values stand), and does its own part only when the external passes: ListTable positions its table and marks it ready to draw in its xSetPropEvt handler - without it the
 	 * table windows stayed blank. True when the external took the property.
 	 */
-	private boolean offeredToExternal(String property,String value) throws M68kException {
-		Boolean handled=external.call((x,w)->x.setProperty(w,property,value));
+	private boolean offeredToExternal(String property,String value) throws Failed {
+		Boolean handled=external.setProperty(property,value);
 		return handled!=null&&handled;
 	}
 
@@ -657,15 +709,12 @@ class OXWindow extends OObject {
 	/** The card window's top left in the external's global coordinates: HyperCard gives an external window's loc and rect
 	 *  relative to it (HC J-2.3: UxProgressBar placed at card point 20,30 reads back loc 20,30, set the loc to 100,100 reads 100,100;
 	 *  they were the VM's screen coordinates, 112,157 for the card's own corner). */
-	private int[] cardOrigin(){
-		try{Toolbox68k tb=external.session.macApi.application();java.awt.Rectangle r=tb.host().toGuestRect(TUtil.cardWindowRect());return new int[]{r.x,r.y};}
-		catch(RuntimeException e){return new int[]{0,0};}
-	}
+	private int[] cardOrigin(){return external.cardOrigin();}
 
 	/** The property when HyperCard or the external knows it; an error for one neither does. */
 	String getProperty(String property) throws xTalkException {
 		String p=property.toLowerCase();
-		WindowManager68k.Window win=record();
+		Frame win=external.frame();
 		if(win==null)throw new xTalkException("No such window: {0}", name);
 		int[] o=p.equals("rect")||p.equals("rectangle")||p.equals("loc")||p.equals("location")||p.equals("topleft")||p.equals("bottomright")||p.equals("botright")||
 			p.equals("left")||p.equals("top")||p.equals("right")||p.equals("bottom")?cardOrigin():null;
@@ -688,55 +737,49 @@ class OXWindow extends OObject {
 		if(p.equals("zoomed"))return "false";
 		if(p.equals("properties")){
 			//the external's own list first (UxProgressBar, UxMovie document theirs); HyperCard's when it passes
-			try{String v=external.call((x,w)->x.getProperty(w,property));if(v!=null&&!v.isEmpty())return v;}catch(M68kException e){}
+			try{String v=external.getProperty(property);if(v!=null&&!v.isEmpty())return v;}catch(Failed e){}
 			return "id\nname\nowner\nvisible\nrect\nloc";
 		}
 		try{
-			String v=external.call((x,w)->x.getProperty(w,property));
+			String v=external.getProperty(property);
 			if(v==null)throw new xTalkException("Window has no property {0}: {1}", property, name);
 			return v;
 		}
-		catch(M68kException e){throw new xTalkException("Cannot read {1} of window {0}: {2}", name, property, e.getMessage());}
+		catch(Failed e){throw new xTalkException("Cannot read {1} of window {0}: {2}", name, property, e.getMessage());}
 	}
 
 	/** Sets a property HyperCard keeps, else hands it to the external; an error when it passes the event. */
 	void setProperty(String property,String value) throws xTalkException {
 		String p=property.toLowerCase();
-		if(record()==null)throw new xTalkException("No such window: {0}", name);
+		if(external.frame()==null)throw new xTalkException("No such window: {0}", name);
 		try{
 			if(p.equals("visible")){setVisible(TUtil.propertyBoolean("visible",value));return;}
 			if((p.equals("loc")||p.equals("location")||p.equals("rect")||p.equals("rectangle"))&&offeredToExternal(property,value))return; // the external's first (offeredToExternal)
 			int[] o=cardOrigin(); // the values are relative to the card window, as HyperCard reads them (getProperty)
 			if(p.equals("loc")||p.equals("location")||p.equals("topleft")){
 				int[] v=numbers(value,2,"Coordinates are required here");
-				external.call((x,w)->{x.move(w,v[0]+o[0],v[1]+o[1]);return null;});return;
+				external.move(v[0]+o[0],v[1]+o[1]);return;
 			}
-			WindowManager68k.Window win=record();
+			Frame win=external.frame();
 			if(p.equals("left")||p.equals("top")||p.equals("right")||p.equals("bottom")||p.equals("bottomright")||p.equals("botright")){
 				//the window moves by its side or corner, keeping its size (HyperCard)
 				int[] v=numbers(value,p.startsWith("bot")?2:1,"A number is required here");
 				int left=p.equals("left")?v[0]+o[0]:p.equals("right")?v[0]+o[0]-win.width:p.startsWith("bot")?v[0]+o[0]-win.width:win.left;
 				int top=p.equals("top")?v[0]+o[1]:p.equals("bottom")?v[0]+o[1]-win.height:p.startsWith("bot")?v[1]+o[1]-win.height:win.top;
-				external.call((x,w)->{x.move(w,left,top);return null;});return;
+				external.move(left,top);return;
 			}
 			if(p.equals("rect")||p.equals("rectangle")){
 				int[] v=numbers(value,4,"A rectangle is required here");
-				external.call((x,w)->{x.move(w,v[0]+o[0],v[1]+o[1]);x.resize(w,v[2]-v[0],v[3]-v[1]);return null;});return;
+				external.setBounds(v[0]+o[0],v[1]+o[1],v[2]-v[0],v[3]-v[1]);return;
 			}
-			Boolean handled=external.call((x,w)->x.setProperty(w,property,value));
+			Boolean handled=external.setProperty(property,value);
 			if(handled==null||!handled)throw new xTalkException("Window has no property {0}: {1}", property, name);
 		}
-		catch(M68kException e){throw new xTalkException("Cannot set {1} of window {0}: {2}", name, property, e.getMessage());}
+		catch(Failed e){throw new xTalkException("Cannot set {1} of window {0}: {2}", name, property, e.getMessage());}
 	}
 
 	/** the owner: the external's name, derived from its resource file name when needed. */
-	private String owner(){
-		Rsrc.xcmdClass x=external.session.external;
-		if(x!=null&&x.name!=null&&!x.name.isEmpty())return x.name;
-		String n=external.session.name.replaceFirst("\\.[^.]*$","");
-		java.util.regex.Matcher m=java.util.regex.Pattern.compile("^X(?:CMD|FCN)_[^_]+_-?\\d+_(.+)$",java.util.regex.Pattern.CASE_INSENSITIVE).matcher(n);
-		return m.matches()?m.group(1):n;
-	}
+	private String owner(){return external.owner();}
 
 	private static int[] numbers(String value,int count,String error) throws xTalkException {
 		String[] parts=value.split(",");
@@ -749,14 +792,14 @@ class OXWindow extends OObject {
 
 	/** send "message" to window "X": the external gets an xSendEvt; its return value is the result. */
 	String send(String message) throws xTalkException {
-		try{return external.call((x,w)->x.send(w,message));}
-		catch(M68kException e){throw new xTalkException("Cannot send a message to window {0}: {1}", name, e.getMessage());}
+		try{return external.send(message);}
+		catch(Failed e){throw new xTalkException("Cannot send a message to window {0}: {1}", name, e.getMessage());}
 	}
 
 	/** close window "X": xCloseEvt, then the window closes. */
 	void close() throws xTalkException {
-		try{external.call((x,w)->{x.closeFromScript(w);return null;});}
-		catch(M68kException e){throw new xTalkException("Cannot close window {0}: {1}", name, e.getMessage());}
+		try{external.closeFromScript();}
+		catch(Failed e){throw new xTalkException("Cannot close window {0}: {1}", name, e.getMessage());}
 	}
 }
 
@@ -879,9 +922,6 @@ class OPattern extends OObject {
 	@Override
 	public String getShortName(){
 		return "pattern "+(index+1);
-	}
-	PatButton button(){
-		return UiHost.get().patternButton();
 	}
 	java.awt.image.BufferedImage image(){ return UiHost.get().image(this); }
 	void setImage(java.awt.image.BufferedImage image){ UiHost.get().setImage(this, image); }

@@ -206,8 +206,8 @@ public class GPictWindow extends JDialog {
 		for(OWindow w : new java.util.ArrayList<OWindow>(OWindow.list)){
 			if(w.gpw==null || w.movieHandle!=null) continue;
 			OWindow.list.remove(w);
-			w.gpw.closePictureSent = true;
-			closing.add(w.gpw);
+			((GPictWindow)w.gpw).closePictureSent = true;
+			closing.add((GPictWindow)w.gpw);
 		}
 		if(closing.isEmpty()) return;
 		Runnable dispose = () -> { for(GPictWindow gpw : closing) gpw.dispose(); };

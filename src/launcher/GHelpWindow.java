@@ -236,7 +236,7 @@ final class GHelpWindow extends JFrame {
 			"  Panels: groups of buttons, fields and shapes that move, show and hide together. A panel keeps its own text, named values (Panel Data) and a script that receives its members' messages. See \"Panels\".\n"+
 			"  Table and outline fields: a field's text shown as a sortable table, or as an outline of JSON or tab-indented lines. See \"Table and outline fields\".\n"+
 			"\n"+
-			"HyperTalk\n"+
+			"HyperZebraTalk\n"+
 			"  Collections: arrays [1, 2, 3] and dictionaries {name: \"Taro\"}.\n"+
 			"  The web and JSON: get URL, put URL … into, JSONValue(it, \"weather.temperature\").\n"+
 			"  See \"Collections, the web and JSON\".\n"+
@@ -329,7 +329,7 @@ final class GHelpWindow extends JFrame {
 			"      set the fill of me to \"#FFFF3366\"\n"+
 			"    end mouseUp\n"+
 			"\n"+
-			"HyperTalk\n"+
+			"HyperZebraTalk\n"+
 			"    set the fill of shape \"Logo\" to \"#FF3366CC\"      -- #AARRGGBB, a colour name or none\n"+
 			"    set the stroke of shape \"Logo\" to \"black\"\n"+
 			"    set the strokeWidth of shape \"Logo\" to 2\n"+
@@ -366,7 +366,7 @@ final class GHelpWindow extends JFrame {
 			"\n"+
 			"Outlines\n"+
 			"    set the style of field \"Data\" to outline\n"+
-			"  JSON (an object or array, or a HyperTalk collection) opens into its members, shown as \"city: Tokyo\", \"weather {2}\" (an object of two members) and \"days [2]\" (an array of two); it is read-only. Other text is an outline of lines indented with tabs: each line is a node under the nearest line above with fewer tabs. While lockText is false the outline is typed into: typing replaces the selected node's label (Return or F2 edits it), Return while typing adds a node below (Return on an empty one stops), Tab and Shift-Tab indent and outdent a node with its children, and Delete removes a node (its children stay); each change rewrites the lines and sends closeField.\n"+
+			"  JSON (an object or array, or a HyperZebraTalk collection) opens into its members, shown as \"city: Tokyo\", \"weather {2}\" (an object of two members) and \"days [2]\" (an array of two); it is read-only. Other text is an outline of lines indented with tabs: each line is a node under the nearest line above with fewer tabs. While lockText is false the outline is typed into: typing replaces the selected node's label (Return or F2 edits it), Return while typing adds a node below (Return on an empty one stops), Tab and Shift-Tab indent and outdent a node with its children, and Delete removes a node (its children stay); each change rewrites the lines and sends closeField.\n"+
 			"    set the outlineLevel of field \"Data\" to 2    -- levels open at first (default 1, 0 closes all)\n"+
 			"  Nodes you open stay open when a script changes the text.\n"+
 			"  The selection belongs to the field:\n"+
@@ -387,7 +387,7 @@ final class GHelpWindow extends JFrame {
 		topics.add(new Topic(TOPIC_COLLECTIONS,
 			"Collections, the web and JSON",
 			"Collections\n"+
-			"  HyperTalk variables can hold arrays and dictionaries as well as text.\n"+
+			"  HyperZebraTalk variables can hold arrays and dictionaries as well as text.\n"+
 			"    put [10, 20, 30] into numbers                 -- indexes start at 1\n"+
 			"    put {name: \"Taro\", age: 20} into person       -- keys: bare names or \"quoted\"\n"+
 			"    put numbers[2] into x                         -- 20\n"+
@@ -420,7 +420,17 @@ final class GHelpWindow extends JFrame {
 			"  JSONValue takes a key of the top-level object, or an index of a top-level array. A key the object does not have is read as a path through nested objects and arrays, separated by dots (a real key containing a dot wins). Missing keys and null give empty. An object or array comes back as a collection, which JSONValue also reads, so you can go step by step:\n"+
 			"    put JSONValue(it, \"weather\") into w\n"+
 			"    put JSONValue(w, \"temperature\") into t\n"+
-			"  To look at a JSON reply, put it into a field with outlineStyle on; its selectedPath is the path to use with JSONValue (see \"Table and outline fields\")."));
+			"  To look at a JSON reply, put it into a field with outlineStyle on; its selectedPath is the path to use with JSONValue (see \"Table and outline fields\").\n"+
+			"\n"+
+			"JSON both ways\n"+
+			"    put JSONToArray(it) into weather                   -- the whole reply as a collection\n"+
+			"    put weather[\"days\"][2][\"name\"] into field \"Tomorrow\"\n"+
+			"    put {name: \"Taro\", scores: [90, 85]} into player\n"+
+			"    put ArrayToJSON(player) into data                  -- {\"name\":\"Taro\",\"scores\":[90,85]}\n"+
+			"    put ArrayToJSON(player, \"\", true) into field \"Save\" -- one member a line\n"+
+			"    put the JSON of player into data                   -- the same as ArrayToJSON(player)\n"+
+			"    put the prettified JSON of player into field \"Save\"\n"+
+			"  JSONToArray and ArrayToJSON have LiveCode's names and arguments. Numbers, true and false are written without quotes, and a dictionary whose keys are 1 to n (as put … into a[1], a[2] makes) becomes a JSON array. ArrayToJSON(value, \"object\") or ArrayToJSON(value, \"array\") sets the outer kind. JSON null comes back as empty, and a mistake in the JSON is an error that try catches."));
 		topics.add(new Topic(TOPIC_REGEX,
 			"Regular expressions",
 			"Three functions search and replace text with regular expressions. They have LiveCode's names and arguments, so examples written for LiveCode (or by an AI assistant asked for LiveCode-style code) work as they are. You do not need to learn the pattern language to use them: asking for \"a regular expression that finds a date like 2026-09-26\" is enough to get one.\n"+
@@ -501,7 +511,7 @@ final class GHelpWindow extends JFrame {
 			"Whole images can be changed at once, far faster than pixel by pixel in a repeat loop: to touch up a picture, or for effects in a game. An image is image data as URL \"binfile:…\" gives it (PNG, JPEG, GIF, BMP or PICT); the functions give PNG data.\n"+
 			"\n"+
 			"imageFilter(data, script)\n"+
-			"  Runs a short script for every pixel. It is HyperTalk on numbers: r, g, b and a hold the pixel's red, green, blue and opacity (0 to 255), x and y where it is (from 0 at the top left), w and h the size of the image. What r, g, b and a hold at the end is the new pixel.\n"+
+			"  Runs a short script for every pixel. It is HyperZebraTalk on numbers: r, g, b and a hold the pixel's red, green, blue and opacity (0 to 255), x and y where it is (from 0 at the top left), w and h the size of the image. What r, g, b and a hold at the end is the new pixel.\n"+
 			"    put \"put 255 - r into r; put 255 - g into g; put 255 - b into b\" into invert\n"+
 			"    put imageFilter(URL \"binfile:photo.jpg\", invert) into URL \"binfile:negative.png\"\n"+
 			"  Lines are separated by return or by ;. The script may use put, add, subtract, multiply, divide, if … then … else, repeat (with, times, while, until, exit repeat, next repeat), + - * / div mod ^, comparisons, and, or, not, and abs, min, max, sqrt, sin, cos, tan, atan, exp, ln, round, trunc, random and pi. Its own variables start at 0 for every pixel. red(x, y), green(x, y), blue(x, y), alpha(x, y) and lum(x, y) (brightness) read any pixel of the image, and get pixel x, y takes all of one; numbers between two pixels blend them. A script that runs too long stops with an error, and Command-period stops it too.\n"+
@@ -576,7 +586,7 @@ final class GHelpWindow extends JFrame {
 		topics.add(new Topic(TOPIC_PAINT_USAGE,
 			"Using the paint tools",
 			"Starting and finishing\n"+
-			"Choose Tool > Show ToolBar (Command-T; Ctrl-T on Windows and Linux), then click a paint tool. You can also "+
+			"Choose Tool > Show ToolBar (Option-Tab or Shift-Command-T; Shift-Ctrl-T on Windows and Linux), then click a paint tool. You can also "+
 			"choose a tool directly from the Tool menu. Choose Browse when you have finished painting. Paint changes are "+
 			"stored with the stack; use File > Export Paint… when you also want a separate image file.\n"+
 			"\n"+

@@ -27,6 +27,10 @@ class MacApp68kShell {
 	void crashed(MacApp68k app) {}
 	/** Whether the program's screen keeps its size whatever it asks (Display Manager mode changes) */
 	boolean screenSizeFixed() { return true; }
+	/** The width of the real screen the program draws on (for the hint after a crash on a wide screen), 0 for none or a virtual one */
+	int realScreenWidth(VmHost host) { return 0; }
+	/** The debug command paintdump: the screen's paints written as pictures into the folder from now on */
+	void paintDump(File folder) {}
 	/** The stack size of a PowerPC program's application fragment */
 	int powerPcStackSize(ResourceFile68k resources) { return MacApp68k.powerPcStackSizeOf(resources); }
 	/** The PowerPC side of a PowerPC program, made after its Toolbox (the browser's classic player too: its interpreter) */

@@ -52,13 +52,15 @@ final class StackBundle {
 	/** A packed stack and its working folder. */
 	static final class Bundle {
 		final File packed, folder, root;
+		/** packed is a folder in the text form for git (StackText, hzstack.txt), not a ZIP */
+		final boolean text;
 		/** The .hzb file as this bundle last read or wrote it (size and time), "" before it is first written. */
 		String packedStamp = "";
 		/** The working folder's contents when they were last written to (or read from) the file. */
 		String signature = "";
 		/** Why the last write-back failed, or null. */
 		volatile String lastError;
-		Bundle(File packed, File folder, File root){ this.packed = packed; this.folder = folder; this.root = root; }
+		Bundle(File packed, File folder, File root){ this.packed = packed; this.folder = folder; this.root = root; this.text = isTextForm(packed); }
 	}
 
 	private static final Map<String, Bundle> byFolder = new LinkedHashMap<String, Bundle>();
@@ -81,6 +83,25 @@ final class StackBundle {
 		String s = new String(head, 0, n, StandardCharsets.ISO_8859_1);
 		return s.indexOf(MIME_ENTRY+MIME_TYPE)>=0;
 	}
+
+	/** A folder that is a stack in the text form for git (GIT-TEXT-FORMAT-SPEC-ja.md): it has hzstack.txt. It opens as a
+	 *  stack file does: a working folder with the _stack.xml put together, written back into the folder's files. */
+	static boolean isTextForm(File f){
+		return f!=null && f.isDirectory() && new File(f, StackText.MARKER).isFile();
+	}
+
+	/** The text-form folder {@code f} names (the folder, or its stack.xml or hzstack.txt), or null. */
+	static File textFormOf(File f){
+		if(f==null) return null;
+		if(isTextForm(f)) return f;
+		String n = f.getName();
+		File dir = f.getAbsoluteFile().getParentFile();
+		if((n.equals(StackText.ROOT_FILE) || n.equals(StackText.MARKER) || n.equals("_stack.xml")) && isTextForm(dir)) return dir;
+		return null;
+	}
+
+	/** A stack file (ZIP) or a text-form folder: what {@link #open} takes. */
+	static boolean opensAsBundle(File f){ return isPacked(f) || textFormOf(f)!=null; }
 
 	static boolean hasHzbExtension(File f){
 		return f!=null && f.getName().toLowerCase(Locale.ROOT).endsWith(".hzb") && f.getName().length()>4;
@@ -231,6 +252,8 @@ final class StackBundle {
 
 	/** Opens a packed stack: its working folder (made from the file, or the one already in use), to be opened as a .hzb folder. */
 	static File open(File packed) throws IOException {
+		File textForm = textFormOf(packed);
+		if(textForm!=null) packed = textForm;
 		packed = canonical(packed);
 		synchronized(StackBundle.class){
 			Bundle known = byPacked.get(key(packed));
@@ -260,7 +283,7 @@ final class StackBundle {
 			//a file written before stack files got their icons gets it now. Both ways above leave packedStamp as the file
 			//is; the resource fork moves the file's time, so the stamp follows (or the next open would read the file again)
 			try{
-				if(StackFileIcon.applyIfMissing(b.folder, packed)){
+				if(!b.text && UiHost.get().stackFileIconApplyIfMissing(b.folder, packed)){
 					b.packedStamp = stamp(packed);
 					writeMarker(b);
 				}
@@ -325,7 +348,7 @@ final class StackBundle {
 	static String sync(File f){
 		Bundle b = bundleOf(f);
 		if(b==null) return null;
-		PictureSaver.flush();
+		UiHost.get().pictureSaverFlush();
 		return sync(b);
 	}
 
@@ -341,7 +364,8 @@ final class StackBundle {
 				File dir = b.packed.getParentFile();
 				if(dir==null || !dir.isDirectory()) return b.lastError = "The folder is missing: "+(dir==null ? b.packed.getPath() : dir.getPath());
 				if(b.packed.exists() && !b.packed.canWrite()) return b.lastError = "Writing is not allowed: "+b.packed.getPath();
-				pack(b.folder, b.packed);
+				if(b.text) writeTextForm(b.folder, b.packed);
+				else pack(b.folder, b.packed);
 			}catch(IOException e){
 				return b.lastError = XMLwrite.describe(e, b.packed);
 			}
@@ -364,7 +388,7 @@ final class StackBundle {
 
 	/** Flushes packed stacks inside a mounted disk before comparing or exporting its working copy. */
 	static String syncUnder(File directory){
-		PictureSaver.flush();
+		UiHost.get().pictureSaverFlush();
 		java.nio.file.Path root=canonical(directory).toPath();
 		for(Bundle b:bundles())if(b.packed.toPath().startsWith(root)){
 			String why=sync(b);
@@ -375,10 +399,10 @@ final class StackBundle {
 
 	/** Quitting: every open packed stack is written back, and the working folders that reached their files are removed. */
 	static void shutDown(){
-		PictureSaver.flush();
+		UiHost.get().pictureSaverFlush();
 		for(Bundle b: bundles()){
 			String why = sync(b);
-			if(why==null && b.packed.isFile()) synchronized(b){ deleteTree(b.root); }
+			if(why==null && (b.packed.isFile() || b.text && isTextForm(b.packed))) synchronized(b){ deleteTree(b.root); }
 			else if(why!=null) System.err.println("[stack] kept the working copy of "+b.packed+" ("+why+"): "+b.folder);
 		}
 		synchronized(StackBundle.class){ byFolder.clear(); byPacked.clear(); }
@@ -417,7 +441,7 @@ final class StackBundle {
 				File packed = new File(marker.getProperty("packed", ""));
 				File folder = new File(root, packed.getName());
 				boolean unsaved = folder.isDirectory() && !signature(folder).equals(marker.getProperty("signature", ""));
-				boolean fileSame = packed.isFile() && stamp(packed).equals(marker.getProperty("stamp"));
+				boolean fileSame = (packed.isFile() || isTextForm(packed)) && stamp(packed).equals(marker.getProperty("stamp"));
 				if(!unsaved || !fileSame && packed.exists()) deleteTree(root);
 			}
 		}
@@ -438,6 +462,7 @@ final class StackBundle {
 	private static void pack(File folder, File packed) throws IOException {
 		List<String> names = new ArrayList<String>();
 		collect(folder, "", names);
+		names.remove(MIME_ENTRY); //a folder unpacked with the marker (by hand, or an older working copy): written once, first
 		Collections.sort(names);
 		//the stack file first after the mimetype: a reader finds it without the central directory
 		for(String first: new String[]{ "toc.xml", "_stack.xml" }) if(names.remove(first)) names.add(0, first);
@@ -493,7 +518,7 @@ final class StackBundle {
 				fileOut.getFD().sync();
 			}
 			//the stack's custom icon (macOS): on the new file, so it is there the moment the file replaces the old one
-			try{ StackFileIcon.apply(folder, temp); }
+			try{ UiHost.get().stackFileIconApply(folder, temp); }
 			catch(RuntimeException e){ System.err.println("[stack] could not give "+packed.getName()+" its icon: "+e); }
 			try{
 				Files.move(temp.toPath(), packed.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -541,6 +566,7 @@ final class StackBundle {
 	}
 
 	private static void extractInto(Bundle b) throws IOException {
+		if(b.text){ readTextForm(b); return; }
 		deleteTree(b.folder);
 		Files.createDirectories(b.folder.toPath());
 		File canonicalFolder = b.folder.getCanonicalFile();
@@ -571,6 +597,138 @@ final class StackBundle {
 
 	private static void copy(InputStream in, OutputStream out, byte[] buffer) throws IOException {
 		for(int r; (r = in.read(buffer))>0; ) out.write(buffer, 0, r);
+	}
+
+	// ------------------------------------------------------------------ the text form (a folder for git)
+
+	/** The text form's own files and folders: not the stack's other files (pictures, sounds, resources) */
+	private static boolean textFormPath(String rel, java.util.Set<String> textFiles){
+		if(rel.equals(StackText.MARKER) || rel.equals("_stack.xml") || rel.equals("toc.xml") || rel.equals(MARKER) || rel.equals(MIME_ENTRY)) return true;
+		if(rel.startsWith("cards/") || rel.startsWith("backgrounds/") || rel.startsWith("behaviors/")) return true;
+		return textFiles.contains(rel);
+	}
+
+	/** Not part of the stack in a text-form folder: git's files (.git, .gitattributes…) and the Finder's at the top */
+	private static boolean outsideStack(String rel){
+		return rel.startsWith(".") || rel.startsWith(MOVIE_CACHE+"/");
+	}
+
+	/** The files under a folder by relative path ('/'), what {@link #skipped} leaves out not taken */
+	private static Map<String, File> files(File dir){
+		Map<String, File> out = new java.util.TreeMap<String, File>();
+		List<String> names = new ArrayList<String>();
+		collect(dir, "", names);
+		for(String n: names){
+			if(n.endsWith("/")) continue;
+			File f = new File(dir, n.replace('/', File.separatorChar));
+			if(f.isFile()) out.put(n, f);
+		}
+		return out;
+	}
+
+	/** The text form's files as StackText reads them (null: no such file, or one outside the folder) */
+	private static StackText.Files reader(File dir){
+		return path -> {
+			File f = new File(dir, path.replace('/', File.separatorChar));
+			return f.isFile() ? Files.readAllBytes(f.toPath()) : null;
+		};
+	}
+
+	/** The folder's contents in one digest, git's own files left out (a pull or checkout changes it, the index does not) */
+	private static String textSignature(File dir){
+		StringBuilder sb = new StringBuilder();
+		for(Map.Entry<String, File> e: files(dir).entrySet()){
+			if(outsideStack(e.getKey())) continue;
+			sb.append(e.getKey()).append('\0').append(e.getValue().length()).append('\0').append(e.getValue().lastModified()).append('\n');
+		}
+		return digest(sb.toString());
+	}
+
+	/** A working folder from a text-form folder: the _stack.xml put together, the other files as they are */
+	private static void readTextForm(Bundle b) throws IOException {
+		byte[] xml;
+		java.util.ArrayList<String> used = new java.util.ArrayList<String>();
+		try{
+			xml = StackText.assemble(reader(b.packed), StackText.table(), used);
+		}catch(XmlException e){
+			throw new IOException("The stack's text form cannot be read: "+e.getMessage(), e);
+		}
+		deleteTree(b.folder);
+		Files.createDirectories(b.folder.toPath());
+		java.util.Set<String> textFiles = new java.util.HashSet<String>(used);
+		for(Map.Entry<String, File> e: files(b.packed).entrySet()){
+			String rel = e.getKey();
+			if(outsideStack(rel) || textFormPath(rel, textFiles)) continue;
+			File out = new File(b.folder, rel.replace('/', File.separatorChar));
+			Files.createDirectories(out.getParentFile().toPath());
+			Files.copy(e.getValue().toPath(), out.toPath(), StandardCopyOption.COPY_ATTRIBUTES);
+		}
+		Files.write(new File(b.folder, "_stack.xml").toPath(), xml);
+		b.signature = signature(b.folder);
+		b.packedStamp = stamp(b.packed);
+		writeMarker(b);
+	}
+
+	/**
+	 * Writes a stack's folder (_stack.xml and its other files) into a text-form folder: the _stack.xml split (StackText),
+	 * only the files that changed written, the ones the stack no longer has removed (git's files at the top stay). A
+	 * stack sealed with a password is not written (its scripts and texts would be readable).
+	 */
+	static void writeTextForm(File folder, File textDir) throws IOException {
+		byte[] xml = Files.readAllBytes(new File(folder, "_stack.xml").toPath());
+		int i = 0;
+		while(i<xml.length && (xml[i]==' ' || xml[i]=='\n' || xml[i]=='\r' || xml[i]=='\t')) i++;
+		if(i>=xml.length || xml[i]!='<')
+			throw new IOException("A stack in the text form for git cannot have a password (its scripts would be readable): "+textDir.getPath());
+		LinkedHashMap<String, byte[]> text;
+		try{
+			text = StackText.split(StackText.withMergeSafeIds(xml));
+		}catch(XmlException e){
+			throw new IOException("The stack could not be written in the text form: "+e.getMessage(), e);
+		}
+		Map<String, File> there = files(textDir);
+		Files.createDirectories(textDir.toPath());
+		//the other files: as the stack has them
+		Map<String, File> others = new java.util.TreeMap<String, File>();
+		//(a copy of a text-form folder with its _stack.xml written into it, as hz mcp keeps one: its own text files are not the stack's)
+		java.util.Set<String> ownText = new java.util.HashSet<String>();
+		if(isTextForm(folder)) try{ ownText.addAll(StackText.paths(reader(folder))); }catch(XmlException ignored){}
+		for(Map.Entry<String, File> e: files(folder).entrySet()) if(!textFormPath(e.getKey(), ownText) && !outsideStack(e.getKey())) others.put(e.getKey(), e.getValue());
+		for(Map.Entry<String, File> e: others.entrySet()){
+			File to = new File(textDir, e.getKey().replace('/', File.separatorChar));
+			if(to.isFile() && to.length()==e.getValue().length() && Files.mismatch(to.toPath(), e.getValue().toPath())==-1) continue;
+			Files.createDirectories(to.getParentFile().toPath());
+			File temp = File.createTempFile("."+to.getName()+".", ".tmp", to.getParentFile());
+			try{
+				Files.copy(e.getValue().toPath(), temp.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+				try{ Files.move(temp.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
+				catch(AtomicMoveNotSupportedException x){ Files.move(temp.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING); }
+			}finally{ temp.delete(); }
+		}
+		//the text form's files: what stack.xml includes first, stack.xml and the marker last
+		for(Map.Entry<String, byte[]> e: text.entrySet()){
+			if(e.getKey().equals(StackText.ROOT_FILE) || e.getKey().equals(StackText.MARKER)) continue;
+			File to = new File(textDir, e.getKey().replace('/', File.separatorChar));
+			Files.createDirectories(to.getParentFile().toPath());
+			XMLwrite.writeAtomically(to, e.getValue());
+		}
+		XMLwrite.writeAtomically(new File(textDir, StackText.ROOT_FILE), text.get(StackText.ROOT_FILE));
+		XMLwrite.writeAtomically(new File(textDir, StackText.MARKER), text.get(StackText.MARKER));
+		//what the stack no longer has
+		for(Map.Entry<String, File> e: there.entrySet()){
+			String rel = e.getKey();
+			if(outsideStack(rel) || text.containsKey(rel) || others.containsKey(rel)) continue;
+			e.getValue().delete(); //(a card deleted, a picture removed, an old _stack.xml beside the text form)
+		}
+		for(String own: new String[]{ "cards", "backgrounds", "behaviors" }) removeEmptyFolders(new File(textDir, own));
+	}
+
+	private static void removeEmptyFolders(File dir){
+		File[] children = dir.listFiles();
+		if(children==null) return;
+		for(File c: children) if(c.isDirectory()) removeEmptyFolders(c);
+		children = dir.listFiles();
+		if(children!=null && children.length==0) dir.delete();
 	}
 
 	// ------------------------------------------------------------------ bookkeeping
@@ -636,7 +794,12 @@ final class StackBundle {
 	}
 
 	private static String key(File f){
-		String p = f.getAbsoluteFile().toPath().normalize().toString();
+		String p;
+		try{ p = f.getAbsoluteFile().toPath().normalize().toString(); }
+		//a name no file can have here: a classic path ("Home:Documents:Lab", the long name's stack) read as a host path on Windows,
+		//where ':' is no file name's (InvalidPathException). No stack's folder is called that: it finds none, as on the Mac. It
+		//went up to the script as an error: a 3D node's `the rotation of the long id of me` (3D Feature Lab's coins and gems)
+		catch(java.nio.file.InvalidPathException e){ p = f.getAbsolutePath(); }
 		return java.text.Normalizer.normalize(p, java.text.Normalizer.Form.NFC);
 	}
 
@@ -652,6 +815,7 @@ final class StackBundle {
 	}
 
 	private static String stamp(File packed){
+		if(packed.isDirectory()) return isTextForm(packed) ? "text:"+textSignature(packed) : "";
 		return packed.isFile() ? packed.length()+":"+packed.lastModified() : "";
 	}
 

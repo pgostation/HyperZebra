@@ -75,7 +75,7 @@ final class FileChooserIcons extends FileView {
 
 	/** A HyperZebra stack kept as a folder: one holding _stack.xml or toc.xml. */
 	private static boolean isStackFolder(File f){
-		return new File(f,"_stack.xml").isFile()||new File(f,"toc.xml").isFile();
+		return new File(f,"_stack.xml").isFile()||new File(f,"toc.xml").isFile()||StackBundle.isTextForm(f);
 	}
 
 	/** The image at size x size: as it is when it already fits, otherwise scaled smoothly (a 16x16 icon doubles pixel for pixel). */

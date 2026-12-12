@@ -95,6 +95,20 @@ final class MotionPath {
         }
     }
 
+    /**
+     * The path as its lookup has it, for a player of its own (the Godot runtime, GODOT-INTEROP-SPEC-ja.md §5.6): the
+     * segments' control points (x0, y0 … x3, y3, eight a segment), the arc lengths and the segment parameters at them.
+     */
+    double[][] table() {
+        double[] points=new double[segments.size()*8];
+        for (int i=0;i<segments.size();i++) {
+            Segment s=segments.get(i);
+            double[] p={s.x0,s.y0,s.x1,s.y1,s.x2,s.y2,s.x3,s.y3};
+            System.arraycopy(p,0,points,i*8,8);
+        }
+        return new double[][]{points,lengths.clone(),parameters.clone()};
+    }
+
     Point at(double fraction,boolean constantSpeed) {
         double progress=Math.min(1,Math.max(0,fraction));
         double parameter=progress*segments.size();

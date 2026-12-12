@@ -46,7 +46,7 @@ public final class HyperTalkLanguageServer {
 		System.setProperty("java.awt.headless", "true");
 		String language = null;
 		for(int i=0; i<args.length; i++) if(args[i].equals("--language") && i+1<args.length) language = args[++i];
-		if(args.length>0 && (args[0].equals("--version") || args[0].equals("-v"))){ System.out.println("HyperTalk language server "+VERSION); return; }
+		if(args.length>0 && (args[0].equals("--version") || args[0].equals("-v"))){ System.out.println("HyperZebraTalk language server "+VERSION); return; }
 		//stdout carries the protocol: anything the program prints goes to stderr
 		PrintStream protocol = new PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), false, StandardCharsets.UTF_8);
 		System.setOut(System.err);
@@ -238,7 +238,7 @@ public final class HyperTalkLanguageServer {
 		caps.put("definitionProvider", true);
 		caps.put("referencesProvider", true);
 		caps.put("documentFormattingProvider", true);
-		return LspJson.obj("capabilities", caps, "serverInfo", LspJson.obj("name", "HyperZebra HyperTalk", "version", VERSION));
+		return LspJson.obj("capabilities", caps, "serverInfo", LspJson.obj("name", "HyperZebraTalk", "version", VERSION));
 	}
 
 	//---------------------------------------------------------------- documents
@@ -320,7 +320,7 @@ public final class HyperTalkLanguageServer {
 				if(w!=null){ start = w[0]; end = w[1]; }
 			}
 			list.add(LspJson.obj("range", range(line, start, line, end), "severity", d.warning ? 2 : 1,
-					"source", "HyperTalk", "message", d.message()));
+					"source", "HyperZebraTalk", "message", d.messageWithFix()));
 		}
 		return list;
 	}

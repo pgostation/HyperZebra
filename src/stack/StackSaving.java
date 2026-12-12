@@ -42,6 +42,7 @@ final class StackSaving {
 	 * Any thread; a thread other than the event thread waits for the dialog.
 	 */
 	static boolean ensureSaved(OStack stack, Purpose purpose){
+		if(stack!=null && purpose!=Purpose.AUTOSAVE) SaveData.closing(purpose==Purpose.SAVE ? null : stack); //its save data written first (SAVE-INSPECT-SPEC-ja.md §3.2)
 		if(stack==null || stack.saveXML==null) return true;
 		XMLwrite writer = stack.saveXML;
 		while(true){
@@ -106,7 +107,7 @@ final class StackSaving {
 	}
 
 	private static Choice showDialog(OStack stack, String failure, Purpose purpose){
-		String name = stack.name!=null ? stack.name : LauncherStore.displayName(stack.file);
+		String name = stack.name!=null ? stack.name : StackFiles.displayName(stack.file);
 		StringBuilder message = new StringBuilder();
 		message.append(International.t("The stack \"{0}\" could not be saved.", name));
 		message.append("\n\n").append(reason(failure));
@@ -201,7 +202,7 @@ final class StackSaving {
 			chooser.setDialogTitle(text("Save Elsewhere…"));
 			File documents = new File(System.getProperty("user.home", "."), "Documents");
 			chooser.setCurrentDirectory(documents.isDirectory() ? documents : new File(System.getProperty("user.home", ".")));
-			String name = LauncherStore.displayName(stack.file);
+			String name = StackFiles.displayName(stack.file);
 			chooser.setSelectedFile(new File(chooser.getCurrentDirectory(), name+".hzb"));
 			FileChooserPlaces.attach(chooser);
 			Component owner = PCARD.pc!=null && PCARD.pc.isVisible() ? PCARD.pc : GLauncher.instance;
@@ -281,7 +282,7 @@ final class StackSaving {
 		java.util.function.Function<OStack, File> c = copyChooser;
 		if(c!=null) return c.apply(stack);
 		if(java.awt.GraphicsEnvironment.isHeadless()) return null;
-		String name = stack.name!=null && !stack.name.isEmpty() ? stack.name : LauncherStore.displayName(stack.file);
+		String name = stack.name!=null && !stack.name.isEmpty() ? stack.name : StackFiles.displayName(stack.file);
 		name = String.format(text("Copy of %s"), name).replace('/', '_').replace(':', '_');
 		File directory = GMenuBrowse.stackChooserDirectory(stack.file);
 		while(true){
@@ -299,7 +300,7 @@ final class StackSaving {
 			if(!f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".hzb")) f = new File(f.getPath()+".hzb");
 			if(!f.exists()) return f;
 			directory = f.getParentFile();
-			name = LauncherStore.displayName(f);
+			name = StackFiles.displayName(f);
 			final File taken = f;
 			PCARD.runOnEDT(new Runnable(){ public void run(){
 				JOptionPane.showMessageDialog(owner, text("A file with that name already exists. Choose another name.")+"\n"+taken.getPath(),

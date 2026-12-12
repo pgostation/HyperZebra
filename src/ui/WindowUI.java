@@ -125,11 +125,29 @@ final class WindowUI {
 		if(PCARD.pc.mainPane.isShowing()){
 			//from the frame's own bounds: the native window's place (getLocationOnScreen) lags a setBounds just made
 			//(set the rect of this card moves the window and the script reads the card window's rect right after)
-			Point p = javax.swing.SwingUtilities.convertPoint(PCARD.pc.mainPane, 0, 0, PCARD.pc);
+			Point p = offsetIn(PCARD.pc.mainPane, PCARD.pc);
+			if(p==null) p = javax.swing.SwingUtilities.convertPoint(PCARD.pc.mainPane, 0, 0, PCARD.pc);
 			return new Point(PCARD.pc.getX()+p.x, PCARD.pc.getY()+p.y);
 		}
 		Point origin = TUtil.windowOrigin();
 		return new Point(origin.x+PCARD.pc.mainPane.getX(), origin.y+PCARD.pc.mainPane.getY());
+	}
+
+	/**
+	 * Where c is in the window w, its x and y added up with those of the containers over it, which is what
+	 * SwingUtilities.convertPoint(c, 0, 0, w) gives for a window over c; null when w is not the window c is in. No AWT tree lock:
+	 * convertPoint asks the window's getLocationOnScreen, which takes it, and the event thread holds it while it paints the card
+	 * (JComponent.paintChildren), 3D view and all - a script asking the mouse every step (the game loop's input, mouseWithin)
+	 * waited for each frame's paint, most of the 3D samples' script time on Windows.
+	 */
+	static Point offsetIn(java.awt.Component c, java.awt.Component w) {
+		int x = 0, y = 0;
+		for(java.awt.Component p = c; p!=null; p = p.getParent()){
+			if(p==w) return new Point(x, y);
+			if(p instanceof java.awt.Window) return null;
+			x += p.getX(); y += p.getY();
+		}
+		return null;
 	}
 
 	// from TUtil
@@ -197,7 +215,7 @@ final class WindowUI {
 		for(int i=0; i<OWindow.list.size();i++){
 			OWindow w = OWindow.list.get(i);
 			if(w==OWindow.msgwindow || w==OWindow.cdwindow || w.name==null) continue;
-			if(w.isMovie() || (w.gpw!=null && !w.gpw.isPaletteWindow())){ (w.getVisible() ? shownDocuments : documents).add(new Object[]{w.name, w}); continue; }
+			if(w.isMovie() || (w.gpw!=null && !((GPictWindow)w.gpw).isPaletteWindow())){ (w.getVisible() ? shownDocuments : documents).add(new Object[]{w.name, w}); continue; }
 			String name = w.name;
 			if(english && w.dlog instanceof MessageWatcher) name = "Message Watcher";
 			else if(english && w.dlog instanceof VariableWatcher) name = "Variable Watcher";
@@ -404,7 +422,7 @@ final class WindowUI {
 					((OWindow)obj).frame.setBounds(TUtil.windowOrigin().x+Host.get().toPhysical(v), ((OWindow)obj).frame.getY(), ((OWindow)obj).frame.getWidth(), ((OWindow)obj).frame.getHeight());
 				}
 				else if(((OWindow)obj).gpw!=null){
-					((OWindow)obj).gpw.setBounds(TUtil.windowOrigin().x+Host.get().toPhysical(v), ((OWindow)obj).gpw.getY(), ((OWindow)obj).gpw.getWidth(), ((OWindow)obj).gpw.getHeight());
+					((GPictWindow)((OWindow)obj).gpw).setBounds(TUtil.windowOrigin().x+Host.get().toPhysical(v), ((GPictWindow)((OWindow)obj).gpw).getY(), ((GPictWindow)((OWindow)obj).gpw).getWidth(), ((GPictWindow)((OWindow)obj).gpw).getHeight());
 				}
 				else{
 					throw new xTalkException("Cannot set left on this object?");
@@ -436,7 +454,7 @@ final class WindowUI {
 					((OWindow)obj).frame.setBounds(((OWindow)obj).frame.getX(), TUtil.windowOrigin().y+Host.get().toPhysical(v), ((OWindow)obj).frame.getWidth(), ((OWindow)obj).frame.getHeight());
 				}
 				else if(((OWindow)obj).gpw!=null){
-					((OWindow)obj).gpw.setBounds(((OWindow)obj).gpw.getX(), TUtil.windowOrigin().y+Host.get().toPhysical(v), ((OWindow)obj).gpw.getWidth(), ((OWindow)obj).gpw.getHeight());
+					((GPictWindow)((OWindow)obj).gpw).setBounds(((GPictWindow)((OWindow)obj).gpw).getX(), TUtil.windowOrigin().y+Host.get().toPhysical(v), ((GPictWindow)((OWindow)obj).gpw).getWidth(), ((GPictWindow)((OWindow)obj).gpw).getHeight());
 				}
 				else{
 					throw new xTalkException("Cannot set top on this object?");
@@ -467,9 +485,9 @@ final class WindowUI {
 					((OWindow)obj).frame.setBounds(TUtil.windowOrigin().x+Host.get().toPhysical(v1), TUtil.windowOrigin().y+Host.get().toPhysical(v2), ((OWindow)obj).frame.getWidth(), ((OWindow)obj).frame.getHeight());
 				}
 				else if(((OWindow)obj).gpw!=null){
-					((OWindow)obj).gpw.setBounds(TUtil.windowOrigin().x+Host.get().toPhysical(v1), TUtil.windowOrigin().y+Host.get().toPhysical(v2), ((OWindow)obj).gpw.getWidth(), ((OWindow)obj).gpw.getHeight());
+					((GPictWindow)((OWindow)obj).gpw).setBounds(TUtil.windowOrigin().x+Host.get().toPhysical(v1), TUtil.windowOrigin().y+Host.get().toPhysical(v2), ((GPictWindow)((OWindow)obj).gpw).getWidth(), ((GPictWindow)((OWindow)obj).gpw).getHeight());
 				}
-				else if(((OWindow)obj).dlog!=null) TUtil.placeDialogWindow(((OWindow)obj).dlog, v1, v2);
+				else if(((OWindow)obj).dlog!=null) placeDialogWindow(((OWindow)obj).dlog, v1, v2);
 				else{
 					throw new xTalkException("Cannot set topleft on this object?");
 				}
@@ -506,9 +524,9 @@ final class WindowUI {
 					((OWindow)obj).frame.setBounds(TUtil.windowOrigin().x+Host.get().toPhysical(v1), TUtil.windowOrigin().y+Host.get().toPhysical(v2), ((OWindow)obj).frame.getWidth(), ((OWindow)obj).frame.getHeight());
 				}
 				else if(((OWindow)obj).gpw!=null){
-					((OWindow)obj).gpw.setBounds(TUtil.windowOrigin().x+Host.get().toPhysical(v1), TUtil.windowOrigin().y+Host.get().toPhysical(v2), ((OWindow)obj).gpw.getWidth(), ((OWindow)obj).gpw.getHeight());
+					((GPictWindow)((OWindow)obj).gpw).setBounds(TUtil.windowOrigin().x+Host.get().toPhysical(v1), TUtil.windowOrigin().y+Host.get().toPhysical(v2), ((GPictWindow)((OWindow)obj).gpw).getWidth(), ((GPictWindow)((OWindow)obj).gpw).getHeight());
 				}
-				else if(((OWindow)obj).dlog!=null) TUtil.placeDialogWindow(((OWindow)obj).dlog, v1, v2);
+				else if(((OWindow)obj).dlog!=null) placeDialogWindow(((OWindow)obj).dlog, v1, v2);
 			}
 			else if(0==obj.objectType.compareTo("msg")){
 				if(GMsg.msg!=null){
@@ -542,7 +560,7 @@ final class WindowUI {
 					((OWindow)obj).frame.setBounds(TUtil.windowOrigin().x+Host.get().toPhysical(v1),TUtil.windowOrigin().y+Host.get().toPhysical(v2),Host.get().toPhysical(v3-v1),Host.get().toPhysical(v4-v2));
 				}
 				else if(((OWindow)obj).gpw!=null){
-					((OWindow)obj).gpw.setBounds(TUtil.windowOrigin().x+Host.get().toPhysical(v1),TUtil.windowOrigin().y+Host.get().toPhysical(v2),Host.get().toPhysical(v3-v1),Host.get().toPhysical(v4-v2));
+					((GPictWindow)((OWindow)obj).gpw).setBounds(TUtil.windowOrigin().x+Host.get().toPhysical(v1),TUtil.windowOrigin().y+Host.get().toPhysical(v2),Host.get().toPhysical(v3-v1),Host.get().toPhysical(v4-v2));
 				}
 				else{
 					throw new xTalkException("Cannot set rect on this object?");
@@ -679,7 +697,7 @@ final class WindowUI {
 	/** An if statement of TUtil.setPropertyNow: true when the method is to end there. */
 	static boolean pictureWindowGlobalProperty(OObject obj, String inProperty, String value, String prpty) throws xTalkException {
 		if(obj instanceof OWindow && ((OWindow)obj).gpw!=null && (prpty.equals("globalloc") || prpty.equals("globalrect"))){
-			GPictWindow gpw = ((OWindow)obj).gpw;
+			GPictWindow gpw = (GPictWindow)((OWindow)obj).gpw;
 			String word = value.trim().toLowerCase(java.util.Locale.ROOT);
 			if(prpty.equals("globalloc") && word.matches("[a-z]+")){
 				//set the globalLoc of window "splash" to mainscreen (AOL KwikInvoicer) / to card (Simple Sample Font Printer's
@@ -687,7 +705,7 @@ final class WindowUI {
 				//95x65 picture at 352,277 on 800x600) for card, main, deepest, largest and any other word alike, also with the card
 				//window moved to 0,40; "screen" leaves it where it is. card here = the screen the card window is on
 				if(word.equals("screen")) return true;
-				java.awt.Rectangle s = word.equals("card") ? TUtil.cardWindowScreenArea() : null;
+				java.awt.Rectangle s = word.equals("card") ? cardWindowScreenArea() : null;
 				if(s==null) s = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
 				gpw.setLocation(s.x+(s.width-gpw.getWidth())/2, s.y+(s.height-gpw.getHeight())/2);
 				return true;
@@ -701,7 +719,7 @@ final class WindowUI {
 				gpw.setLocation(Host.get().toPhysical(v[0]), Host.get().toPhysical(v[1]));
 			}else{
 				if(v.length!=4) throw new xTalkException("A rectangle is required here");
-				gpw.setBounds(TUtil.belowHostMenuBar(new java.awt.Rectangle(Host.get().toPhysical(v[0]), Host.get().toPhysical(v[1]),
+				gpw.setBounds(belowHostMenuBar(new java.awt.Rectangle(Host.get().toPhysical(v[0]), Host.get().toPhysical(v[1]),
 					Math.max(1,Host.get().toPhysical(v[2]-v[0])), Math.max(1,Host.get().toPhysical(v[3]-v[1])))));
 			}
 			return true;
@@ -712,10 +730,10 @@ final class WindowUI {
 	// from TUtil
 	/** An if statement of TUtil.setPropertyNow: true when the method is to end there. */
 	static boolean paletteWindowProperty(OObject obj, String inProperty, String value, String prpty) throws xTalkException {
-		if(obj instanceof OWindow && ((OWindow)obj).gpw!=null && ((OWindow)obj).gpw.isPaletteWindow() && prpty.equals("hilitedbutton")){
+		if(obj instanceof OWindow && ((OWindow)obj).gpw!=null && ((GPictWindow)((OWindow)obj).gpw).isPaletteWindow() && prpty.equals("hilitedbutton")){
 			//set the hilitedButton of window "X" to n (0でどれも点灯しない)。空も0 (HC 2.4 / J-2.3 probe Hcde Err Hilited Empty:
 			//no error; TimeCache 1.6 sets it to palHi before a button was ever clicked)
-			((OWindow)obj).gpw.setHilitedButton(value.trim().isEmpty() ? 0 : TUtil.propertyInteger("hilitedButton", value));
+			((GPictWindow)((OWindow)obj).gpw).setHilitedButton(value.trim().isEmpty() ? 0 : TUtil.propertyInteger("hilitedButton", value));
 			return true;
 		}
 		return false;
@@ -797,7 +815,7 @@ final class WindowUI {
 					}
 				}
 				else if(((OWindow)obj).gpw!=null){
-					((OWindow)obj).gpw.setVisible(value.equalsIgnoreCase("true"));
+					((GPictWindow)((OWindow)obj).gpw).setVisible(value.equalsIgnoreCase("true"));
 				}
 				else if(((OWindow)obj).movieHandle!=null){
 					//音だけの Movie(BGM の .mov)には表示するウィンドウが無い: 状態だけ覚える(Earth 〜紅玉の森〜: show window TheMovieName)
@@ -813,7 +831,7 @@ final class WindowUI {
 
 	// from TUtil
 	static String getPictureWindowProperty(GPictWindow gpw, String prpty){
-		java.awt.Rectangle r = TUtil.pictureWindowRect(gpw);
+		java.awt.Rectangle r = pictureWindowRect(gpw);
 		switch(prpty){
 			case "left": return Integer.toString(r.x);
 			case "top": return Integer.toString(r.y);
@@ -929,7 +947,7 @@ final class WindowUI {
 	/** Lines of TTalk.goToStack2 (the core calls this in their place). */
 	static void restoreStackWindow(TTalk self, String stackPath, String cardSpec, MemoryData memData, OObject object, OObject target, String targetKey, TTalk.WindowStack resumed) throws xTalkException {
 			java.awt.Point place = GStackWindow.cardWindowPlace(targetKey);
-			self.restoreWindowLocation(place!=null ? place : resumed.location);
+			restoreWindowLocation(place!=null ? place : resumed.location);
 	}
 
 	// from TTalk (instance)
@@ -977,7 +995,7 @@ final class WindowUI {
 	static void openPaletteWindow(Rsrc.PlteClass plte, BufferedImage image, String[] params) {
 		//ウィンドウ作成(見た目とボタンはPLTEの内容からGPictWindowが組み立てる)
 		GPictWindow gpw = new GPictWindow(PCARD.pc, plte, image);
-		OWindow window = new OWindow(gpw);
+		OWindow window = new OWindow(gpw, gpw.name);
 		//位置はカードの左上基準。省略時はHyperCardと同じく10,20
 		Point location = params.length>=2 ? TUtil.parsePaletteLocation(params[1]) : null;
 		if(location==null) location = new Point(10,20);
@@ -1023,11 +1041,11 @@ final class WindowUI {
 		for(int i=OWindow.list.size()-1; i>=0; i--){
 			OWindow window = OWindow.list.get(i);
 			if(window.gpw==null) continue;
-			if(window.gpw.isPaletteWindow() && !window.gpw.isDisplayable()){
+			if(((GPictWindow)window.gpw).isPaletteWindow() && !((GPictWindow)window.gpw).isDisplayable()){
 				OWindow.list.remove(i);
 				continue;
 			}
-			if(GPictWindow.samePaletteName(window.gpw.isPaletteWindow(), window.name, name)){
+			if(GPictWindow.samePaletteName(((GPictWindow)window.gpw).isPaletteWindow(), window.name, name)){
 				return window;
 			}
 		}
@@ -1035,7 +1053,7 @@ final class WindowUI {
 	}
 
 	// from OObject (instance)
-	static boolean isPicture(OWindow self) { return self.movieHandle==null && self.gpw!=null && !self.gpw.isPaletteWindow() && self.gpw.isDisplayable(); }
+	static boolean isPicture(OWindow self) { return self.movieHandle==null && self.gpw!=null && !((GPictWindow)self.gpw).isPaletteWindow() && ((GPictWindow)self.gpw).isDisplayable(); }
 
 	// from OObject (instance)
 	static void Command(OWindow self, String cmdStr) throws xTalkException {
@@ -1055,11 +1073,6 @@ final class WindowUI {
 				default: System.out.println("Movie window: command not handled here: "+cmdStr); break; //findText, nudge, rotate…: the movie shows without them
 			}
 			return;
-		}
-		if(self.mp3!=null){
-			if(cmdStr.equalsIgnoreCase("Play")){
-				self.mp3.mp3play();
-			}
 		}
 	}
 
@@ -1099,20 +1112,16 @@ final class WindowUI {
 			return;
 		}
 		if(self.gpw!=null){
-			if(self.gpw.isPaletteWindow()) self.gpw.closePalette(); //closePaletteを送る
-			else { self.gpw.dispose(); self.list.remove(self); }
+			if(((GPictWindow)self.gpw).isPaletteWindow()) ((GPictWindow)self.gpw).closePalette(); //closePaletteを送る
+			else { ((GPictWindow)self.gpw).dispose(); self.list.remove(self); }
 			return;
-		}
-		if(self.mp3!=null){
-			self.mp3.mp3stop();
-	    	self.list.remove(self);
 		}
 	}
 
 	// from TUtil
 	/** Lines of TUtil.SetProperty2 (the core calls this in their place). */
 	static void centrePictureWindow(OObject obj, String inProperty, String value, String prpty, OButton btn, OField fld, OCard cd) throws xTalkException {
-					GPictWindow gpw = ((OWindow)obj).gpw;
+					GPictWindow gpw = (GPictWindow)((OWindow)obj).gpw;
 					java.awt.Rectangle screen = PCARD.pc.getGraphicsConfiguration()!=null ? PCARD.pc.getGraphicsConfiguration().getBounds() : new java.awt.Rectangle(Toolkit.getDefaultToolkit().getScreenSize());
 					gpw.setLocation(screen.x+(screen.width-gpw.getWidth())/2, screen.y+(screen.height-gpw.getHeight())/2);
 	}
@@ -1201,7 +1210,7 @@ final class WindowUI {
 				if(!typeStr.equalsIgnoreCase("clipboard")) bi = UiHost.get().pictureTranslationShown(stack, bi);
 				GPictWindow gpw = new GPictWindow(PCARD.pc, windowName, bi, windowType, visible);
 				gpw.enablePictureMessages(stack);
-				new OWindow(gpw);
+				new OWindow(gpw, gpw.name);
 				//openPicture <window name> before the next statement (HyperCard J-2.3 measured; Express Yourself keeps the name
 				//its on openPicture is given and moves that window right after the picture command)
 				GPictWindow.sendPictureMessage("openPicture", windowName);
@@ -1226,12 +1235,12 @@ final class WindowUI {
 					Point location = TUtil.parsePaletteLocation(params[1]);
 					//locationはカード基準の論理座標なので、実画面座標に足す前にscale()倍する。
 					if(location!=null){
-						existingWindow.gpw.setLocation(TUtil.paletteLocationOnScreen(
+						((GPictWindow)existingWindow.gpw).setLocation(TUtil.paletteLocationOnScreen(
 							getCardOriginOnScreen(), new Point(Host.get().toPhysical(location.x), Host.get().toPhysical(location.y))));
 					}
 				}
-				existingWindow.gpw.setVisible(true);
-				existingWindow.gpw.toFront();
+				((GPictWindow)existingWindow.gpw).setVisible(true);
+				((GPictWindow)existingWindow.gpw).toFront();
 				result.ret = 0;
 				return result;
 			}
@@ -1263,4 +1272,58 @@ final class WindowUI {
 			result.ret = 0;
 			return result;
 		}
+
+	/** Puts the card window back where the stack's window was, unless that place is off every screen ("set loc of the card window to 100,-500") */
+	static void restoreWindowLocation(java.awt.Point p){
+		if(p==null || !Host.get().hasCardWindow()) return;
+		boolean onScreen = false;
+		for(java.awt.GraphicsDevice d : java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()){
+			java.awt.Rectangle b = d.getDefaultConfiguration().getBounds();
+			if(b.contains(p.x+40, p.y+20)){ onScreen = true; break; }
+		}
+		if(!onScreen) return;
+		if(javax.swing.SwingUtilities.isEventDispatchThread()){ PCARD.pc.setLocation(p); return; }
+		try{ javax.swing.SwingUtilities.invokeAndWait(() -> PCARD.pc.setLocation(p)); }
+		catch(Exception e){ /* keep it where it is */ }
+	}
+
+	//---- moved from TUtil: windows placed in the card window's coordinates ----
+
+	/** set the loc/topLeft of window "Message" (ぺいんと+ puts its palettes back) or of another of HyperZebra's windows: its top
+	 *  left at (h, v) of the card window, the message box as "set the loc of msg" places it */
+	static void placeDialogWindow(java.awt.Window w, int h, int v) {
+		java.awt.Point o = w==GMsg.msg ? TUtil.getCardOriginOnScreen() : TUtil.windowOrigin();
+		w.setLocation(o.x+Host.get().toPhysical(h), o.y+Host.get().toPhysical(v));
+	}
+
+	/** The usable area (without menu bar and Dock) of the display the card window is on, null when it is not shown */
+	static java.awt.Rectangle cardWindowScreenArea() {
+		if(PCARD.pc==null || !PCARD.pc.isShowing()) return null;
+		java.awt.GraphicsConfiguration gc = PCARD.pc.getGraphicsConfiguration();
+		if(gc==null) return null;
+		java.awt.Rectangle b = gc.getBounds();
+		java.awt.Insets in = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(gc);
+		return new java.awt.Rectangle(b.x+in.left, b.y+in.top, b.width-in.left-in.right, b.height-in.top-in.bottom);
+	}
+
+	/** A picture window's globalRect as the host can show it: macOS keeps windows below its menu bar (a window set at the top
+	 *  of the screen is pushed down whole), so one reaching under it starts below it and keeps its bottom. GG REMIX hides the
+	 *  menu bar and puts a black window from the screen top to the card window's top; pushed down, it covered the card. */
+	static java.awt.Rectangle belowHostMenuBar(java.awt.Rectangle r) {
+		if(!GMenu.isMacOSX()) return r;
+		for(java.awt.GraphicsDevice gd : java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()){
+			java.awt.GraphicsConfiguration gc = gd.getDefaultConfiguration();
+			java.awt.Rectangle b = gc.getBounds();
+			if(r.x+r.width<=b.x || r.x>=b.x+b.width || r.y+r.height<=b.y || r.y>=b.y+b.height) continue;
+			int top = b.y+java.awt.Toolkit.getDefaultToolkit().getScreenInsets(gc).top;
+			if(r.y<top && r.y+r.height>top) return new java.awt.Rectangle(r.x, top, r.width, r.y+r.height-top);
+		}
+		return r;
+	}
+
+	/** カードウインドウ基準の論理座標で見た、picture/paletteウインドウの位置 */
+	static java.awt.Rectangle pictureWindowRect(GPictWindow gpw){
+		java.awt.Point origin = gpw.isPaletteWindow() ? TUtil.getCardOriginOnScreen() : TUtil.windowOrigin();
+		return new java.awt.Rectangle(Host.get().toLogical(gpw.getX()-origin.x), Host.get().toLogical(gpw.getY()-origin.y), Host.get().toLogicalLength(gpw.getWidth()), Host.get().toLogicalLength(gpw.getHeight()));
+	}
 }

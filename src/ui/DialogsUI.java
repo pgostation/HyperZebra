@@ -36,6 +36,33 @@ import javax.swing.filechooser.FileFilter;
 /** Desktop code moved out of the core's TTalk unchanged (tools/wasm-core/moves.txt); the core reaches it through
  * {@link UiHost}. */
 final class DialogsUI {
+
+	/** answer program's list: the programs PpcBrowser68k lists for an external, HyperCard (this program) first */
+	private static java.util.List<String> answerProgramNames() {
+		java.util.List<String> names = new ArrayList<String>();
+		names.add("HyperCard");
+		for(MacApp68k a : MacApp68k.runningApplications()){
+			if(a.toolbox!=null && !a.finished && !(a.hosted instanceof ControlPanelHost68k) && a.name!=null && !names.contains(a.name)) names.add(a.name);
+		}
+		if(Toolbox68k.finderStandInPresent()) names.add("Finder");
+		return names;
+	}
+	/** The program picked in answer program's chooser (index), -1 = Cancel; PpcBrowser68k.chooser stands in for it in tests */
+	private static int chooseProgram(String prompt, java.util.List<String> names) {
+		java.util.function.BiFunction<String,java.util.List<String>,Integer> c = PpcBrowser68k.chooser;
+		if(c!=null) return c.apply(prompt, names);
+		if(java.awt.GraphicsEnvironment.isHeadless()) return -1;
+		final int[] picked = {-1};
+		Runnable show = ()->{
+			Object[] values = names.toArray();
+			Object answer = JOptionPane.showInputDialog(PCARD.pc, prompt, "", JOptionPane.QUESTION_MESSAGE, null, values, values[0]);
+			picked[0] = answer==null ? -1 : names.indexOf(answer);
+		};
+		if(SwingUtilities.isEventDispatchThread()) show.run();
+		else try{ SwingUtilities.invokeAndWait(show); }catch(Exception e){ return -1; }
+		return picked[0];
+	}
+
 	private DialogsUI(){}
 
 	// from TTalk (instance)
@@ -50,8 +77,8 @@ final class DialogsUI {
 					if(typeAry[k]!=TTalk.wordType.STRING && typeAry[k+1]!=TTalk.wordType.STRING && stringList.get(k).equalsIgnoreCase("of") && stringList.get(k+1).equalsIgnoreCase("type")){ ofType = k; break; }
 				}
 				String prompt = ofType==next+1 ? "" : self.Evalution(stringList, typeAry, next+1, ofType>0 ? ofType-1 : stringList.size()-1, memData, object, target);
-				java.util.List<String> names = self.answerProgramNames();
-				int choice = self.chooseProgram(StackTranslation.dialogText(self.stackOf(object), prompt), names);
+				java.util.List<String> names = answerProgramNames();
+				int choice = chooseProgram(StackTranslation.dialogText(self.stackOf(object), prompt), names);
 				if(choice<0 || choice>=names.size()){
 					self.setVariable(memData, "it", "");
 					result.theResult = "Cancel";
@@ -199,13 +226,13 @@ final class DialogsUI {
 	}
 
 	// from TTalk
-	static int showScriptErrorDialog(String errorMessage, String statement, int line, OObject object,
+	static int showScriptErrorDialog(String errorMessage, ErrorHelp.Help help, String statement, int line, OObject object,
 			boolean hasScript, boolean canDebug)
 	{
 		final int[] choice = { TTalk.ERROR_CANCEL };
 		Runnable show = new Runnable() {
 			public void run() {
-				choice[0] = TTalk.showScriptErrorDialogOnEdt(errorMessage, statement, line, object, hasScript, canDebug);
+				choice[0] = showScriptErrorDialogOnEdt(errorMessage, help, statement, line, object, hasScript, canDebug);
 			}
 		};
 		if(SwingUtilities.isEventDispatchThread()){
@@ -225,5 +252,27 @@ final class DialogsUI {
 	/** Lines of TTalk.CommandExec11 (the core calls this in their place). */
 	static void openPanelInfo(TTalk self, ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, OPanel panel) throws xTalkException {
 					javax.swing.SwingUtilities.invokeLater(() -> AuthDialog.openAuthDialog(PCARD.pc, "panel", panel));
+	}
+
+	static int showScriptErrorDialogOnEdt(String errorMessage, ErrorHelp.Help help, String statement, int line, OObject object,
+			boolean hasScript, boolean canDebug)
+	{
+		International intl = HZ.intl();
+		String text = TTalk.scriptErrorText(errorMessage, help, statement, line, object);
+		if(!hasScript){
+			Object[] options = { intl.getDialogText("OK") };
+			javax.swing.JOptionPane.showOptionDialog(PCARD.pc, text, International.t("Script Error"),
+					javax.swing.JOptionPane.YES_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE, null, options, options[0]);
+			return TTalk.ERROR_CANCEL;
+		}
+		String cancel = intl.getDialogText("Cancel");
+		String script = intl.getDialogText("Script");
+		String debug = intl.getDialogText("Debug");
+		Object[] options = canDebug ? new Object[]{ cancel, script, debug } : new Object[]{ cancel, script };
+		int retValue = javax.swing.JOptionPane.showOptionDialog(PCARD.pc, text, International.t("Script Error"),
+				javax.swing.JOptionPane.DEFAULT_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE, null, options, options[0]);
+		if(retValue==1) return TTalk.ERROR_SCRIPT;
+		if(retValue==2) return TTalk.ERROR_DEBUG;
+		return TTalk.ERROR_CANCEL;
 	}
 }

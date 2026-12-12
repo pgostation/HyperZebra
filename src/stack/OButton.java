@@ -80,7 +80,7 @@ public class OButton extends OObject implements Cloneable {
 	public void setLabel(String in){
 		label = in==null ? "" : in;
 		if(!HZ.lockedScreen) Host.get().repaintLogicalRect(left, top, width, height);
-		if(parent instanceof OCardBase) ((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	int style=0;//0標準 1透明 2不透明 3長方形 4シャドウ 5丸みのある長方形 6省略時設定 7楕円 8ポップアップ 9チェックボックス 10ラジオ
 	int textAlign=1;//0左 1中 2右
@@ -100,9 +100,20 @@ public class OButton extends OObject implements Cloneable {
 
 	int selectedLine=0;
 	boolean scaleIcon = false;
+	/** The wait after each press, seconds (0: none; Cooldowns, 3D-RPG-SAMPLE-SPEC-ja.md §4.5) */
+	double cooldown = 0;
+	/** The wait going on: when it began and ends on the game clock (nanos; 0: none) */
+	transient volatile long cooldownStart, cooldownUntil;
+	/** Clicks on it send nothing now: it is waiting after a press */
+	static String number(double d){ return d == Math.rint(d) && Math.abs(d) < 1e9 ? Long.toString((long)d) : Double.toString(d); }
+	boolean coolingDown(){ long u = cooldownUntil; return u != 0 && GameClock.now() - u < 0; }
 	private boolean iconAspect = false; // Opt-in: legacy stacks retain stretch scaling.
 	int blendMode;
 	int blendLevel = 100;
+	/** The icon a timeline playing shows in place of the button's own (AnimationDesktop: ICON tracks), or NO_ICON */
+	transient int timelineIcon = AnimationSession.Pose.NO_ICON;
+	/** The icon the desktop's view shows: the timeline's, else its own */
+	int shownIcon(){ return timelineIcon==AnimationSession.Pose.NO_ICON ? icon : timelineIcon; }
 	
 	//追加プロパティ
 	@SuppressWarnings("unused")
@@ -187,7 +198,7 @@ public class OButton extends OObject implements Cloneable {
 		else if(!HZ.lockedScreen) {
 			Host.get().repaintLogicalRect(left, top, width, height);
 		}
-		((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	public void setIcon(int in) {
 		setIcon(in, false);
@@ -269,7 +280,7 @@ public class OButton extends OObject implements Cloneable {
 		//buildOButton(noupdate=true)からの呼び出しは表示の組み立てであって変更では
 		//ないので、changedを立てない。立てていると、アイコン付きボタンのある
 		//カードへ移動するたびにスタック全体が保存し直されていた。
-		if(!noupdate) ((OCardBase)parent).changed = true;
+		if(!noupdate) partChanged();
 	}
 	public void setIconURI(URI in) {
 		setIconURI(in, false);
@@ -279,7 +290,7 @@ public class OButton extends OObject implements Cloneable {
 		icon=0;
 		iconURI = in;
 		UiHost.get().iconURIOnView(this, in, noupdate);
-		if(!noupdate) ((OCardBase)parent).changed = true;
+		if(!noupdate) partChanged();
 	}
 
 	/*static NullPaintManager nullPaintManager = new NullPaintManager();
@@ -298,7 +309,7 @@ public class OButton extends OObject implements Cloneable {
 		left=h;
 		top=v;
 		UiHost.get().setTopLeftView286(this, h, v, oldLeft, oldTop);
-		((OCardBase)parent).changed = true;
+		partChanged();
 		((OCardBase)parent).movePanelPeers(this, h-oldLeft, v-oldTop);
 		UiHost.get().cardWindow68kPartMoved(this, oldTop, oldLeft, oldTop+height, oldLeft+width); //an external's drawing there goes
 	}
@@ -312,13 +323,13 @@ public class OButton extends OObject implements Cloneable {
 		width=v3-v1;
 		height=v4-v2;
 		UiHost.get().setRectView328(this, v1, v2, v3, v4, oldLeft, oldTop, oldWidth, oldHeight);
-		((OCardBase)parent).changed = true;
+		partChanged();
 		UiHost.get().cardWindow68kPartMoved(this, oldTop, oldLeft, oldTop+oldHeight, oldLeft+oldWidth); //an external's drawing there goes
 	}
 	public void setText(String in) {
 		super.setText(in);
 		UiHost.get().setTextView356(this, in);
-		((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	public void setVisible(boolean in) {
 		if(getVisible()==in) return;
@@ -346,7 +357,7 @@ public class OButton extends OObject implements Cloneable {
 	public void setEnabled(boolean in) {
 		enabled = in;
 		UiHost.get().setEnabledView562(this, in);
-		((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	public void setHilite(boolean in) {
 		hilite = in;
@@ -368,7 +379,7 @@ public class OButton extends OObject implements Cloneable {
 			}
 		}
 		UiHost.get().setHiliteView592(this, in);
-		((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	/** The card a forCard view reads and writes the hilite of (null: the background's displayed card) */
 	OCard cardView;
@@ -445,7 +456,7 @@ public class OButton extends OObject implements Cloneable {
 	public void setSelectedLine(int line) {
 		if(style==8 && popup!=null) UiHost.get().selectPopupLine(popup, line);
 		if(style==8) selectedLine = line;
-		((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	public String getSelectedText() {
 		if(style==8){
@@ -465,7 +476,7 @@ public class OButton extends OObject implements Cloneable {
 	public void setShowName(boolean in) {
 		showName = in;
 		UiHost.get().setShowNameView529(this, in);
-		((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	//Swing部品の選択状態ではなく、記憶しているハイライト値。クリックでSwingが
 	//先に反転させた後、autoHilite=falseのボタンを元へ戻すのに使う(GCheckBox.clicked)
@@ -481,12 +492,12 @@ public class OButton extends OObject implements Cloneable {
 	public void setAutoHilite(boolean in){
 		autoHilite = in;
 		UiHost.get().setAutoHiliteView760(this, in);
-		((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	public boolean getIconAspect(){ return iconAspect; }
 	public void setIconAspect(boolean value){
 		iconAspect = value;
-		((OCardBase)parent).changed = true;
+		partChanged();
 		if(btn!=null) btn.repaint();
 	}
 	static Rectangle iconFitBounds(int iw,int ih,int w,int h,boolean preserve){
@@ -517,7 +528,7 @@ public class OButton extends OObject implements Cloneable {
 		if(!HZ.lockedScreen) {
 			Host.get().repaintLogicalRect(left, top, width, height);
 		}
-		((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	public void setTextFont(String in){
 		textFont = in;
@@ -526,7 +537,7 @@ public class OButton extends OObject implements Cloneable {
 		if(!HZ.lockedScreen) {
 			Host.get().repaintLogicalRect(left, top, width, height);
 		}
-		((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	public void setBlendMode(int in){
 		blendMode = in;
@@ -540,14 +551,14 @@ public class OButton extends OObject implements Cloneable {
 		if(!HZ.lockedScreen) {
 			Host.get().repaintLogicalRect(left, top, width, height);
 		}
-		((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	public void setBlendLevel(int in) {
 		blendLevel = in;
 		if(!HZ.lockedScreen) {
 			Host.get().repaintLogicalRect(left, top, width, height);
 		}
-		((OCardBase)parent).changed = true;
+		partChanged();
 	}
 
 	public void setColor(Color col) {
@@ -564,7 +575,7 @@ public class OButton extends OObject implements Cloneable {
 		if(!HZ.lockedScreen) {
 			Host.get().repaintLogicalRect(left, top, width, height);
 		}
-		((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	/** Whether a hilited button is filled with its hiliteColor instead of being inverted (the push-button styles only). */
 	boolean fillsHilite() {
@@ -724,10 +735,12 @@ public class OButton extends OObject implements Cloneable {
 						if(tmpstr.contains("group")) this.textStyle+=128;
 	            	}
 	            	else if(elm.equals("reserved25")){ reserved25 = reader.getElementText(); }
+	            	else if(elm.equals("cooldown")){ try{ this.cooldown = Math.max(0, Double.parseDouble(reader.getElementText().trim())); }catch(NumberFormatException e){ this.cooldown = 0; } }
 	            	else if(elm.equals("iconAspect")){ this.iconAspect = XMLRead.bool(reader);reader.next(); }
 	            	else if(elm.equals("scaleIcon") || elm.equals("scalingIcon")){ this.scaleIcon = XMLRead.bool(reader);reader.next(); }
 	            	else if(elm.equals("blendingMode")){ 
-	            		String tmpstr=reader.getElementText();
+	            		// (written with a space each side: read before December 2026 without trimming, so every mode came back copy)
+	            		String tmpstr=reader.getElementText().trim().toLowerCase(java.util.Locale.ROOT);
 						if(tmpstr.equals("copy")) this.blendMode=0;
 						if(tmpstr.equals("blend")) this.blendMode=1;
 						if(tmpstr.equals("add")) this.blendMode=2;
@@ -750,6 +763,7 @@ public class OButton extends OObject implements Cloneable {
 				else if(elm.equals("behavior")){ behaviorId = XMLRead.panelId(reader.getElementText()); }
 	            	else if(elm.equals("osaScript")) osaScript = UiHost.get().readOsaScript(reader);
 	            	else if(elm.equals("userProps")) readUserProps(reader);
+	            	else if(elm.equals("place3d")) place3d = Part3DPlace.readXML(reader);
 	            	else if(elm.equals("script"))
 	            	{
 	            		String scrStr = reader.getElementText();
@@ -766,10 +780,7 @@ public class OButton extends OObject implements Cloneable {
 	            	else if(elm.equals("false")); //dummy 
 	            	else if(elm.equals("part")); //dummy for clipboard
 	            	else if(elm.equals("type")); //dummy for clipboard
-	            	else{
-	            		System.out.println("Local Name: " + reader.getLocalName());
-	            		System.out.println("Element Text: " + reader.getElementText());
-	            	}
+	            	else keptXml = XmlKeep.add(keptXml, reader); //written by a later HyperZebra: kept and written back (FORMAT-VERSIONING-SPEC-ja.md)
 	            }
 	            if (eventType == XmlIn.END_ELEMENT) {
 	            	String elm = reader.getLocalName();
@@ -1095,6 +1106,12 @@ public class OButton extends OObject implements Cloneable {
 	        writer.writeCharacters("\n\t\t\t");
         }
         
+        if(cooldown > 0){
+        	writer.writeStartElement("cooldown");
+        	writer.writeCharacters(OButton.number(cooldown));
+        	writer.writeEndElement();
+        	writer.writeCharacters("\n\t\t\t");
+        }
         writer.writeStartElement("iconAspect");
         writer.writeEmptyElement(Boolean.toString(iconAspect));
         writer.writeEndElement();
@@ -1150,6 +1167,7 @@ public class OButton extends OObject implements Cloneable {
 		}
         
         writeUserProps(writer);
+        Part3DPlace.writeXML(this, writer);
         writer.writeStartElement("script");
         for(int i=0; i<scriptList.size(); i++){
         	writer.writeCharacters(scriptList.get(i));
@@ -1162,6 +1180,7 @@ public class OButton extends OObject implements Cloneable {
         
         if(osaScript!=null) UiHost.get().writeOsaScript(osaScript, writer, "\n\t\t"); //HyperCard 2.2+ compiled AppleScript, kept as is (OsaScript)
 
+        XmlKeep.write(writer, keptXml, "\n\t\t\t"); //what a later HyperZebra wrote here (XmlKeep)
         writer.writeEndElement();
         writer.writeCharacters("\n\t\t");
 	}
@@ -1296,39 +1315,6 @@ public class OButton extends OObject implements Cloneable {
 	static void buildOButton(OButton obtn)
 	{ UiHost.get().buildOButton(obtn); }
     
-    void addListener(){
-    	if(card==null) return;
-		//二重登録を防ぐ。新規作成時はbuildOButtonが、ブラウズツールへ戻ったときは
-		//GUI.addAllListenerが、それぞれこのメソッドを呼ぶため、外さずに追加すると
-		//作ったばかりのボタンだけリスナーが2つ付き、mouseUpが2回実行されてしまう
-		//(カードを移動して戻るとボタンが作り直されて1つに戻るので気づきにくい)。
-		removeListener();
-		//ツール中に作り直したボタン(カード移動・ボタン情報・Option-ドラッグの複製など)は、ブラウズツールへ戻るときに付け直す
-		if(GUI.editingTool()) return;
-		if(btn!=null) {
-			btn.addMouseListener(card.stack.GUI_btn);
-			btn.addMouseMotionListener(card.stack.GUI_btn);
-			btn.addActionListener(card.stack.GUI_btn);
-		}
-		else if(popup!=null) {
-			popup.addPopupMenuListener(card.stack.GUI_popup);
-			popup.addActionListener(card.stack.GUI_popup);
-		}
-		else if(chkbox!=null) {
-			chkbox.addMouseListener(card.stack.GUI_check);
-			chkbox.addMouseMotionListener(card.stack.GUI_check);
-			chkbox.addActionListener(card.stack.GUI_check);
-		}
-		else if(radio!=null) {
-			radio.addMouseListener(card.stack.GUI_radio);
-			radio.addMouseMotionListener(card.stack.GUI_radio);
-			radio.addActionListener(card.stack.GUI_radio);
-		}
-		else if(scrollbar!=null) {
-			UiHost.get().listenScrollbar(this, scrollbar, true);
-		}
-	}
-
 	/** The desktop's listener on the bar (an AWT AdjustmentListener SwingUiHost.listenScrollbar makes, calling scrolled) */
 	Object sbListener;
 	/** The user moves the bar: the message OpenXTalk sends the scrollbar (scrollbarDrag pPos, scrollbarLineInc, …).
@@ -1362,31 +1348,6 @@ public class OButton extends OObject implements Cloneable {
 		});
 	}
     
-    void removeListener(){
-		if(card==null) return;
-		if(btn!=null) {
-			btn.removeMouseListener(card.stack.GUI_btn);
-			btn.removeMouseMotionListener(card.stack.GUI_btn);
-			btn.removeActionListener(card.stack.GUI_btn);
-		}
-		else if(popup!=null) {
-			popup.removePopupMenuListener(card.stack.GUI_popup);
-			popup.removeActionListener(card.stack.GUI_popup);
-		}
-		else if(chkbox!=null) {
-			chkbox.removeMouseListener(card.stack.GUI_check);
-			chkbox.removeMouseMotionListener(card.stack.GUI_check);
-			chkbox.removeActionListener(card.stack.GUI_check);
-		}
-		else if(radio!=null) {
-			radio.removeMouseListener(card.stack.GUI_radio);
-			radio.removeMouseMotionListener(card.stack.GUI_radio);
-			radio.removeActionListener(card.stack.GUI_radio);
-		}
-		else if(scrollbar!=null) {
-			UiHost.get().listenScrollbar(this, scrollbar, false);
-		}
-	}
     
     void addListener(MouseListener listener){
 		if(getComponent()!=null){
@@ -1502,7 +1463,7 @@ final class FullButtonName {
 		}else if(toggle){
 			baseline = centre+(int)Math.round(4*scale);
 		}else{
-			baseline = centre+(int)Math.round(Math.max(4, drop(data.textFont, (int)Math.round(font.getSize2D()/scale), g.getFontMetrics(font)))*scale);
+			baseline = centre+(int)Math.round(Math.max(4, OField.nameDrop(data.textFont, (int)Math.round(font.getSize2D()/scale), g.getFontMetrics(font)))*scale);
 		}
 		FontMetrics fm = g.getFontMetrics(font);
 		boolean smear = !(icon!=null && !toggle) && MyTextArea.needsSmear(font, data.textStyle);
@@ -1536,18 +1497,6 @@ final class FullButtonName {
 	private static String iconNameFont(OButton data){
 		OStack stack = data.card!=null ? data.card.stack : null;
 		return stack!=null && stack.legacyTextEncoding==StackTextEncoding.JAPANESE ? "Osaka" : "Geneva";
-	}
-
-	/** Classic Osaka's descent+leading by point size (its suitcase's strikes, which HyperCard measured); other sizes are interpolated. */
-
-	/**
-	 * descent+leading of the classic font a name is drawn with. The host fonts standing in for Chicago, Geneva or Monaco
-	 * have the classic proportions, so their own metrics serve; Hiragino, standing in for Osaka, carries a leading the
-	 * bitmap Osaka never had (6px at 12pt), so Osaka uses the classic values.
-	 */
-	static int drop(String fontName, int size, FontMetrics fm){
-		if(fontName!=null && fontName.equalsIgnoreCase("Osaka")) return OField.osakaDrop(size);
-		return fm.getDescent()+Math.max(0, fm.getLeading());
 	}
 
 	/** Draws the name at its placement, with the text hints Swing's own label drawing uses. */
@@ -1608,9 +1557,37 @@ class MyButton extends JButton {
 		this.setDoubleBuffered(HZ.useDoubleBuffer && btn.style != 1);
 	}
 
+	//VoiceOver/NVDA: the part's name, tooltip and role as PartAccess gives them (also for a name not shown, or none)
+	@Override
+	public javax.accessibility.AccessibleContext getAccessibleContext(){
+		if(accessibleContext==null) accessibleContext = new AccessibleJButton(){
+			private static final long serialVersionUID = 1L;
+			@Override public String getAccessibleName(){ return btnData==null ? super.getAccessibleName() : StackTranslation.buttonName(btnData, PartAccess.name(btnData)); }
+			@Override public String getAccessibleDescription(){ String d = btnData==null ? "" : PartAccess.description(btnData); return d.isEmpty() ? super.getAccessibleDescription() : d; }
+		};
+		return accessibleContext;
+	}
+
+	/** Painting the button alone into its picture for a blend over the card */
+	private boolean blendPass;
 	@Override
 	public void paint(Graphics g){
-		if(HZ.lockedScreen && !HZ.capturingEffect) return;
+		if(HZ.partsHeld()) return;
+		// a blendingMode over the card (add, multiply, screen …): the button drawn whole into a picture, then put over what is
+		// under it pixel by pixel (BlendComposite: the same as the card renderer, an exported movie and the browser)
+		if(btnData!=null && !blendPass && BlendModes.drawn(btnData.blendMode) && getWidth()>0 && getHeight()>0 && g instanceof Graphics2D g2){
+			double density=Math.max(1,Math.abs(g2.getTransform().getScaleX()));
+			int w=getWidth(),h=getHeight();
+			BufferedImage picture=new BufferedImage((int)Math.ceil(w*density),(int)Math.ceil(h*density),BufferedImage.TYPE_INT_ARGB);
+			Graphics2D pg=picture.createGraphics();
+			pg.scale(density,density);
+			blendPass=true;
+			try{ paint(pg); }finally{ blendPass=false; pg.dispose(); }
+			Graphics2D bg=(Graphics2D)g.create();
+			try{ bg.setComposite(new BlendComposite(btnData.blendMode,Math.max(0,Math.min(100,btnData.blendLevel))/100f)); bg.drawImage(picture,0,0,w,h,null); }
+			finally{ bg.dispose(); }
+			return;
+		}
 		if(btnData!=null&&btnData.media.active()&&btnData.style<8){
 			if(paintsOnCurrentCard())GifButtonPainter.paint(this,g);
 			return;
@@ -1618,6 +1595,16 @@ class MyButton extends JButton {
 		if(btnData!=null) btnData.findMissingIcon();
 		super.paint(g);
 		if(dimsDisabled() && paintsOnCurrentCard()) dimDisabled(g);
+		if(btnData!=null && btnData.cooldownUntil!=0 && paintsOnCurrentCard()) paintCooldown(g);
+	}
+	/** The shadow while it waits after a press (Cooldowns: the card renderer draws the same) */
+	private void paintCooldown(Graphics g){
+		int w=getWidth(), h=getHeight();
+		float f=Cooldowns.fraction(btnData);
+		if(f<=0 || w<=0 || h<=0) return;
+		BufferedImage img=new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+		img.setRGB(0, 0, w, h, Cooldowns.shade(w, h, f, btnData.style==7), 0, w);
+		g.drawImage(img, 0, 0, null);
 	}
 
 	/**
@@ -1784,7 +1771,7 @@ class MyButton extends JButton {
     
 	@Override
 	protected void paintComponent(Graphics g) {
-		if(!isVisible() || (HZ.lockedScreen && !HZ.capturingEffect)) return;
+		if(!isVisible() || HZ.partsHeld()) return;
 		if(PCARD.pc.bit != 1) return;
 		if(HZ.editBackground && btnData.parent.objectType.equals("card")) return;
 		if(HZ.stack().curCard == null || btnData.card!=HZ.stack().curCard && btnData.card!=HZ.stack().curCard.bg) return;
@@ -1979,7 +1966,7 @@ class RoundedCornerButton extends MyButton {
 
     @Override
     protected void paintComponent(Graphics g) {
-		if(!isVisible() || (HZ.lockedScreen && !HZ.capturingEffect)) return;
+		if(!isVisible() || HZ.partsHeld()) return;
 		if(PCARD.pc.bit != 1) return;
 		if(HZ.editBackground && btnData.parent.objectType.equals("card")) return;
 		if(HZ.stack()==null || HZ.stack().curCard==null) return; //スタック切り替え中の再描画
@@ -2072,7 +2059,7 @@ class RoundedCornerButton extends MyButton {
     }
     @Override
     protected void paintBorder(Graphics g) {
-		if(!isVisible() || (HZ.lockedScreen && !HZ.capturingEffect)) return;
+		if(!isVisible() || HZ.partsHeld()) return;
 		if(PCARD.pc.bit != 1) return;
 		if(HZ.stack()==null || HZ.stack().curCard==null) return; //スタック切り替え中の再描画
 		if(btnData.card!=HZ.stack().curCard && btnData.card!=HZ.stack().curCard.bg) return;
@@ -2161,7 +2148,7 @@ class RectButton extends RoundedCornerButton {
 		if(HZ.stack().curCard==null || btnData.card!=HZ.stack().curCard && btnData.card!=HZ.stack().curCard.bg) return;
 		if(HZ.editBackground && btnData.parent.objectType.equals("card")) return;
 		if(PCARD.pc.bit != 1) return;
-		if(HZ.lockedScreen && !HZ.capturingEffect) return;
+		if(HZ.partsHeld()) return;
         Graphics2D g2 = (Graphics2D)g;
         //g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
         boolean fillsHilite = btnData.fillsHilite() && getHilite(); //hiliteColor: RoundedCornerButton fills it, no inversion
@@ -2204,7 +2191,7 @@ class RectButton extends RoundedCornerButton {
     }
     @Override
     protected void paintBorder(Graphics g) {
-		if(!isVisible() || (HZ.lockedScreen && !HZ.capturingEffect)) return;
+		if(!isVisible() || HZ.partsHeld()) return;
 		if(PCARD.pc.bit != 1) return;
 		if(HZ.editBackground && btnData.parent.objectType.equals("card")) return;
 		if(HZ.stack().curCard==null || btnData.card!=HZ.stack().curCard && btnData.card!=HZ.stack().curCard.bg) return;
@@ -2263,7 +2250,7 @@ class RoundButton extends RoundedCornerButton {
 		if(HZ.stack().curCard==null || btnData.card!=HZ.stack().curCard && btnData.card!=HZ.stack().curCard.bg) return;
 		if(PCARD.pc.bit != 1) return;
 		if(HZ.editBackground && btnData.parent.objectType.equals("card")) return;
-		if(HZ.lockedScreen && !HZ.capturingEffect) return;
+		if(HZ.partsHeld()) return;
         initShape();
         Graphics2D g2 = (Graphics2D)g;
         //g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
@@ -2364,9 +2351,20 @@ class MyRadio extends JRadioButton {
 		setMargin(new Insets(0,0,0,0));
 		this.setDoubleBuffered(HZ.useDoubleBuffer);
 	}
+
+	//VoiceOver/NVDA: the part's name, tooltip and role as PartAccess gives them (also for a name not shown, or none)
+	@Override
+	public javax.accessibility.AccessibleContext getAccessibleContext(){
+		if(accessibleContext==null) accessibleContext = new AccessibleJRadioButton(){
+			private static final long serialVersionUID = 1L;
+			@Override public String getAccessibleName(){ return btnData==null ? super.getAccessibleName() : StackTranslation.buttonName(btnData, PartAccess.name(btnData)); }
+			@Override public String getAccessibleDescription(){ String d = btnData==null ? "" : PartAccess.description(btnData); return d.isEmpty() ? super.getAccessibleDescription() : d; }
+		};
+		return accessibleContext;
+	}
 	@Override
 	public void paint(Graphics g){
-		if(HZ.lockedScreen && !HZ.capturingEffect) return;
+		if(HZ.partsHeld()) return;
 		super.paint(g);
 	}
 	@Override
@@ -2396,7 +2394,7 @@ class MyRadio extends JRadioButton {
 		if(btnData==null||HZ.stack().curCard==null||btnData.card!=HZ.stack().curCard && btnData.card!=HZ.stack().curCard.bg) return;
 		if(PCARD.pc.bit != 1) return;
 		if(HZ.editBackground && btnData.parent.objectType.equals("card")) return;
-		if(HZ.lockedScreen && !HZ.capturingEffect) return;
+		if(HZ.partsHeld()) return;
 		paintSwingButton(g);
 		if((btnData.textStyle&8)!=0&&btnData.showName)
 			paintOutlineText(g,StackTranslation.buttonName(btnData, btnData.name),getInsets().left+(getIcon()!=null?getIcon().getIconWidth():getFont().getSize())+getIconTextGap());
@@ -2431,9 +2429,20 @@ class MyCheck extends JCheckBox {
 		setMargin(new Insets(0,0,0,0));
 		this.setDoubleBuffered(HZ.useDoubleBuffer);
 	}
+
+	//VoiceOver/NVDA: the part's name, tooltip and role as PartAccess gives them (also for a name not shown, or none)
+	@Override
+	public javax.accessibility.AccessibleContext getAccessibleContext(){
+		if(accessibleContext==null) accessibleContext = new AccessibleJCheckBox(){
+			private static final long serialVersionUID = 1L;
+			@Override public String getAccessibleName(){ return btnData==null ? super.getAccessibleName() : StackTranslation.buttonName(btnData, PartAccess.name(btnData)); }
+			@Override public String getAccessibleDescription(){ String d = btnData==null ? "" : PartAccess.description(btnData); return d.isEmpty() ? super.getAccessibleDescription() : d; }
+		};
+		return accessibleContext;
+	}
 	@Override
 	public void paint(Graphics g){
-		if(HZ.lockedScreen && !HZ.capturingEffect) return;
+		if(HZ.partsHeld()) return;
 		super.paint(g);
 	}
 	@Override
@@ -2463,7 +2472,7 @@ class MyCheck extends JCheckBox {
 		if(HZ.stack().curCard==null || btnData.card!=HZ.stack().curCard && btnData.card!=HZ.stack().curCard.bg) return;
 		if(PCARD.pc.bit != 1) return;
 		if(HZ.editBackground && btnData.parent.objectType.equals("card")) return;
-		if(HZ.lockedScreen && !HZ.capturingEffect) return;
+		if(HZ.partsHeld()) return;
 		paintSwingButton(g);
 		if((btnData.textStyle&8)!=0&&btnData.showName)
 			paintOutlineText(g,StackTranslation.buttonName(btnData, btnData.name),getInsets().left+(getIcon()!=null?getIcon().getIconWidth():getFont().getSize())+getIconTextGap());
@@ -2500,6 +2509,17 @@ class MyPopup extends JComboBox {
 		final javax.swing.ListCellRenderer<Object> base = getRenderer();
 		setRenderer((list, value, index, selected, focus) ->
 			base.getListCellRendererComponent(list, index==-1 && ownValue ? "" : value instanceof String ? StackTranslation.popupItem(btnData, (String)value) : value, index, selected, focus));
+	}
+
+	//VoiceOver/NVDA: the part's name, tooltip and role as PartAccess gives them (also for a name not shown, or none)
+	@Override
+	public javax.accessibility.AccessibleContext getAccessibleContext(){
+		if(accessibleContext==null) accessibleContext = new AccessibleJComboBox(){
+			private static final long serialVersionUID = 1L;
+			@Override public String getAccessibleName(){ return btnData==null ? super.getAccessibleName() : StackTranslation.buttonName(btnData, PartAccess.name(btnData)); }
+			@Override public String getAccessibleDescription(){ String d = btnData==null ? "" : PartAccess.description(btnData); return d.isEmpty() ? super.getAccessibleDescription() : d; }
+		};
+		return accessibleContext;
 	}
 
 	//Aquaのポップアップが選択中の項目を描く幅は、ボタンの幅より50px狭い
@@ -2555,7 +2575,7 @@ class MyPopup extends JComboBox {
 
 	@Override
 	public void paint(Graphics g){
-		if(HZ.lockedScreen && !HZ.capturingEffect) return;
+		if(HZ.partsHeld()) return;
 		String own = narrowValueText();
 		ownValue = own!=null;
 		try{ super.paint(g); }
@@ -2632,7 +2652,7 @@ class MyPopup extends JComboBox {
 		//if(btnData.card!=HZ.stack().curCard && btnData.card!=HZ.stack().curCard.bg) return;
 		if(PCARD.pc.bit != 1) return;
 		if(HZ.editBackground && btnData.parent.objectType.equals("card")) return;
-		if(HZ.lockedScreen && !HZ.capturingEffect) return;
+		if(HZ.partsHeld()) return;
 		this.validate();
 		super.paintComponent(g);
 		if((btnData.textStyle&8)!=0 && !ownValue){
@@ -2669,19 +2689,19 @@ class MyPopupNameLabel extends JLabel {
 
 	@Override
 	public void paint(Graphics g){
-		if(HZ.lockedScreen && !HZ.capturingEffect) return;
+		if(HZ.partsHeld()) return;
 		super.paint(g);
 	}
 
 	@Override
 	protected void paintComponent(Graphics g){
-		if(HZ.lockedScreen && !HZ.capturingEffect) return;
+		if(HZ.partsHeld()) return;
 		super.paintComponent(g);
 	}
 
 	@Override
 	protected void paintBorder(Graphics g){
-		if(HZ.lockedScreen && !HZ.capturingEffect) return;
+		if(HZ.partsHeld()) return;
 		super.paintBorder(g);
 	}
 }

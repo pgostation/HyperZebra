@@ -28,6 +28,10 @@ final class ModifierKeys {
 		for(int i=0;i<3;i++){if(vk[i]<0)continue;if(sb.length()>0)sb.append(';');sb.append(NAMES[i]).append('=').append(GamepadHost.vkName(vk[i])).append(sideName(location[i]));}
 		return sb.toString();
 	}
+	/** A program's or stack's own keys from their settings text (AppSettings.modifierKeys), null for the default keys */
+	static ModifierKeys of(String text){
+		if(text==null)return null;ModifierKeys m=parse(text);return m.isEmpty()?null:m;
+	}
 	static ModifierKeys parse(String s){
 		ModifierKeys m=new ModifierKeys();if(s==null)return m;
 		for(String item:s.split(";")){
@@ -86,4 +90,31 @@ final class ModifierKeys {
 			default:return mac?GamepadHost.Binding.keyText(KeyEvent.VK_CONTROL):KeyEvent.getKeyText(KeyEvent.VK_CONTROL);
 		}
 	}
+
+	/** The open stack's own keys (StackSettings.modifierKeys) parsed: [text, ModifierKeys or null when it names no key] */
+	private static volatile Object[] stackKeys={null,null};
+	private static ModifierKeys stackKeys(){
+		String text=StackSettings.modifierKeys;
+		if(text==null)return null;
+		Object[] c=stackKeys;if(text.equals(c[0]))return (ModifierKeys)c[1];
+		ModifierKeys m=of(text);
+		stackKeys=new Object[]{text,m};return m;
+	}
+
+	/** The Mac modifier (GUI.key index: 12 Option, 13 Control, 14 Command) the open stack gave this host key, or -1. */
+	static int ownModifierIndex(int keyCode,int keyLocation){
+		ModifierKeys own=stackKeys();
+		if(own==null)return -1;
+		for(int i=0;i<3;i++)if(own.vk[i]==keyCode&&(own.location[i]==java.awt.event.KeyEvent.KEY_LOCATION_UNKNOWN||own.location[i]==keyLocation))return GUI_INDEX[i];
+		return -1;
+	}
+	/** Whether the open stack has its own key for this Mac modifier (GUI.key index 12, 13 or 14): the default key no longer counts for it. */
+	static boolean hasOwnKey(int guiIndex){
+		ModifierKeys own=stackKeys();
+		if(own==null)return false;
+		for(int i=0;i<3;i++)if(GUI_INDEX[i]==guiIndex)return own.vk[i]>=0;
+		return false;
+	}
+	/** ModifierKeys.COMMAND, OPTION, CONTROL as GUI.key indexes. */
+	private static final int[] GUI_INDEX={14,12,13};
 }

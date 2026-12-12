@@ -55,8 +55,9 @@ import javax.swing.tree.TreeSelectionModel;
  * the user chooses another tool (tool palette, Tool menu, Cmd-Tab), the same window - PCARD.pc itself, so the card keeps its
  * keyboard, menus, dialogs and focus rules - is laid out as the IDE: the stack's cards and parts on the left, the card (and
  * the script and resource editors as tabs) in the middle, the inspector or the paint colours and layers on the right and the
- * message box below. "Browse" at the top puts the classic layout back (the browse tool chosen) and "Return to Editing" (Tool
- * menu) brings the IDE back as it was left.
+ * message box below. "Browse" at the top plays the stack in the IDE (the browse tool, the layout kept); "Edit Mode" (Tool
+ * menu) switches between the IDE and the classic card window alone (the browse tool chosen), bringing the IDE back as it
+ * was left.
  *
  * Only the user's own choices switch: a script's choose … tool, a card change that chooses the tool again and doMenu from a
  * script change the tool on the card and leave the layout alone. Scripts see the card window as it is in browse: its rect,
@@ -144,10 +145,55 @@ final class GIde {
 		PCARD pc = PCARD.pc;
 		if(pc==null) return;
 		boolean browse = TBButtonListener.isBrowseTool(tool);
+		if(!browse && tool3D){ tool3D = false; if(Scene3DCardEdit.active()) Scene3DCardEdit.stop(); } //another tool after 3D
+		if(!browse && toolTile){ toolTile = false; if(TileCardEdit.active()) TileCardEdit.stop(); showRightPane(); } //another tool after Tile
 		if(!browse && !"DummyPaint".equals(tool) && (pc.tool!=null || AuthTool.tool!=null)) lastEditTool = currentToolName();
 		if(user && !browse && !active && enabled && pc.stack!=null && pc.stack.curCard!=null && pc.isVisible() && !GraphicsEnvironment.isHeadless()) enter();
-		else if(user && browse && active) leaveLayout();
-		else if(active) refreshMode();
+		//(the 3D editing chooses the browse tool itself: the IDE stays, with its 3D tool)
+		else if(user && browse && active && !Scene3DCardEdit.starting && !TileCardEdit.starting && !playing) leaveLayout();
+		else if(active){ if(playing && !browse) stopPlaying(); refreshMode(); }
+	}
+
+	// ------------------------------------------------------------------ playing in the IDE (SAVE-INSPECT-SPEC-ja.md §5.1)
+
+	/** The stack is played in the IDE's card pane: the browse tool, the layout kept, Running Objects on the right. */
+	static volatile boolean playing;
+
+	/** Play in the IDE (the IDE's button, Go > Play in the IDE): the browse tool without leaving the layout. */
+	static void play() {
+		Runnable r = () -> {
+			PCARD pc = PCARD.pc;
+			if(pc==null || pc.stack==null || pc.stack.curCard==null || !enabled || GraphicsEnvironment.isHeadless()) return;
+			if(!active) enter();
+			if(!active) return;
+			if(tool3D || Scene3DCardEdit.active()){ tool3D = false; Scene3DCardEdit.stop(); }
+			if(toolTile || TileCardEdit.active()){ toolTile = false; TileCardEdit.stop(); }
+			if(tabs.getSelectedIndex()!=0) tabs.setSelectedIndex(0);
+			playing = true;
+			if(pc.tool!=null || AuthTool.tool!=null) TBButtonListener.ChangeTool(pc.intl.getToolText("Browse"), null);
+			if(!playing) return; //(the browse tool was refused)
+			clearInspector();
+			RunningObjectsPane.shown(true);
+			showRightPane();
+			refreshMode();
+			pc.mainPane.requestFocusInWindow();
+		};
+		if(SwingUtilities.isEventDispatchThread()) r.run(); else SwingUtilities.invokeLater(r);
+	}
+
+	/** Playing ends (another tool, Browse, the IDE left): the inspector or the paint pane again. */
+	private static void stopPlaying() {
+		if(!playing) return;
+		playing = false;
+		RunningObjectsPane.shown(false);
+		showRightPane();
+	}
+
+	private static void showRightPane() {
+		if(rightPane==null) return;
+		((CardLayout)rightPane.getLayout()).show(rightPane, playing ? "running" : paintShown ? "paint" : toolTile ? "tiles" : "inspector");
+		rightPane.revalidate();
+		rightPane.repaint();
 	}
 
 	private static volatile long userToolUntil;
@@ -181,6 +227,8 @@ final class GIde {
 	/** The English name of the tool in use ("Brush", "Button"…), or "Browse". */
 	static String currentToolName() {
 		PCARD pc = PCARD.pc;
+		if(tool3D && AuthTool.tool==null && (pc==null || pc.tool==null)) return "3D";
+		if(toolTile && AuthTool.tool==null && (pc==null || pc.tool==null)) return "Tile";
 		if(AuthTool.tool instanceof ButtonTool) return "Button";
 		if(AuthTool.tool instanceof FieldTool) return "Field";
 		if(AuthTool.tool instanceof ShapeTool) return "Shape";
@@ -226,25 +274,43 @@ final class GIde {
 			if(own!=null){ own.doClick(); ((IdeHostable)image.frame).hostedShown(); return; }
 			tabs.setSelectedIndex(0);
 		}
+		if(english.equals("3D")){ start3D(); return; }
+		if(english.equals("Tile")){ startTile(); return; }
 		if(!TTalk.idle) return; //a handler is running: as the menus
 		int level = StackProtection.effectiveUserLevel();
 		if(level < StackProtection.levelForTool(english.toLowerCase(java.util.Locale.ROOT))) { java.awt.Toolkit.getDefaultToolkit().beep(); return; }
 		TBButtonListener.ChangeTool(PCARD.pc.intl.getToolText(english), ae);
 	}
 
-	/** Tool > Return to Editing: the IDE as it was left, with the tool it had. */
+	/** Tool > Edit Mode: the IDE and the card window alone, one for the other. */
+	static void toggleEditMode() {
+		Runnable r = () -> { if(active) browse(); else returnToEditing(); };
+		if(SwingUtilities.isEventDispatchThread()) r.run(); else SwingUtilities.invokeLater(r);
+	}
+
+	/** Edit Mode into the IDE (and a script's doMenu "Return to Editing"): the IDE as it was left, with the tool it had. */
 	static void returnToEditing() {
 		Runnable r = () -> {
 			if(active) { PCARD.pc.toFront(); return; }
-			chooseTool(lastEditTool!=null ? lastEditTool : "Button", null);
+			returning = true;
+			try{
+				if("3D".equals(lastEditTool)){ chooseTool(before3D!=null ? before3D : "Button", null); if(active) start3D(); }
+				else if("Tile".equals(lastEditTool)){ chooseTool(beforeTile!=null ? beforeTile : "Button", null); if(active) startTile(); }
+				else chooseTool(lastEditTool!=null ? lastEditTool : "Button", null);
+			}
+			finally{ returning = false; }
 		};
 		if(SwingUtilities.isEventDispatchThread()) r.run(); else SwingUtilities.invokeLater(r);
 	}
 
+	/** Return to Editing is entering the IDE: the tab that was in front when it was left comes to the front again
+	 *  (choosing a tool shows the card: the user chose it to work on the card). */
+	private static boolean returning;
+
 	/** Whether Return to Editing has an IDE to come back to (the menu item is always there; it starts with the button tool). */
 	static boolean canReturn() { return lastEditTool!=null; }
 
-	/** The IDE's "Browse": the browse tool, and the classic window. */
+	/** Edit Mode out of the IDE: the browse tool, and the classic window. */
 	private static void browse() {
 		if(!active) return;
 		if(PCARD.pc.tool!=null || AuthTool.tool!=null) TBButtonListener.ChangeTool(PCARD.pc.intl.getToolText("Browse"), null);
@@ -324,12 +390,13 @@ final class GIde {
 		top.add(west, BorderLayout.WEST);
 		JPanel middle = new JPanel();
 		middle.setLayout(new javax.swing.BoxLayout(middle, javax.swing.BoxLayout.X_AXIS));
+		//Browse plays the stack here, the IDE kept (Running Objects on the right); Tool > Edit Mode leaves for the card window
 		JButton browse = new JButton(International.t("Browse"));
 		browse.setName("ideBrowse");
 		browse.setIcon(ClassicToolArt.icon("Browse", false)); //the browse tool's hand, as on the tool palette
-		browse.setToolTipText(International.t("Try the stack in the card window (the browse tool)"));
+		browse.setToolTipText(International.t("Play the stack in the IDE: Running Objects shows what the game is doing"));
 		browse.setFocusable(false);
-		browse.addActionListener(e -> browse());
+		browse.addActionListener(e -> play());
 		middle.add(browse);
 		middle.add(javax.swing.Box.createHorizontalStrut(6));
 		middle.add(separator());
@@ -343,8 +410,40 @@ final class GIde {
 				chooseTool(name, ae);
 			}
 		};
-		//five tools: Browse (above), Button, Field, Shape and Paint; the chosen one's sub-tools follow them
+		//six tools: Browse (above), Button, Field, Shape, 3D and Paint; the chosen one's sub-tools follow them
 		for(String tool : new String[]{"Button","Field","Shape"}) toolStrip.add(toolButton(tool, group, listener));
+		//3D: the card's 3D space edited in the card (its models, cameras and lights chosen, moved, turned and sized)
+		tool3DButton = new JToggleButton(new IdeSubToolIcon("cube", false));
+		tool3DButton.setSelectedIcon(new IdeSubToolIcon("cube", true));
+		tool3DButton.setRolloverEnabled(true);
+		tool3DButton.setContentAreaFilled(false);
+		tool3DButton.setBorderPainted(false);
+		tool3DButton.setName("3D");
+		tool3DButton.setToolTipText(International.t("3D: choose, move, turn and size the models, cameras and lights of the card's 3D space"));
+		tool3DButton.setFocusable(false);
+		tool3DButton.setMargin(new java.awt.Insets(0, 0, 0, 0));
+		Dimension size3D = new Dimension(GToolBar.BUTTON_SIZE, GToolBar.BUTTON_SIZE);
+		tool3DButton.setPreferredSize(size3D); tool3DButton.setMinimumSize(size3D); tool3DButton.setMaximumSize(size3D);
+		tool3DButton.addActionListener(e -> chooseTool("3D", null));
+		group.add(tool3DButton);
+		toolButtons.add(tool3DButton);
+		toolStrip.add(tool3DButton);
+		//Tile: the tile layers of the card painted in the card (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §3.5)
+		toolTileButton = new JToggleButton(new IdeSubToolIcon("tiles", false));
+		toolTileButton.setSelectedIcon(new IdeSubToolIcon("tiles", true));
+		toolTileButton.setRolloverEnabled(true);
+		toolTileButton.setContentAreaFilled(false);
+		toolTileButton.setBorderPainted(false);
+		toolTileButton.setName("Tile");
+		toolTileButton.setToolTipText(International.t("Tile: paint the tile layers of the card with the tiles of a tileset"));
+		toolTileButton.getAccessibleContext().setAccessibleName(International.t("Tile: paint the tile layers of the card with the tiles of a tileset"));
+		toolTileButton.setFocusable(false);
+		toolTileButton.setMargin(new java.awt.Insets(0, 0, 0, 0));
+		toolTileButton.setPreferredSize(size3D); toolTileButton.setMinimumSize(size3D); toolTileButton.setMaximumSize(size3D);
+		toolTileButton.addActionListener(e -> chooseTool("Tile", null));
+		group.add(toolTileButton);
+		toolButtons.add(toolTileButton);
+		toolStrip.add(toolTileButton);
 		paintButton = new JToggleButton(ClassicToolArt.icon("Brush", false));
 		paintButton.setSelectedIcon(ClassicToolArt.icon("Brush", true));
 		paintButton.setRolloverEnabled(true);
@@ -377,6 +476,8 @@ final class GIde {
 		int[] kindIndex = new int[kinds.length];
 		for(int i=0; i<kinds.length; i++) kindIndex[i] = i;
 		subTools.add(partSubTools("Shape", kindIndex, kinds), "Shape");
+		subTools.add(subTools3D(), "3D");
+		subTools.add(subToolsTile(), "Tile");
 		toolStrip.add(subTools);
 		middle.add(toolStrip);
 		middle.add(javax.swing.Box.createHorizontalGlue());
@@ -423,13 +524,15 @@ final class GIde {
 			private static final long serialVersionUID = 1L;
 			@Override public Component getTreeCellRendererComponent(JTree tree, Object value, boolean sel, boolean expanded, boolean leaf, int row, boolean focus){
 				Object u = value instanceof DefaultMutableTreeNode ? ((DefaultMutableTreeNode)value).getUserObject() : null;
-				String text = u instanceof OObject ? PartNavigator.label(new PartNavigator.Row((OObject)u, !(u instanceof OButton || u instanceof OField || u instanceof OShape)))
+				String text = u instanceof ONode3D || u instanceof OShape && Scene3DWorld.is((OShape)u) ? label3D(u)
+					: u instanceof OObject ? PartNavigator.label(new PartNavigator.Row((OObject)u, !(u instanceof OButton || u instanceof OField || u instanceof OShape)))
 					: String.valueOf(u);
 				OPanel panel = u instanceof OObject && !(u instanceof OCardBase) ? ((OObject)u).panel() : null;
 				if(panel!=null) text += "   ["+International.t("panel {0}", panel.name==null || panel.name.isEmpty() ? "id "+panel.id : "“"+panel.name+"”")+"]";
 				super.getTreeCellRendererComponent(tree, text, sel, expanded, leaf, row, focus);
 				setIcon(null);
-				if(u instanceof OObject && !sel && !((OObject)u).isShown() && (u instanceof OButton || u instanceof OField || u instanceof OShape)) setForeground(Color.GRAY);
+				if(u instanceof OObject && !sel && !((OObject)u).isShown() && (u instanceof OButton || u instanceof OField || u instanceof OShape) && !(u instanceof OShape && Scene3DWorld.is((OShape)u))) setForeground(Color.GRAY);
+				if(u instanceof ONode3D && !sel && !((ONode3D)u).getVisible()) setForeground(Color.GRAY);
 				if(u instanceof OCardBase) setFont(tree.getFont().deriveFont(Font.BOLD)); else setFont(tree.getFont());
 				return this;
 			}
@@ -443,6 +546,7 @@ final class GIde {
 			@Override public void mouseClicked(MouseEvent e){
 				if(e.getClickCount()!=2) return;
 				Object u = selectedTreeObject();
+				if(u instanceof OShape && Scene3DWorld.is((OShape)u)) return; //(a 3D space has no script of its own)
 				if(u instanceof OObject && StackProtection.effectiveUserLevel()>=5) ScriptEditor.openScriptEditor(PCARD.pc, (OObject)u);
 			}
 		});
@@ -474,7 +578,7 @@ final class GIde {
 		cardTab.add(canvasScroll, BorderLayout.CENTER);
 		tabs = new JTabbedPane();
 		tabs.setName("ideTabs");
-		tabs.addTab(International.t("Card"), cardTab);
+		tabs.addTab(International.t("Card"), new IdeTabIcon(false), cardTab, International.t("Back to the card from a script: this tab, or {0}", backToCardKey()));
 		tabs.addChangeListener(e -> tabSelected());
 		//with the card alone there is no tab strip: it comes when a script, an image or the resources open
 		tabs.addContainerListener(new java.awt.event.ContainerAdapter(){
@@ -507,6 +611,8 @@ final class GIde {
 		paintScroll.setBorder(null);
 		paintScroll.getVerticalScrollBar().setUnitIncrement(16);
 		rightPane.add(paintScroll, "paint");
+		rightPane.add(RunningObjectsPane.pane(), "running");
+		rightPane.add(TilePane.pane(), "tiles");
 		rightPane.setMinimumSize(new Dimension(0, 0));
 
 		dock = new JPanel(new BorderLayout());
@@ -634,6 +740,274 @@ final class GIde {
 		return p;
 	}
 
+	// ------------------------------------------------------------------ the tile tool (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §3.5)
+
+	/** The tile tool is chosen: the card's tile layers are painted in the card (TileCardEdit), the browse tool under it. */
+	static boolean toolTile;
+	/** The tool before the tile tool (Esc in the tile editing goes back to it). */
+	private static String beforeTile;
+	private static JToggleButton toolTileButton, tileGrid, tileHits;
+	/** Pen, Rectangle, Fill, Eraser, Eyedropper, Select (TileCardEdit.PEN…SELECT). */
+	private static final ArrayList<JToggleButton> tileTools = new ArrayList<JToggleButton>();
+
+	/** The tile tool's sub-tools: what a drag does, then the grid and the hits shown. */
+	private static JPanel subToolsTile() {
+		JPanel p = subStrip();
+		ButtonGroup group = new ButtonGroup();
+		String[] tips = {International.t("Pen: put the chosen tiles (B)"), International.t("Rectangle: fill a rectangle with them (U)"),
+			International.t("Fill: the joined cells of the same tile (F)"), International.t("Eraser (E)"),
+			International.t("Eyedropper: take the tile under the pointer (I, or the right button)"),
+			International.t("Select: drag to choose cells, drag inside to move them; X / Y mirror, Z turns (S)")};
+		for(int i=0; i<TileCardEdit.TOOL_KEYS.length; i++){
+			final int tool = i;
+			JToggleButton b = (JToggleButton)subButton3D(TileCardEdit.TOOL_KEYS[i], tips[i], true);
+			b.setName("Tile:"+TileCardEdit.TOOL_KEYS[i]);
+			b.addActionListener(e -> { startTile(); TileCardEdit.setTool(tool); });
+			group.add(b);
+			tileTools.add(b);
+			p.add(b);
+		}
+		tileTools.get(0).setSelected(true);
+		p.add(separator());
+		tileGrid = (JToggleButton)subButton3D("tilegrid", International.t("Show the grid (G)"), true);
+		tileGrid.setName("Tile:tilegrid");
+		tileGrid.setSelected(TileCardEdit.grid);
+		tileGrid.addActionListener(e -> { TileCardEdit.grid = tileGrid.isSelected(); TileCardEdit.changed(); });
+		p.add(tileGrid);
+		tileHits = (JToggleButton)subButton3D("tilehits", International.t("Show the hits: solid red, platform blue (H)"), true);
+		tileHits.setName("Tile:tilehits");
+		tileHits.setSelected(TileCardEdit.hits);
+		tileHits.addActionListener(e -> { TileCardEdit.hits = tileHits.isSelected(); TileCardEdit.changed(); });
+		p.add(tileHits);
+		return p;
+	}
+
+	/** The tile tool chosen: the card's tile layers are painted (already: nothing changes). */
+	private static void startTile() {
+		if(TileCardEdit.active()){ if(!toolTile) tileStarted(); return; }
+		if(!can3D()) return;
+		if(tool3D || Scene3DCardEdit.active()){ tool3D = false; Scene3DCardEdit.stop(); }
+		if(tabs!=null && tabs.getSelectedIndex()!=0) tabs.setSelectedIndex(0);
+		TileCardEdit.start();
+	}
+
+	/** TileCardEdit started: the IDE shows the tile tool, its sub-tools and the tile pane. */
+	static void tileStarted() {
+		if(!active) return;
+		if(!toolTile) beforeTile = lastEditTool!=null && !lastEditTool.equals("Tile") && !lastEditTool.equals("3D") ? lastEditTool : "Button";
+		toolTile = true;
+		lastEditTool = "Tile";
+		showRightPane();
+		refreshMode();
+		TilePane.refresh(true);
+	}
+
+	/** Esc in the tile editing: the tool before Tile comes back (the IDE stays). */
+	static void tileClosed() {
+		if(!active || !toolTile) return;
+		toolTile = false;
+		TileCardEdit.stop();
+		showRightPane();
+		String back = beforeTile!=null ? beforeTile : "Button";
+		SwingUtilities.invokeLater(() -> {
+			if(active && !TileCardEdit.active() && AuthTool.tool==null && PCARD.pc.tool==null) chooseTool(back, null);
+		});
+	}
+
+	/** Something chosen in the tile editing changed: the sub-tools and the tile pane follow. */
+	static void tileChanged() {
+		if(!active) return;
+		refreshSubTools();
+		TilePane.refresh(false);
+	}
+
+	// ------------------------------------------------------------------ the 3D tool
+
+	/** The 3D tool is chosen: the card's 3D space is edited in the card (Scene3DCardEdit), the browse tool under it. */
+	static boolean tool3D;
+	/** The tool before the 3D tool (Esc in the 3D editing goes back to it). */
+	private static String before3D;
+	private static JToggleButton tool3DButton;
+	/** Move, Turn, Size (Scene3DEditor.MOVE, TURN, SIZE). */
+	private static final ArrayList<JToggleButton> modes3D = new ArrayList<JToggleButton>();
+	/** The node chosen the last time, chosen again when the editing starts again (another card, the background). */
+	private static ONode3D last3D;
+
+	/** The 3D tool's sub-tools: Move, Turn, Size and Frame for what is chosen, then new models, cameras and lights. */
+	private static JPanel subTools3D() {
+		JPanel p = subStrip();
+		ButtonGroup group = new ButtonGroup();
+		String[] keys = {"move3d", "turn3d", "size3d"};
+		String[] tips = {International.t("Drag the arrows to move (W)"), International.t("Drag the rings to turn (E)"), International.t("Drag the boxes to size (R)")};
+		for(int i=0; i<3; i++){
+			final int mode = i;
+			JToggleButton b = (JToggleButton)subButton3D(keys[i], tips[i], true);
+			b.addActionListener(e -> { start3D(); Scene3DEditView v = Scene3DCardEdit.view(); if(v!=null) v.setMode(mode); });
+			group.add(b);
+			modes3D.add(b);
+			p.add(b);
+		}
+		modes3D.get(0).setSelected(true);
+		AbstractButton frame = subButton3D("frame3d", International.t("Look at the chosen thing (F)"), false);
+		frame.addActionListener(e -> { start3D(); Scene3DEditView v = Scene3DCardEdit.view(); if(v!=null){ v.frameChosen(); v.requestFocusInWindow(); } });
+		p.add(frame);
+		p.add(separator());
+		String[][] news = {{"model3d", "New Model 3D"}, {"camera3d", "New Camera 3D"}, {"light3d", "New Light 3D"}};
+		int[] kinds = {ONode3D.MODEL, ONode3D.CAMERA, ONode3D.LIGHT};
+		for(int i=0; i<news.length; i++){
+			final int kind = kinds[i];
+			AbstractButton b = subButton3D(news[i][0], menu(news[i][1]), false);
+			b.addActionListener(e -> { if(can3D()) Scene3DCardEdit.newNode(kind); });
+			p.add(b);
+		}
+		AbstractButton presets = subButton3D("presets3d", International.t("3D Presets"), false);
+		presets.addActionListener(e -> { if(can3D()) Preset3DShelf.open(); });
+		p.add(presets);
+		return p;
+	}
+
+	private static AbstractButton subButton3D(String key, String tip, boolean toggle) {
+		AbstractButton b = toggle ? new JToggleButton(new IdeSubToolIcon(key, false)) : new JButton(new IdeSubToolIcon(key, false));
+		b.setSelectedIcon(new IdeSubToolIcon(key, true));
+		b.setPressedIcon(new IdeSubToolIcon(key, true));
+		b.setRolloverEnabled(true);
+		b.setContentAreaFilled(false);
+		b.setBorderPainted(false);
+		b.setName("3D:"+key);
+		b.setToolTipText(tip);
+		b.getAccessibleContext().setAccessibleName(tip);
+		b.setFocusable(false);
+		b.setMargin(new java.awt.Insets(0, 0, 0, 0));
+		Dimension size = new Dimension(GToolBar.BUTTON_SIZE, GToolBar.BUTTON_SIZE);
+		b.setPreferredSize(size); b.setMinimumSize(size); b.setMaximumSize(size);
+		return b;
+	}
+
+	/** Whether the 3D space can be edited now (no handler running, the user level of the part tools). */
+	private static boolean can3D() {
+		PCARD pc = PCARD.pc;
+		if(pc==null || pc.stack==null || pc.stack.curCard==null || !TTalk.idle) return false;
+		if(StackProtection.effectiveUserLevel() < StackProtection.levelForTool("shape")) { java.awt.Toolkit.getDefaultToolkit().beep(); return false; }
+		return true;
+	}
+
+	/** The 3D tool chosen: the card's 3D space is edited (already edited: nothing changes). */
+	private static void start3D() {
+		if(Scene3DCardEdit.active()){ if(!tool3D) scene3DStarted(); return; }
+		if(!can3D()) return;
+		if(tabs!=null && tabs.getSelectedIndex()!=0) tabs.setSelectedIndex(0);
+		Scene3DCardEdit.start(chosenAgain());
+	}
+
+	/** The node chosen last, when it is still in the space the editing would edit (the card's or the background's). */
+	private static ONode3D chosenAgain() {
+		ONode3D n = last3D;
+		OCardBase owner = Scene3DCardEdit.owner();
+		if(n==null || owner==null) return null;
+		Scene3DPart in = n.part();
+		if(in==null || !in.nodes.contains(n)) return null;
+		OCard cd = PCARD.pc.stack.curCard;
+		return in.shape.parent==cd || in.shape.parent==cd.bg ? n : null;
+	}
+
+	/** Scene3DCardEdit started (the 3D tool, a node clicked with a part tool, a new node): the IDE shows the 3D tool. */
+	static void scene3DStarted() {
+		if(!active) return;
+		if(toolTile){ toolTile = false; TileCardEdit.stop(); showRightPane(); }
+		if(!tool3D) before3D = lastEditTool!=null && !lastEditTool.equals("3D") && !lastEditTool.equals("Tile") ? lastEditTool : "Button";
+		tool3D = true;
+		lastEditTool = "3D";
+		refreshMode();
+		scene3DChanged();
+	}
+
+	/** Esc in the 3D editing: the tool before 3D comes back (the IDE stays). */
+	static void scene3DClosed() {
+		if(!active || !tool3D) return;
+		tool3D = false;
+		String back = before3D!=null ? before3D : "Button";
+		SwingUtilities.invokeLater(() -> {
+			if(active && !Scene3DCardEdit.active() && AuthTool.tool==null && PCARD.pc.tool==null) chooseTool(back, null);
+		});
+	}
+
+	/** Something else is chosen in the 3D editing, or the chosen thing was moved: the inspector and the part list follow. */
+	static void scene3DChanged() {
+		if(!active || !tool3D) return;
+		ONode3D n = Scene3DCardEdit.chosen();
+		if(n!=null) last3D = n;
+		lastInspected = null; //(made again: its numbers are the node's now)
+		refreshSubTools();
+		if(!paintShown){
+			OObject o = inspectorTarget();
+			if(o!=null && StackProtection.effectiveUserLevel()>=4){ lastInspected = o; inspect(o); }
+		}
+		if(partTree!=null) selectInTree(inspectorTarget());
+	}
+
+	/** The 3D editing's mode changed (W/E/R): the sub-tools show it. */
+	static void scene3DMode() {
+		if(active) refreshSubTools();
+	}
+
+	/** Shows a part, card, background, 3D node or 3D space in the inspector. */
+	private static void inspect(OObject o) {
+		if(o instanceof ONode3D n){
+			Scene3DPart in = n.part();
+			if(in!=null) showInspector(Scene3DInfoPanel.inspector(in.shape, n, GIde::changedBeside3D));
+			return;
+		}
+		if(o instanceof OShape s && Scene3DWorld.is(s)){ showInspector(Scene3DInfoPanel.inspector(s, null, GIde::changedBeside3D)); return; }
+		AuthDialog.openAuthDialog(PCARD.pc, o.objectType, o);
+	}
+
+	/** A setting changed in the inspector: the 3D editing draws again, the part list shows a new name. */
+	private static void changedBeside3D() {
+		Scene3DCardEdit.changedBeside();
+		Scene3DPart shown = PCARD.pc.stack!=null ? Scene3DWorld.of(PCARD.pc.stack.curCard, false) : null;
+		if(shown!=null) shown.repaint();
+	}
+
+	/** The 3D space's row and its nodes' rows of a layer's part tree (none when it has no nodes). */
+	private static void add3DRows(DefaultMutableTreeNode layerNode, OCardBase layer) {
+		Scene3DPart w = Scene3DWorld.of(layer, false);
+		if(w==null || w.nodes.isEmpty()) return;
+		DefaultMutableTreeNode space = new DefaultMutableTreeNode(w.shape);
+		for(ONode3D n : w.nodes) if(n.parentNode()==null) add3DNode(space, n, 0);
+		layerNode.add(space);
+	}
+
+	private static void add3DNode(DefaultMutableTreeNode into, ONode3D n, int depth) {
+		DefaultMutableTreeNode row = new DefaultMutableTreeNode(n);
+		if(depth<32) for(ONode3D c : n.children()) add3DNode(row, c, depth+1);
+		into.add(row);
+	}
+
+	/** The text of a 3D row of the part tree. */
+	private static String label3D(Object u) {
+		if(u instanceof ONode3D n){
+			String kind = switch(n.kind){ case ONode3D.CAMERA -> International.t("Camera"); case ONode3D.LIGHT -> International.t("Light"); case ONode3D.EMITTER -> International.t("Emitter"); default -> International.t("Model"); };
+			return kind+"  "+(n.name.isEmpty() ? "id "+n.id : "“"+n.name+"”");
+		}
+		return International.t("3D Space");
+	}
+
+	/** A 3D row of the part tree chosen: the 3D tool with that node chosen (the space's row: nothing chosen). */
+	private static void pick3D(OObject o) {
+		ONode3D n = o instanceof ONode3D ? (ONode3D)o : null;
+		OShape space = n!=null ? (n.part()!=null ? n.part().shape : null) : (OShape)o;
+		if(space==null) return;
+		//while the background is edited, only its own space (the card's is not in the one being edited)
+		if(HZ.editBackground && !(space.parent instanceof OBackground)){ java.awt.Toolkit.getDefaultToolkit().beep(); selectInTree(inspectorTarget()); return; }
+		if(!can3D()) return;
+		if(n!=null) last3D = n;
+		if(Scene3DCardEdit.active()){ if(!tool3D) scene3DStarted(); Scene3DCardEdit.choose(n); }
+		else{
+			if(tabs!=null && tabs.getSelectedIndex()!=0) tabs.setSelectedIndex(0);
+			Scene3DCardEdit.start(n);
+		}
+	}
+
 	private static void chooseSubTool(String tool, int kind, String shapeKind) {
 		if(!tool.equals(currentToolName())) chooseTool(tool, null);
 		if(!tool.equals(currentToolName())) { refreshSubTools(); return; } //(not allowed at this user level, a handler running)
@@ -665,7 +1039,17 @@ final class GIde {
 		boolean paint = paintMode();
 		if(paint) lastPaintTool = now;
 		if(paintButton.isSelected()!=paint) paintButton.setSelected(paint);
-		String card = paint ? "Paint" : partKinds.containsKey(now) ? now : null;
+		String card = paint ? "Paint" : now.equals("3D") ? "3D" : now.equals("Tile") ? "Tile" : partKinds.containsKey(now) ? now : null;
+		if(now.equals("Tile")){
+			for(int i=0; i<tileTools.size(); i++){ boolean on = i==TileCardEdit.tool; if(tileTools.get(i).isSelected()!=on) tileTools.get(i).setSelected(on); }
+			if(tileGrid.isSelected()!=TileCardEdit.grid) tileGrid.setSelected(TileCardEdit.grid);
+			if(tileHits.isSelected()!=TileCardEdit.hits) tileHits.setSelected(TileCardEdit.hits);
+		}
+		Scene3DEditView view3D = Scene3DCardEdit.view();
+		if(now.equals("3D") && view3D!=null && view3D.ed.mode>=0 && view3D.ed.mode<modes3D.size()){
+			JToggleButton m = modes3D.get(view3D.ed.mode);
+			if(!m.isSelected()) m.setSelected(true);
+		}
 		subTools.setVisible(card!=null);
 		if(card!=null) ((CardLayout)subTools.getLayout()).show(subTools, card);
 		ArrayList<JToggleButton> list = partKinds.get(now);
@@ -1194,6 +1578,9 @@ final class GIde {
 		PCARD pc = PCARD.pc;
 		if(!active) return;
 		watcher.stop();
+		stopPlaying();
+		if(tool3D || Scene3DCardEdit.active()){ tool3D = false; Scene3DCardEdit.stop(); } //(Browse: the stack is tried as it is)
+		if(toolTile || TileCardEdit.active()){ toolTile = false; TileCardEdit.stop(); }
 		IdeTheme.detach(pc.getRootPane()); //the editors go back to their windows light, the classic window is light
 		IdeScale.detach(); //and at their own sizes
 		saveLayout();
@@ -1447,9 +1834,7 @@ final class GIde {
 			layerHolder.removeAll();
 			GLayerPalette.unhostFromIde();
 		}
-		((CardLayout)rightPane.getLayout()).show(rightPane, paint ? "paint" : "inspector");
-		rightPane.revalidate();
-		rightPane.repaint();
+		showRightPane();
 	}
 	/** Shows one of the paint pane's tabs (IdePaintSwatches.FORE…TRANSPARENCY) when the IDE paints; false when it does not. */
 	static boolean showPaintTab(int tab) {
@@ -1549,6 +1934,13 @@ final class GIde {
 				h = h*31+(o.isShown() ? 1 : 2);
 				h = h*31+o.panelId;
 			}
+			Scene3DPart w = Scene3DWorld.of(layer, false);
+			if(w!=null) for(ONode3D n : w.nodes){
+				h = h*31+n.id;
+				h = h*31+(n.name==null ? 0 : n.name.hashCode());
+				h = h*31+(n.getVisible() ? 1 : 2);
+				h = h*31+n.parentId;
+			}
 		}
 		return h;
 	}
@@ -1565,6 +1957,7 @@ final class GIde {
 				DefaultMutableTreeNode node = new DefaultMutableTreeNode(layer);
 				ArrayList<OObject> order = layer.stacking();
 				for(int i=order.size()-1; i>=0; i--) node.add(new DefaultMutableTreeNode(order.get(i)));
+				add3DRows(node, layer);
 				top.add(node);
 			}
 			adjusting = true;
@@ -1607,6 +2000,7 @@ final class GIde {
 		PCARD pc = PCARD.pc;
 		OStack st = pc.stack;
 		if(st==null || st.curCard==null) return;
+		if(o instanceof ONode3D || o instanceof OShape && Scene3DWorld.is((OShape)o)){ pick3D(o); return; }
 		boolean part = o instanceof OButton || o instanceof OField || o instanceof OShape;
 		if(part){
 			if(o.parent==st.curCard.bg && !HZ.editBackground && !(o instanceof OShape)) { /* background parts can be selected from the card as the tools allow */ }
@@ -1616,7 +2010,7 @@ final class GIde {
 			pc.mainPane.repaint();
 		}
 		lastInspected = o;
-		if(!paintShown) AuthDialog.openAuthDialog(pc, o.objectType, o);
+		if(!paintShown) inspect(o);
 	}
 
 	private static OObject lastInspected;
@@ -1626,6 +2020,12 @@ final class GIde {
 		PCARD pc = PCARD.pc;
 		OStack st = pc.stack;
 		if(st==null || st.curCard==null) return null;
+		if(tool3D && Scene3DCardEdit.active()){
+			ONode3D n = Scene3DCardEdit.chosen();
+			if(n!=null) return n;
+			Scene3DPart w = Scene3DCardEdit.world();
+			if(w!=null) return w.shape;
+		}
 		OObject sel = null;
 		if(AuthTool.tool instanceof ButtonTool) sel = ButtonGUI.gui.tgtOBtn;
 		else if(AuthTool.tool instanceof FieldTool) sel = FieldGUI.gui.tgtOFld;
@@ -1650,11 +2050,22 @@ final class GIde {
 			if(pc.mainPane.getParent()!=canvasHost) canvasHost.add(pc.mainPane);
 			canvasHost.revalidate();
 		}
-		if(!paintShown && !GUI.mouseDown){
+		//the 3D tool on another card, or the background edited: the editing starts again there
+		if(tool3D && !GUI.mouseDown && AuthTool.tool==null && pc.tool==null && TTalk.idle){
+			boolean on = Scene3DCardEdit.active();
+			if(!on || Scene3DCardEdit.world()!=Scene3DWorld.of(Scene3DCardEdit.owner(), false)) Scene3DCardEdit.start(chosenAgain());
+		}
+		//the tile tool on another card, or the background edited, or the card built again (an undo): the editing starts again there
+		if(toolTile && !GUI.mouseDown && AuthTool.tool==null && pc.tool==null && TTalk.idle){
+			TileEditView v = TileCardEdit.view();
+			if(!TileCardEdit.active() || v.card!=pc.stack.curCard || TileCardEdit.startedFor!=TileCardEdit.owner()) TileCardEdit.start();
+			TilePane.refresh(false);
+		}
+		if(!paintShown && !toolTile && !GUI.mouseDown){
 			OObject o = inspectorTarget();
 			if(o!=null && o!=lastInspected && StackProtection.effectiveUserLevel()>=4){
 				lastInspected = o;
-				AuthDialog.openAuthDialog(pc, o.objectType, o);
+				inspect(o);
 			}
 		}
 	}
@@ -1662,6 +2073,15 @@ final class GIde {
 	// ------------------------------------------------------------------ the inspector (the info windows' settings)
 
 	/** The info window builds its settings into the inspector instead of its own window while the IDE edits parts. */
+	/** The card tab is in front (not a hosted editor's tab): the card's own keys are the card window's. */
+	static boolean cardTabShown() { return active && tabs!=null && cardTab!=null && tabs.getSelectedComponent()==cardTab; }
+	/** The part tree or the card tab (not a text component in it) has the focus: Delete there is for the part the button,
+	 *  field or shape tool has chosen (GUI.idePartKey). The inspector, the card list and the message line keep their keys. */
+	static boolean partKeysFrom(Component c) {
+		if(!cardTabShown() || c==null) return false;
+		if(c==partTree) return true;
+		return SwingUtilities.isDescendingFrom(c, cardTab) && !(c instanceof javax.swing.text.JTextComponent);
+	}
 	static boolean hostsInspector() { return active && !paintShown; }
 	static boolean inspectorShows() { return active && inspectorHolder!=null && inspectorHolder.getComponentCount()>0; }
 
@@ -1944,7 +2364,7 @@ final class GIde {
 	private static JComponent proxyTab(Hosted h, JPanel proxy, String title) {
 		JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
 		p.setOpaque(false);
-		p.add(new JLabel(title.length()>40 ? title.substring(0, 39)+"…" : title));
+		p.add(new JLabel(title.length()>40 ? title.substring(0, 39)+"…" : title, new IdeTabIcon(true), JLabel.LEFT));
 		JButton close = new JButton("×");
 		close.setMargin(new Insets(0, 3, 0, 3));
 		close.setBorderPainted(false);
@@ -1960,6 +2380,23 @@ final class GIde {
 			@Override public void mousePressed(MouseEvent e){ int i = tabs.indexOfComponent(proxy); if(i>=0) tabs.setSelectedIndex(i); }
 		});
 		return p;
+	}
+
+	/**
+	 * Back to Card (the script editor's Navigate menu, ⌘Return): the card tab in front. False outside the IDE
+	 * (the editor is a window of its own: the caller brings the card window forward).
+	 */
+	static boolean showCard() {
+		if(!active || tabs==null || cardTab==null) return false;
+		tabs.setSelectedComponent(cardTab);
+		PCARD.pc.mainPane.requestFocusInWindow();
+		return true;
+	}
+
+	/** How Back to Card's key reads in this OS (for the card tab's tooltip). */
+	static String backToCardKey() {
+		boolean mac = System.getProperty("os.name").toLowerCase().startsWith("mac os x");
+		return mac ? "⌘↩" : "Ctrl+Enter";
 	}
 
 	private static void forgetRemembered(java.awt.Window f) {
@@ -2119,6 +2556,7 @@ final class GIde {
 		//Return to Editing: the tab that was in front when the IDE was left (a script, an image, the resources) is again
 		java.awt.Window front = shownTabFrame; boolean res = shownTabResources;
 		shownTabFrame = null; shownTabResources = false;
+		if(!returning) return; //a tool chosen (the strip, the palette, the Tool menu, Cmd-Tab): the card tab
 		Hosted h = front==null ? null : find(front);
 		if(h!=null) selectHosted(h);
 		else if(res && resources!=null && tabs.indexOfComponent(resources)>=0) tabs.setSelectedComponent(resources);

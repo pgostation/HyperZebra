@@ -88,7 +88,16 @@ final class HzAuthTool {
 		}
 		target = part;
 		HeadlessMenus.selected = part;
-		if (part == null) return;
+		if (part == null) {
+			// no part there but a node of the card's 3D space: chosen to edit (HzEdit3D starts with it, as the desktop's
+			// PartToolSwitch.choose3D; 3D-BASIC-SPEC-ja.md §10)
+			OObject hit = (mods & PlayerHost.OPTION) == 0 ? Scene3DWorld.targetAt(st.curCard, x, y) : null;
+			if (hit instanceof ONode3D node) {
+				Scene3DPart in = node.part();
+				if (!(HZ.editBackground && (in == null || !(in.shape.parent instanceof OBackground)))) HzEdit3D.start(node);
+			}
+			return;
+		}
 		info = clicks >= 2 && (mods & PlayerHost.OPTION) == 0;
 		sizing = (x < part.left + 8 || x >= part.left + part.width - 8) && (y < part.top + 8 || y >= part.top + part.height - 8);
 		sizeLeft = x < part.left + 8; sizeTop = y < part.top + 8;

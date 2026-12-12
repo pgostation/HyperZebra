@@ -26,7 +26,6 @@ final class StacksUI {
 
 	// from OStack (instance)
     static boolean openStackFileInThread(OStack self, String inpath, boolean isUsingOnly) {
-    	
     	self.path = inpath;
 		self.file = new File(self.path);
 		if(!self.file.exists()){
@@ -40,8 +39,9 @@ final class StacksUI {
 			self.name="";
 			return false;
 		}
-		//1ファイル形式のスタック(.hzb の ZIP): 作業フォルダに展開して、従来の .hzb フォルダと同じように開く(StackBundle)
-		if(StackBundle.isPacked(self.file)){
+		//1ファイル形式のスタック(.hzb の ZIP)と git 用の展開形式のフォルダ(hzstack.txt): 作業フォルダに展開して、
+		//従来の .hzb フォルダと同じように開く(StackBundle)
+		if(StackBundle.opensAsBundle(self.file)){
 			try{
 				self.file = StackBundle.open(self.file);
 			}catch(IOException e){
@@ -56,7 +56,7 @@ final class StacksUI {
 		if(!isUsingOnly && ZipExpander.isZip(self.file)){
 			//zip書庫(Finderの「圧縮」やHyperZebraのポータブルパッケージ)はまず展開する。
 			//__MACOSX以下のAppleDoubleは各ファイルの「._名前」サイドカー(macOSでは実フォーク)になる。
-			File expanded = self.expandZipArchive(self.file);
+			File expanded = expandZipArchive(self.file);
 			if(expanded==null){
 				self.name="";
 				return false; //展開だけ済ませたか、失敗をダイアログで伝えた
@@ -65,7 +65,7 @@ final class StacksUI {
 			self.path = inpath;
 			self.file = expanded;
 		}
-		if(!isUsingOnly && DiskImages.openFromUser(self.file)){
+		if(!isUsingOnly && DiskImagesUI.openFromUser(self.file)){
 			self.name="";
 			return false; //ディスクイメージはマウントした
 		}
@@ -262,5 +262,53 @@ final class StacksUI {
 		if(!System.getProperty("java.version").startsWith("1.5")){ //JRE1.5.xは非対応
 			self.saveXML = new XMLwrite(self);
 		}
+	}
+
+	/**
+	 * Expands a ZIP archive beside itself and returns the stack to open (a stack file, a MacBinary stack or a
+	 * .hzb folder), or null when nothing is to be opened: the archive could not be read, or it held a 68K
+	 * application or other files. Those are not launched; the expanded item is shown in the Finder / Explorer
+	 * instead, and where that is impossible a dialog tells where the contents went and offers to launch the
+	 * application.
+	 */
+	static File expandZipArchive(File zip) {
+		ZipExpander.Result result;
+		try {
+			result = ZipExpander.expand(zip);
+		} catch (IOException e) {
+			new GDialog(PCARD.pc, HZ.intl().getDialogText("Could't expand the archive.")+"\n"+e.getMessage(),
+					null,"OK",null,null);
+			return null;
+		}
+		return afterExpansion(result);
+	}
+
+	/**
+	 * What to open after an archive was expanded (a ZIP, or a classic Mac archive by MacArchives): the stack it held, or null
+	 * when there is nothing to open - the expanded item is shown in the Finder / Explorer instead (or a dialog tells where it
+	 * went and offers to launch the application it is).
+	 */
+	static File afterExpansion(ZipExpander.Result result) {
+		File opened = result.opened;
+		//スタックと読み物だけのアーカイブ(フォルダに展開される)は、そのただ一つのスタックを開く。
+		if(opened.isDirectory()) {
+			File single = OStack.singleStackIn(opened, 2);
+			if(single!=null) opened = single;
+		}
+		boolean stack = opened.isFile() ? OStack.looksLikeHyperCardStack(opened.getPath())
+			: opened.isDirectory() && (opened.getName().toLowerCase().endsWith(".hzb") || new File(opened,"_stack.xml").isFile() || new File(opened,"toc.xml").isFile());
+		if(stack) return opened;
+		//68Kアプリケーションは展開しただけでは起動しない。展開先をFinder/エクスプローラーで見せる。
+		if(OStack.revealInFileManager(opened)) return null;
+		//見せられない環境では展開結果をダイアログで伝え、「アプリケーションを起動」を選んだときだけ起動する。
+		boolean application = opened.isFile() && UiHost.get().macApp68kIsApplication(opened);
+		String message = HZ.intl().getDialogText("The archive was expanded to:")+"\n"+opened.getPath();
+		if(!application){
+			new GDialog(PCARD.pc, message, null,"OK",null,null);
+			return null;
+		}
+		String launch = HZ.intl().getDialogText("Launch the application");
+		new GDialog(PCARD.pc, message, null, launch, null, "OK");
+		return launch.equals(GDialog.clicked) ? opened : null;
 	}
 }

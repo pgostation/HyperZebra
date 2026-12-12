@@ -415,7 +415,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 	static void showFailure(final String path, final String reason){
 		if(instance==null) return;
 		SwingUtilities.invokeLater(new Runnable(){ public void run(){
-			String name = path==null ? "" : LauncherStore.composed(new File(path).getName());
+			String name = path==null ? "" : StackFiles.composed(new File(path).getName());
 			instance.setStatus(text("Could not open")+" \""+name+"\""+(reason==null||reason.isEmpty() ? "" : ": "+reason), true);
 			showLauncher(true);
 		}});
@@ -795,11 +795,11 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ openHyperZebraHD(); }});
 		final JMenu disks = new JMenu(text("Disk Images"));
 		disks.addMenuListener(new javax.swing.event.MenuListener(){
-			public void menuSelected(javax.swing.event.MenuEvent e){ DiskImages.fillMenu(disks); }
+			public void menuSelected(javax.swing.event.MenuEvent e){ DiskImagesUI.fillMenu(disks); }
 			public void menuDeselected(javax.swing.event.MenuEvent e){}
 			public void menuCanceled(javax.swing.event.MenuEvent e){}
 		});
-		DiskImages.fillMenu(disks); // a menu with no items would not open on macOS's screen menu bar
+		DiskImagesUI.fillMenu(disks); // a menu with no items would not open on macOS's screen menu bar
 		file.add(disks);
 		if(!GMenu.isMacOSX()){
 			file.addSeparator();
@@ -873,8 +873,8 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		if(PCARD.showFileChooser(chooser, this, false, false)!=JFileChooser.APPROVE_OPTION || chooser.getSelectedFile()==null) return;
 		File f = chooser.getSelectedFile();
 		setStatus("", false);
-		if(!OStack.openResourceForkInEditor(f.getPath()))
-			JOptionPane.showMessageDialog(this, text("\"%s\" has no resources to edit.").replace("%s", LauncherStore.displayName(f)), text("Resource Editor"), JOptionPane.INFORMATION_MESSAGE);
+		if(!openResourceForkInEditor(f.getPath()))
+			JOptionPane.showMessageDialog(this, text("\"%s\" has no resources to edit.").replace("%s", StackFiles.displayName(f)), text("Resource Editor"), JOptionPane.INFORMATION_MESSAGE);
 	}
 
 	/**
@@ -1543,7 +1543,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		if(!app.service && app.file!=null && app.file.isFile() && System.currentTimeMillis()-app.startedAt<SHORT_RUN_MS){
 			final File program = app.file;
 			setStatus(text("Click here to change the colors, screen size or speed of \"{0}\"")
-				.replace("{0}", LauncherStore.displayName(program)), false, new Runnable(){ public void run(){ GAppSettingsDialog.show(GLauncher.this, program); }});
+				.replace("{0}", StackFiles.displayName(program)), false, new Runnable(){ public void run(){ GAppSettingsDialog.show(GLauncher.this, program); }});
 		}
 	}
 	/** A run shorter than this ends with the hint to the program's own settings. */
@@ -1582,7 +1582,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		final boolean app = f.isFile() && MacApp68k.isApplication(f);
 		if(app){
 			launching.add(id); // from here until the file is opened (the zoom runs before that)
-			setStatus(text("Launching")+" \""+LauncherStore.displayName(f)+"\"…", false);
+			setStatus(text("Launching")+" \""+StackFiles.displayName(f)+"\"…", false);
 		}
 		final File file = f;
 		Runnable openNow = new Runnable(){ public void run(){
@@ -1675,7 +1675,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		String id = LauncherStore.identity(app);
 		if(launching.contains(id)) return;
 		launching.add(id);
-		setStatus(text("Launching")+" \""+LauncherStore.displayName(app)+"\"…", false);
+		setStatus(text("Launching")+" \""+StackFiles.displayName(app)+"\"…", false);
 		try{
 			MacApp68k.launch(app, documents);
 			LauncherStore.get().recordOpened(app, LauncherStore.KIND_APP);
@@ -1702,7 +1702,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		if(instance==null || doc==null || !doc.isFile()) return false;
 		if(OStack.looksLikeHyperCardStack(doc.getPath()) || StackBundle.isPacked(doc) || ZipExpander.isZip(doc)) return false;
 		final int type = DocumentOpeners.typeOf(doc);
-		final boolean picture = isPicture(doc, type), archive = DocumentOpeners.isArchive(doc);
+		final boolean picture = isPicture(doc, type), archive = MacArchives.isMacArchive(doc);
 		File chosen = type==0 ? null : LauncherStore.get().openerFor(type);
 		// an archive is expanded beside itself on the host, unless a program was chosen for its kind of file
 		if(chosen==null && archive && expandOnHost && expandArchive(doc)) return true;
@@ -1724,9 +1724,9 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		boolean resources = hasResources(doc);
 		if(candidates.isEmpty()){ // nothing opens it; a file with resources can still be looked at in the resource editor
 			String kind = type==0 ? "" : " ('"+ResourceFile68k.typeName(type)+"')", editor = text("Resource Editor");
-			new GDialog(PCARD.pc, text("No Mac program that opens %s is known.").replace("%s", "\""+LauncherStore.displayName(doc)+"\""+kind)+"\n"
+			new GDialog(PCARD.pc, text("No Mac program that opens %s is known.").replace("%s", "\""+StackFiles.displayName(doc)+"\""+kind)+"\n"
 				+text("Open the program once, or put it in the dock, then drop the document again."), null, resources ? editor : null, null, "OK");
-			if(resources && editor.equals(GDialog.clicked)) OStack.openResourceForkInEditor(doc.getPath());
+			if(resources && editor.equals(GDialog.clicked)) openResourceForkInEditor(doc.getPath());
 			return true;
 		}
 		Object choice = instance.chooseOpener(doc, type, candidates, picture, text, media!=null, resources);
@@ -1735,7 +1735,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		else if(OPEN_TEXT.equals(choice)) showText(doc);
 		else if(OPEN_MEDIA.equals(choice)) showMedia(doc);
 		else if(OPEN_PICTURE.equals(choice)) TTalk.CallMessage("edit picture \""+doc.getPath()+"\"", "", null, false, true);
-		else if(OPEN_RESOURCES.equals(choice)) OStack.openResourceForkInEditor(doc.getPath());
+		else if(OPEN_RESOURCES.equals(choice)) openResourceForkInEditor(doc.getPath());
 		return true;
 	}
 	/**
@@ -1744,7 +1744,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 	 */
 	private static boolean openLocation(File doc, String url){
 		String open = text("Open"), copy = text("Copy URL");
-		new GDialog(PCARD.pc, text("Internet location \"%s\"").replace("%s", LauncherStore.displayName(doc))+"\n"+url, null, text("Cancel"), copy, open);
+		new GDialog(PCARD.pc, text("Internet location \"%s\"").replace("%s", StackFiles.displayName(doc))+"\n"+url, null, text("Cancel"), copy, open);
 		if(copy.equals(GDialog.clicked)){
 			java.awt.datatransfer.StringSelection s = new java.awt.datatransfer.StringSelection(url);
 			java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(s, s);
@@ -1775,14 +1775,14 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 	}
 	/**
 	 * Expands an archive beside itself with HyperZebra's own expanders ({@link MacArchives}), in the background, then opens
-	 * what came out the way an expanded ZIP is ({@link OStack#afterExpansion}: the one stack in it, otherwise the folder is
+	 * what came out the way an expanded ZIP is ({@link StacksUI#afterExpansion}: the one stack in it, otherwise the folder is
 	 * shown). When they cannot read it (DiskDoubler, a method they lack, a password: encrypted archives are not decrypted) and
 	 * a Mac program that opens it is known, the archive goes to that program instead; otherwise the reason is shown. False when no expander for the format is there (the programs are asked).
 	 */
 	private static boolean expandArchive(final File archive){
 		MacArchives.Tool tool = MacArchives.toolFor(archive);
 		if(tool==null || !MacArchives.available(tool)) return false;
-		if(instance!=null) instance.setStatus(text("Expanding")+" \""+LauncherStore.displayName(archive)+"\"…", false);
+		if(instance!=null) instance.setStatus(text("Expanding")+" \""+StackFiles.displayName(archive)+"\"…", false);
 		Thread worker = new Thread(new Runnable(){ public void run(){
 			ZipExpander.Result result = null; String failure = null;
 			boolean encrypted = false;
@@ -1793,15 +1793,15 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 			SwingUtilities.invokeLater(new Runnable(){ public void run(){
 				if(instance!=null) instance.setStatus("", false);
 				if(done==null && locked && DocumentOpeners.candidates(archive).isEmpty()){ // password-protected: not decrypted
-					new GDialog(PCARD.pc, text("Encrypted archives can't be expanded.")+"\n"+LauncherStore.displayName(archive), null, "OK", null, null);
+					new GDialog(PCARD.pc, text("Encrypted archives can't be expanded.")+"\n"+StackFiles.displayName(archive), null, "OK", null, null);
 					return;
 				}
 				if(done==null){
 					if(!DocumentOpeners.candidates(archive).isEmpty()){ openDocument(archive, false); return; } // a Mac program may still read it
-					new GDialog(PCARD.pc, text("Could't expand the archive.")+"\n"+LauncherStore.displayName(archive)+"\n"+error, null, "OK", null, null);
+					new GDialog(PCARD.pc, text("Could't expand the archive.")+"\n"+StackFiles.displayName(archive)+"\n"+error, null, "OK", null, null);
 					return;
 				}
-				File open = OStack.afterExpansion(done);
+				File open = StacksUI.afterExpansion(done);
 				if(open!=null) PCARD.openFiles(Collections.singletonList(open));
 			}});
 		}}, "Expand "+archive.getName());
@@ -1838,7 +1838,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		String id = LauncherStore.identity(stack);
 		if(launching.contains(id)) return;
 		launching.add(id);
-		setStatus(text("Launching")+" \""+LauncherStore.displayName(stack)+"\"…", false);
+		setStatus(text("Launching")+" \""+StackFiles.displayName(stack)+"\"…", false);
 		try{
 			MacApp68k.launch(stack, null);
 			LauncherStore.get().recordOpened(stack, LauncherStore.KIND_APP);
@@ -1877,7 +1877,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 	static boolean opensOnHost(File f){
 		if(f==null || !f.exists()) return false;
 		if(isHostProgram(f)) return true;
-		if(!f.isFile() || MacApp68k.isApplication(f) || OStack.looksLikeHyperCardStack(f.getPath()) || StackBundle.isPacked(f) || ZipExpander.isZip(f) || DocumentOpeners.isArchive(f)) return false;
+		if(!f.isFile() || MacApp68k.isApplication(f) || OStack.looksLikeHyperCardStack(f.getPath()) || StackBundle.isPacked(f) || ZipExpander.isZip(f) || MacArchives.isMacArchive(f)) return false;
 		int type = DocumentOpeners.typeOf(f);
 		if(isPicture(f, type) || hasResources(f) || TextDocument.isTextDocument(f, type) || MediaDocument.isMediaDocument(f, type) || (type!=0 && LauncherStore.get().openerFor(type)!=null)) return false;
 		return DocumentOpeners.candidates(f).isEmpty();
@@ -1924,9 +1924,9 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 					File app = (File)value; label.setIcon(icon(app, ICON));
 					Color fg = selected ? l.getSelectionForeground() : l.getForeground(), bg = selected ? l.getSelectionBackground() : l.getBackground();
 					Color dim = new Color((fg.getRed()*3+bg.getRed()*2)/5, (fg.getGreen()*3+bg.getGreen()*2)/5, (fg.getBlue()*3+bg.getBlue()*2)/5);
-					label.setText("<html>"+escapeHtml(LauncherStore.displayName(app))+"<br><font size=-2 color=#"+String.format("%06x", dim.getRGB()&0xffffff)+">"
+					label.setText("<html>"+escapeHtml(StackFiles.displayName(app))+"<br><font size=-2 color=#"+String.format("%06x", dim.getRGB()&0xffffff)+">"
 						+escapeHtml(details.get(app))+"</font></html>");
-					label.setToolTipText(LauncherStore.composed(app.toPath().toAbsolutePath().normalize().toString()));
+					label.setToolTipText(StackFiles.composed(app.toPath().toAbsolutePath().normalize().toString()));
 				}
 				else if(IMPORT_STACK.equals(value)){ label.setIcon(new ImageIcon(stackIcon())); label.setText(text("Import as a HyperZebra stack")); }
 				else if(RUN_STANDALONE.equals(value)){ label.setIcon(new ImageIcon(scaleIcon(documentIconFor(doc), ICON))); label.setText(text("Run as an application in the 68K VM")); }
@@ -1959,7 +1959,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		dialog.getRootPane().registerKeyboardAction(e -> dialog.dispose(), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
 		JPanel content = new JPanel(new BorderLayout(8, 8));
 		content.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
-		JLabel title = new JLabel("<html>"+escapeHtml(prompt).replace("%s", "\""+escapeHtml(LauncherStore.displayName(doc))+"\"")+"</html>");
+		JLabel title = new JLabel("<html>"+escapeHtml(prompt).replace("%s", "\""+escapeHtml(StackFiles.displayName(doc))+"\"")+"</html>");
 		title.setIcon(new ImageIcon(scaleIcon(documentIconFor(doc), ICON)));
 		content.add(title, BorderLayout.NORTH);
 		JScrollPane scroll = new JScrollPane(list);
@@ -1986,7 +1986,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		if(folder==null) folder = "";
 		String home = System.getProperty("user.home");
 		if(home!=null && !home.isEmpty() && (folder.equals(home) || folder.startsWith(home+File.separator))) folder = "~"+folder.substring(home.length());
-		folder = LauncherStore.composed(folder);
+		folder = StackFiles.composed(folder);
 		if(folder.length()>64) folder = folder.substring(0, 24)+"…"+folder.substring(folder.length()-39);
 		return version!=null ? version+"  ·  "+folder : folder;
 	}
@@ -2040,7 +2040,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 	/** A dock button's file moved: the user points at it, and its settings, history and documents follow (LauncherStore.relocate). */
 	void locate(final File missing){
 		JFileChooser chooser = new JFileChooser();
-		chooser.setDialogTitle(text("Locate")+" \""+LauncherStore.displayName(missing)+"\"");
+		chooser.setDialogTitle(text("Locate")+" \""+StackFiles.displayName(missing)+"\"");
 		chooser.setFileSelectionMode(JFileChooser.FILES_AND_DIRECTORIES);
 		File parent = missing.getParentFile();
 		while(parent!=null && !parent.isDirectory()) parent = parent.getParentFile();
@@ -2049,7 +2049,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		if(PCARD.showFileChooser(chooser, this, false, false)!=JFileChooser.APPROVE_OPTION) return;
 		int changed = LauncherStore.get().relocate(missing, chooser.getSelectedFile());
 		refresh();
-		relocated(LauncherStore.displayName(missing), changed);
+		relocated(StackFiles.displayName(missing), changed);
 	}
 	/** Says what moved along with the located file. */
 	private void relocated(String name, int changed){
@@ -2060,7 +2060,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 	/** Opens a program read-only (it changes nothing outside HyperZebra HD), or a document read-only in its program. */
 	void openReadOnly(File app, File document){
 		if(document==null){
-			if(MacApp68k.runningFrom(app)!=null){ setStatus(text("\"%s\" is running; quit it first to open it read-only.").replace("%s", LauncherStore.displayName(app)), true); return; }
+			if(MacApp68k.runningFrom(app)!=null){ setStatus(text("\"%s\" is running; quit it first to open it read-only.").replace("%s", StackFiles.displayName(app)), true); return; }
 			Sandbox.readOnlyNextLaunch(app);
 			open(app);
 		}else{
@@ -2164,7 +2164,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		final boolean exists = item.exists();
 		if(exists && item.isDocument()){
 			File app = item.appFile();
-			menu.add(mi = new JMenuItem(text("Open with \"{0}\"").replace("{0}", LauncherStore.displayName(app))));
+			menu.add(mi = new JMenuItem(text("Open with \"{0}\"").replace("{0}", StackFiles.displayName(app))));
 			mi.setEnabled(app!=null && app.isFile());
 			mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ openItem(item); }});
 			addSafeOpenItems(menu, app, item.file());
@@ -2229,7 +2229,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 	/** "Application Settings…" of a program (colours, screen, speed…); for a document row it names the program that opens it. */
 	private void addSettingsItem(JPopupMenu menu, final File app, boolean named){
 		JMenuItem mi;
-		menu.add(mi = new JMenuItem(named ? text("Settings of \"{0}\"…").replace("{0}", LauncherStore.displayName(app)) : text("Application Settings…")));
+		menu.add(mi = new JMenuItem(named ? text("Settings of \"{0}\"…").replace("{0}", StackFiles.displayName(app)) : text("Application Settings…")));
 		mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ GAppSettingsDialog.show(GLauncher.this, app); }});
 	}
 
@@ -2254,7 +2254,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 	static void openPortable(final File folder){
 		try{
 			PortableProgram.openInNewProcess(folder);
-			showStatus(International.t("Starting \"{0}\"…", LauncherStore.composed(PortableProgram.strip(PortableProgram.folderOf(folder).getName()))));
+			showStatus(International.t("Starting \"{0}\"…", StackFiles.composed(PortableProgram.strip(PortableProgram.folderOf(folder).getName()))));
 		}catch(java.io.IOException e){
 			JOptionPane.showMessageDialog(instance, International.t("The portable program could not be started.")+"\n"+e.getMessage(), "HyperZebra", JOptionPane.ERROR_MESSAGE);
 		}
@@ -2266,7 +2266,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 	 *  same through ChatGPT or another AI chat (GLlmTranslationDialog; on any computer). */
 	private void addTranslateAheadItem(JPopupMenu menu, final File app){
 		JMenuItem mi;
-		if(VMTranslation.unavailableReason()==null){
+		if(Translation.unavailableReason()==null){
 			menu.add(mi = new JMenuItem(text("Resource Translation…")));
 			mi.setToolTipText(text(StackTranslation.isStackFile(app) ? "Translates the stack's button names and fields now." : "Translates its menus and dialogs into a copy of its resources."));
 			mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ GTranslateAheadDialog.show(GLauncher.this, app); }});
@@ -2336,7 +2336,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		for(final File f: stacks.values()){
 			if(!StackTranslation.isStackFile(f)) continue;
 			if(++n>20) break;
-			JMenuItem mi = new JMenuItem(LauncherStore.displayName(f), icon(f, 16));
+			JMenuItem mi = new JMenuItem(StackFiles.displayName(f), icon(f, 16));
 			mi.setToolTipText(f.getPath());
 			mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ GAppSettingsDialog.show(GLauncher.this, f); }});
 			menu.add(mi);
@@ -2352,7 +2352,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 			File f = chooser.getSelectedFile();
 			if(f==null) return;
 			if(f.isFile() && (f.getName().equals("_stack.xml") || f.getName().equals("toc.xml"))) f = f.getParentFile();
-			if(!StackTranslation.isStackFile(f)){ setStatus(text("Not a HyperZebra stack")+": "+LauncherStore.displayName(f), true); return; }
+			if(!StackTranslation.isStackFile(f)){ setStatus(text("Not a HyperZebra stack")+": "+StackFiles.displayName(f), true); return; }
 			GAppSettingsDialog.show(GLauncher.this, f);
 		}});
 		menu.add(other);
@@ -2394,7 +2394,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		for(final File f: files.values()){
 			if(!StackTranslation.isStackFile(f) && !(f.isFile() && MacApp68k.isApplication(f))) continue;
 			if(++n>20) break;
-			JMenuItem mi = new JMenuItem(LauncherStore.displayName(f), icon(f, 16));
+			JMenuItem mi = new JMenuItem(StackFiles.displayName(f), icon(f, 16));
 			mi.setToolTipText(f.getPath());
 			mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ GTranslationSettingsDialog.show(GLauncher.this, f); }});
 			menu.add(mi);
@@ -2410,7 +2410,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 			File f = chooser.getSelectedFile();
 			if(f==null) return;
 			if(f.isFile() && (f.getName().equals("_stack.xml") || f.getName().equals("toc.xml"))) f = f.getParentFile();
-			if(!StackTranslation.isStackFile(f) && !(f.isFile() && MacApp68k.isApplication(f))){ setStatus(text("Not a Mac application or a HyperZebra stack")+": "+LauncherStore.displayName(f), true); return; }
+			if(!StackTranslation.isStackFile(f) && !(f.isFile() && MacApp68k.isApplication(f))){ setStatus(text("Not a Mac application or a HyperZebra stack")+": "+StackFiles.displayName(f), true); return; }
 			GTranslationSettingsDialog.show(GLauncher.this, f);
 		}});
 		menu.add(other);
@@ -2427,7 +2427,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		for(final File f: programs.values()){
 			if(!MacApp68k.isApplication(f)) continue;
 			if(++n>20) break;
-			JMenuItem mi = new JMenuItem(LauncherStore.displayName(f), icon(f, 16));
+			JMenuItem mi = new JMenuItem(StackFiles.displayName(f), icon(f, 16));
 			mi.setToolTipText(f.getPath());
 			mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ GAppSettingsDialog.show(GLauncher.this, f); }});
 			menu.add(mi);
@@ -2442,7 +2442,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 			if(PCARD.showFileChooser(chooser, GLauncher.this, false, false)!=JFileChooser.APPROVE_OPTION) return;
 			File f = chooser.getSelectedFile();
 			if(f==null) return;
-			if(!MacApp68k.isApplication(f)){ setStatus(text("Not a Mac application")+": "+LauncherStore.displayName(f), true); return; }
+			if(!MacApp68k.isApplication(f)){ setStatus(text("Not a Mac application")+": "+StackFiles.displayName(f), true); return; }
 			GAppSettingsDialog.show(GLauncher.this, f);
 		}});
 		menu.add(other);
@@ -2480,7 +2480,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 	boolean confirmForceQuitStack(File stack){
 		if(!isStackOnShow(stack)) return false;
 		String message = text("Force \"%s\" to quit? Its running handlers stop at once and it closes without its close messages; its changes are kept.")
-			.replace("%s", LauncherStore.displayName(stack));
+			.replace("%s", StackFiles.displayName(stack));
 		String[] options = {text("Force Quit"), text("Cancel")};
 		int answer = forceQuitAnswerForTest!=null ? forceQuitAnswerForTest
 			: JOptionPane.showOptionDialog(this, message, text("Force Quit"), JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[1]);
@@ -2503,7 +2503,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		DockButton(File file, boolean registered, MacApp68k running){
 			this.file = file; this.registered = registered; this.running = running;
 			this.stackOpen = running==null && isOpenStack(file);
-			String name = LauncherStore.displayName(file);
+			String name = StackFiles.displayName(file);
 			setToolTipText(name+(running!=null ? " ("+text("running")+")" : stackOpen ? " ("+text("open")+")" : "")+(!registered ? " - "+text("not in the dock") : ""));
 			putClientProperty("launcher.dock", true);
 		setIcon(new AppearIcon(iconLater(file, dockIconSize()), LauncherStore.identity(file)));
@@ -2636,7 +2636,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 				List<File> documents = LauncherStore.get().documentsOf(file);
 				if(documents.isEmpty()){ docs.add(mi = new JMenuItem(text("None"))); mi.setEnabled(false); }
 				for(final File d: documents){
-					docs.add(mi = new JMenuItem(LauncherStore.displayName(d)));
+					docs.add(mi = new JMenuItem(StackFiles.displayName(d)));
 					mi.setToolTipText(d.getPath());
 					mi.setEnabled(d.exists());
 					mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ openDocument(file, d); }});
@@ -2969,7 +2969,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		List<File> items = LauncherStore.get().dockItems(tab);
 		if(items.isEmpty()){ menu.add(disabledItem(text("None"))); return; }
 		for(final File f: items.subList(0, Math.min(items.size(), DOCK_MENU_ENTRIES))){
-			JMenuItem mi = new JMenuItem(LauncherStore.displayName(f), icon(f, 16));
+			JMenuItem mi = new JMenuItem(StackFiles.displayName(f), icon(f, 16));
 			mi.setToolTipText(f.getPath());
 			mi.setEnabled(MacApp68k.programOf(f).exists());
 			mi.addActionListener(e -> open(f));
@@ -3033,7 +3033,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		if(tab==DockTabStrip.PLUS_TAB) tab = addTab();
 		if(tab<0 || tab==from) return;
 		LauncherStore.get().moveToDockTab(f, from, tab, Integer.MAX_VALUE);
-		setStatus(text("Put \"{0}\" in the tab \"{1}\".").replace("{0}", LauncherStore.displayName(f)).replace("{1}", tabName(tab)), false);
+		setStatus(text("Put \"{0}\" in the tab \"{1}\".").replace("{0}", StackFiles.displayName(f)).replace("{1}", tabName(tab)), false);
 		refreshDock(); tabsChanged();
 	}
 	private String tabName(int tab){ List<LauncherStore.DockTab> t = LauncherStore.get().dockTabs(); return tab<t.size() && t.get(tab).name!=null ? t.get(tab).name : text("Dock"); }
@@ -3174,7 +3174,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 			iconLabel.setEnabled(exists);
 			nameLabel.setText(item.name());
 			StringBuilder detail = new StringBuilder(text(item.isApp() ? "Mac program" : item.isDocument() ? "Document" : "Stack"));
-			if(item.isDocument()) detail.append(" · ").append(text("opened with {0}").replace("{0}", LauncherStore.displayName(item.appFile())));
+			if(item.isDocument()) detail.append(" · ").append(text("opened with {0}").replace("{0}", StackFiles.displayName(item.appFile())));
 			if(duplicateNames.contains(item.name())){ File p = item.file().getParentFile(); if(p!=null) detail.append(" · ").append(shortFolder(p)); }
 			if(item.lastUsed>0) detail.append(" · ").append(dateFormat.format(new Date(item.lastUsed)));
 			if(!exists) detail.append(" · ").append(text("Not found"));
@@ -3194,8 +3194,8 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 	/** The last two folders of a path, enough to tell same-named entries apart; the tooltip has it all. */
 	private static String shortFolder(File folder){
 		File parent = folder.getParentFile();
-		String s = LauncherStore.composed(folder.getName());
-		if(parent!=null && !parent.getName().isEmpty()) s = LauncherStore.composed(parent.getName())+File.separator+s;
+		String s = StackFiles.composed(folder.getName());
+		if(parent!=null && !parent.getName().isEmpty()) s = StackFiles.composed(parent.getName())+File.separator+s;
 		return (parent==null || parent.getParentFile()==null ? "" : "…"+File.separator)+s;
 	}
 	private final Set<String> duplicateNames = new HashSet<String>();
@@ -3349,7 +3349,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 	static boolean isHyperZebraStack(File f){
 		if(StackBundle.isPacked(f)) return true;
 		if(!f.exists() && StackBundle.folderOf(f)!=null) return true; // open, before its .hzb file is first written
-		return f.isDirectory() && (new File(f, "_stack.xml").isFile() || new File(f, "toc.xml").isFile());
+		return f.isDirectory() && (new File(f, "_stack.xml").isFile() || new File(f, "toc.xml").isFile() || StackBundle.isTextForm(f));
 	}
 	/**
 	 * A stack icon with a small "HZ" tag at its lower right, so HyperZebra stacks stand out from Mac programs and
@@ -3558,5 +3558,19 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		public DataFlavor[] getTransferDataFlavors(){ return new DataFlavor[]{DataFlavor.javaFileListFlavor}; }
 		public boolean isDataFlavorSupported(DataFlavor flavor){ return DataFlavor.javaFileListFlavor.equals(flavor); }
 		public Object getTransferData(DataFlavor flavor) throws UnsupportedFlavorException { if(!isDataFlavorSupported(flavor)) throw new UnsupportedFlavorException(flavor); return files; }
+	}
+
+	//リソースフォークをHyperCardスタック変換と同じ要領でフォルダに変換し、
+	//「リソース編集…」メニューと同じリソースエディタで開く。
+	//普段開いている本来のスタックには一切手を触れない、独立したウィンドウ/スタックとして開く。
+	//変換できるリソースが1つもなければfalseを返す。
+	static boolean openResourceForkInEditor(String path) {
+		PCARDFrame resFrame = new PCARDFrame();
+		if(PCARD.pc!=null) resFrame.setBounds(PCARD.pc.getBounds());
+		OStack resStack = new OStack(resFrame);
+		resFrame.stack = resStack;
+		if(!HCConvert.convertResourceForkToFolder(path, resStack)) return false;
+		new ResEditIndex(resFrame);
+		return true;
 	}
 }

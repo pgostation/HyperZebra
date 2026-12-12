@@ -173,7 +173,7 @@ final class StandardCompression68k implements Components68k.Native {
 		javax.swing.JPanel panel=new javax.swing.JPanel(new java.awt.GridLayout(2,2,8,8));
 		panel.add(new javax.swing.JLabel(International.t("Compressor:")));panel.add(codecs);
 		panel.add(new javax.swing.JLabel(International.t("Quality:")));panel.add(quality);
-		java.awt.Component parent=tb.app==null?PCARD.pc:null; // an external's dialog over the card window
+		java.awt.Component parent=tb.app==null?(java.awt.Component)UiHost.get().cardWindowFrame():null; // an external's dialog over the card window
 		int answer=javax.swing.JOptionPane.showConfirmDialog(parent,panel,International.t("Compression Settings"),javax.swing.JOptionPane.OK_CANCEL_OPTION,javax.swing.JOptionPane.PLAIN_MESSAGE);
 		if(answer!=javax.swing.JOptionPane.OK_OPTION)return false;
 		s.codecType=CODECS[Math.max(0,codecs.getSelectedIndex())];s.codec=0;

@@ -78,6 +78,76 @@ final class ClassicGlyphs {
 		}
 	}
 
+	/**
+	 * The letters' shape of a text drawn with g.drawString at (x, y), for a field's outline (textOutlineWidth): drawString
+	 * takes a character the font lacks from a fallback font with that font's advance (♥ ★ × in Helvetica: 28 at 28 points),
+	 * where a TextLayout of the font gives its own (20), so an outline from the TextLayout drifted off the letters. When the
+	 * two widths differ, each character is placed where drawString puts it, in the installed font that gives it the same
+	 * advance (else the font's shape, centred in drawString's advance).
+	 * <p>
+	 * The letters' outlines are taken at the origin and moved to (x, y) in doubles: the same text at another place is the very
+	 * same shape moved by whole pixels (the outline text's kept pictures, OField's OutlinePictures, are used again there). Moved
+	 * in floats, a font whose points are not on a binary grid (Hiragino's 1000 units an em) came out a rounding apart from place
+	 * to place, and a picture used again at another place differed from drawing there by a step in a pixel.
+	 */
+	static Shape textOutline(Graphics2D g, String text, int x, int y){
+		java.awt.Font font = g.getFont();
+		java.awt.font.FontRenderContext frc = g.getFontRenderContext();
+		java.awt.font.TextLayout whole = new java.awt.font.TextLayout(text, font, frc);
+		FontMetrics fm = g.getFontMetrics();
+		if(Math.abs(whole.getAdvance() - fm.stringWidth(text)) < 0.5) return new Path2D.Double(whole.getOutline(null), AffineTransform.getTranslateInstance(x, y));
+		Path2D.Double out = new Path2D.Double();
+		for(int i=0; i<text.length(); ){
+			int cp = text.codePointAt(i), next = i + Character.charCount(cp);
+			String ch = text.substring(i, next);
+			if(!Character.isWhitespace(cp)){
+				int px = x + fm.stringWidth(text.substring(0, i));
+				int advance = fm.stringWidth(ch);
+				java.awt.Font f = fontLike(font, cp, advance, frc);
+				java.awt.font.TextLayout one = new java.awt.font.TextLayout(ch, f, frc);
+				float shift = Math.abs(one.getAdvance() - advance) < 0.5 ? 0 : (advance - one.getAdvance()) / 2;
+				out.append(one.getOutline(null).getPathIterator(AffineTransform.getTranslateInstance(px + (double)shift, y)), false);
+			}
+			i = next;
+		}
+		return out;
+	}
+	/** The font drawString takes a character from: the font itself when its TextLayout gives the advance drawString gave,
+	 *  else the first installed fallback that does (by font, size, style and character, remembered) */
+	private static java.awt.Font fontLike(java.awt.Font font, int cp, int advance, java.awt.font.FontRenderContext frc){
+		if(fits(font, cp, advance, frc)) return font;
+		String key = font.getFontName() + "/" + font.getStyle() + "/" + font.getSize2D() + "/" + cp + "/" + advance;
+		java.awt.Font known = FALLBACK.get(key);
+		if(known != null) return known;
+		java.awt.Font found = font;
+		java.util.Set<String> installed = installedFamilies();
+		for(String name : FALLBACK_NAMES){
+			if(!installed.contains(name)) continue;
+			java.awt.Font f = new java.awt.Font(name, font.getStyle(), 1).deriveFont(font.getSize2D());
+			if(f.canDisplay(cp) && fits(f, cp, advance, frc)){ found = f; break; }
+		}
+		if(FALLBACK.size() > 512) FALLBACK.clear();
+		FALLBACK.put(key, found);
+		return found;
+	}
+	private static boolean fits(java.awt.Font f, int cp, int advance, java.awt.font.FontRenderContext frc){
+		return Math.abs(new java.awt.font.TextLayout(new String(Character.toChars(cp)), f, frc).getAdvance() - advance) < 0.5;
+	}
+	private static final java.util.Map<String, java.awt.Font> FALLBACK = new java.util.concurrent.ConcurrentHashMap<>();
+	/** Where the systems take symbols and kana from (macOS, Windows, Linux) */
+	private static final String[] FALLBACK_NAMES = {"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Apple Symbols", "Lucida Grande",
+		"Menlo", "PingFang SC", "Apple SD Gothic Neo", "Arial Unicode MS", "Segoe UI Symbol", "Segoe UI", "Meiryo", "Yu Gothic",
+		"MS Gothic", "Malgun Gothic", "Microsoft YaHei", "DejaVu Sans", "Noto Sans CJK JP", "Noto Sans Symbols", "Noto Sans"};
+	private static volatile java.util.Set<String> installed;
+	private static java.util.Set<String> installedFamilies(){
+		java.util.Set<String> s = installed;
+		if(s == null){
+			s = new java.util.HashSet<>(java.util.Arrays.asList(java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames(java.util.Locale.ROOT)));
+			installed = s;
+		}
+		return s;
+	}
+
 	/** An Apple logo standing on the baseline at x, fitted to a w-wide advance and the font's ascent. */
 	private static void fillApple(Graphics g, int x, int y, int w, int ascent){
 		double h = Math.max(1, Math.min(ascent*0.9, w*14.0/12/0.85));

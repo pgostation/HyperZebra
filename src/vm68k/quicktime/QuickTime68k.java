@@ -274,6 +274,9 @@ class QuickTime68k {
 			case 0x00b9:{int cb=memory.readLong(sp);cpu.a[7]+=4;CallBack c=callBacks.get(cb);if(c!=null)c.armed=false;memory.writeWord(cpu.a[7],c==null?INVALID_MOVIE:0);return true;} // CancelCallBack (Airburst at start-up)
 			case 0x00b1:{int timeBase=memory.readLong(sp);cpu.a[7]+=4;Movie m=movieForTimeBase(timeBase);memory.writeLong(cpu.a[7],m==null?0:m.timeBaseFlags);return true;} // GetTimeBaseFlags (TNT Basic music)
 			case 0x00b2:{int flags=memory.readLong(sp),timeBase=memory.readLong(sp+4);cpu.a[7]+=8;Movie m=movieForTimeBase(timeBase);if(m!=null)m.timeBaseFlags=flags&3;return true;} // SetTimeBaseFlags(tb, flags)
+			// SetMovieMasterTimeBase(movie, tb, slaveZero) / SetMovieMasterClock(movie, clock, slaveZero): each movie keeps its own
+			// clock here, so slaving is not followed. Glider PRO hands a movie its own time base (after SetTimeBaseFlags loopTimeBase)
+			case 0x0167:case 0x0168:{cpu.a[7]+=12;return true;}
 			case 0x00ed:{int cb=memory.readLong(sp);cpu.a[7]+=4;CallBack c=callBacks.get(cb);memory.writeLong(cpu.a[7],c==null?0:c.timeBase);return true;} // GetCallBackTimeBase
 			case 0x00ee:{int cb=memory.readLong(sp);cpu.a[7]+=4;CallBack c=callBacks.get(cb);memory.writeWord(cpu.a[7],c==null?0:c.type);return true;} // GetCallBackType
 			case 0x00d5:{int ref=(short)memory.readWord(sp);cpu.a[7]+=2;memory.writeWord(cpu.a[7],closeMovieFile(ref));return true;} // CloseMovieFile
@@ -824,7 +827,7 @@ class QuickTime68k {
 	 */
 	private int beginFullScreen(int statePtr,int widthPtr,int heightPtr,int windowPtr,int eraseColor,int flags) throws M68kCpuException {
 		boolean hideBar=(flags&4)==0;
-		int[] screen=tb.api.quickDraw().screenBounds();int top=screen[0]+(hideBar?0:MacAppHost.MENU_BAR_HEIGHT);
+		int[] screen=tb.api.quickDraw().screenBounds();int top=screen[0]+(hideBar?0:VmHost.MENU_BAR_HEIGHT);
 		if(widthPtr!=0)memory.writeWord(widthPtr,screen[3]-screen[1]);if(heightPtr!=0)memory.writeWord(heightPtr,screen[2]-top);
 		if((flags&8)!=0){if(statePtr!=0)memory.writeLong(statePtr,0);if(windowPtr!=0)memory.writeLong(windowPtr,0);return 0;} // fullScreenPreflightSize
 		if(fullScreenState!=0)endFullScreen(fullScreenState);

@@ -887,7 +887,7 @@ class ScriptJumpBar extends JPanel {
 		pathToggle = toggle(International.t("Path"), International.t("Show Message Path"));
 		pathToggle.addActionListener(e -> editor.setPathVisible(pathToggle.isSelected()));
 		referenceButton = ScriptWorkspace.flatButton(PCARD.pc.intl.getDialogText("Reference"));
-		referenceButton.setToolTipText(PCARD.pc.intl.getText("HyperTalk Reference")+" ("+(mac ? "⌘K" : "Ctrl+K")+")");
+		referenceButton.setToolTipText(PCARD.pc.intl.getText("HyperZebraTalk Reference")+" ("+(mac ? "⇧⌘K" : "Ctrl+Shift+K")+")");
 		referenceButton.addActionListener(e -> editor.showReference());
 		historyButton = ScriptWorkspace.flatButton(International.t("Changes & History"));
 		historyButton.setToolTipText(International.t("Compare with the saved code and earlier saves, and take a version back"));

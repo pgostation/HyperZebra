@@ -37,8 +37,8 @@ final class PictureTranslation {
 	/** Whether the text in the stack's pictures is translated (when its translation is on and tesseract is here). */
 	static boolean enabledFor(File stack){
 		if("off".equals(System.getProperty("hz.translate.pictures")))return false;
-		if(stack==null||!LauncherStore.enabled)return true;
-		LauncherStore.AppSettings s=LauncherStore.get().settingsFor(stack);
+		if(stack==null)return true;
+		AppSettings s=AppSettings.of(stack);
 		return s==null||!Boolean.FALSE.equals(s.translatePictures);
 	}
 
@@ -84,7 +84,7 @@ final class PictureTranslation {
 	// What was read, by picture
 
 	/** The folder of the readings: <state>/Translations/Pictures. */
-	static File folder(){return new File(VMTranslation.cacheDirectory(),"Pictures");}
+	static File folder(){return new File(Translation.cacheDirectory(),"Pictures");}
 
 	private static final Map<String,List<PictureOcr.Block>> readings=Collections.synchronizedMap(new HashMap<String,List<PictureOcr.Block>>());
 
@@ -231,11 +231,11 @@ final class PictureTranslation {
 	 * The copy is a new image: callers may not draw into it (nor into the picture).
 	 */
 	static BufferedImage shown(OStack st,BufferedImage img){
-		if(img==null||st==null||AuthTool.tool!=null)return img;
+		if(img==null||st==null||Host.get().authToolActive())return img;
 		StackTranslation.State state=StackTranslation.state(st);
 		if(state==null||state.file==null)return img;
 		Map<String,String> own=StackTranslation.ownTranslations(st);
-		VMTranslation.Translator t=state.translator!=null&&state.translator.active()?state.translator:null;
+		Translation.Translator t=state.translator!=null&&state.translator.active()?state.translator:null;
 		if(t==null&&own==null||!state.pictures)return img;
 		String langs=ocrLanguages(t!=null?t.from():StackTranslation.languageGuess(st),state::arrived);
 		if(langs==null)return img;
@@ -278,7 +278,7 @@ final class PictureTranslation {
 	 * redraws a styled title in a plain font: "ABORT" as "Abort").
 	 */
 	static boolean worth(String text,String from){
-		if(!VMTranslation.Translator.cjk(from))return true;
+		if(!Translation.Translator.cjk(from))return true;
 		for(int i=0;i<text.length();i++)if(PictureOcr.wide(text.charAt(i)))return true;
 		return false;
 	}
@@ -287,54 +287,10 @@ final class PictureTranslation {
 		return tr!=null&&!tr.trim().isEmpty()&&!tr.trim().equalsIgnoreCase(text.trim());
 	}
 
-	/**
-	 * The texts a stack or program has as text (field lines, button names, resource strings, a picture's text opcodes):
-	 * a Japanese or Chinese line read in a picture one character off one of them is that text. Tesseract misreads small
-	 * bitmap kana and kanji by a stroke (すばやさ read as すばやき, 運の良さ as 連の良さ) and the translation of the
-	 * misreading is nonsense, while a game's status labels are usually its strings too.
-	 */
-	static final class Vocabulary {
-		private final Set<String> all=new HashSet<String>();
-		private final Map<Integer,List<String>> byLength=new HashMap<Integer,List<String>>();
-		static Vocabulary of(List<VMTranslation.ProgramText> texts){
-			Vocabulary v=new Vocabulary();
-			for(VMTranslation.ProgramText g:texts)for(String t:g.lines)v.add(t);
-			return v;
-		}
-		void add(String text){
-			if(text==null)return;
-			for(String line:text.split("\r\n|\r|\n")){
-				String l=line.trim();
-				if(l.length()<2||l.length()>40||!wide(l)||!all.add(l))continue;
-				byLength.computeIfAbsent(l.replace(" ","").length(),k->new ArrayList<String>()).add(l);
-			}
-		}
-		/**
-		 * The text the reading is a misreading of (as long, one character other, two in a long line; only one such text),
-		 * else the reading. Never a character more or less: エネミーユニット is not エネミーユニット数.
-		 */
-		String snap(String reading){
-			if(!wide(reading)||all.contains(reading))return reading;
-			String core=reading.replace(" ","");
-			int len=core.length();
-			if(len<3)return reading;
-			int most=len<=8?1:2;
-			String found=null;int best=most+1;boolean tie=false;
-			List<String> same=byLength.get(len);
-			if(same!=null)for(String v:same){
-				String c=v.replace(" ","");
-				int d=0;
-				for(int i=0;i<len&&d<=most;i++)if(c.charAt(i)!=core.charAt(i))d++;
-				if(d<best){best=d;found=v;tie=false;}else if(d==best&&!v.equals(found))tie=true;
-			}
-			return found!=null&&!tie?found:reading;
-		}
-		private static boolean wide(String s){for(int i=0;i<s.length();i++)if(PictureOcr.wide(s.charAt(i)))return true;return false;}
-	}
 
 	/** One line short: a label or a button's word (dialog words); else a paragraph of text. */
-	static VMTranslation.Kind kindOf(PictureOcr.Block b){
-		return b.lines.size()==1&&b.text().length()<=30?VMTranslation.Kind.UI:VMTranslation.Kind.TEXT;
+	static Translation.Kind kindOf(PictureOcr.Block b){
+		return b.lines.size()==1&&b.text().length()<=30?Translation.Kind.UI:Translation.Kind.TEXT;
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------
@@ -469,12 +425,17 @@ final class PictureTranslation {
 	}
 	private static boolean fits(String tr,Rectangle area,float size){
 		Font f=font(size);
-		List<String> lines=VMTranslation.wrap(tr,f,area.width);
+		List<String> lines=wrap(tr,f,area.width);
 		FontMetrics fm=metrics(f);
 		if(lines.size()*fm.getHeight()>area.height+fm.getDescent()+1)return false;
 		for(String l:lines)if(fm.stringWidth(l)>area.width+1)return false;
 		return true;
 	}
+	/** A translation in lines of at most {@code width} pixels in {@code f} (Translation.wrap), measured as the 68K's host fonts are. */
+	static List<String> wrap(String tr,Font f,int width){return Translation.wrap(tr,t->plainWidth(f,t),width);}
+	private static final Graphics2D measure=new BufferedImage(1,1,BufferedImage.TYPE_INT_RGB).createGraphics();
+	static{measure.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);measure.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS,RenderingHints.VALUE_FRACTIONALMETRICS_OFF);}
+	private static int plainWidth(Font f,String t){synchronized(measure){return measure.getFontMetrics(f).stringWidth(t);}}
 	private static final BufferedImage scratch=new BufferedImage(1,1,BufferedImage.TYPE_INT_ARGB);
 	private static FontMetrics metrics(Font f){
 		Graphics2D g=scratch.createGraphics();
@@ -496,13 +457,13 @@ final class PictureTranslation {
 		Font f=font(size);
 		g.setFont(f);
 		FontMetrics fm=g.getFontMetrics();
-		List<String> lines=VMTranslation.wrap(tr,f,area.width);
+		List<String> lines=wrap(tr,f,area.width);
 		int room=Math.max(1,(area.height+fm.getDescent()+1)/fm.getHeight());
 		if(lines.size()>room){ // no room below (the picture's edge, a drawing): fewer, longer lines, squeezed across
 			int lo=area.width,hi=Math.max(area.width,fm.stringWidth(tr));
-			while(hi<100000&&VMTranslation.wrap(tr,f,hi).size()>room)hi*=2; // (widths are measured in fractions)
-			while(lo<hi){int mid=(lo+hi)>>>1;if(VMTranslation.wrap(tr,f,mid).size()<=room)hi=mid;else lo=mid+1;}
-			lines=VMTranslation.wrap(tr,f,lo);
+			while(hi<100000&&wrap(tr,f,hi).size()>room)hi*=2; // (widths are measured in fractions)
+			while(lo<hi){int mid=(lo+hi)>>>1;if(wrap(tr,f,mid).size()<=room)hi=mid;else lo=mid+1;}
+			lines=wrap(tr,f,lo);
 		}
 		int total=lines.size()*fm.getHeight();
 		int y=area.y+Math.max(0,(area.height-total)/2)+fm.getAscent();
@@ -526,22 +487,20 @@ final class PictureTranslation {
 	// ---------------------------------------------------------------------------------------------------------------
 	// Translating ahead
 
-	/** Progress of reading a stack's pictures: how many are done of how many. */
-	interface Progress {void pictures(int done,int total);}
 
 	/**
 	 * Reads the text in all of a stack's pictures (card and background pictures, its own PICT resources), those not
 	 * read before, and returns the paragraphs to translate: one-line labels as dialog words, longer text as text.
 	 * Empty when its pictures are not translated (turned off, no tesseract, no languages for {@code from}).
 	 */
-	static List<VMTranslation.ProgramText> aheadTexts(OStack st,File file,String from,Progress progress){
-		List<VMTranslation.ProgramText> out=new ArrayList<VMTranslation.ProgramText>();
+	static List<Translation.ProgramText> aheadTexts(OStack st,File file,String from,Translation.PictureProgress progress){
+		List<Translation.ProgramText> out=new ArrayList<Translation.ProgramText>();
 		String langs=ocrLanguages(from);
 		if(st==null||langs==null||!enabledFor(file))return out;
 		List<java.util.function.Supplier<BufferedImage>> pictures=pictures(st);
 		LinkedHashSet<String> ui=new LinkedHashSet<String>(),text=new LinkedHashSet<String>();
 		Set<String> seen=new HashSet<String>();
-		Vocabulary vocabulary=Vocabulary.of(StackTranslation.stackTexts(st));
+		Translation.Vocabulary vocabulary=Translation.Vocabulary.of(StackTranslation.stackTexts(st));
 		for(int i=0;i<pictures.size();i++){
 			if(progress!=null)progress.pictures(i,pictures.size());
 			BufferedImage img;
@@ -554,11 +513,11 @@ final class PictureTranslation {
 				try{blocks=PictureOcr.recognize(img,langs);}catch(IOException e){continue;}
 				store(hash,langs,blocks);
 			}
-			for(PictureOcr.Block b:blocks)if(worth(b.text(),from))(kindOf(b)==VMTranslation.Kind.UI?ui:text).add(vocabulary.snap(b.text()));
+			for(PictureOcr.Block b:blocks)if(worth(b.text(),from))(kindOf(b)==Translation.Kind.UI?ui:text).add(vocabulary.snap(b.text()));
 		}
 		if(progress!=null)progress.pictures(pictures.size(),pictures.size());
-		if(!ui.isEmpty())out.add(new VMTranslation.ProgramText(VMTranslation.Kind.UI,new ArrayList<String>(ui),false));
-		if(!text.isEmpty())out.add(new VMTranslation.ProgramText(VMTranslation.Kind.TEXT,new ArrayList<String>(text),false));
+		if(!ui.isEmpty())out.add(new Translation.ProgramText(Translation.Kind.UI,new ArrayList<String>(ui),false));
+		if(!text.isEmpty())out.add(new Translation.ProgramText(Translation.Kind.TEXT,new ArrayList<String>(text),false));
 		return out;
 	}
 
@@ -589,6 +548,6 @@ final class PictureTranslation {
 		if(!f.isFile())return null;
 		BufferedImage img=PictureFile.loadPbmCached(f.getPath());
 		if(img!=null)return img;
-		try{return PictureCache.read(f,"imageio",StackProtection::readImage);}catch(IOException e){return null;}
+		try{return UiHost.get().pictureCacheRead(f,"imageio",StackProtection::readImage);}catch(IOException e){return null;}
 	}
 }

@@ -75,6 +75,45 @@ public class OCardBase extends OObject {
 	ArrayList<OButton> btnList;
 	ArrayList<OField> fldList;
 	volatile ArrayList<OShape> shapeList = new ArrayList<OShape>();
+	/** The card's or background's 3D space (Scene3DWorld, 3D-BASIC-SPEC-ja.md §4.1): a scene3d shape not among the parts; null until needed */
+	OShape world3d;
+	/** The sprites (SPRITE-GAMELOOP-SPEC-ja.md §3), in the order made; empty for most cards */
+	final java.util.ArrayList<OSprite> sprites = new java.util.ArrayList<>();
+	/** Its tile layers (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §3.2), drawn in the sprite layer by depth with the sprites */
+	java.util.ArrayList<OTileLayer> tileLayers = new java.util.ArrayList<>();
+	/** Its picture layers (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §5.3), drawn in the sprite layer by depth with the sprites */
+	java.util.ArrayList<OPictureLayer> pictureLayers = new java.util.ArrayList<>();
+	/** its particle emitters (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §4), in the order made */
+	java.util.ArrayList<OEmitter> emitters = new java.util.ArrayList<>();
+	/** How many of the card's parts lie under the sprite layer (0: right over the card's picture) */
+	int spriteLayer;
+	/** The layer's scroll: a sprite at loc x,y is drawn at x - scrollX, y - scrollY */
+	double spriteScrollX, spriteScrollY;
+	/** The layer's zoom (1: as it is): a sprite at loc x,y is drawn at (x - scrollX) * zoom (SPRITE-GAMELOOP-SPEC-ja.md §11) */
+	double spriteZoom = 1;
+	/** The sprite the layer's scroll follows at every game step (its name, or sprite id n; empty: none), and the stage's
+	 *  rectangle the view stays in while it follows (null: anywhere) */
+	String spriteFollow = "";
+	/** How the view follows (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §5.1): lag 0-0.99 (0: at once), a deadzone w,h in the middle the
+	 *  followed sprite moves in without the view moving, a look-ahead x,y in seconds of its velocity, and whether the layer is
+	 *  drawn at whole pixels */
+	double spriteFollowLag, spriteDeadzoneW, spriteDeadzoneH, spriteLookAheadX, spriteLookAheadY;
+	boolean spritePixelSnap = true;
+	/** the view moved at the last game step while following (the loop runs on until it settles) */
+	transient boolean cameraSettling;
+	/** A card's own touch controls (INPUT-TOUCH-PWA-SPEC-ja.md §4.2): null or empty: its stack's */
+	String touchControls;
+	double[] spriteBounds;
+	/** The part of the card the following view is seen in (spriteFollowRect: card pixels left, top, right, bottom; null: the
+	 *  whole card): the followed sprite is kept in its middle, the deadzone is there, and spriteBounds keep it inside */
+	double[] spriteFollowRect;
+	/** The highest sprite id given so far (ids are not given again) */
+	int lastSpriteId;
+	/** Which groups' sprites are told when they touch (SPRITE-GAMELOOP-SPEC-ja.md §5.2 ⑥): "a:b,c:d"; empty: none */
+	String hitGroups = "";
+	/** A later HyperZebra's attributes of the sprites element, written back as they came */
+	java.util.List<String[]> keptSpriteAttrs;
+	java.util.List<XmlKeep.Node> keptSpriteXml;
 	ArrayList<JScrollPane> paneList = new ArrayList<JScrollPane>();
 
 	@Override
@@ -161,6 +200,14 @@ public class OCardBase extends OObject {
 	int nextPartId;
 	/** The id for a button or field made here now (see {@link #nextPartId}). */
 	int newPartId(){
+		if(stack!=null && stack.mergeSafeIds){
+			//a free id anywhere in 1…32767 (OStack.mergeSafeIds): not "the next", which two copies of the stack would both take.
+			//(unlike HyperCard, a deleted part's id may come again: keeping them out would leave fewer and fewer ids)
+			for(int tries=0; tries<1000; tries++){
+				int id = 1 + (int)(Math.random()*32767);
+				if(!partOrShapeIdInUse(id)) return id;
+			}
+		}
 		int id = Math.max(1, nextPartId);
 		if(partsList!=null) for(OObject p : partsList) id = Math.max(id, p.id+1);
 		//a shape's id is looked up on its own (shape id N), but a script's `the long id` is read by both: no id twice on a card
@@ -170,6 +217,14 @@ public class OCardBase extends OObject {
 		nextPartId = id+1;
 		return id;
 	}
+	/** whether a button, field or shape here has the id now */
+	private boolean partOrShapeIdInUse(int id){
+		if(partsList!=null) for(OObject p : partsList) if(p.id==id) return true;
+		ArrayList<OShape> shapes = shapeList;
+		if(shapes!=null) try{ for(OShape sh : shapes.toArray(new OShape[0])) if(sh.id==id) return true; }catch(RuntimeException ignored){}
+		return false;
+	}
+
 	/** The next part id for the stack XML: written only when it says more than the parts do (a part with a higher id was deleted). */
 	void writeNextPartId(XmlOut writer) throws XmlException {
 		int max = 0;
@@ -253,6 +308,8 @@ public class OCardBase extends OObject {
 				OField.buildOField((OField)obj);
 			}
 		}
+		//the sprite layer among the card's part views (SPRITE-GAMELOOP-SPEC-ja.md §3.3: the desktop's one view)
+		if(cdbase instanceof OCard cd && SpriteLayer.any(cd)) UiHost.get().spriteLayerBuilt(cd);
 	}
 
 	/**
@@ -264,43 +321,66 @@ public class OCardBase extends OObject {
 
 	/** Brings the shapes' layers up to date with partsList (see layeredParts). */
 	void normalizeLayers(){
-		normalizeLayers(shapeList);
+		ArrayList<OObject> parts = partsList;
+		ArrayList<OShape> shapes = shapeList;
+		if(parts==null || shapes==null) return;
+		normalizeLayers(parts.toArray(), shapes.toArray());
 	}
 
-	private void normalizeLayers(ArrayList<OShape> shapes){
-		if(partsList==null || shapes==null) return;
-		boolean same = layeredParts!=null && layeredParts.equals(partsList);
-		if(layeredParts!=null && !same){
-			for(OShape shape : shapes){
-				int below = Math.min(Math.max(0, shape.layer), layeredParts.size()), kept = 0;
-				for(int i=0; i<below; i++) if(partsList.contains(layeredParts.get(i))) kept++;
+	/**
+	 * The layers worked out on copies of partsList and shapeList (Object[] from ArrayList.toArray, which a change made at the
+	 * same time cannot make throw; a place it had not yet filled reads null): the EDT draws the card (stacking) while the
+	 * script thread spawns parts and shapes, Box2D publishes a new shape list, or the stack closes and the lists go
+	 */
+	private void normalizeLayers(Object[] parts, Object[] shapes){
+		java.util.List<Object> partsNow = java.util.Arrays.asList(parts);
+		ArrayList<OObject> layered = layeredParts;
+		boolean same = layered!=null && layered.equals(partsNow);
+		if(layered!=null && !same){
+			for(Object o : shapes){
+				if(!(o instanceof OShape shape)) continue;
+				int below = Math.min(Math.max(0, shape.layer), layered.size()), kept = 0;
+				for(int i=0; i<below; i++) if(partsNow.contains(layered.get(i))) kept++;
 				shape.layer = kept;
 			}
 		}
-		int size = partsList.size();
-		for(OShape shape : shapes) shape.layer = Math.min(Math.max(0, shape.layer), size);
-		if(!same) layeredParts = new ArrayList<OObject>(partsList); //an unchanged list needs no new copy at every call
+		int size = parts.length;
+		for(Object o : shapes) if(o instanceof OShape shape) shape.layer = Math.min(Math.max(0, shape.layer), size);
+		if(!same){ //an unchanged list needs no new copy at every call
+			ArrayList<OObject> copy = new ArrayList<OObject>(parts.length);
+			for(Object p : parts) if(p instanceof OObject part) copy.add(part);
+			layeredParts = copy;
+		}
 	}
 
 	/** Buttons, fields and shapes from back to front (shapes of the same layer in shapeList order). */
 	ArrayList<OObject> stacking(){
-		if(partsList==null) return new ArrayList<OObject>();
-		// Box2D can publish a new shape list from the script thread while the EDT builds this order.
-		ArrayList<OShape> shapeSnapshot = shapeList;
-		normalizeLayers(shapeSnapshot);
-		int n = partsList.size(), shapes = shapeSnapshot==null ? 0 : shapeSnapshot.size();
+		// Made from copies of the lists (see normalizeLayers(Object[], Object[])): the EDT builds this order for every frame
+		// while Box2D Stress Lab's script spawns shapes and parts, and a shape added meanwhile kept its unset layer
+		// (Integer.MAX_VALUE): ConcurrentModificationException and an index of -2147483648 here
+		ArrayList<OObject> partsNow = partsList;
+		ArrayList<OShape> shapesNow = shapeList;
+		if(partsNow==null) return new ArrayList<OObject>();
+		Object[] parts = partsNow.toArray(), shapeArray = shapesNow==null ? new Object[0] : shapesNow.toArray();
+		normalizeLayers(parts, shapeArray);
+		int n = parts.length, shapes = shapeArray.length;
 		ArrayList<OObject> order = new ArrayList<OObject>(n+shapes);
-		if(shapes==0){ order.addAll(partsList); return order; }
-		//counting sort of the shapes by layer (0..n after normalizeLayers), keeping shapeList order within a layer: O(parts+shapes)
+		if(shapes==0){ for(Object p : parts) if(p instanceof OObject part) order.add(part); return order; }
+		//counting sort of the shapes by layer (0..n), keeping shapeList order within a layer: O(parts+shapes). Each layer is read
+		//once (another thread may work the layers out again meanwhile)
+		int[] layerOf = new int[shapes];
 		int[] first = new int[n+2];
-		for(OShape shape : shapeSnapshot) first[shape.layer+1]++;
+		for(int s=0; s<shapes; s++){
+			layerOf[s] = shapeArray[s] instanceof OShape shape ? Math.min(Math.max(0, shape.layer), n) : -1;
+			if(layerOf[s]>=0) first[layerOf[s]+1]++;
+		}
 		for(int slot=0; slot<=n; slot++) first[slot+1] += first[slot];
 		OShape[] sorted = new OShape[shapes];
 		int[] next = java.util.Arrays.copyOf(first, n+1);
-		for(OShape shape : shapeSnapshot) sorted[next[shape.layer]++] = shape;
+		for(int s=0; s<shapes; s++) if(layerOf[s]>=0) sorted[next[layerOf[s]]++] = (OShape)shapeArray[s];
 		for(int slot=0; slot<=n; slot++){
 			for(int i=first[slot]; i<first[slot+1]; i++) order.add(sorted[i]);
-			if(slot<n) order.add(partsList.get(slot));
+			if(slot<n && parts[slot] instanceof OObject part) order.add(part);
 		}
 		return order;
 	}

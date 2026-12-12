@@ -37,6 +37,8 @@ public class OField extends OObject implements Cloneable {
 	MyTextArea fld = null;
 	/** The view the core reads and sets the text selection through (the desktop's MyTextArea; the headless core's own). */
 	FieldView view(){ syncView(); return UiHost.get().fieldView(this); }
+	/** Whether the field has the desktop's text view (fld) */
+	boolean hasView(){ return fld!=null; }
 	/** Gives the component the text a hidden field was given since (setText queues it: Host.runOnEDTDeferred), before
 	 *  anyone reads the component (selection, hit boxes, the text it shows). */
 	void syncView(){ if((queuedEdt & Host.EDT_TEXT)!=0) Host.get().runDeferred(); }
@@ -87,6 +89,29 @@ public class OField extends OObject implements Cloneable {
 	FieldOutlineData.Node clickNode;//最後にクリックした項目(the clickText)
 	
 	ArrayList<styleClass> styleList;
+	/** the readings over its characters, in start order (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.1; null: none) */
+	ArrayList<Ruby> rubyList;
+	/** the typewriter (§6.4): characters a second, the waits after punctuation, the sound of each character (saved when set) */
+	double revealSpeed = 30;
+	String revealPause = REVEAL_PAUSE;
+	String revealSound = "";
+	static final String REVEAL_PAUSE = "、=0.1,。=0.3,!=0.3,?=0.3,…=0.3";
+	/** the outline round the letters of its text (textOutlineWidth, textOutlineColor): card pixels past the letters' edge, drawn
+	 *  under them in the colour; 0: none. As a text shape's outline (OShape.Outline), the text's shape stroked twice as wide. */
+	float textOutlineWidth = 0;
+	Color textOutlineColor = Color.BLACK;
+	/** Whether the letters get an outline */
+	boolean outlinesText(){ return textOutlineWidth>0 && textOutlineColor!=null && textOutlineColor.getAlpha()>0; }
+	/** The text's outline: its width (0 none, at most 100) and colour (null: as it was) */
+	public void setTextOutline(float size, Color colour){
+		textOutlineWidth = Math.max(0, Math.min(100, size));
+		if(colour!=null) textOutlineColor = colour;
+		if(fld!=null) view().repaint();
+		if(!HZ.lockedScreen) Host.get().repaintLogicalRect(left, top, width, height);
+		partChanged();
+	}
+	/** the reveal running or the characters shown (Reveals; not saved) */
+	transient Reveals.State reveal;
 	
 	//追加プロパティ
 	@SuppressWarnings("unused")
@@ -98,7 +123,8 @@ public class OField extends OObject implements Cloneable {
 	@SuppressWarnings("unused")
 	private String reserved35;
 	DropTarget drop;
-	GUI_fldDocument docListener;
+	/** the desktop's listener on the text view's document (GUI_fldDocument; PartViews.addListener) */
+	Object docListener;
 	
 	boolean useMyDraw = false;
 	
@@ -174,7 +200,7 @@ public class OField extends OObject implements Cloneable {
 	//set
 	public void setName(String in) {
 		name=in;
-		((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	public void setTopLeft(int h, int v) {
 		final int oldLeft=left;
@@ -183,7 +209,7 @@ public class OField extends OObject implements Cloneable {
 		left=h;
 		top=v;
 		UiHost.get().setTopLeftView181(this, h, v, oldLeft, oldTop);
-		((OCardBase)parent).changed = true;
+		partChanged();
 		((OCardBase)parent).movePanelPeers(this, h-oldLeft, v-oldTop);
 		UiHost.get().cardWindow68kPartMoved(this, oldTop, oldLeft, oldTop+height, oldLeft+width); //an external's drawing there goes
 	}
@@ -197,14 +223,14 @@ public class OField extends OObject implements Cloneable {
 		width=v3-v1;
 		height=v4-v2;
 		UiHost.get().setRectView213(this, v1, v2, v3, v4, oldLeft, oldTop, oldWidth, oldHeight);
-		((OCardBase)parent).changed = true;
+		partChanged();
 		UiHost.get().cardWindow68kPartMoved(this, oldTop, oldLeft, oldTop+oldHeight, oldLeft+oldWidth); //an external's drawing there goes
 	}
 	public void setTextByInputarea(String in) {
 		splicedText = null;
 		setText2(in);
 		shownText = in; //入力されたテキストはもう部品(Swing)にある
-		((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	/** The text this field's Swing component was last given (by setText or typing); null when unknown. */
 	volatile String shownText;
@@ -240,6 +266,13 @@ public class OField extends OObject implements Cloneable {
 		putEdit.remove();
 		int[] exact = exactChange.get();
 		exactChange.remove();
+		if(Ruby.any(rubyList) && in!=null){
+			//the readings follow the one place the text changed; a put into the whole field takes them all (§6.3)
+			String old = getText();
+			int[] ch = exact!=null && exact[0]>=0 && exact[0]<=exact[1] && exact[1]<=old.length() && old.length()-(exact[1]-exact[0])+exact[2]==in.length()
+				? exact : edit!=null && edit==PUT_ALL ? new int[]{0, old.length(), in.length()} : textChange(old, in, edit!=null && edit==PUT_BEFORE);
+			rubyChange = ch;
+		}
 		String before = styleList!=null && !styleList.isEmpty() && exact!=null && edit==null && in!=null ? getText() : null;
 		if(before!=null && exact[0]>=0 && exact[0]<=exact[1] && exact[1]<=before.length() &&
 				before.length()-(exact[1]-exact[0])+exact[2]==in.length()){
@@ -259,10 +292,22 @@ public class OField extends OObject implements Cloneable {
 				!hadRuns && (styleList==null || styleList.isEmpty())) return;
 		setText2(in);
 		UiHost.get().setTextView284(this, in);
-		((OCardBase)parent).changed = true;
+		partChanged();
 		TTalk.noteForeignWrite(this, in); //a field of another stack a script read in (OpenXTalk): the stack gets it when it opens
 	}
+	/** The change setText found for the rubies ({start, oldEnd, insLen}), taken by setText2; null: line the texts up there */
+	private int[] rubyChange;
 	public void setText2(String in) {
+		if(Ruby.any(rubyList) && in!=null){
+			String old = getText();
+			int[] ch = rubyChange!=null ? rubyChange : textChange(old, in, false);
+			if(!old.equals(in)){
+				ArrayList<Ruby> moved = Ruby.spliced(rubyList, ch[0], ch[1], ch[2]);
+				rubyList = moved.isEmpty() ? null : moved;
+			}
+		}
+		rubyChange = null;
+		if(reveal!=null && in!=null && !in.equals(getText())) Reveals.textChanged(this);
 		//表示・getText()用のテキストは常にフィールド自身に持つ
 		super.setText(in);
 		//共有でないbg fldのテキストは、表示中カードのbgfldListにも保存する
@@ -271,6 +316,7 @@ public class OField extends OObject implements Cloneable {
 		if(data!=null){
 			data.text = in;
 			data.styleList = styleList;
+			data.rubyList = rubyList;
 			data.card.changed = true;
 		}
 	}
@@ -305,6 +351,7 @@ public class OField extends OObject implements Cloneable {
 		catch(CloneNotSupportedException e){ return null; }
 		dst.fld = null; dst.scrollPane = null; dst.drop = null; dst.docListener = null; dst.cardView = null;
 		dst.card = bg; dst.parent = bg;
+		dst.rubyList = Ruby.copy(rubyList); dst.reveal = null;
 		if(scriptList!=null) dst.scriptList = new ArrayList<String>(scriptList);
 		return dst;
 	}
@@ -327,6 +374,8 @@ public class OField extends OObject implements Cloneable {
 		view.docListener = null;
 		OBgFieldData data = view.cardFieldData(false);
 		view.styleList = data==null ? null : data.styleList;
+		view.rubyList = data==null ? null : data.rubyList;
+		view.reveal = null;
 		return view;
 	}
 
@@ -345,6 +394,7 @@ public class OField extends OObject implements Cloneable {
 		bgflddata.fld = this;
 		bgflddata.text = getText();
 		bgflddata.styleList = styleList;
+		bgflddata.rubyList = rubyList;
 		viewCard.bgfldList.add(bgflddata);
 		return bgflddata;
 	}
@@ -387,7 +437,7 @@ public class OField extends OObject implements Cloneable {
 				Host.get().repaintLogicalRect(left, top, width, height);
 			}
 		}
-		((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	//find で見つけた文字列の枠。HyperCardでは選択(selection)とは別物なので、
 	//JTextAreaの選択ではなくハイライトで表示する
@@ -406,7 +456,7 @@ public class OField extends OObject implements Cloneable {
 		{
 			Host.get().repaintLogicalRect(left, top, width, height);
 		}
-		((OCardBase)parent).changed = true;
+		partChanged();
 		//HyperCard hilites the list's line in its copy of the card and copies the field into the window: an external that colours
 		//that copy (ColorizeHC) shows the new line (ColorizeHC Technical Scripts: the drawing mode chosen did not show)
 		if(changed) TUtil.partChangedOnScreen(this);
@@ -431,7 +481,6 @@ public class OField extends OObject implements Cloneable {
 		selectedLine = 0;
 		UiHost.get().showOutlineSelection(this);
 	}
-	FieldOutline outline() { return UiHost.get().outline(this); }
 	/** 表の選択を"line 2 of card field 1" / "line 2 to 4 of …"(連続していなければ先頭の行)で */
 	String tableSelectedLine(String fieldRef) {
 		int[] rows = selectedRows;
@@ -440,7 +489,6 @@ public class OField extends OObject implements Cloneable {
 		if(rows.length==1 || !contiguous) return "line "+rows[0]+" of "+fieldRef;
 		return "line "+rows[0]+" to "+rows[rows.length-1]+" of "+fieldRef;
 	}
-	FieldTable table() { return UiHost.get().table(this); }
 	/** 表の見た目(フォント・色・列幅・罫線・選択の方式)をプロパティから描き直す */
 	void refreshTable() { UiHost.get().refreshTable(this); }
 	/**
@@ -459,7 +507,7 @@ public class OField extends OObject implements Cloneable {
 			selectedColumn = 0;
 			selectedPath = "";
 		}
-		if(parent instanceof OCardBase) ((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	/** tableStyleの切り替え: 表示中なら部品を作り直す(重なり順はそのまま) */
 	void rebuildComponent() { UiHost.get().rebuildComponent(this); }
@@ -479,13 +527,13 @@ public class OField extends OObject implements Cloneable {
 			Host.get().repaintLogicalRect(left, top, width, height);
 		}
 		refreshTable();
-		((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	public void setTextHeight(int in) {
 		textHeight = in;
 		if(fld!=null) view().repaint();
 		refreshTable();
-		((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	public void setHilite(boolean in) {
 		hilite=in;
@@ -503,7 +551,7 @@ public class OField extends OObject implements Cloneable {
 				Host.get().repaintLogicalRect(left, top, width, height);
 			}
 		}
-		((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	public void setTextFont(String in) {
 		textFont = in;
@@ -514,13 +562,13 @@ public class OField extends OObject implements Cloneable {
 		if(!HZ.lockedScreen) {
 			Host.get().repaintLogicalRect(left, top, width, height);
 		}
-		((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	public void setWideMargins(boolean in) {
 		wideMargins = in;
 		applyMargin();
 		if(fld!=null) view().repaint();
-		if(parent instanceof OCardBase) ((OCardBase)parent).changed = true;
+		partChanged();
 	}
 	void applyMargin() { UiHost.get().applyMargin(this); }
 	/**
@@ -556,8 +604,17 @@ public class OField extends OObject implements Cloneable {
 	}
 	/** descent+leading of the classic Osaka suitcase (9:2 10:3 12:4 14:5 18:8 24:10; between them interpolated, above them in
 	 *  proportion): Hiragino, which stands in for it, carries a leading the bitmap Osaka never had. Button names
-	 *  (FullButtonName.drop) and the browser player's renderer use it. */
+	 *  (nameDrop) and the browser player's renderer use it. */
 	private static final int[][] OSAKA_DROP = {{9,2},{10,3},{12,4},{14,5},{18,8},{24,10}};
+	/**
+	 * descent+leading of the classic font a name is drawn with. The host fonts standing in for Chicago, Geneva or Monaco
+	 * have the classic proportions, so their own metrics serve; Hiragino, standing in for Osaka, carries a leading the
+	 * bitmap Osaka never had (6px at 12pt), so Osaka uses the classic values.
+	 */
+	static int nameDrop(String fontName, int size, java.awt.FontMetrics fm){
+		if(fontName!=null && fontName.equalsIgnoreCase("Osaka")) return osakaDrop(size);
+		return fm.getDescent()+Math.max(0, fm.getLeading());
+	}
 	static int osakaDrop(int size) {
 		int[] below = OSAKA_DROP[0], above = OSAKA_DROP[OSAKA_DROP.length-1];
 		for(int[] e : OSAKA_DROP){ if(e[0]<=size) below = e; if(e[0]>=size){ above = e; break; } }
@@ -582,7 +639,7 @@ public class OField extends OObject implements Cloneable {
 		scale = Math.max(1, scale);
 		int[] m = classicMetrics(font, size/scale);
 		if(m!=null) return (m[0]+m[1])*scale;
-		if(isOsaka(font)) return naturalAscent(font, size, scale, fm)+FullButtonName.drop(font, Math.max(1, size/scale), fm)*scale;
+		if(isOsaka(font)) return naturalAscent(font, size, scale, fm)+nameDrop(font, Math.max(1, size/scale), fm)*scale;
 		return fm.getAscent()+fm.getDescent()+Math.max(0, fm.getLeading());
 	}
 	/** A font's ascent as HyperCard lays lines out: the classic strike's (Osaka 12 -> 12; Hiragino's own is 11), Osaka's size, or the host font's. */
@@ -662,7 +719,7 @@ public class OField extends OObject implements Cloneable {
 		if(data!=null){ data.styleList = styleList; data.card.changed = true; }
 		useMyDraw = true;
 		if(fld!=null) view().repaint();
-		if(parent instanceof OCardBase) ((OCardBase)parent).changed = true;
+		partChanged();
 	}
 
 	/** The characters [start, end) restyled run by run (the Font and Style menus): change gets each run's style and changes
@@ -820,6 +877,73 @@ public class OField extends OObject implements Cloneable {
 		Integer id = null;
 		for(styleClass run : sorted){ if(run.textPosition>pos) break; id = run.styleId; }
 		return id;
+	}
+
+	/** Writes the rubies as <ruby start length>reading</ruby> elements, each text only: a card's <content> holds them
+	 *  so (an older reader reads an element it does not know there as text, then passes it by) */
+	static void writeRubies(XmlOut writer, java.util.List<Ruby> rubies, String indent) throws XmlException {
+		for(Ruby r : Ruby.sorted(rubies)){
+			writer.writeCharacters(indent);
+			writer.writeStartElement("ruby");
+			writer.writeAttribute("start", Integer.toString(r.start));
+			writer.writeAttribute("length", Integer.toString(r.length));
+			writer.writeCharacters(r.reading);
+			writer.writeEndElement();
+		}
+		if(!rubies.isEmpty()) writer.writeCharacters(indent.substring(0, Math.max(1, indent.length()-1)));
+	}
+	/** One <ruby start length>reading</ruby> (the reader on its start) */
+	static Ruby readRuby(XmlIn reader) throws XmlException {
+		int start = -1, length = 0;
+		try{
+			String a = reader.getAttributeValue(null, "start"), b = reader.getAttributeValue(null, "length");
+			if(a!=null) start = Integer.parseInt(a.trim());
+			if(b!=null) length = Integer.parseInt(b.trim());
+		}catch(NumberFormatException e){ start = -1; }
+		String reading = reader.getElementText();
+		return start<0 || length<=0 ? null : new Ruby(start, length, reading);
+	}
+	/** The <ruby> elements up to the end of element {@code end} */
+	static ArrayList<Ruby> readRubies(XmlIn reader, String end) throws XmlException {
+		ArrayList<Ruby> out = new ArrayList<Ruby>();
+		while(reader.hasNext()){
+			int e = reader.next();
+			if(e==XmlIn.START_ELEMENT){
+				if(reader.getLocalName().equals("ruby")){ Ruby r = readRuby(reader); if(r!=null) out.add(r); }
+				else reader.getElementText();
+			}else if(e==XmlIn.END_ELEMENT && reader.getLocalName().equals(end)) break;
+		}
+		return out.isEmpty() ? null : out;
+	}
+
+	/** Whether the text has readings (the field is then laid out with them: §6.2) */
+	boolean hasRubies(){ return Ruby.any(rubyList); }
+	/** The rubies over the text as it is now (ones an older reader left past the text are dropped) */
+	ArrayList<Ruby> rubiesNow(){ return Ruby.any(rubyList) ? Ruby.fitted(rubyList, getText()) : null; }
+	/** Sets the reading over characters [start, end) (empty: takes it off) - the textRuby of a chunk, Ruby… */
+	void setRuby(int start, int end, String reading){
+		String text = getText();
+		start = Math.max(0, Math.min(start, text.length()));
+		end = Math.max(start, Math.min(end, text.length()));
+		if(reading!=null && !reading.isEmpty() && (text.substring(start, end).indexOf('\n')>=0 || text.substring(start, end).indexOf('\r')>=0))
+			throw new IllegalArgumentException("A ruby cannot go over a line break");
+		ArrayList<Ruby> next = Ruby.set(rubyList, start, end, reading);
+		rubyList = next.isEmpty() ? null : next;
+		OBgFieldData data = cardFieldData(true);
+		if(data!=null){ data.rubyList = rubyList; data.card.changed = true; }
+		partChanged();
+		if(fld!=null) view().repaint();
+	}
+	/** The text and its readings at once (rubyText, htmlText): the style runs go, as with a put into the whole field */
+	void setTextWithRubies(String text, ArrayList<Ruby> rubies){
+		putEditForNextText(PUT_ALL);
+		setText(text);
+		rubyList = Ruby.any(rubies) ? Ruby.fitted(rubies, text) : null;
+		if(rubyList!=null && rubyList.isEmpty()) rubyList = null;
+		OBgFieldData data = cardFieldData(true);
+		if(data!=null){ data.rubyList = rubyList; data.card.changed = true; }
+		partChanged();
+		if(fld!=null) view().repaint();
 	}
 
 	public void setColor(Color col) {
@@ -1004,6 +1128,12 @@ public class OField extends OObject implements Cloneable {
 	    	            }
 	            		this.styleList = runs;
 	            	}
+	            	else if(elm.equals("rubies")) rubyList = readRubies(reader, "rubies"); //(TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §7)
+	            	else if(elm.equals("textOutlineWidth")){ try{ textOutlineWidth = Math.max(0, Math.min(100, Float.parseFloat(reader.getElementText().trim()))); }catch(NumberFormatException e){ textOutlineWidth = 0; } }
+	            	else if(elm.equals("textOutlineColor")){ Color c = OShape.color(reader.getElementText().trim()); textOutlineColor = c!=null ? c : Color.BLACK; }
+	            	else if(elm.equals("revealSpeed")){ try{ revealSpeed = Double.parseDouble(reader.getElementText().trim()); }catch(NumberFormatException e){ revealSpeed = 30; } }
+	            	else if(elm.equals("revealPause")) revealPause = reader.getElementText();
+	            	else if(elm.equals("revealSound")) revealSound = reader.getElementText();
 	            	else if(elm.equals("reserved35")){ reserved35 = reader.getElementText(); }
 	            	else if(elm.equals("name")){ 
 	            		name = reader.getElementText();
@@ -1012,6 +1142,7 @@ public class OField extends OObject implements Cloneable {
 				else if(elm.equals("behavior")){ behaviorId = XMLRead.panelId(reader.getElementText()); }
 	            	else if(elm.equals("osaScript")) osaScript = UiHost.get().readOsaScript(reader);
 	            	else if(elm.equals("userProps")) readUserProps(reader);
+	            	else if(elm.equals("place3d")) place3d = Part3DPlace.readXML(reader);
 	            	else if(elm.equals("script"))
 	            	{
 	            		String scrStr = reader.getElementText();
@@ -1032,10 +1163,7 @@ public class OField extends OObject implements Cloneable {
 	            	else if(elm.equals("lastSelectedLine")){  }
 	            	else if(elm.equals("selectedLine")){ 
 	            		this.selectedLine = Integer.valueOf(reader.getElementText()); }
-	            	else{
-	            		System.out.println("Local Name: " + reader.getLocalName());
-	            		System.out.println("Element Text: " + reader.getElementText());
-	            	}
+	            	else keptXml = XmlKeep.add(keptXml, reader); //written by a later HyperZebra: kept and written back (FORMAT-VERSIONING-SPEC-ja.md)
 	            }
 	            if (eventType == XmlIn.END_ELEMENT) {
 	            	String elm = reader.getLocalName();
@@ -1392,6 +1520,20 @@ public class OField extends OObject implements Cloneable {
 	        writer.writeCharacters("\n\t\t\t");
         }
 
+        //the readings over its text and the typewriter's settings (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6, §7): only when there
+        if(Ruby.any(rubyList)){
+        	writer.writeStartElement("rubies");
+        	writeRubies(writer, rubyList, "\n\t\t\t\t");
+        	writer.writeEndElement();
+        	writer.writeCharacters("\n\t\t\t");
+        }
+        if(revealSpeed!=30){ writer.writeStartElement("revealSpeed"); writer.writeCharacters(OSprite.num(revealSpeed)); writer.writeEndElement(); writer.writeCharacters("\n\t\t\t"); }
+        if(!REVEAL_PAUSE.equals(revealPause)){ writer.writeStartElement("revealPause"); writer.writeCharacters(revealPause); writer.writeEndElement(); writer.writeCharacters("\n\t\t\t"); }
+        if(revealSound!=null && !revealSound.isEmpty()){ writer.writeStartElement("revealSound"); writer.writeCharacters(revealSound); writer.writeEndElement(); writer.writeCharacters("\n\t\t\t"); }
+        //the outline round the letters: only when there is one, or its colour is not the default black
+        if(textOutlineWidth>0){ writer.writeStartElement("textOutlineWidth"); writer.writeCharacters(OSprite.num(textOutlineWidth)); writer.writeEndElement(); writer.writeCharacters("\n\t\t\t"); }
+        if(textOutlineColor!=null && !Color.BLACK.equals(textOutlineColor)){ writer.writeStartElement("textOutlineColor"); writer.writeCharacters(OShape.hex(textOutlineColor)); writer.writeEndElement(); writer.writeCharacters("\n\t\t\t"); }
+
         writer.writeStartElement("name");
         writer.writeCharacters(name);
         writer.writeEndElement();
@@ -1410,6 +1552,7 @@ public class OField extends OObject implements Cloneable {
 		}
 
         writeUserProps(writer);
+        Part3DPlace.writeXML(this, writer);
         writer.writeStartElement("script");
         for(int i=0; i<scriptList.size(); i++){
         	writer.writeCharacters(scriptList.get(i));
@@ -1422,6 +1565,7 @@ public class OField extends OObject implements Cloneable {
 
         if(osaScript!=null) UiHost.get().writeOsaScript(osaScript, writer, "\n\t\t"); //HyperCard 2.2+ compiled AppleScript, kept as is (OsaScript)
 
+        XmlKeep.write(writer, keptXml, "\n\t\t\t"); //what a later HyperZebra wrote here (XmlKeep)
         writer.writeEndElement();
         writer.writeCharacters("\n\t\t");
 	}
@@ -1588,26 +1732,6 @@ public class OField extends OObject implements Cloneable {
 		}
 	}
 
-    void addListener(){
-		//ボタンと同様、生成時とブラウズツールへの復帰時の両方から呼ばれるため、
-		//外さずに追加すると同じリスナーが二重に付いてしまう
-		removeListener();
-		if(GUI.editingTool()) return; //ツール中はブラウズツールへ戻るときに付け直す
-		fld.addMouseListener(card.stack.GUI_fld);
-		fld.addMouseMotionListener(card.stack.GUI_fld);
-		docListener = new GUI_fldDocument(this);
-		fld.getDocument().addDocumentListener(docListener);
-	}
-
-    void removeListener(){
-		if(fld==null || card==null) return; //a field of a card still being built
-		fld.removeMouseListener(card.stack.GUI_fld);
-		//ここはremoveでなければならない。addになっていたため、ツールを切り替える
-		//たびにモーションリスナーが増え続けていた
-		fld.removeMouseMotionListener(card.stack.GUI_fld);
-		fld.getDocument().removeDocumentListener(docListener);
-		docListener = null;
-	}
     
     void addListener(MouseListener listener){
 		fld.addMouseListener(listener);
@@ -1688,6 +1812,17 @@ class MyScrollPane extends JScrollPane {
 	 */
 	private static final long serialVersionUID = 1L;
 	OField fldData = null;
+
+	//VoiceOver/NVDA: the field's name and tooltip as PartAccess gives them (the text is the area's own value)
+	@Override
+	public javax.accessibility.AccessibleContext getAccessibleContext(){
+		if(accessibleContext==null) accessibleContext = new AccessibleJScrollPane(){
+			private static final long serialVersionUID = 1L;
+			@Override public String getAccessibleName(){ return fldData==null ? super.getAccessibleName() : PartAccess.name(fldData); }
+			@Override public String getAccessibleDescription(){ String d = fldData==null ? "" : PartAccess.description(fldData); return d.isEmpty() ? super.getAccessibleDescription() : d; }
+		};
+		return accessibleContext;
+	}
 	
 	MyScrollPane(){
 		super();
@@ -1700,7 +1835,7 @@ class MyScrollPane extends JScrollPane {
 
 	@Override
 	public void paint(Graphics g){
-		if(HZ.lockedScreen && !HZ.capturingEffect) return;
+		if(HZ.partsHeld()) return;
 		super.paint(g);
 	}
 
@@ -1779,7 +1914,7 @@ class MyScrollPane extends JScrollPane {
 		if(HZ.editBackground && fldData.parent.objectType.equals("card")) return;
 		if(!isVisible()||
 			fldData.card!=HZ.stack().curCard||
-			(HZ.lockedScreen && !HZ.capturingEffect))
+			HZ.partsHeld())
 		{
 			/*for(int i=0; i<getComponentCount(); i++){
 				getComponent(i).setVisible(false);
@@ -1831,6 +1966,22 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
 	 */
 	private static final long serialVersionUID = 1L;
 	OField fldData = null;
+
+	//VoiceOver/NVDA: the field's name and tooltip as PartAccess gives them (the text is the area's own value)
+	@Override
+	public javax.accessibility.AccessibleContext getAccessibleContext(){
+		if(accessibleContext==null) accessibleContext = new AccessibleJTextArea(){
+			private static final long serialVersionUID = 1L;
+			@Override public String getAccessibleName(){ return fldData==null ? super.getAccessibleName() : PartAccess.name(fldData); }
+			@Override public String getAccessibleDescription(){
+				String d = fldData==null ? "" : PartAccess.description(fldData);
+				//the rubies' readings: the area's value is the text alone (§6.3)
+				if(fldData!=null && fldData.hasRubies()){ String r = PartAccess.textWithReadings(fldData); d = d.isEmpty() ? r : d+"\n"+r; }
+				return d.isEmpty() ? super.getAccessibleDescription() : d;
+			}
+		};
+		return accessibleContext;
+	}
 	JScrollPane pr_scrl;
 	int pr_selLine;//showLine xfcn用
 	boolean smallfont;
@@ -1879,6 +2030,19 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
 		int emptyIdx; //空の区間の場合に残すクリック位置
 		/** bold in a host family without a bold face: QuickDraw's bold, every glyph drawn again 1px right and 1px wider */
 		boolean smear;
+		/** the ruby over this run's characters (§6.2), the room its reading needed past the base (shared out between the
+		 *  characters), the reading's font */
+		Ruby ruby;
+		int rubyPad;
+		Font rubyFont;
+		/** The same run with other characters (one of a widened base's, the typewriter's shown part): its width measured */
+		LineSegment part(String text){
+			LineSegment p = new LineSegment();
+			p.str = text; p.x = x; p.font = font; p.metrics = metrics; p.textStyle = textStyle; p.color = color; p.baseline = baseline;
+			p.textHeight = textHeight; p.ascent = ascent; p.idx = idx; p.emptyIdx = emptyIdx; p.smear = smear; p.extra = extra;
+			p.width = MyTextArea.runWidth(metrics, text, smear, extra);
+			return p;
+		}
 		/** pixels QuickDraw adds to every glyph's advance for outline, shadow, condense and extend ({@link #styleExtra}) */
 		int extra;
 		/** a style boundary with no character of its run on this line (a run ending at the return before): no part in the line's height */
@@ -1934,11 +2098,17 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
 
 	/** 溜めておいた1行分の区間を、行頭のx位置leftから順に描き、ヒットテスト用の位置も記録する。 */
 	private void paintLine(Graphics g, java.util.List<LineSegment> line, int left){
+		//the outline round the letters (textOutlineWidth): the whole line's first, under all its letters (as Godot's Label)
+		if(fldData.outlinesText()) paintLineOutline(g, line, left);
 		for(LineSegment seg : line){
 			int lft = left+seg.x;
 			int top = seg.baseline;
 			FontMetrics fo = seg.metrics;
 			g.setFont(seg.font);
+			int n = seg.str.length(), pad = seg.rubyPad;
+			//the typewriter: only the characters shown so far (§6.4)
+			int visible = n;
+			if(paintShownLimit>=0){ visible = 0; while(visible<seg.idx.length && seg.idx[visible]<paintShownLimit) visible++; }
 
 			//実際の描画位置をヒットテスト用に記録する(the clickText / the clickChunk用)
 			{
@@ -1947,7 +2117,9 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
 				for(int k=0; k<seg.idx.length; k++){
 					int cw = fo.charWidth(seg.str.charAt(k));
 					if(cw>0) cw += (seg.smear?1:0)+seg.extra;
-					hitBoxes.add(new int[]{seg.idx[k], lft+cum, rowTop, Math.max(1,cw), seg.textHeight});
+					//a widened ruby base: each character's box takes its share of the room (§6.2)
+					int x0 = pad>0 ? pad*k/n : 0, x1 = pad>0 ? pad*(k+1)/n : 0;
+					hitBoxes.add(new int[]{seg.idx[k], lft+cum+x0, rowTop, Math.max(1,cw+x1-x0), seg.textHeight});
 					cum += cw;
 				}
 				if(seg.idx.length==0){
@@ -1958,27 +2130,205 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
 
 			g.setColor(seg.color);
 			int textStyle = seg.textStyle;
-			if((textStyle&8)>0 || (textStyle&16)>0){
-				//outline or shadow
-				paintRimmedRun(g,seg,lft,top);
-				g.setColor(fldData.bgColor);
+			boolean rimmed = (textStyle&8)>0 || (textStyle&16)>0;
+			if(visible>0){
+				if(pad>0){
+					//the base's characters spread out to the reading's width: half a share before the first and after the last
+					int cum = 0;
+					for(int k=0; k<visible; k++){
+						LineSegment one = seg.part(seg.str.substring(k, k+1));
+						int x = lft+cum+pad*(2*k+1)/(2*n);
+						if(rimmed) paintRimmedRun(g, one, x, top); else drawRun(g, one, x, top);
+						g.setColor(seg.color);
+						cum += one.width;
+					}
+				}else{
+					LineSegment shown = visible<n ? seg.part(seg.str.substring(0, visible)) : seg;
+					if(rimmed) paintRimmedRun(g, shown, lft, top); //outline or shadow
+					else drawRun(g, shown, lft, top); //文字描画
+				}
 			}
-			else{
-				//文字描画
-				drawRun(g,seg,lft,top);
-			}
+			if(rimmed) g.setColor(fldData.bgColor);
 
 			//underline: none under an empty run (the rest of an underlined run after its return starts the next line, and a
 			//zero-length drawLine still paints its first pixel: XTernal Collection's Infos headings left a dot before each line)
-			if(seg.width>0 && OField.drawsUnderline(textStyle, HZ.showGroups)){
-				g.drawLine(lft,top,lft+seg.width,top);
-				if((textStyle&8)>0 || (textStyle&16)>0){
+			int lineW = visible==n ? seg.width : visible==0 ? 0 : runWidth(fo, seg.str.substring(0, visible), seg.smear, seg.extra)+pad*visible/Math.max(1, n);
+			if(lineW>0 && OField.drawsUnderline(textStyle, HZ.showGroups)){
+				g.drawLine(lft,top,lft+lineW,top);
+				if(rimmed){
 					g.setColor(seg.color);
-					g.drawLine(lft,top+1,lft+seg.width,top+1);
+					g.drawLine(lft,top+1,lft+lineW,top+1);
+				}
+			}
+			//the reading over the base, in the middle of it (§6.2); with the typewriter once the whole base shows
+			if(seg.ruby!=null && seg.rubyFont!=null && n>0 && (paintShownLimit<0 || seg.ruby.end()<=paintShownLimit)){
+				String reading = Ruby.part(seg.ruby, seg.idx[0], seg.idx[n-1]+1);
+				if(!reading.isEmpty()){
+					g.setColor(seg.color);
+					g.setFont(seg.rubyFont);
+					FontMetrics rm = g.getFontMetrics();
+					int rx = lft+(seg.width-rm.stringWidth(reading))/2;
+					int ry = top-fo.getAscent()-rm.getDescent();
+					drawText(g, reading, rx, ry);
+					g.setFont(seg.font);
 				}
 			}
 		}
 	}
+	/** The outline round a line's letters (the field's textOutlineWidth and textOutlineColor): each run's characters shown, and
+	 *  its reading, placed as paintLine places them, drawn by drawText as their shapes stroked twice the width wide */
+	private void paintLineOutline(Graphics g, java.util.List<LineSegment> line, int left){
+		outlining = true;
+		try{
+			for(LineSegment seg : line){
+				int lft = left+seg.x, top = seg.baseline, n = seg.str.length(), pad = seg.rubyPad;
+				int visible = n;
+				if(paintShownLimit>=0){ visible = 0; while(visible<seg.idx.length && seg.idx[visible]<paintShownLimit) visible++; }
+				g.setFont(seg.font);
+				g.setColor(fldData.textOutlineColor);
+				if(visible>0){
+					if(pad>0){
+						int cum = 0;
+						for(int k=0; k<visible; k++){
+							LineSegment one = seg.part(seg.str.substring(k, k+1));
+							drawRun(g, one, lft+cum+pad*(2*k+1)/(2*n), top);
+							cum += one.width;
+						}
+					}else drawRun(g, visible<n ? seg.part(seg.str.substring(0, visible)) : seg, lft, top);
+				}
+				if(seg.ruby!=null && seg.rubyFont!=null && n>0 && (paintShownLimit<0 || seg.ruby.end()<=paintShownLimit)){
+					String reading = Ruby.part(seg.ruby, seg.idx[0], seg.idx[n-1]+1);
+					if(!reading.isEmpty()){
+						g.setFont(seg.rubyFont);
+						FontMetrics rm = g.getFontMetrics();
+						drawText(g, reading, lft+(seg.width-rm.stringWidth(reading))/2, top-seg.metrics.getAscent()-rm.getDescent());
+					}
+				}
+			}
+		}finally{ outlining = false; }
+	}
+	/** paintLineOutline is drawing: drawText draws the letters' outline */
+	private boolean outlining;
+	/** The letters' outline: the text's shape (its fallback fonts as drawString's) stroked width*2 wide with round joins, and
+	 *  filled, in the colour set; antialiased. OShape draws a text shape's outlines so. */
+	static void outlineText(Graphics2D g, String str, int x, int y, float width){
+		if(str.isEmpty() || width<=0) return;
+		if(OutlinePictures.draw(g, str, x, y, width)) return;
+		Graphics2D g2 = (Graphics2D)g.create();
+		try{ strokeOutline(g2, ClassicGlyphs.textOutline(g, str, x, y), width, g.getRenderingHints()); } //(where drawString puts the letters, fallback fonts too)
+		finally{ g2.dispose(); }
+	}
+	/** The outline drawn: the shape stroked width*2 wide, round, then filled, antialiased (on g, in its colour) */
+	private static void strokeOutline(Graphics2D g, java.awt.Shape shape, float width, RenderingHints hints){
+		g.setRenderingHints(hints);
+		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+		g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+		g.setStroke(new java.awt.BasicStroke(width*2, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+		g.draw(shape);
+		g.fill(shape);
+	}
+
+	/**
+	 * Outlined text as pictures, kept: the letters' outline stroked into a picture once, in the screen's pixels, and that
+	 * picture drawn at each paint. Laying the letters out (TextLayout) and stroking their shape twice the outline width wide
+	 * every paint was half the drawing of a card whose outlined text sits over moving sprites (Sprite &amp; Spawn Lab's 6).
+	 * <p>
+	 * A picture is for one text, font, colour, outline width, drawing transform (its scale and how the letters fall between
+	 * pixels: the same pixels are covered then) and the hints; it is made with the same strokes, moved by whole pixels only,
+	 * so each pixel's coverage is what drawing on the card gives, and it is laid on the card as one picture (the stroke and the
+	 * fill blended into it first: the card may differ by a step of rounding). Only for plain drawing in a colour: another
+	 * composite (a see-through card, a blendingMode) would apply to the stroke and the fill each, so it draws them as before.
+	 */
+	private static final class OutlinePictures {
+		private record Key(String text, java.awt.Font font, java.awt.font.FontRenderContext frc, float width, int argb,
+			double m00, double m10, double m01, double m11, double fx, double fy, RenderingHints hints) {}
+		private record Picture(java.awt.image.BufferedImage image, int x, int y) {}
+		private static final int MAX_PIXELS = 4_000_000;
+		private static int pixels;
+		private static final java.util.LinkedHashMap<Key, Picture> KEPT = new java.util.LinkedHashMap<>(64, 0.75f, true);
+
+		static boolean draw(Graphics2D g, String str, int x, int y, float width){
+			if(!(g.getComposite() instanceof java.awt.AlphaComposite ac) || ac.getRule()!=java.awt.AlphaComposite.SRC_OVER || ac.getAlpha()!=1f) return false;
+			if(!(g.getPaint() instanceof Color colour)) return false;
+			if(g instanceof java.awt.PrintGraphics || g.getDeviceConfiguration().getDevice().getType()==java.awt.GraphicsDevice.TYPE_PRINTER) return false; //(printed as shapes)
+			java.awt.geom.AffineTransform t = g.getTransform();
+			java.awt.geom.Point2D at = t.transform(new java.awt.geom.Point2D.Double(x, y), null);
+			double ix = Math.floor(at.getX()), iy = Math.floor(at.getY());
+			RenderingHints hints = g.getRenderingHints();
+			Key key = new Key(str, g.getFont(), g.getFontRenderContext(), width, colour.getRGB(),
+				t.getScaleX(), t.getShearY(), t.getShearX(), t.getScaleY(), at.getX()-ix, at.getY()-iy, hints);
+			Picture p;
+			synchronized(KEPT){ p = KEPT.get(key); }
+			if(p==null){
+				p = make(g, str, x, y, width, colour, t, ix, iy, hints);
+				if(p==null) return false;
+				synchronized(KEPT){
+					if(KEPT.put(key, p)==null) pixels += p.image.getWidth()*p.image.getHeight();
+					for(java.util.Iterator<Picture> it = KEPT.values().iterator(); pixels>MAX_PIXELS && it.hasNext(); ){
+						Picture old = it.next();
+						if(old==p) continue;
+						pixels -= old.image.getWidth()*old.image.getHeight();
+						it.remove();
+					}
+				}
+			}
+			Graphics2D d = (Graphics2D)g.create();
+			try{
+				d.setTransform(new java.awt.geom.AffineTransform()); //(the screen's pixels: the picture is in them)
+				d.drawImage(p.image, (int)ix+p.x, (int)iy+p.y, null);
+			}finally{ d.dispose(); }
+			return true;
+		}
+
+		/** The outline's picture: the text at (x, y) stroked as on g, the transform moved by whole pixels so the text's place
+		 *  in the screen's pixels is (ix, iy) plus the same fraction; null when it would be too large */
+		private static Picture make(Graphics2D g, String str, int x, int y, float width, Color colour, java.awt.geom.AffineTransform t,
+				double ix, double iy, RenderingHints hints){
+			java.awt.Shape shape = ClassicGlyphs.textOutline(g, str, x, y);
+			java.awt.geom.AffineTransform toScreen = new java.awt.geom.AffineTransform(t);
+			toScreen.preConcatenate(java.awt.geom.AffineTransform.getTranslateInstance(-ix, -iy));
+			// the stroke reaches width round the letters' shape (round caps and joins no further)
+			java.awt.geom.Rectangle2D s = shape.getBounds2D();
+			if(s.isEmpty()) return null;
+			s = new java.awt.geom.Rectangle2D.Double(s.getX()-width-1, s.getY()-width-1, s.getWidth()+2*width+2, s.getHeight()+2*width+2);
+			java.awt.geom.Rectangle2D b = toScreen.createTransformedShape(s).getBounds2D();
+			int bx = (int)Math.floor(b.getMinX())-2, by = (int)Math.floor(b.getMinY())-2;
+			int bw = (int)Math.ceil(b.getMaxX())+2-bx, bh = (int)Math.ceil(b.getMaxY())+2-by;
+			if(bw<=0 || bh<=0 || (long)bw*bh>MAX_PIXELS/4) return null;
+			java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(bw, bh, java.awt.image.BufferedImage.TYPE_INT_ARGB_PRE);
+			Graphics2D ig = image.createGraphics();
+			try{
+				java.awt.geom.AffineTransform it = java.awt.geom.AffineTransform.getTranslateInstance(-bx, -by);
+				it.concatenate(toScreen);
+				ig.setTransform(it);
+				ig.setColor(colour);
+				strokeOutline(ig, shape, width, hints);
+			}finally{ ig.dispose(); }
+			return new Picture(image, bx, by);
+		}
+	}
+	/** The typewriter's characters shown in this paint (-1: all) */
+	private int paintShownLimit = -1;
+	/** The style runs with a boundary where each ruby's base starts and ends, the style there kept (an id no style has: the
+	 *  field's own) */
+	static java.util.ArrayList<styleClass> withRubyBounds(java.util.ArrayList<styleClass> runs, java.util.List<Ruby> rubies){
+		java.util.ArrayList<styleClass> sorted = runs==null ? new java.util.ArrayList<styleClass>() : new java.util.ArrayList<styleClass>(runs);
+		sorted.sort((a,b) -> Integer.compare(a.textPosition, b.textPosition));
+		java.util.TreeSet<Integer> at = new java.util.TreeSet<Integer>();
+		for(styleClass r : sorted) at.add(r.textPosition);
+		java.util.ArrayList<styleClass> out = new java.util.ArrayList<styleClass>(sorted);
+		for(Ruby r : rubies) for(int b : new int[]{r.start, r.end()}){
+			if(at.contains(b)) continue;
+			at.add(b);
+			int id = NO_STYLE;
+			for(styleClass run : sorted){ if(run.textPosition>b) break; id = run.styleId; }
+			out.add(new styleClass(b, id));
+		}
+		out.sort((a,b) -> Integer.compare(a.textPosition, b.textPosition));
+		return out;
+	}
+	/** A style id no stack style has: the field's own style (a boundary withRubyBounds made) */
+	static final int NO_STYLE = Integer.MIN_VALUE;
 
 	/**
 	 * An outline or shadow run as QuickDraw draws it: the letters in the field's colour with a 1-pixel rim in the text colour
@@ -2044,6 +2394,7 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
 
 	private void drawText(Graphics g, String str, int x, int y){
 		if(ClassicGlyphs.needsAppleShape(g, str)){ ClassicGlyphs.drawString(g, str, x, y, this::drawText); return; }
+		if(outlining){ if(g instanceof Graphics2D g2) outlineText(g2, str, x, y, fldData.textOutlineWidth); return; }
 		if(Boolean.FALSE.equals(textAntialias) && g instanceof Graphics2D && !str.isEmpty()){
 			drawUnsmoothed((Graphics2D)g, str, x, y);
 			return;
@@ -2271,11 +2622,53 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
 			public void focusGained(java.awt.event.FocusEvent e){ ownCaretOn = true; if(ownDrawn()) repaint(); }
 			public void focusLost(java.awt.event.FocusEvent e){ if(ownCaretBlink!=null) ownCaretBlink.stop(); repaint(); }
 		});
+		//copied text keeps its rubies when it is pasted into a field of HyperZebra's (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.3);
+		//other programs get the text alone
+		final javax.swing.TransferHandler base = getTransferHandler();
+		if(base!=null) setTransferHandler(new javax.swing.TransferHandler(){
+			@Override public void exportToClipboard(javax.swing.JComponent c, java.awt.datatransfer.Clipboard clip, int action){
+				rememberRubies();
+				base.exportToClipboard(c, clip, action);
+			}
+			@Override public boolean importData(javax.swing.TransferHandler.TransferSupport support){
+				String text = null;
+				try{ if(support.isDataFlavorSupported(java.awt.datatransfer.DataFlavor.stringFlavor)) text = (String)support.getTransferable().getTransferData(java.awt.datatransfer.DataFlavor.stringFlavor); }
+				catch(Exception e){ /* (no text: as before) */ }
+				int at = getSelectionStart();
+				boolean done = base.importData(support);
+				if(done && text!=null && fldData!=null && copiedRubies!=null && text.equals(copiedRubyText)){
+					final java.util.List<Ruby> rubies = copiedRubies;
+					javax.swing.SwingUtilities.invokeLater(() -> {
+						for(Ruby r : rubies){ try{ fldData.setRuby(at+r.start, at+r.end(), r.reading); }catch(IllegalArgumentException e){ /* (not there any more) */ } }
+						repaint();
+					});
+				}
+				return done;
+			}
+			@Override public boolean canImport(javax.swing.TransferHandler.TransferSupport support){ return base.canImport(support); }
+			@Override public int getSourceActions(javax.swing.JComponent c){ return base.getSourceActions(c); }
+			@Override public void exportAsDrag(javax.swing.JComponent comp, java.awt.event.InputEvent e, int action){ base.exportAsDrag(comp, e, action); }
+		});
+	}
+	/** The text last copied or cut from a field and the rubies over it (from its start): pasted into a field, they come too */
+	private static String copiedRubyText;
+	private static java.util.List<Ruby> copiedRubies;
+	private void rememberRubies(){
+		copiedRubyText = null; copiedRubies = null;
+		if(fldData==null) return;
+		int s0 = getSelectionStart(), e0 = getSelectionEnd();
+		java.util.ArrayList<Ruby> all = fldData.rubiesNow();
+		if(all==null || e0<=s0) return;
+		java.util.ArrayList<Ruby> inside = new java.util.ArrayList<Ruby>();
+		for(Ruby r : all) if(r.start>=s0 && r.end()<=e0) inside.add(new Ruby(r.start-s0, r.length, r.reading));
+		if(inside.isEmpty()) return;
+		copiedRubyText = getSelectedText();
+		copiedRubies = inside;
 	}
 
 	@Override
 	public void paint(Graphics g){
-		if(HZ.lockedScreen && !HZ.capturingEffect) return;
+		if(HZ.partsHeld()) return;
 		super.paint(g);
 	}
 
@@ -2628,7 +3021,9 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
 	/** A card's field with style runs (the paint text tool's area has no card and its own caret) */
 	private boolean editsStyledText(){
 		java.util.ArrayList<styleClass> runs = fldData!=null && fldData.card!=null ? fldData.styleList : null;
-		return runs!=null && !runs.isEmpty();
+		//(readings too: Swing's area has none, and the typewriter's hidden characters: §6.2, §6.4)
+		//(and an outline round the letters: Swing's area draws none)
+		return runs!=null && !runs.isEmpty() || fldData!=null && fldData.card!=null && (fldData.hasRubies() || fldData.reveal!=null || fldData.outlinesText());
 	}
 	/** The own drawing at 1x, magnified by the card's fractional scale; hit boxes are then given in window pixels. */
 	private void paintTransformed(Graphics2D g){
@@ -2658,7 +3053,7 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
 		if(PCARD.pc.bit != 1 && fldData.card!=null) return;
 		if(HZ.editBackground && fldData.parent!=null && fldData.parent.objectType.equals("card")) return;
 		if(fldData!=null && fldData.card!=null && fldData.card.objectType.equals("cd") && fldData.card!=HZ.stack().curCard) return;
-		if(HZ.lockedScreen && !HZ.capturingEffect && !measuringHitBoxes) return;
+		if(HZ.partsHeld() && !measuringHitBoxes) return;
 		if(fldData!=null && fldData.style==4 && !paintingInsideFrame){
 			//シャドウ: 枠の内側だけをフィールドの色で塗り、文字も枠の内側に切り取る(HyperCardと同じ)
 			Rectangle inside = shadowInterior();
@@ -2681,7 +3076,14 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
         		? StackTranslation.field(fldData, ownText) : null;
         final String displayText = translated!=null ? translated.text : ownText;
         //a copy: a script thread may replace the runs while this paints (AOL JARS: put into a styled field during a popup click)
-        final java.util.ArrayList<styleClass> styles = styleSnapshot(translated!=null ? translated.styles : fldData!=null ? fldData.styleList : null);
+        final java.util.ArrayList<styleClass> ownStyles = styleSnapshot(translated!=null ? translated.styles : fldData!=null ? fldData.styleList : null);
+        //the readings (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.2): each base is a run of its own (a boundary where it starts and
+        //ends, the style there kept), so it is measured, wrapped and drawn whole; not over a translation (its own characters)
+        final java.util.List<Ruby> rubies = translated==null && fldData!=null ? fldData.rubiesNow() : null;
+        final java.util.ArrayList<styleClass> styles = Ruby.any(rubies) ? withRubyBounds(ownStyles, rubies) : ownStyles;
+        //the typewriter's characters shown (-1: all; §6.4): the lines are laid out with all of them, only these drawn
+        //(over a translation: as far through it as through the field's own text)
+        paintShownLimit = fldData==null ? -1 : translated==null ? Reveals.shown(fldData) : Reveals.shownOver(fldData, ownText==null?0:ownText.length(), displayText.length());
         //super.paintComponent(g);
     	if(fldData!=null){
     		//通常フィールド
@@ -2727,7 +3129,9 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
     				textSize -= fitShrink;
     			}else if(smallfont && textSize>6) textSize--;
     			textSize *= drawScale;
-    			Color textColor = fldData.color;
+    			// (a timeline can change the text colour while it plays: MUSIC-VIDEO-SAMPLE-SPEC-ja.md §4.2)
+    			final Color fieldTextColor = AnimationSession.textColour(fldData, fldData.color);
+    			Color textColor = fieldTextColor;
     			int nextStyle = 0;
     			int nextTextPosition = -1;
     			if(styles!=null && styles.size()>nextStyle){
@@ -2779,6 +3183,8 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
 		java.util.ArrayList<LineSegment> line = new java.util.ArrayList<LineSegment>();
 		java.util.ArrayList<LineSegment> wrapCarry = new java.util.ArrayList<LineSegment>(); //(carryWordStart)
 		int lineWidth = 0; //現在の行に積んだ区間の幅の合計
+		Ruby curRuby = null; //the ruby whose base is being laid out (§6.2), and the room its reading needs past the base
+		int rubyPad = 0;
 
 			for(int i=0; i<=displayText.length(); i++){
 				char c = ' ';
@@ -2811,6 +3217,7 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
 			int w = 0;
 			if(fldData.dontWrap==false) {
 				w = runWidth(fo, drawStr, smear, extra);
+				if(curRuby!=null) w += rubyPad; //(a base as wide as its reading)
 			}
 
 					//HyperCard J-2.3 wraps a word when the line up to it, with the space after it, is wider than the field
@@ -2823,7 +3230,11 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
 					boolean isLineBreak = (!reprocessCharacter && (c=='\r' || c=='\n')) || overflow;
 					if(isLineBreak||(isStyleChange && i!=0)){ //この行を描画する
 
-					if(!isStyleChange && overflow){
+					if(!isStyleChange && overflow && curRuby!=null && lineWidth>0){
+						drawStr = ""; //a ruby's base is not broken: the whole of it goes to the next line (§6.2)
+					}
+					else if(!isStyleChange && overflow){
+						if(curRuby!=null) rubyPad = 0; //a base longer than a line breaks where it must; its reading is shared out
 						//行末処理
 						{
 							//drawStr ends with the character that did not fit
@@ -2868,12 +3279,23 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
 					readingIdx.subList(0,drawnLen).clear();
 
 			int drawWidth = runWidth(fo, drawStr, smear, extra);
+			if(curRuby!=null && drawnLen>0) drawWidth += rubyPad;
 
 			LineSegment seg = new LineSegment();
 			seg.str = drawStr; seg.x = lineWidth; seg.width = drawWidth;
 			seg.font = g.getFont(); seg.metrics = fo; seg.textStyle = textStyle; seg.color = textColor;
 			seg.baseline = top; seg.textHeight = textHeight; seg.ascent = ascent; seg.idx = segIdx; seg.emptyIdx = i; seg.smear = smear; seg.extra = extra;
 			seg.noChars = drawStr.isEmpty() && !isLineBreak;
+			if(curRuby!=null && drawnLen>0){
+				seg.ruby = curRuby; seg.rubyPad = rubyPad;
+				seg.rubyFont = OObject.stackFont(textFont, Font.PLAIN, Ruby.size(textSize, drawScale));
+				if(!fldData.fixedLineHeight){
+					//the line is as much taller as the reading (a fixed line height keeps its rows: the reading goes in the leading)
+					FontMetrics rm = g.getFontMetrics(seg.rubyFont);
+					int rh = rm.getAscent()+rm.getDescent();
+					seg.ascent += rh; seg.textHeight += rh;
+				}
+			}
 			line.add(seg);
 
 					if(isLineBreak){
@@ -2946,7 +3368,7 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
 						textStyle = baseStyle;
 						textSize = baseSize;
 						textHeight = baseHeight;
-						textColor = fldData.color;
+						textColor = fieldTextColor;
 						for(int j=0; j<fieldStack().styleList.size(); j++){
 							OStack.styleClass styleClass = fieldStack().styleList.get(j);
 							if(styleClass.id==styleId){
@@ -2988,6 +3410,18 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
 							ascent = OField.naturalAscent(textFont, textSize, drawScale, fo);
 							top = baselineAfterInitialStyle(top, initialFontAscent, ascent, appliedStylePosition, i);
 						}
+
+						//a ruby's base starts here, or goes on (a style that changes inside it), or ended (§6.2)
+						Ruby r = Ruby.any(rubies) ? Ruby.at(rubies, appliedStylePosition) : null;
+						if(r!=null && r.start==appliedStylePosition){
+							curRuby = r;
+							StringBuilder base = new StringBuilder();
+							for(int q=r.start; q<r.end() && q<displayText.length(); q++) base.append(ClassicGlyphs.map(textFont, displayText.charAt(q)));
+							FontMetrics rm = g.getFontMetrics(OObject.stackFont(textFont, Font.PLAIN, Ruby.size(textSize, drawScale)));
+							rubyPad = Math.max(0, rm.stringWidth(r.reading)-runWidth(fo, base.toString(), smear, extra));
+						}
+						else if(r!=null){ curRuby = r; rubyPad = 0; }
+						else{ curRuby = null; rubyPad = 0; }
 
 						nextStyle++;
 						if(styles.size()>nextStyle){
@@ -3103,7 +3537,7 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
 		if(PCARD.pc.bit != 1) return;
 		if(HZ.editBackground && fldData.parent!=null && fldData.parent.objectType.equals("card")) return;
 		if(fldData!=null && fldData.card!=null && fldData.card.objectType.equals("cd") && fldData.card!=HZ.stack().curCard) return;
-		if(HZ.lockedScreen && !HZ.capturingEffect) return;
+		if(HZ.partsHeld()) return;
 		super.paintBorder(g);
 	}
 }

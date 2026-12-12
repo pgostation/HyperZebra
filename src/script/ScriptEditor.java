@@ -205,7 +205,7 @@ public class ScriptEditor extends JFrame implements IdeHostable {
 		refreshStatus(null);
 
 		//menu
-		new SEMenu(this);
+		menu = new SEMenu(this);
 	}
 
 	/** ハンドラポップアップ。項目はスクリプト中の on/function 行 */
@@ -305,7 +305,7 @@ public class ScriptEditor extends JFrame implements IdeHostable {
 			errorStatus.setForeground(errors>0 ? new Color(170, 25, 25) : new Color(150, 95, 0));
 			//件数 — 行: 指摘
 			errorStatus.setText(International.tc("script", "{0} — {1}: {2}", count, first.line+1, first.message()));
-			errorStatus.setToolTipText(first.message());
+			errorStatus.setToolTipText(first.messageWithFix());
 		}else if(notice!=null && (noticeArea==null || noticeArea==area)){
 			errorStatus.setForeground(new Color(30, 80, 160));
 			errorStatus.setText(notice);
@@ -1052,6 +1052,12 @@ public class ScriptEditor extends JFrame implements IdeHostable {
 		if(SwingUtilities.isEventDispatchThread()) r.run(); else SwingUtilities.invokeLater(r);
 	}
 
+	/** The open scripts checked again (a stack was exported for Godot: its lines that do not run there are marked now) */
+	static void recheckAll(){
+		Runnable r = () -> { for(ScriptArea a : openAreas()) a.scheduleCheckWords(); };
+		if(SwingUtilities.isEventDispatchThread()) r.run(); else SwingUtilities.invokeLater(r);
+	}
+
 	/** 開いている全タブのScriptArea */
 	static ArrayList<ScriptArea> openAreas(){
 		return openAreas(tabPane);
@@ -1100,7 +1106,19 @@ public class ScriptEditor extends JFrame implements IdeHostable {
 					area.selectLine(line);
 				}
 				if(area!=null) area.setDebugLine(line, error);
+				//HyperCard's debugger keys (Command-S Step, -I Step Into, -T Trace Into, -G Go, -A Abort) while it has the script
+				//(not when Go came before this line was shown)
+				if(ScriptDebugger.hasScript()) debuggerKeys(true);
 			}
+		});
+	}
+
+	/** A line of the object's script gave a warning while it ran (TalkWarnings): an open editor marks it at once */
+	static void showRuntimeWarnings(OObject obj){
+		if(obj==null) return;
+		SwingUtilities.invokeLater(() -> {
+			ScriptArea area = areaFor(obj);
+			if(area!=null) area.refreshRunWarnings();
 		});
 	}
 
@@ -1126,6 +1144,7 @@ public class ScriptEditor extends JFrame implements IdeHostable {
 				for(ScriptArea area : openAreas()){
 					if(area.debugLine>=0) area.setDebugLine(-1, false);
 				}
+				debuggerKeys(false);
 			}
 		});
 	}
@@ -1380,8 +1399,10 @@ public class ScriptEditor extends JFrame implements IdeHostable {
 			obj.setScript(allStr);
 			OStack.userEdit();
 			area.setRuntimeError(-1, null);
+			area.refreshRunWarnings(); //(a new script has none yet)
 			area.savedScript();
 			ScriptFolder.scriptSaved(obj); //a linked scripts folder gets the text (another editor sees it)
+			RunningObjectsPane.scriptSaved(obj); //(playing in the IDE: a notice that the change counts from the next step)
 			if(area.parent!=null){
 				area.parent.scriptsChanged(true);
 				area.parent.draftsChanged(true);
@@ -1393,6 +1414,45 @@ public class ScriptEditor extends JFrame implements IdeHostable {
 	}
 	
 	
+	/** HyperCard's Enter in a script: it is saved and its tab closed (HyperCard closed the script's window) */
+	void saveAndClose(ScriptArea area){
+		if(area==null) return;
+		if(area.isEditable() && !area.saved) saveScript(area);
+		JScrollPane tab = tabOf(area);
+		if(tab!=null) closeTab(tab);
+	}
+
+	/** What File ▸ Print Script prints: the selected lines' text, or the whole script without a selection (HyperCard's) */
+	static String printText(String script, int start, int end){
+		if(script==null) return "";
+		start = Math.max(0, Math.min(start, script.length()));
+		end = Math.max(start, Math.min(end, script.length()));
+		return end>start ? script.substring(start, end) : script;
+	}
+
+	/** File ▸ Print Script… (HyperCard's Command-P): the script (or its selection) in the script font, the object above it */
+	static void printScript(ScriptArea area){
+		if(area==null) return;
+		JTextArea paper = new JTextArea(printText(area.getText(), area.getSelectionStart(), area.getSelectionEnd()));
+		paper.setFont(new Font(PCARD.scriptFont, Font.PLAIN, Math.min(12, Math.max(9, PCARD.scriptFontSize))));
+		paper.setTabSize(2);
+		String title = area.object==null ? "" : ScriptIndex.label(area.object);
+		try{
+			paper.print(new java.text.MessageFormat("'"+title.replace("'", "''")+"'"), new java.text.MessageFormat("{0}"), true, null, null, true);
+		}catch(java.awt.print.PrinterException | HeadlessException | SecurityException e){
+			Toolkit.getDefaultToolkit().beep();
+			if(area.parent!=null) area.parent.notice(International.t("Could not print: {0}", String.valueOf(e.getMessage())));
+		}
+	}
+
+	/** This editor's menus (the items whose keys the debugger takes while it has a script) */
+	SEMenu menu;
+
+	/** The debugger has a script (true) or no longer (false): its Debug items take HyperCard's keys or give them back */
+	static void debuggerKeys(boolean on){
+		for(Frame f : Frame.getFrames()) if(f instanceof ScriptEditor && ((ScriptEditor)f).menu!=null) ((ScriptEditor)f).menu.setDebugging(on);
+	}
+
 	/** File ▸ Save All: every unsaved script of this editor, kept in the history as one save that can be taken back whole */
 	void saveAll(){
 		ArrayList<ScriptArea> unsaved = new ArrayList<ScriptArea>();
@@ -1609,6 +1669,8 @@ class ScriptArea extends JTextPane {
 		final String english;
 		/** 実行すれば必ずエラーになるものではない指摘(見つからないコマンド名、重複したハンドラ) */
 		final boolean warning;
+		/** a warning the line gave while it ran (TalkWarnings), not one found in the text; null for those */
+		final TalkWarnings.Warning running;
 
 		ScriptDiagnostic(int line, String template, boolean warning, Object... args){
 			this.line = line;
@@ -1616,11 +1678,39 @@ class ScriptArea extends JTextPane {
 			this.args = args;
 			this.english = International.format(template, args);
 			this.warning = warning;
+			this.running = null;
 		}
 
-		/** 使用中の言語の文面 */
+		ScriptDiagnostic(TalkWarnings.Warning w){
+			this.line = w.line;
+			this.template = w.template;
+			this.args = w.args;
+			this.english = w.english();
+			this.warning = true;
+			this.running = w;
+		}
+
+		/** 使用中の言語の文面: 初心者向けの説明(ErrorHelp)があればその「何が」、無ければエラーそのものの文 */
 		String message(){
-			return International.t(template, args);
+			if(running!=null){
+				int n = running.count;
+				return n>1 ? International.t("While running ({1} times): {0}", running.text(), n) : International.t("While running: {0}", running.text());
+			}
+			ErrorHelp.Help help = ErrorHelp.of(template, args);
+			return help!=null ? help.what : International.t(template, args);
+		}
+
+		/** 直し方(ErrorHelp)。無ければ null */
+		String fix(){
+			if(running!=null) return null;
+			ErrorHelp.Help help = ErrorHelp.of(template, args);
+			return help==null ? null : help.fix;
+		}
+
+		/** 文面と、あれば次の行に直し方 */
+		String messageWithFix(){
+			String fix = fix();
+			return fix==null ? message() : message()+"\n"+International.t("How to fix: {0}", fix);
 		}
 	}
 	
@@ -1685,6 +1775,10 @@ class ScriptArea extends JTextPane {
 		seListener = new seListener(this);
 		getDocument().addDocumentListener(seListener);
 		ScriptCompletionPopup.install(this);
+		//HyperCard's keys in a script (after the completion list's, which takes Return and Enter while it is up)
+		addKeyListener(new KeyAdapter(){
+			@Override public void keyPressed(KeyEvent e){ hcKey(e); }
+		});
 		//キャレットの移動に合わせてハンドラポップアップの選択を追従させる
 		addCaretListener(e -> {
 			if(parent != null){
@@ -1743,6 +1837,44 @@ class ScriptArea extends JTextPane {
 	}
 
 	private double wheelZoom;
+
+	/**
+	 * HyperCard's keys in the script itself: Enter (the keypad's; fn-Return on a laptop) saves the script and closes it,
+	 * Option-Return (Alt-Enter elsewhere) breaks a long line with ¬, the statement going on on the next line. (Tab, which
+	 * formats the script, is the document listener's.) While the debugger has a script, its Command keys (Command-A Abort…)
+	 * go to the Debug items before the text's own bindings. true when the key was one of them.
+	 */
+	boolean hcKey(KeyEvent e){
+		if(e.isConsumed() || e.getID()!=KeyEvent.KEY_PRESSED) return false;
+		//the debugger's keys first: the text's own Command-A (select all) would come before the menu bar's Abort
+		if(parent!=null && parent.menu!=null && parent.menu.debugging){
+			KeyStroke k = KeyStroke.getKeyStrokeForEvent(e);
+			for(JMenuItem mi : parent.menu.debugItems()){
+				if(mi.isEnabled() && k.equals(mi.getAccelerator())){
+					e.consume();
+					mi.doClick(0);
+					return true;
+				}
+			}
+		}
+		if(e.getKeyCode()!=KeyEvent.VK_ENTER) return false;
+		ScriptCompletionPopup p = ScriptCompletionPopup.of(this);
+		if(p!=null && p.inputMethodBusy()) return false;
+		int mods = e.getModifiersEx() & (InputEvent.SHIFT_DOWN_MASK | InputEvent.CTRL_DOWN_MASK | InputEvent.META_DOWN_MASK | InputEvent.ALT_DOWN_MASK);
+		if(e.getKeyLocation()==KeyEvent.KEY_LOCATION_NUMPAD && mods==0){
+			e.consume();
+			if(parent!=null) parent.saveAndClose(this);
+			return true;
+		}
+		if(mods==InputEvent.ALT_DOWN_MASK){
+			e.consume();
+			if(!isEditable()){ Toolkit.getDefaultToolkit().beep(); return true; }
+			replaceSelection("¬\n");
+			checkIndentCall();
+			return true;
+		}
+		return false;
+	}
 
 	/** The gutter's width (checkpoints, error marks, line numbers) for the text's size: four-digit line numbers fit. */
 	int markerMargin(){
@@ -1871,10 +2003,43 @@ class ScriptArea extends JTextPane {
 	}
 
 	void setDiagnostics(ArrayList<ScriptDiagnostic> found){
+		lintDiagnostics.clear();
+		for(ScriptDiagnostic d : found) if(d.running==null) lintDiagnostics.add(d);
+		refreshRunWarnings();
+	}
+
+	/** The marks found in the text, and the warnings the object's lines gave while they ran (TalkWarnings), after them */
+	private final ArrayList<ScriptDiagnostic> lintDiagnostics = new ArrayList<ScriptDiagnostic>();
+
+	/** diagnostics again from the text's marks and the object's warnings now */
+	void refreshRunWarnings(){
 		diagnostics.clear();
-		diagnostics.addAll(found);
+		diagnostics.addAll(lintDiagnostics);
+		int lines = getDocument().getDefaultRootElement().getElementCount();
+		for(TalkWarnings.Warning w : TalkWarnings.of(object)) if(w.line>=0 && w.line<lines) diagnostics.add(new ScriptDiagnostic(w));
 		if(parent!=null) parent.refreshStatus(this);
 		repaint();
+	}
+
+	/**
+	 * Script ▸ Check Syntax (HyperCard's Command-K): the script is checked at once (not after a pause in typing, as the marks
+	 * are); the first error's line is selected and shown with a beep, its text in the status bar, or the status bar says
+	 * there is none. The first error, or null.
+	 */
+	ScriptDiagnostic checkSyntax(){
+		ScriptLint.Names names = ScriptLint.namesFor(object);
+		if(names!=null) names.godot = GodotExportMenu.marksLines(ScriptLint.stackOf(object));
+		ArrayList<ScriptDiagnostic> found = analyzeScript(getText(), names);
+		setDiagnostics(found);
+		ScriptDiagnostic first = null;
+		for(ScriptDiagnostic d : found) if(!d.warning){ first = d; break; }
+		if(first!=null){
+			selectLine(first.line);
+			centerLine(first.line);
+			Toolkit.getDefaultToolkit().beep();
+		}
+		else if(parent!=null) parent.notice(International.t("No syntax errors"));
+		return first;
 	}
 
 	/** その行の指摘(エラーを警告より先に並べてあるので、あればエラー) */
@@ -1907,7 +2072,8 @@ class ScriptArea extends JTextPane {
 			for(ScriptDiagnostic diagnostic : diagnostics){
 				if(diagnostic.line!=hoverLine) continue;
 				if(text.length()>0) text.append('\n');
-				text.append(International.t(diagnostic.warning ? "Warning: {0}" : "Error: {0}", diagnostic.message()));
+				text.append(diagnostic.running!=null ? diagnostic.message()
+						: International.t(diagnostic.warning ? "Warning: {0}" : "Error: {0}", diagnostic.messageWithFix()));
 			}
 			return text.toString();
 		}
@@ -2237,7 +2403,9 @@ class ScriptArea extends JTextPane {
 			boolean bad = false;
 			String top = nestAry.isEmpty() ? "" : nestAry.get(nestAry.size()-1);
 			if(first.equals("end")){
-				if(second.equals("repeat") || second.equals("if") || second.equals("switch") || second.equals("try") || second.equals("closure")){
+				//end switch of HyperCard's handler named switch (Earth 〜紅玉の森〜's on Switch id) closes the handler
+				boolean endsSwitchHandler = second.equals("switch") && top.equals("on switch");
+				if(!endsSwitchHandler && (second.equals("repeat") || second.equals("if") || second.equals("switch") || second.equals("try") || second.equals("closure"))){
 					if(second.equals("switch") && top.equals("case")){ nestAry.remove(nestAry.size()-1); top = nestAry.isEmpty() ? "" : nestAry.get(nestAry.size()-1); }
 					String expected = second.equals("if") ? "then" : second;
 					if(top.equals(expected)) nestAry.remove(nestAry.size()-1); else bad = true;
@@ -2271,7 +2439,8 @@ class ScriptArea extends JTextPane {
 				if(nestAry.isEmpty()) break;
 				nestAry.add("repeat");
 			}
-			else if(first.equals("switch")){
+			else if(first.equals("switch") && TTalk.opensSwitchBlock(java.util.Arrays.asList(scrAry), i, scrAry.length-1)){
+				//(otherwise a call of a handler named switch, as HyperCard reads it)
 				if(nestAry.isEmpty()) break;
 				nestAry.add("switch");
 			}
@@ -2323,7 +2492,9 @@ class ScriptArea extends JTextPane {
 	@SuppressWarnings("unchecked")
 	void checkWords(int generation){
 		String sourceText = getText();
-		ArrayList<ScriptDiagnostic> foundDiagnostics = analyzeScript(sourceText, ScriptLint.namesFor(object));
+		ScriptLint.Names names = ScriptLint.namesFor(object);
+		if(names!=null) names.godot = GodotExportMenu.marksLines(ScriptLint.stackOf(object));
+		ArrayList<ScriptDiagnostic> foundDiagnostics = analyzeScript(sourceText, names);
 		String text = sourceText;
 		text = text.replace('\r','\n');
 		text = text.toLowerCase();
@@ -2454,12 +2625,14 @@ class ScriptArea extends JTextPane {
 		ArrayList<String> scriptLines = new ArrayList<String>(Arrays.asList(rawLines));
 		TTalk.joinContinuationLines(scriptLines);
 		String[][] words = new String[rawLines.length][];
-		Deque<Integer> openParentheses = new ArrayDeque<Integer>();
+		//per line (a statement is one line once continuation lines are joined): a quote not closed, a ) with no (, a ( not closed
+		boolean[] openString = new boolean[rawLines.length], strayClose = new boolean[rawLines.length], openParen = new boolean[rawLines.length];
 
 		for(int line=0; line<rawLines.length; line++){
 			String analysisLine = scriptLines.get(line);
 			StringBuilder code = new StringBuilder(analysisLine.length());
 			boolean inString = false;
+			int depth = 0;
 			for(int i=0; i<analysisLine.length(); i++){
 				char c = analysisLine.charAt(i);
 				if(c=='"'){
@@ -2475,36 +2648,48 @@ class ScriptArea extends JTextPane {
 				}
 				if(c=='=') code.append(" = ");
 				else code.append(c);
-				if(c=='(') openParentheses.push(line);
+				if(c=='(') depth++;
 				else if(c==')'){
-					if(openParentheses.isEmpty()) addDiagnostic(result, line,
-							"Closing parenthesis has no matching opening parenthesis.");
-					else openParentheses.pop();
+					if(depth==0) strayClose[line] = true;
+					else depth--;
 				}
 			}
-			if(inString) addDiagnostic(result, line,
-					"String literal is not closed.");
+			openString[line] = inString;
+			openParen[line] = depth>0;
 			String trimmed = code.toString().strip();
 			words[line] = trimmed.isEmpty() ? new String[0] : trimmed.toLowerCase().split("[ \\t　]+");
 		}
-		while(!openParentheses.isEmpty()) addDiagnostic(result, openParentheses.removeLast(),
-				"Opening parenthesis is not closed.");
+
+		//the lines of handlers, from on to end: HyperCard never reads the others (stacks keep notes there)
+		boolean[] inHandler = new boolean[rawLines.length];
 
 		int[] ifScopeEnd = new int[rawLines.length];
 		Arrays.fill(ifScopeEnd, rawLines.length-1);
 		String handlerName = null;
 		int handlerStart = -1;
+		int openSwitches = 0; //switch lines of the handler without their end switch yet
 		Deque<Integer> repeats = new ArrayDeque<Integer>();
 		for(int line=0; line<words.length; line++){
+			if(handlerName!=null) inHandler[line] = true;
 			String[] w = TTalk.handlerKeywords(words[line]); //OpenXTalk's command / private headers read as on / function
 			if(w.length==0) continue;
-			boolean handlerOpening = w[0].equals("on") || w[0].equals("function");
+			//inside a handler only on and function open another: there "Command the result" calls a handler named command
+			//(HyperBird) and "setProp ref, prop, v" one named setProp (Prism Isles); the runtime runs them as statements
+			String head = words[line].length>1 && words[line][0].equals("private") ? words[line][1] : words[line][0];
+			boolean handlerOpening = (w[0].equals("on") || w[0].equals("function"))
+					&& (handlerName==null || head.equals("on") || head.equals("function"));
 			boolean endRepeat = w[0].equals("end") && w.length>1 && w[1].equals("repeat");
 			boolean endIf = w[0].equals("end") && w.length>1 && w[1].equals("if");
 			boolean endOxtBlock = w[0].equals("end") && w.length>1 && (w[1].equals("switch") || w[1].equals("try") || w[1].equals("closure"));
+			//HyperCard's handler named switch ends with end switch (Earth 〜紅玉の森〜's on Switch id, Train Set): when no
+			//switch block is open there, it closes the handler
+			if(endOxtBlock && w[1].equals("switch") && "switch".equals(handlerName) && openSwitches==0) endOxtBlock = false;
 			boolean handlerClosing = w[0].equals("end") && !endRepeat && !endIf && !endOxtBlock;
+			if(w[0].equals("switch")) openSwitches++;
+			else if(endOxtBlock && w[1].equals("switch") && openSwitches>0) openSwitches--;
 
 			if(handlerOpening){
+				inHandler[line] = true;
 				if(w.length<2){
 					addDiagnostic(result, line, "Handler name is missing.");
 					continue;
@@ -2516,18 +2701,28 @@ class ScriptArea extends JTextPane {
 				}
 				handlerName = w[1];
 				handlerStart = line;
+				openSwitches = 0;
 				continue;
 			}
 
-			if(w[0].equals("repeat")){
+			if(handlerName==null){
+				//a line outside handlers: HyperCard never runs it; only a stray end is worth a word
+				if(handlerClosing) addDiagnostic(result, line, true, "end has no matching handler.");
+				continue;
+			}
+
+			int rp = repeatAt(w);
+			if(rp>=0){
 				repeats.push(line);
-				if(w.length>1 && (w[1].equals("while") || w[1].equals("until")) && w.length<3){
-					addDiagnostic(result, line, false, "repeat {0} requires a condition.", w[1]);
+				String kind = rp+1<w.length ? w[rp+1] : "";
+				if((kind.equals("while") || kind.equals("until")) && w.length<rp+3){
+					addDiagnostic(result, line, false, "repeat {0} requires a condition.", kind);
 				}
-				if(w.length>1 && w[1].equals("with")){
-					boolean hasEquals = w.length>3 && w[3].equals("=");
+				if(kind.equals("with")){
+					boolean hasEquals = w.length>rp+3 && w[rp+3].equals("=");
 					boolean hasTo = false;
-					for(int i=4; i<w.length; i++) if(w[i].equals("to")){ hasTo=true; break; }
+					//"1to" is 1 and to for the runtime as for HyperCard (poker's repeat with i = 1to 5)
+					for(int i=rp+4; i<w.length; i++) if(w[i].equals("to") || NUMBER_THEN_TO.matcher(w[i]).matches()){ hasTo=true; break; }
 					if(!hasEquals || !hasTo) addDiagnostic(result, line,
 							"repeat with requires 'variable = start to end'.");
 				}
@@ -2543,18 +2738,12 @@ class ScriptArea extends JTextPane {
 
 			if(handlerClosing){
 				String found = w.length>1 ? w[1] : "";
-				if(handlerName==null){
-					//HyperCard J-2.3 ignores it like any line outside a handler (Fishing Flash Cards has stray "end mouseUp"
-					//lines after its handlers): a warning, not an error
-					addDiagnostic(result, line, true, "end has no matching handler.");
-				}else{
-					if(found.isEmpty() || !found.equals(handlerName)) addDiagnostic(result, line,
-							false, "Expected end {0}.", handlerName);
-					while(!repeats.isEmpty()) addMissingRepeat(result, repeats.removeLast());
-					for(int j=handlerStart; j<line; j++) ifScopeEnd[j]=line-1;
-					handlerName = null;
-					handlerStart = -1;
-				}
+				if(found.isEmpty() || !found.equals(handlerName)) addDiagnostic(result, line,
+						false, "Expected end {0}.", handlerName);
+				while(!repeats.isEmpty()) addMissingRepeat(result, repeats.removeLast());
+				for(int j=handlerStart; j<line; j++) ifScopeEnd[j]=line-1;
+				handlerName = null;
+				handlerStart = -1;
 			}
 		}
 		if(handlerName!=null){
@@ -2563,12 +2752,22 @@ class ScriptArea extends JTextPane {
 		}
 		while(!repeats.isEmpty()) addMissingRepeat(result, repeats.removeLast());
 
+		//quotes and brackets, in handlers only
+		for(int line=0; line<rawLines.length; line++){
+			if(!inHandler[line]) continue;
+			//the runtime reads a quote that is not closed as text up to the end of the line: likely a slip, not an error
+			if(openString[line]) addDiagnostic(result, line, true, "String literal is not closed.");
+			if(strayClose[line]) addDiagnostic(result, line, "Closing parenthesis has no matching opening parenthesis.");
+			if(openParen[line]) addDiagnostic(result, line, "Opening parenthesis is not closed.");
+		}
+
 		//実行系と同じifパーサーを使うので、1行ifや「thenを次行に置く」構文も同じ判定になる。
 		//ifの構造に含まれた行の印(どのifにも属さないelse / end ifを見つける)。壊れたifの範囲も含めて二重に報告しない
 		boolean[] inIf = new boolean[words.length];
 		for(int line=0; line<words.length; line++){
-			if(words[line].length==0 || !words[line][0].equals("if")) continue;
-			if(words[line].length>1 && words[line][1].equals("then")){
+			//"if( p < 1700 ) then …" is an if too (DateTime, UnixCal): the runtime's words split at the bracket
+			if(words[line].length==0 || !inHandler[line] || !(words[line][0].equals("if") || words[line][0].startsWith("if("))) continue;
+			if(words[line].length>1 && words[line][0].equals("if") && words[line][1].equals("then")){
 				addDiagnostic(result, line, "if statement requires a condition.");
 			}
 			int scopeEnd = Math.max(line, ifScopeEnd[line]);
@@ -2589,7 +2788,7 @@ class ScriptArea extends JTextPane {
 		//どのifにも属さないelse / end if / then(実行すると「elseが分かりません」「endが不正な位置にあります」)
 		for(int line=0; line<words.length; line++){
 			String[] w = words[line];
-			if(w.length==0 || inIf[line]) continue;
+			if(w.length==0 || inIf[line] || !inHandler[line]) continue;
 			if(w[0].equals("else")) addDiagnostic(result, line, "else has no matching if.");
 			else if(w[0].equals("then")) addDiagnostic(result, line, "then has no matching if.");
 			else if(w[0].equals("end") && w.length>1 && w[1].equals("if")) addDiagnostic(result, line,
@@ -2607,10 +2806,52 @@ class ScriptArea extends JTextPane {
 			if(!warning && structural.contains(line)) return;
 			addDiagnostic(result, line, warning, message, args);
 		});
+		if(names!=null && names.godot) godotLines(source, names, result, structural);
 		//同じ行ではエラーを警告より先に
 		result.sort((a,b) -> a.line!=b.line ? Integer.compare(a.line,b.line) :
 				a.warning!=b.warning ? (a.warning ? 1 : -1) : a.english.compareTo(b.english));
 		return result;
+	}
+
+	/**
+	 * The lines that do not run in Godot (GODOT-INTEROP-SPEC-ja.md §7.7), as warnings: what GodotScriptCompiler cannot make
+	 * (there a handler stops at the line and says so) and what it makes only in part. Lines with an error here are left
+	 * to that error.
+	 */
+	private static void godotLines(String source, ScriptLint.Names names, ArrayList<ScriptDiagnostic> result, Set<Integer> structural){
+		//(a built-in command a handler elsewhere in the stack takes first is that handler's: HZ.caught)
+		HashSet<String> caught = new HashSet<String>();
+		for(String c : names.commands) caught.add(c.toLowerCase(java.util.Locale.ROOT));
+		caught.retainAll(GodotScriptCompiler.MESSAGE_COMMANDS);
+		GodotScriptCompiler.Output out;
+		try{ out = GodotScriptCompiler.compile(source==null ? "" : source, "HZButton", "", caught); }
+		catch(RuntimeException e){ return; } //(the editor's own checks stay)
+		for(GodotScriptCompiler.Problem p : out.problems){
+			int line = p.line-1;
+			if(line<0 || structural.contains(line)) continue;
+			//(a line outside handlers, a second handler of the same name: HyperZebra does not run them either)
+			if(p.what.startsWith("a line outside a handler") || p.what.startsWith("a second handler")) continue;
+			if(p.kind.equals("unsupported")) addDiagnostic(result, line, true, "Does not run in Godot.");
+			else if(p.kind.equals("approximated")) addDiagnostic(result, line, true, "Works only in part in Godot.");
+		}
+	}
+
+	/** "1to": a number written against to, which the runtime reads as the number and to */
+	private static final java.util.regex.Pattern NUMBER_THEN_TO = java.util.regex.Pattern.compile("[0-9.]+to");
+
+	/**
+	 * Where a repeat starts on a line (its words): at the start, or right after then or else when it is not closed on that
+	 * line - "if c then repeat …" ⏎ … ⏎ end repeat and "else repeat …" run to their end repeat (HyperCard J-2.3, probes
+	 * Aol If Then Repeat and E Syntax ThenRepeat; TTalk.openRepeatEnd). -1: none.
+	 */
+	private static int repeatAt(String[] w){
+		if(w.length>0 && w[0].equals("repeat")) return 0;
+		for(int k=0; k+1<w.length; k++){
+			if(!(w[k].equals("then") || w[k].equals("else")) || !w[k+1].equals("repeat")) continue;
+			for(int j=k+2; j<w.length; j++) if(w[j].equals("end") || w[j].equals("else")) return -1;
+			return k+1;
+		}
+		return -1;
 	}
 
 	private static void addMissingRepeat(ArrayList<ScriptDiagnostic> result, int line){
@@ -2774,6 +3015,11 @@ class ScriptArea extends JTextPane {
 
 	/** 通常編集の共通処理。エラー行以前が変わったら行ずれを避けるため古い診断を消す。 */
 	void documentChanged(DocumentEvent e){
+		if(e!=null && object!=null && object.runWarnings!=null){
+			int first = getDocument().getDefaultRootElement().getElementIndex(Math.min(e.getOffset(), getDocument().getLength()));
+			TalkWarnings.clear(object, first);
+			refreshRunWarnings();
+		}
 		if(errorLine>=0 && e!=null){
 			javax.swing.text.Element root = getDocument().getDefaultRootElement();
 			int first = root.getElementIndex(Math.min(e.getOffset(), getDocument().getLength()));
@@ -2992,12 +3238,14 @@ class SEMenu {
 		}
 		int s_opt = s | InputEvent.ALT_DOWN_MASK;
 		int s_shift = s | InputEvent.SHIFT_DOWN_MASK;
+		boolean mac = System.getProperty("os.name").toLowerCase().startsWith("mac os x");
 
 	    // Fileメニュー
 	    m=new JMenu(PCARD.pc.intl.getText("File"));
 	    mb.add(m);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Close")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_W, s));mi.addActionListener(listener);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Save")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S, s));mi.addActionListener(listener);
+	    saveItem = mi;
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Save All")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S, s_opt));
 	    mi.addActionListener(e -> scriptEditor.saveAll());
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Changes and History…")));
@@ -3005,7 +3253,16 @@ class SEMenu {
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Edit Scripts in Another Editor…")));
 	    mi.addActionListener(e -> ScriptFolder.openInEditor(scriptEditor.stack, scriptEditor));
 	    m.addSeparator();
-	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Print…")));mi.setEnabled(false);
+	    //HyperCard's Print Script (Command-P): the selection, or the whole script
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Print Script…")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_P, s));
+	    mi.addActionListener(e -> ScriptEditor.printScript(ScriptEditor.selectedArea()));
+	    if(!mac){
+	    	//HyperCard's Quit HyperCard (Command-Q) is in the script editor's File menu too; on macOS the application menu has it.
+	    	//As the card window's Quit: the stack closes (its unsaved scripts asked about) and the launcher comes back
+	    	m.addSeparator();
+	    	m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Quit")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_Q, s));
+	    	mi.addActionListener(e -> PCARD.quitFromStackWindow());
+	    }
 
 	    // Editメニュー
 	    m=new JMenu(PCARD.pc.intl.getText("Edit"));
@@ -3019,13 +3276,19 @@ class SEMenu {
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Copy")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_C, s));mi.addActionListener(listener);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Paste")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_V, s));mi.addActionListener(listener);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Select All")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_A, s));mi.addActionListener(listener);
+	    selectAllItem = mi;
 	    m.addSeparator();
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Find")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F, s));mi.addActionListener(listener);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Find Next")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_G, s));mi.addActionListener(listener);
+	    findNextItem = mi;
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Find Prev")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_G, s_shift));mi.addActionListener(listener);
+	    //HyperCard 2.4's Enter 'Find' String (Command-E, the Mac's Use Selection for Find) and Find Selection (Command-H)
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Use Selection for Find")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_E, s));mi.addActionListener(listener);
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Find Selection")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_H, s));mi.addActionListener(listener);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Find in Stack…")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F, s_shift));mi.addActionListener(listener);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Replace")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_R, s));mi.addActionListener(listener);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Replace Next")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_T, s));mi.addActionListener(listener);
+	    replaceNextItem = mi;
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Replace Prev")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_T, s_shift));mi.addActionListener(listener);
 	   
 
@@ -3058,7 +3321,6 @@ class SEMenu {
 	    m.addSeparator();
 	    //Complete: called when wanted, never while typing. ⌥Esc on a Mac (Ctrl-Space is the input source switch there,
 	    //but it works too where it is free), Ctrl-Space elsewhere; Show Parameters adds Shift
-	    boolean mac = System.getProperty("os.name").toLowerCase().startsWith("mac os x");
 	    KeyStroke completeKey = mac ? KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, InputEvent.ALT_DOWN_MASK) : KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK);
 	    KeyStroke paramsKey = mac ? KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK) : KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Complete")));mi.setAccelerator(completeKey);
@@ -3076,12 +3338,19 @@ class SEMenu {
 	    		public void actionPerformed(ActionEvent e){ paramsItem.doClick(0); } });
 	    }
 	    m.addSeparator();
+	    //HyperCard's Check Syntax (Command-K; the HyperZebraTalk Reference that had the key moved to Command-Shift-K)
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Check Syntax")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_K, s));mi.addActionListener(listener);
+	    m.addSeparator();
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Set Checkpoint")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_D, s));mi.addActionListener(listener);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Clear All Checkpoints")));mi.addActionListener(listener);
 
 	    // Navigateメニュー: the workspace (list, path) and moving between scripts
 	    m=new JMenu(PCARD.pc.intl.getText("Navigate"));
 	    mb.add(m);
+	    //Back to Card: in the IDE the card's tab, else the card window in front (the editor stays open)
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Back to Card")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, s));
+	    mi.addActionListener(e -> { if(!GIde.showCard()){ PCARD.pc.toFront(); PCARD.pc.requestFocus(); } });
+	    m.addSeparator();
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Back")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_OPEN_BRACKET, s));
 	    mi.addActionListener(e -> scriptEditor.navigation.goBack());
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Forward")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_CLOSE_BRACKET, s));
@@ -3121,21 +3390,75 @@ class SEMenu {
 	    // Debugメニュー
 	    m=new JMenu(PCARD.pc.intl.getText("Debug"));
 	    mb.add(m);
-	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Step")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_7, s));mi.addActionListener(listener);
-	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Step Into")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_8, s));mi.addActionListener(listener);
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Step")));mi.addActionListener(listener);
+	    stepItem = mi;
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Step Into")));mi.addActionListener(listener);
+	    stepIntoItem = mi;
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Step Out")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_9, s));mi.addActionListener(listener);
 	    m.addSeparator();
-	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Trace")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_5, s));mi.addActionListener(listener);
-	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Run")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_6, s));mi.addActionListener(listener);
-	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Abort")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_PERIOD, s));mi.addActionListener(listener);
+	    //HyperCard's Trace (no key: the called handlers are not shown) and Trace Into (Command-T in the debugger)
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Trace")));mi.addActionListener(listener);
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Trace Into")));mi.addActionListener(listener);
+	    traceIntoItem = mi;
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Run")));mi.addActionListener(listener);
+	    runItem = mi;
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Abort")));mi.addActionListener(listener);
+	    abortItem = mi;
 	    m.addSeparator();
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Variable Watcher")));mi.addActionListener(listener);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Message Watcher")));mi.addActionListener(listener);
+	    //the items' keys: HyperZebra's own until the debugger has a script, then HyperCard's (setDebugging)
+	    editKeys = new KeyStroke[]{ saveItem.getAccelerator(), selectAllItem.getAccelerator(), findNextItem.getAccelerator(), replaceNextItem.getAccelerator() };
+	    ownDebugKeys = new KeyStroke[]{ KeyStroke.getKeyStroke(KeyEvent.VK_7, s), KeyStroke.getKeyStroke(KeyEvent.VK_8, s),
+	    		KeyStroke.getKeyStroke(KeyEvent.VK_5, s), KeyStroke.getKeyStroke(KeyEvent.VK_6, s), KeyStroke.getKeyStroke(KeyEvent.VK_PERIOD, s) };
+	    hcDebugKeys = new KeyStroke[]{ KeyStroke.getKeyStroke(KeyEvent.VK_S, s), KeyStroke.getKeyStroke(KeyEvent.VK_I, s),
+	    		KeyStroke.getKeyStroke(KeyEvent.VK_T, s), KeyStroke.getKeyStroke(KeyEvent.VK_G, s), KeyStroke.getKeyStroke(KeyEvent.VK_A, s) };
+	    JMenuItem[] debugItems = debugItems();
+	    for(int i=0; i<debugItems.length; i++){
+	    	debugItems[i].setAccelerator(ownDebugKeys[i]);
+	    	//HyperZebra's own keys go on working while the items show HyperCard's (the root pane: before the menu bar)
+	    	final JMenuItem item = debugItems[i];
+	    	keys.put(ownDebugKeys[i], "hzDebugKey"+i);
+	    	scriptEditor.getRootPane().getActionMap().put("hzDebugKey"+i, new AbstractAction(){ private static final long serialVersionUID = 1L;
+	    		@Override public boolean isEnabled(){ return debugging && item.isEnabled(); }
+	    		public void actionPerformed(ActionEvent e){ item.doClick(0); } });
+	    }
 
 	    // Helpメニュー
 	    m=new JMenu(PCARD.pc.intl.getText("Help"));
 	    mb.add(m);
-	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("HyperTalk Reference")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_K, s));mi.addActionListener(listener);
+	    //Command-Shift-K: Command-K is HyperCard's Check Syntax (the Reference had it before; the Shift is all that changes)
+	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("HyperZebraTalk Reference")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_K, s_shift));mi.addActionListener(listener);
+	}
+
+	/**
+	 * The items whose Command keys HyperCard's debugger has. While it has a script (paused at a statement, stepping or
+	 * tracing) HyperCard's only working menu is the Debugger menu, so Command-S, -I, -T, -G and -A are Step, Step Into, Trace
+	 * Into, Go and Abort; in the editor otherwise they are Save, (nothing), Replace Next, Find Next and Select All, as in
+	 * HyperCard's script editor. The debug items have HyperZebra's own keys (Command-7, 8, 5, 6, Period) then.
+	 */
+	JMenuItem saveItem, selectAllItem, findNextItem, replaceNextItem;
+	JMenuItem stepItem, stepIntoItem, traceIntoItem, runItem, abortItem;
+	private KeyStroke[] editKeys, ownDebugKeys, hcDebugKeys;
+	/** The debug items have HyperCard's keys */
+	boolean debugging;
+
+	JMenuItem[] debugItems(){ return new JMenuItem[]{ stepItem, stepIntoItem, traceIntoItem, runItem, abortItem }; }
+
+	/** The debugger has a script (the debug items take HyperCard's keys) or no longer (they give them back) */
+	void setDebugging(boolean on){
+		if(on==debugging) return;
+		debugging = on;
+		JMenuItem[] edit = { saveItem, selectAllItem, findNextItem, replaceNextItem };
+		JMenuItem[] debug = debugItems();
+		//(a key is never on two items at once: the native menu bar shows what the items have)
+		if(on){
+			for(JMenuItem mi : edit) mi.setAccelerator(null);
+			for(int i=0; i<debug.length; i++) debug[i].setAccelerator(hcDebugKeys[i]);
+		}else{
+			for(int i=0; i<debug.length; i++) debug[i].setAccelerator(ownDebugKeys[i]);
+			for(int i=0; i<edit.length; i++) edit[i].setAccelerator(editKeys[i]);
+		}
 	}
 }
 
@@ -3216,6 +3539,18 @@ class SEMenuListener implements ActionListener {
 		if(cmd.equals("Find")){
 			new FindDialog(area.parent);
 			cmd = FindDialog.clicked;
+		}
+		if(cmd.equals("Use Selection for Find") || cmd.equals("Find Selection")){
+			//HyperCard's Enter 'Find' String (Command-E) puts the selection into the find string; Find Selection (Command-H)
+			//then finds its next occurrence
+			String sel = area.getSelectedText();
+			if(sel==null || sel.isEmpty()){
+				java.awt.Toolkit.getDefaultToolkit().beep();
+				return;
+			}
+			area.parent.FindStr = sel;
+			if(cmd.equals("Use Selection for Find")) return;
+			cmd = "Find Next";
 		}
 		if(cmd.equals("Find in Stack…")){
 			String sel = area.getSelectedText();
@@ -3355,11 +3690,16 @@ class SEMenuListener implements ActionListener {
 		if(cmd.equals("Trace")){
 			ScriptDebugger.trace();
 		}
-		if(cmd.equals("Go") || cmd.equals("Run")){
-			ScriptDebugger.go();
+		if(cmd.equals("Trace Into")){
+			ScriptDebugger.traceInto();
 		}
-		if(cmd.equals("Abort")){
-			ScriptDebugger.abort();
+		if(cmd.equals("Go") || cmd.equals("Run") || cmd.equals("Abort")){
+			if(cmd.equals("Abort")) ScriptDebugger.abort(); else ScriptDebugger.go();
+			//the debugger lets the script go: Command-S, -G, -T, -A are the editor's again (a checkpoint takes them back)
+			ScriptEditor.debuggerKeys(false);
+		}
+		if(cmd.equals("Check Syntax")){
+			area.checkSyntax();
 		}
 		if(cmd.equals("Variable Watcher")){
 			if(VariableWatcher.watcherWindow!=null){
@@ -3367,7 +3707,7 @@ class SEMenuListener implements ActionListener {
 				VariableWatcher.refresh();
 			}
 		}
-		if(cmd.equals("HyperTalk Reference")){
+		if(cmd.equals("HyperZebraTalk Reference")){
 			area.parent.showReference();
 			return;
 		}

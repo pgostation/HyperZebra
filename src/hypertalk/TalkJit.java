@@ -119,6 +119,21 @@ final class TalkJit {
 		}
 
 		private final HashMap<String,Boolean> notDeclared = new HashMap<String,Boolean>();
+		private Boolean scriptLocals;
+
+		/** Whether a line of the script starts with local (OpenXTalk: a variable of the script, which a handler of it that is
+		 *  called changes for its caller too; or the handler's own, taken alike) */
+		boolean anyLocalLine(){
+			if(scriptLocals==null){
+				boolean any = false;
+				for(String line : scriptList){
+					String t = line.stripLeading();
+					if(t.length()>=5 && t.regionMatches(true, 0, "local", 0, 5) && (t.length()==5 || !Character.isLetterOrDigit(t.charAt(5)) && t.charAt(5)!='_')){ any = true; break; }
+				}
+				scriptLocals = any;
+			}
+			return scriptLocals;
+		}
 
 		/** Whether no line can make the word a variable through a fast statement, which adds nothing to the handler's set:
 		 *  it never stands where ScriptEditor.checkWordsLine2 declares one, after into, to... (comments and quoted text count too). */
@@ -599,7 +614,7 @@ final class TalkJit {
 	/** Built-in functions of text whose value follows from their arguments alone, nothing changed, nothing read but them: run
 	 *  directly as PURE_FUNCTIONS are, but only as name(…) (the web player's JSONValue, replaceText, compress… were each a
 	 *  message up the path with the rest of the statement in the interpreter). */
-	private static final java.util.Set<String> TEXT_FUNCTIONS = java.util.Set.of("jsonvalue", "replacetext", "textencode", "textdecode",
+	private static final java.util.Set<String> TEXT_FUNCTIONS = java.util.Set.of("jsonvalue", "jsontoarray", "arraytojson", "replacetext", "textencode", "textdecode",
 		"compress", "decompress", "base64encode", "base64decode", "md5digest", "sha1digest", "messagedigest", "binaryencode", "bytetonum",
 		"numtobyte", "byteoffset");
 	/** Called directly (PURE_FUNCTIONS or TEXT_FUNCTIONS) */
@@ -1125,11 +1140,28 @@ final class TalkJit {
 	/** A variable of the handler's own (not a global): what a handler that is called cannot change */
 	static boolean isLocal(Frame f, int v){ return slot(f, v)>0; }
 
+	/** isLocal, and no call can give it back changed either (an OpenXTalk stack's @ parameters): read before a call or after it,
+	 *  the same value (Expression.ownVariables) */
+	static boolean ownVariable(Frame f, int v){
+		OStack stack = HZ.stack();
+		return slot(f, v)>0 && (stack==null || !stack.oxtOrigin);
+	}
+
 	/** v[k] read in a statement with calls: on the list of the statement's calls (TTalk.replayedIndex) */
 	static String recordIndex(String value, Frame f){
 		if(value!=null){
 			if(f.calls==null) f.calls = new ArrayList<Object[]>(2);
 			f.calls.add(new Object[]{TTalk.INDEX_READ, null, value});
+		}
+		return value;
+	}
+
+	/** A variable alone read before a call (Read): on the list of the statement's calls with whether it is a computed number as
+	 *  it is (TTalk.replayedRead); arith: read next to arithmetic */
+	static String recordRead(String value, Frame f, int v, boolean arith){
+		if(value!=null){
+			if(f.calls==null) f.calls = new ArrayList<Object[]>(2);
+			f.calls.add(new Object[]{TTalk.VALUE_READ, arith && isRaw(f, v, slot(f, v)) ? Boolean.TRUE : null, value});
 		}
 		return value;
 	}
@@ -1152,6 +1184,30 @@ final class TalkJit {
 			if(child==null) return false;
 			child.put(k2, value);
 			n.touch();
+			return true;
+		}catch(xTalkException e){ return false; }
+	}
+
+	/**
+	 * put value after|before v[k1] or v[k1][k2] (k2 null): the element's text with the value added, as collectionPutCommand.
+	 * false leaves it to the interpreter: an element that is itself a collection, a k1 that is no collection yet, anything wrong.
+	 */
+	static boolean putIndexBeside(Frame f, int v, String k1, String k2, String value, boolean after){
+		if(k1==null || value==null) return false;
+		LiveNode n = liveOf(f, v);
+		if(n==null) return false;
+		try{
+			LiveNode at = n;
+			String key = TTalk.elementKey(k1);
+			if(k2!=null){
+				at = n.child(key);
+				if(at==null) return false;
+				key = TTalk.elementKey(k2);
+			}
+			String old = at.textElement(key);
+			if(old==null) return false;
+			at.put(key, after ? old+value : value+old);
+			if(at!=n) n.touch();
 			return true;
 		}catch(xTalkException e){ return false; }
 	}
@@ -1533,7 +1589,7 @@ final class TalkJit {
 		}
 		if(v!=v) return v;
 		long n = (long)Math.floor(v);
-		return n<1 ? 1 : 1+(long)(Math.random()*n);
+		return n<1 ? 1 : 1+(long)(HzRandom.next()*n);
 	}
 	static double fnMax(double a, double b){ return whole(b>a ? b : a); }
 	static double fnMin(double a, double b){ return whole(b<a ? b : a); }
@@ -1745,6 +1801,44 @@ final class TalkJit {
 
 	private static String bool(boolean value){ return value ? "true" : "false"; }
 
+	/** the number of elements of v (Sim.collections): of a variable holding a collection, else the interpreter's */
+	static String elementCount(Frame f, int v) throws xTalkException {
+		int s = slot(f, v);
+		if(s==0) return null;
+		see(f, v, s);
+		LiveNode n = liveOf(f, v);
+		return n==null ? null : Integer.toString(n.size());
+	}
+	/** the number of elements of a value (an element read): of a collection, else the interpreter's */
+	static String elementCount(String value){
+		if(value==null || !TalkCollection.isCollection(value)) return null;
+		try{ return Integer.toString(TTalk.collectionSize(TalkCollection.decode(value))); }
+		catch(xTalkException e){ return null; }
+	}
+
+	/** the keys of a value that is empty or a collection (Sim.collections), else the interpreter's */
+	static String keysOf(String value){
+		if(value==null || !value.isEmpty() && !TalkCollection.isCollection(value)) return null;
+		try{ return TTalk.keysText(value); }catch(xTalkException e){ return null; } //(the interpreter's error)
+	}
+	/** left is [not] among the kind chunks of text (Sim.among) */
+	static String among(String kind, String left, String text){ return amongable(left, text) ? bool(TTalk.amongText(kind, left, text)) : null; }
+	static String notAmong(String kind, String left, String text){ return amongable(left, text) ? bool(!TTalk.amongText(kind, left, text)) : null; }
+	/** (a collection there: the lines of a dictionary are its element "lines" to the interpreter, reduceCollections) */
+	private static boolean amongable(String left, String text){ return left!=null && text!=null && !TalkCollection.isCollection(text); }
+
+	/** x is a type, x is not a type (Sim.isA: type names TTalk.isAType knows for any value) */
+	static String isA(String type, String value){
+		if(value==null) return null;
+		Boolean typed = TTalk.isAType(type, value);
+		return typed==null ? null : bool(typed);
+	}
+	static String isNotA(String type, String value){
+		if(value==null) return null;
+		Boolean typed = TTalk.isAType(type, value);
+		return typed==null ? null : bool(!typed);
+	}
+
 	/** op: 0 <, 1 <=, 2 >, 3 >= */
 	private static String order(String a, String b, int op){
 		if(a==null || b==null) return null;
@@ -1833,17 +1927,24 @@ final class TalkJit {
 			if(mode=="item"){
 				String d = TTalk.itemDelimiter;
 				if(container.isEmpty()) return "";
-				if(d!=null && d.length()==1) return TTalk.delimitedChunk(container, d.charAt(0), (int)n, (int)n);
-				if(d==null || d.isEmpty()) return TTalk.delimitedChunk(container, ',', (int)n, (int)n);
+				if(d!=null && d.length()==1) return pastEnd(mode, n, container, TTalk.delimitedChunk(container, d.charAt(0), (int)n, (int)n));
+				if(d==null || d.isEmpty()) return pastEnd(mode, n, container, TTalk.delimitedChunk(container, ',', (int)n, (int)n));
 			}
-			else if(mode=="char" || mode=="character") return n>container.length() ? "" : container.substring((int)n-1, (int)n);
+			else if(mode=="char" || mode=="character") return n>container.length() ? pastEnd(mode, n, container, "") : container.substring((int)n-1, (int)n);
 		}
-		return TTalk.getChunk(mode, first, null, container);
+		return pastEnd(mode, n, container, TTalk.getChunk(mode, first, null, container));
 	}
 
 	static String chunkRange(String mode, String first, String last, String container){
 		if(first==null || last==null || container==null || TalkCollection.isCollection(container) || !chunkNumber(first) || !chunkNumber(last)) return null;
-		return TTalk.getChunk(mode, first, last, container);
+		return pastEnd(mode, smallInt(first), container, TTalk.getChunk(mode, first, last, container));
+	}
+
+	/** value, or null (the interpreter runs the statement, and gives the warning) when warnings are looked for and value is
+	 *  empty because chunk n is past the end of a text that is not empty (TalkWarnings.chunkRead) */
+	private static String pastEnd(String mode, long n, String container, String value){
+		if(!TalkWarnings.enabled || !value.isEmpty() || container.isEmpty() || n<1) return value;
+		return n>TTalk.getNumberOfChunk(mode+"s", container) ? null : value;
 	}
 
 	private static boolean chunkNumber(String s){ return smallInt(s)!=NO_INT; }
@@ -1863,7 +1964,7 @@ final class TalkJit {
 			if(chunk<=0) return "";
 			return TTalk.getChunk(mode, Integer.toString(which.equalsIgnoreCase("last") ? chunk : chunk/2+1), "", value);
 		}
-		return ordinal>0 ? TTalk.getChunk(mode, Integer.toString(ordinal), "", value) : null;
+		return ordinal>0 ? pastEnd(mode, ordinal, value, TTalk.getChunk(mode, Integer.toString(ordinal), "", value)) : null;
 	}
 
 	/** The arguments as evalBracketsAndCalls passes them: computed numbers formatted (mask), their values noted for those who want them */
@@ -2135,6 +2236,31 @@ final class TalkJit {
 			c.iconst(index);
 			c.invokestatic(RT, "numberOf", "(L"+FRAME+";I)D");
 			c.var(JitClassFile.DSTORE, Gen.number(n));
+		}
+	}
+
+	/** the number of elements of v: the size of the collection the variable holds (RT.elementCount), not its text */
+	private static final class ElementCount extends Node {
+		final int index;
+		ElementCount(int index){ this.index = index; }
+		@Override void emit(Gen g, JitClassFile.Code c){
+			c.var(JitClassFile.ALOAD, 0);
+			c.iconst(index);
+			c.invokestatic(RT, "elementCount", "(L"+FRAME+";I)L"+STR+";");
+		}
+	}
+
+	/** A variable alone as an operand before a call (TTalk.orderedOperands): its value goes on the statement's list of calls, for
+	 *  the interpreter if it has to finish the statement (TTalk.replayedRead), as it would read the variable after the call */
+	private static final class Read extends Node {
+		final Var var;
+		Read(Var var){ this.var = var; }
+		@Override void emit(Gen g, JitClassFile.Code c){
+			var.emit(g, c);
+			c.var(JitClassFile.ALOAD, 0);
+			c.iconst(var.index);
+			c.iconst(var.use==ARITH ? 1 : 0);
+			c.invokestatic(RT, "recordRead", "(L"+STR+";L"+FRAME+";IZ)L"+STR+";");
 		}
 	}
 
@@ -2778,14 +2904,17 @@ final class TalkJit {
 		final boolean functions;
 		/** Function names that are read as functions only while the handler has no variable of that name (see Sim.ofFunctions) */
 		final ArrayList<String> notVariables;
+		/** Variables read before a call that has to come first for the interpreter: the handler's own ones only (else the
+		 *  interpreter does the statement), which no call changes (Sim.checkCallOrder) */
+		java.util.TreeSet<Integer> ownVariables = new java.util.TreeSet<Integer>();
 		Expression(Node node, ArrayList<Step> steps, boolean functions, ArrayList<String> notVariables){
 			this.node = node;
 			this.steps = steps;
 			this.functions = functions;
 			this.notVariables = notVariables;
 		}
-		Expression(Node node, Sim sim){ this(node, sim.steps, sim.functions, sim.notVariables); }
-		Expression with(Node other){ return new Expression(other, steps, functions, notVariables); }
+		Expression(Node node, Sim sim){ this(node, sim.steps, sim.functions, sim.notVariables); ownVariables = sim.ownVariables; }
+		Expression with(Node other){ Expression e = new Expression(other, steps, functions, notVariables); e.ownVariables = ownVariables; return e; }
 		int depth(){
 			int d = node.depth();
 			for(Step s : steps){
@@ -2805,7 +2934,7 @@ final class TalkJit {
 		"char", "character", "chars", "characters", "word", "words", "item", "items", "line", "lines",
 		"first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "last", "mid", "middle", "any",
 		"next", "prev", "previous", "this", "number", "id", "me", "target", "selection", "msg", "message", "menu", "menuitem",
-		"stack", "window", "url", "file", "data", "box", "titlebar", "menubar", "hypercard", "round", "hzglobalme0",
+		"stack", "window", "url", "file", "data", "shaderparam", "box", "titlebar", "menubar", "hypercard", "round", "hzglobalme0",
 		"foundline", "foundchunk", "foundtext", "foundfield", "selectedline", "selectedlines", "selectedchunk", "selectedfield", "selectedtext", "clipboard");
 
 	private static boolean plainVariable(String word){
@@ -2858,6 +2987,8 @@ final class TalkJit {
 		final ArrayList<Step> steps = new ArrayList<Step>();
 		boolean functions;
 		final ArrayList<String> notVariables = new ArrayList<String>();
+		/** Expression.ownVariables */
+		final java.util.TreeSet<Integer> ownVariables = new java.util.TreeSet<Integer>();
 		private int values, calls, held;
 		/** The values that have gone into calls made */
 		private final java.util.HashSet<Temp> consumed = new java.util.HashSet<Temp>();
@@ -3004,9 +3135,12 @@ final class TalkJit {
 				if(TTalk.literalNumber(s, false)) throw new Reject("literal "+s);
 				return new Lit(s, TTalk.isQuotedNumberLiteral(s));
 			}
+			int[] ordered = TTalk.orderedOperands(words, types, start, end);
+			if(ordered!=null) operands(ordered, start, end);
 			collections(start, end);
 			check(start, end);
 			brackets(start, end);
+			among(start, end);
 			constantsAndVariables(start, end);
 			properties(start, end);
 			chunks(start, end);
@@ -3023,6 +3157,36 @@ final class TalkJit {
 			return node(start);
 		}
 
+		/**
+		 * TTalk.evalOrderedOperands: the operands before a later operand's call, one after the other, each as words in parentheses
+		 * are (brackets), so what they read is read before the calls after them. A variable alone is read as constantsAndVariables
+		 * reads it in the whole expression; with calls its value goes on the statement's list of calls (Read), as an element's.
+		 */
+		private void operands(int[] ranges, int start, int end) throws Reject {
+			for(int k=0; k<ranges.length; k+=2){
+				int from = ranges[k], to = ranges[k+1];
+				if(from==to && (types[from]==TTalk.wordType.X || types[from]==TTalk.wordType.VARIABLE) && plainVariable(word(from))){
+					String w = word(from);
+					if(params!=null){
+						Node param = params.get(w.toLowerCase(Locale.ROOT));
+						if(param==null) throw new Reject("not a parameter: "+w);
+						nodes[from] = param;
+					}
+					else{
+						Var v = new Var(sc.variable(w), TTalk.nextToArithmetic(words, types, from, start, end) ? ARITH : TEXT);
+						nodes[from] = ordered ? hoist(new Read(v)) : v;
+					}
+					types[from] = TTalk.wordType.STRING;
+					continue;
+				}
+				Node value = new Paren(eval(from, to));
+				types[from] = TTalk.wordType.STRING;
+				nodes[from] = hoist(value);
+				words.set(from, "(");
+				nop(from+1, to);
+			}
+		}
+
 		/** reduceCollections: v[k] and v[k1][k2] of a variable (the first pass of Evalution2); literals stay with the interpreter */
 		private void collections(int start, int end) throws Reject {
 			for(int i=start; i<=end; i++){
@@ -3033,7 +3197,7 @@ final class TalkJit {
 				int v = i-1;
 				if(v<start || types[v]!=TTalk.wordType.X && types[v]!=TTalk.wordType.VARIABLE || !plainVariable(word(v)) ||
 						TTalk.OBJECT_WORDS.contains(word(v))) throw new Reject("collection literal");
-				if(v>start && types[v-1]!=TTalk.wordType.STRING && (is(v-1, "the") || is(v-1, "of"))) throw new Reject("the v[]");
+				if(v>start && types[v-1]!=TTalk.wordType.STRING && (is(v-1, "the") || is(v-1, "of")) && !keysOrAmongOf(v-1, start)) throw new Reject("the v[]");
 				ArrayList<Node> keys = new ArrayList<Node>();
 				int open = i, last;
 				while(true){
@@ -3053,6 +3217,117 @@ final class TalkJit {
 				nop(i, last);
 				i = last;
 			}
+			//the number of elements of|in v (or v[k]): reduceCollections' count of a collection (RT.elementCount; anything else, as
+			//a value with no elements, the interpreter's). (Of items: the chunk count of the other passes, as it was.)
+			for(int i=start; i+3<=end; i++){
+				if(value(i) || types[i]==TTalk.wordType.NOP || !is(i, "number")) continue;
+				if(value(i+1) || !is(i+1, "of") || value(i+2) || !is(i+2, "elements") || value(i+3) || !(is(i+3, "of") || is(i+3, "in"))) continue;
+				int base = i+4;
+				if(base>end) continue;
+				int after = base+1;
+				while(after<=end && types[after]==TTalk.wordType.NOP) after++;
+				if(after<=end && !(types[after]==TTalk.wordType.OPERATOR || types[after]==TTalk.wordType.RBRACKET || types[after]==TTalk.wordType.RFUNC ||
+						types[after]==TTalk.wordType.COMMA || types[after]==TTalk.wordType.COMMA_FUNC)) continue;
+				Node count;
+				if(value(base)) count = new Call("elementCount", false, null, node(base));
+				else{
+					if(types[base]!=TTalk.wordType.X && types[base]!=TTalk.wordType.VARIABLE || !plainVariable(word(base))) throw new Reject("the number of elements of "+word(base));
+					if(params!=null) throw new Reject("elements in an inlined function");
+					if(ordered) throw new Reject("elements with calls");
+					count = new ElementCount(sc.variable(word(base)));
+				}
+				int first = i>start && !value(i-1) && is(i-1, "the") ? i-1 : i;
+				nodes[first] = count;
+				types[first] = TTalk.wordType.STRING;
+				nop(first+1, after-1);
+			}
+			//the keys of v / of v[k]: reduceCollections' keys, one per line, of a value that is empty or a collection (RT.keysOf;
+			//any other value, the interpreter's)
+			for(int i=end-2; i>=start; i--){
+				if(value(i) || types[i]==TTalk.wordType.NOP || !is(i, "keys")) continue;
+				int of = i+1, base = i+2;
+				if(value(of) || !is(of, "of")) continue;
+				Node v;
+				if(value(base)) v = node(base);
+				else if(base==end || types[base+1]==TTalk.wordType.NOP || types[base+1]==TTalk.wordType.OPERATOR || types[base+1]==TTalk.wordType.RBRACKET ||
+						types[base+1]==TTalk.wordType.COMMA || types[base+1]==TTalk.wordType.COMMA_FUNC){
+					if(types[base]!=TTalk.wordType.X && types[base]!=TTalk.wordType.VARIABLE || !plainVariable(word(base))) throw new Reject("the keys of "+word(base));
+					if(params!=null) throw new Reject("keys in an inlined function");
+					if(ordered) throw new Reject("keys with calls");
+					v = new Var(sc.variable(word(base)), ARITH);
+				}
+				else continue;
+				int first = i>start && !value(i-1) && is(i-1, "the") ? i-1 : i;
+				nodes[first] = new Call("keysOf", false, null, v);
+				types[first] = TTalk.wordType.STRING;
+				nop(first+1, base);
+				i = first;
+			}
+		}
+
+		/** "of" of the keys of v[k] or is among the lines of v[k]: the element is read as anywhere (reduceCollections), what it
+		 *  is a collection of is RT.keysOf's or RT.among's (a dictionary there: the interpreter's natural-language access) */
+		private boolean keysOrAmongOf(int of, int start){
+			if(!is(of, "of") || of-1<start || value(of-1)) return false;
+			if(is(of-1, "keys")) return true;
+			return amongChunk(of-1, start);
+		}
+
+		/** The chunk word of x is [not] among [the] lines … (TTalk.evalAmong's kinds) */
+		private boolean amongChunk(int k, int start){
+			if(value(k) || !AMONG_KINDS.contains(word(k).toLowerCase(Locale.ROOT))) return false;
+			int a = k-1;
+			if(a>=start && !value(a) && is(a, "the")) a--;
+			return a>=start && !value(a) && is(a, "among");
+		}
+		private static final java.util.Set<String> AMONG_KINDS = java.util.Set.of("items", "lines", "words", "chars", "characters", "chs",
+			"item", "line", "word", "char", "character");
+
+		/** Words before the left side of among that make it longer than the word (TTalk.evalAmong's object phrases) */
+		private static final java.util.Set<String> AMONG_OBJECT_WORDS = java.util.Set.of("of", "the", "panel", "group", "grp", "button", "btn",
+			"field", "fld", "card", "cd", "bg", "bkgnd", "background", "shape", "graphic", "image", "img", "part", "model3d", "camera3d",
+			"light3d", "emitter3d", "node3d", "scene3d");
+
+		/** TTalk.evalAmong: x is [not] among the items|lines|words|chars of text, x one word or value (no chunk, property or object
+		 *  phrase), with no calls in the expression; the left and the text each as Evalution gives them (TTalk.amongText) */
+		private void among(int start, int end) throws Reject {
+			for(int i=start+1; i<=end; i++){
+				if(value(i) || types[i]==TTalk.wordType.NOP || !is(i, "is")) continue;
+				int k = i+1;
+				boolean negated = false;
+				if(k<=end && !value(k) && is(k, "not")){ negated = true; k++; }
+				if(k>end || value(k) || !is(k, "among")) continue;
+				if(ordered) throw new Reject("among with calls");
+				k++;
+				if(k<=end && !value(k) && is(k, "the")) k++;
+				if(k+1>end || value(k)) throw new Reject("among");
+				String kind = word(k).toLowerCase(Locale.ROOT);
+				switch(kind){
+				case "items": kind = "item"; break;
+				case "lines": kind = "line"; break;
+				case "words": kind = "word"; break;
+				case "chars": case "characters": case "chs": kind = "char"; break;
+				case "item": case "line": case "word": case "char": case "character": break;
+				default: throw new Reject("among "+kind);
+				}
+				if(value(k+1) || !is(k+1, "of")) throw new Reject("among without of");
+				int from = k+2, to = from;
+				while(to<=end && !(!value(to) && (is(to, "and") || is(to, "or")))) to++;
+				to--;
+				if(to<from) throw new Reject("among nothing");
+				int j = i-1;
+				for(; j>=start; j--) if(types[j]!=TTalk.wordType.NOP && types[j]!=TTalk.wordType.OPERATOR) break;
+				if(j<start) throw new Reject("among without a left side");
+				if(j-1>=start && !value(j-1) && types[j-1]!=TTalk.wordType.NOP && AMONG_OBJECT_WORDS.contains(word(j-1).toLowerCase(Locale.ROOT)))
+					throw new Reject("among after "+word(j-1));
+				Node left = eval(j, j);
+				Node text = eval(from, to);
+				nodes[j] = new Call(negated ? "notAmong" : "among", false, kind, left, text);
+				types[j] = TTalk.wordType.STRING;
+				nop(j+1, to);
+				i = to;
+			}
+			for(int i=start; i<=end; i++) if(!value(i) && types[i]!=TTalk.wordType.NOP && is(i, "among")) throw new Reject("among left over");
 		}
 
 		private int collectionClose(int open, int end) throws Reject {
@@ -3086,7 +3361,7 @@ final class TalkJit {
 				case THE_FUNC: case OF_FUNC: case OF_PROP: case LFUNC: case RFUNC: case COMMA_FUNC: case COMMA:
 					break;
 				case PROPERTY:
-					if(!w.equals("the") && !w.equals("number") && !w.equals("itemdelimiter")) throw new Reject("property "+w);
+					if(!w.equals("the") && !w.equals("number") && !w.equals("itemdelimiter") && !amongChunk(i, start)) throw new Reject("property "+w);
 					break;
 				default:
 					throw new Reject("word type "+types[i]+" "+w);
@@ -3256,14 +3531,34 @@ final class TalkJit {
 				else{
 					Temp temp = ((ValueStep)step).temp;
 					//an element read is given again as it was read (recordIndex), so a call after it cannot change it for the interpreter
-					boolean reads = !(strip(temp) instanceof CallValue) && !(strip(temp) instanceof Index);
-					if(reads && (k<mark ? !arguments(temp) : called)) throw new Reject("a value read before a call");
+					boolean reads = !(strip(temp) instanceof CallValue) && !(strip(temp) instanceof Index) && !(strip(temp) instanceof Read);
+					if(reads && (k<mark ? !arguments(temp) : called)){
+						//variables of the handler's own (checked as the statement starts) are the same before the call and after it,
+						//and so is arithmetic on them: f(v, g(…)), f(g(…), x - 1) - but not with lines of local, whose script
+						//variables a call of the same script changes
+						java.util.TreeSet<Integer> read = new java.util.TreeSet<Integer>();
+						if(params==null && !sc.anyLocalLine() && ownReads(temp.inner, read)){ ownVariables.addAll(read); continue; }
+						throw new Reject("a value read before a call");
+					}
 				}
 			}
 			for(Node n : arguments) if(n instanceof Temp t) consumed.add(t);
 		}
 
 		private boolean arguments(Temp temp){ return consumed.contains(temp); }
+
+		/** Whether the value reads nothing but variables (into {@code read}), and computes on them with nothing but arithmetic
+		 *  (a computed number's text is the same whenever it is made); values made in steps of their own are checked there */
+		private static boolean ownReads(Node n, java.util.TreeSet<Integer> read){
+			if(n instanceof Var v){ read.add(v.index); return true; }
+			if(n instanceof Lit || n instanceof Temp || n instanceof CallValue) return true;
+			if(n instanceof Paren p) return ownReads(p.inner, read);
+			if(n instanceof Arith a){
+				for(Node x : a.args) if(!ownReads(x, read)) return false;
+				return true;
+			}
+			return false;
+		}
 
 		private void properties(int start, int end) throws Reject {
 			for(int i=end-1; i>=start; i--){
@@ -3526,6 +3821,26 @@ final class TalkJit {
 
 		private boolean nextIs(int i, String w){ return !value(i) && is(i, w); }
 
+		/** x is [not] a|an type (TTalk.isAType): the type names it knows for every value (no empty, which is an error); the
+		 *  value as the comparison pass reads it, a variable's as it is held (a computed number unformatted) */
+		private Node isA(int type, int j, boolean negated) throws Reject {
+			if(value(type)) throw new Reject("is a value");
+			String t = word(type).toLowerCase(Locale.ROOT);
+			switch(t){
+			case "number": case "integer": case "array": case "point": case "rect": case "rectangle": case "logical": case "bool": case "boolean": break;
+			default: throw new Reject("is a "+t);
+			}
+			Node v = node(j);
+			if(v instanceof Var var) var.use = ARITH;
+			else if(v instanceof Read read) read.var.use = ARITH;
+			else{
+				Node in = v;
+				while(in instanceof Paren q) in = q.inner;
+				if(in instanceof Var || in instanceof Read) throw new Reject("is a of a variable in parentheses");
+			}
+			return new Call(negated ? "isNotA" : "isA", false, t, v);
+		}
+
 		private void comparisons(int start, int end) throws Reject {
 			for(int i=start; i<=end; i++){
 				if(types[i]!=TTalk.wordType.OPERATOR) continue;
@@ -3553,7 +3868,17 @@ final class TalkJit {
 						int j = left(i, start);
 						binary(i, j, i+2, new Call("contains", false, null, textOperand(node(i+2)), textOperand(node(j))));
 					}
-					else if(nextIs(i+1, "a") || nextIs(i+1, "an") || nextIs(i+1, "no")) throw new Reject("is a");
+					else if(nextIs(i+1, "a") || nextIs(i+1, "an")){
+						if(i+2>end) throw new Reject("is a at the end");
+						int j = left(i, start);
+						binary(i, j, i+2, isA(i+2, j, false));
+					}
+					else if(nextIs(i+1, "no")){
+						//is no integer = is not an integer (only before a type name: TTalk.isTypeNameForIsA)
+						if(i+2>end || value(i+2) || !TTalk.isTypeNameForIsA(word(i+2))) throw new Reject("is no");
+						int j = left(i, start);
+						binary(i, j, i+2, isA(i+2, j, true));
+					}
 					else if(nextIs(i+1, "not")){
 						if(i>end-2) continue;
 						if(nextIs(i+2, "in")){
@@ -3561,7 +3886,11 @@ final class TalkJit {
 							int j = left(i, start);
 							binary(i, j, i+3, new Call("notIn", false, null, textOperand(node(j)), textOperand(node(i+3))));
 						}
-						else if(nextIs(i+2, "a") || nextIs(i+2, "an")) throw new Reject("is not a");
+						else if(nextIs(i+2, "a") || nextIs(i+2, "an")){
+							if(i+3>end) throw new Reject("is not a at the end");
+							int j = left(i, start);
+							binary(i, j, i+3, isA(i+3, j, true));
+						}
 					}
 				}
 				else if(op=="contains"){
@@ -4207,6 +4536,12 @@ final class TalkJit {
 					c.invokestatic(RT, "notVariable", "(L"+FRAME+";L"+STR+";)Z");
 					c.jump(JitClassFile.IFEQ, fail);
 				}
+				for(int v : e.ownVariables){
+					c.var(JitClassFile.ALOAD, F);
+					c.iconst(v);
+					c.invokestatic(RT, "ownVariable", "(L"+FRAME+";I)Z");
+					c.jump(JitClassFile.IFEQ, fail);
+				}
 				if(e.steps.isEmpty()) return;
 				noCalls();
 				for(Step step : e.steps){
@@ -4583,7 +4918,14 @@ final class TalkJit {
 					c.var(JitClassFile.ALOAD, F);
 					c.iconst(p.variable);
 					c.var(JitClassFile.ALOAD, V2);
-					if(p.last!=null){
+					if(p.mode!=null){
+						//put … after|before v[k1] or v[k1][k2]
+						if(p.last!=null) p.last.emit(Gen.this, c);
+						else c.op(JitClassFile.ACONST_NULL);
+						c.var(JitClassFile.ALOAD, V);
+						c.iconst(p.mode.equals("after") ? 1 : 0);
+						c.invokestatic(RT, "putIndexBeside", "(L"+FRAME+";IL"+STR+";L"+STR+";L"+STR+";Z)Z");
+					}else if(p.last!=null){
 						p.last.emit(Gen.this, c);
 						c.var(JitClassFile.ALOAD, V);
 						c.invokestatic(RT, "putIndex2", "(L"+FRAME+";IL"+STR+";L"+STR+";L"+STR+";)Z");
@@ -5493,7 +5835,7 @@ final class TalkJit {
 				}
 			}
 			if(direction==null || next<2) return null;
-			if(direction.equals("into") && next+2<s.size() && t[next+2]==TTalk.wordType.LCOLLECTION) return planPutIndex(w, t, next);
+			if(next+2<s.size() && t[next+2]==TTalk.wordType.LCOLLECTION) return planPutIndex(w, t, next, direction);
 			if(next!=s.size()-2) return direction.equals("into") ? planPutChunk(w, t, next) : null;
 			if(!destination(w, next+1)) return null;
 			int variable = sc.variable(s.get(next+1));
@@ -5503,16 +5845,18 @@ final class TalkJit {
 				value.with(textOperand(value.node)));
 		}
 
-		/** put value into v[k1] or v[k1][k2] (TTalk.collectionPutCommand on the variable's LiveNode) */
-		private Plan planPutIndex(Words w, TTalk.wordType[] t, int into) throws Reject {
+		/** put value into|after|before v[k1] or v[k1][k2] (TTalk.collectionPutCommand on the variable's LiveNode). After and before
+		 *  only with keys that are words or variables: the interpreter reads them twice there (the element's text, then where it goes) */
+		private Plan planPutIndex(Words w, TTalk.wordType[] t, int into, String direction) throws Reject {
+			boolean into0 = direction.equals("into");
 			ArrayList<String> s = w.words;
 			int dest = into+1, last = s.size()-1;
 			if(!destination(w, dest)) return null;
 			Sim sim = new Sim(sc, s, t, object);
 			//the value first, then the keys, as collectionPutCommand evaluates them (the order of their calls and reads)
 			Node raw = sim.eval(1, into-1);
-			Node number = raw.numeric() ? numberRoot(raw) : null;
-			CallValue call = strip(raw) instanceof CallValue v ? v : null;
+			Node number = into0 && raw.numeric() ? numberRoot(raw) : null;
+			CallValue call = into0 && strip(raw) instanceof CallValue v ? v : null;
 			Node text = textOperand(raw);
 			ArrayList<Node> keys = new ArrayList<Node>();
 			int open = dest+1;
@@ -5520,7 +5864,9 @@ final class TalkJit {
 				if(t[open]!=TTalk.wordType.LCOLLECTION) return null;
 				int close = sim.collectionClose(open, last);
 				if(close==open+1) return null;
-				keys.add(textOperand(sim.eval(open+1, close-1)));
+				Node key = sim.eval(open+1, close-1);
+				if(!into0 && !(strip(key) instanceof Lit || strip(key) instanceof Var)) return null;
+				keys.add(textOperand(key));
 				open = close+1;
 			}
 			if(keys.isEmpty() || keys.size()>2) return null;
@@ -5529,6 +5875,7 @@ final class TalkJit {
 			plan.last = keys.size()>1 ? keys.get(1) : null;
 			plan.number = number;
 			plan.call = call;
+			if(!into0) plan.mode = direction;
 			return plan;
 		}
 

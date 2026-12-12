@@ -18,7 +18,7 @@ import javax.print.attribute.standard.PageRanges;
  * The Printing Manager (_PrGlue $A8FD; the selector long's high byte is the routine, bits 8-15 the argument bytes) on
  * the host's printers: PrStlDialog/PrJobDialog are the host's page setup and print dialogs, whose results fill the
  * TPrint record (72 dpi unless the program picked a higher resolution through PrGeneral's setRsl - the printer offers
- * 72 dpi up to the print resolution preference, PCARD.printDpi - the paper and imageable area of the chosen page format,
+ * 72 dpi up to the print resolution preference, PrintSettings.printDpi - the paper and imageable area of the chosen page format,
  * copies and page range). PrOpenDoc
  * gives the program a printing port whose GrafPort is a 32-bit offscreen page (an 8-bit one when memory is short);
  * every PrOpenPage/PrClosePage pair captures the page the program drew as an image, and PrCloseDoc prints the pages
@@ -351,7 +351,7 @@ class PrintManager68k {
 	static boolean dialogs=!Boolean.getBoolean("hz68k.noprintdialogs");
 
 	/** The highest resolution offered to programs: the print resolution preference (72 dpi keeps the classic single resolution). */
-	static int maxDpi(){return Math.max(72,PCARD.printDpi);}
+	static int maxDpi(){return Math.max(72,PrintSettings.printDpi);}
 
 	/**
 	 * PrGeneral: getRslData offers every multiple of 72 dpi up to {@link #maxDpi()} (discrete records, like the

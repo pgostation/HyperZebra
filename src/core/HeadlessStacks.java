@@ -137,6 +137,7 @@ final class HeadlessStacks {
 		if (new File(dir, "_stack.xml").isFile()) return dir;
 		try {
 			for (String path : source.paths()) {
+				if (path.equals("mimetype")) continue; // the archive's own marker: packing writes it again, first
 				File out = new File(dir, path.replace('/', File.separatorChar));
 				File parent = out.getParentFile();
 				if (parent != null) parent.mkdirs();
@@ -154,7 +155,7 @@ final class HeadlessStacks {
 	static boolean openPlayerStack(OStack s, String inpath) {
 		File f = new File(inpath).getAbsoluteFile(), home = new File(f.getParentFile(), "Home.hzb");
 		if (HZ.home == null && home.exists() && !home.equals(f)) {
-			OStack h = new OStack(null);
+			OStack h = new OStack();
 			h.rsrc = new Rsrc(h);
 			if (open(h, home.getPath(), true)) HZ.home = h;
 		}
@@ -225,6 +226,7 @@ final class HeadlessStacks {
 			HZ.lockedScreen = false;
 			s.recordRecentCard(s.curCard);
 			TTalk.CallMessage("startUp", s.curCard);
+			TTalk.queuePreOpen(s.curCard);
 			TTalk.CallMessage("openStack", s.curCard);
 			TTalk.CallMessage("openBackground", s.curCard);
 			TTalk.CallMessage("openCard", s.curCard);

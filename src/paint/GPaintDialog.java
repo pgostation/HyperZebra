@@ -548,7 +548,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 			{
 				String name = PCARD.pc.intl.getDialogText("Brightness ");
 				String[] value = new String[]{name+"0",name+"1",name+"2",name+"3",name+"4",name+"5",name+"6",name+"7",name+"8"};
-				JComboBox combo = new JComboBox(value);
+				JComboBox<String> combo = new JComboBox<>(value);
 				combo.setName("Thick-Brightness");
 				combo.setSelectedIndex(thickBright);
 				combo.setMaximumRowCount(16);
@@ -560,7 +560,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 			{
 				String name = PCARD.pc.intl.getDialogText("Width ");
 				String[] value = new String[]{name+"0",name+"1",name+"2",name+"3",name+"4",name+"5",name+"6",name+"7",name+"8",name+"9",name+"10"};
-				JComboBox combo = new JComboBox(value);
+				JComboBox<String> combo = new JComboBox<>(value);
 				combo.setName("Thick-Width");
 				combo.setSelectedIndex(thickWidth);
 				combo.setMaximumRowCount(16);
@@ -637,7 +637,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 			{
 				String name = PCARD.pc.intl.getDialogText("Brightness ");
 				String[] value = new String[]{name+"0",name+"1",name+"2",name+"3",name+"4",name+"5",name+"6",name+"7",name+"8"};
-				JComboBox combo = new JComboBox(value);
+				JComboBox<String> combo = new JComboBox<>(value);
 				combo.setName("Gradation-Brightness");
 				combo.setSelectedIndex(gradBright);
 				combo.setMaximumRowCount(16);
@@ -696,7 +696,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 			{
 				String name = PCARD.pc.intl.getDialogText("Brightness ");
 				String[] value = new String[]{name+"0",name+"1",name+"2",name+"3",name+"4",name+"5",name+"6",name+"7",name+"8"};
-				JComboBox combo = new JComboBox(value);
+				JComboBox<String> combo = new JComboBox<>(value);
 				combo.setName("Highlight-Brightness");
 				combo.setSelectedIndex(highlBright);
 				combo.setMaximumRowCount(16);
@@ -707,7 +707,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 			{
 				String name = PCARD.pc.intl.getDialogText("Area ");
 				String[] value = new String[]{name+"0",name+"1",name+"2",name+"3",name+"4",name+"5",name+"6",name+"7",name+"8"};
-				JComboBox combo = new JComboBox(value);
+				JComboBox<String> combo = new JComboBox<>(value);
 				combo.setName("Highlight-Area");
 				combo.setSelectedIndex(highlArea);
 				combo.setMaximumRowCount(16);
@@ -771,7 +771,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 						PCARD.pc.intl.getDialogText("Line"), 
 						PCARD.pc.intl.getDialogText("Curve"), 
 						PCARD.pc.intl.getDialogText("Fit")};
-				JComboBox combo = new JComboBox(value);
+				JComboBox<String> combo = new JComboBox<>(value);
 				combo.setName("Reflection-Style");
 				combo.setSelectedIndex(1);
 				combo.addActionListener(this);
@@ -781,7 +781,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 			{
 				String name = PCARD.pc.intl.getDialogText("Brightness ");
 				String[] value = new String[]{name+"0",name+"1",name+"2",name+"3",name+"4",name+"5",name+"6",name+"7",name+"8"};
-				JComboBox combo = new JComboBox(value);
+				JComboBox<String> combo = new JComboBox<>(value);
 				combo.setName("Reflection-Brightness");
 				combo.setSelectedIndex(3);
 				combo.setMaximumRowCount(16);
@@ -795,7 +795,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 				for(int i=0; i<36; i++){
 					value[i] = name+Integer.toString(i*10);
 				}
-				JComboBox combo = new JComboBox(value);
+				JComboBox<String> combo = new JComboBox<>(value);
 				combo.setName("Reflection-Angle");
 				combo.setSelectedIndex(3);
 				combo.setMaximumRowCount(16);
@@ -1680,7 +1680,7 @@ class PaintBlendDialog extends JDialog implements ActionListener {
 					PCARD.pc.intl.getDialogText("Luminosity"), //輝度
 					PCARD.pc.intl.getDialogText("Alpha Channel") //輝度をアルファチャンネルに
 				};
-			JComboBox combo = new JComboBox(value);
+			JComboBox<String> combo = new JComboBox<>(value);
 			combo.setName("Mode");
 			combo.setSelectedIndex(owner.blendMode);
 			combo.setMaximumRowCount(32);
@@ -1695,7 +1695,7 @@ class PaintBlendDialog extends JDialog implements ActionListener {
 			for(int i=0; i<value.length; i++){
 				value[i] = i*5+"%";
 			}
-			combo = new JComboBox(value);
+			combo = new JComboBox<>(value);
 			combo.setName("Level");
 			combo.setSelectedIndex(owner.blendLevel/5);
 			combo.setMaximumRowCount(32);

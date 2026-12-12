@@ -64,9 +64,18 @@ final class HeadlessMenus {
 		OStack st = HZ.stack();
 		// HyperCard's Edit menu names its items Cut Text … Clear Text while text is selected (HyperWrite: domenu "copy text")
 		if (eng.toLowerCase(java.util.Locale.ROOT).matches("(cut|copy|paste|clear|delete) text")) eng = eng.substring(0, eng.length() - 5).trim();
+		// a stack that can't be modified has no New Card, Delete Card, Cut Card, Paste Card or New Background (HyperCard's
+		// "Can't modify this stack."; OStack.allowsCardCommand): ⌘N on a locked game's page added a card the game failed on
+		if (st != null && !st.allowsCardCommand(eng)) return;
 		// HyperCard's Style menu on the selected text (doMenu "Bold")
 		if (TUtil.styleSelectedText(eng)) { if (PlayerLoop.current != null) PlayerLoop.current.markDirty(); return; }
 		switch (eng.toLowerCase(java.util.Locale.ROOT)) {
+			case "save data…": // the page's Save panel (SAVE-INSPECT-SPEC-ja.md §3.3)
+				if (PlayerLoop.current != null && st != null) PlayerLoop.current.host.showSavePanel(SaveData.saveId(st));
+				break;
+			case "game controls…": // the page's Controls panel (a stack's own button for it: the page shows no button of its own)
+				if (PlayerLoop.current != null) PlayerLoop.current.host.showControlsPanel();
+				break;
 			case "save a copy…": // the stack with its changes, as an .hzb the page downloads (PlayerSaving)
 				if (PlayerLoop.current != null) PlayerSaving.saveACopy(PlayerLoop.current.host, st);
 				break;
@@ -84,6 +93,10 @@ final class HeadlessMenus {
 			// the parts a script makes and removes while it runs (HyperCard J's 新規フィールド / 消去 フィールド: keiba, HyperEmblem)
 			case "new field": TTalk.doScriptforMenu("choose field tool"); TTalk.doScriptforMenu("create field"); break;
 			case "new button": TTalk.doScriptforMenu("choose button tool"); TTalk.doScriptforMenu("create button"); break;
+			case "edit 3d space": HzEdit3D.toggle(); break; // the card's 3D space edited in the card window (3D-BASIC-SPEC-ja.md §10)
+			case "new model 3d": HzEdit3D.newNode(ONode3D.MODEL); break;
+			case "new camera 3d": HzEdit3D.newNode(ONode3D.CAMERA); break;
+			case "new light 3d": HzEdit3D.newNode(ONode3D.LIGHT); break;
 			case "delete field": case "clear field": deletePart(OField.class); break;
 			case "delete button": case "clear button": deletePart(OButton.class); break;
 			// the part select chose, copied (GMenu's Copy / Cut / Paste Button and Field: the part's XML, here in memory)
@@ -371,6 +384,7 @@ final class HeadlessMenus {
 	private static String cardXml, cardBgXml, cardBgName;
 	private static OStack cardFrom;
 	private static final java.util.Map<String, byte[]> cardFiles = new java.util.HashMap<>();
+	private static java.util.Map<String, byte[]> cardFiles3d = java.util.Map.of();
 
 	/** Copy Card: the card as the stack file holds it, its pictures as they show (a painted one written first) */
 	private static void copyCard(OCard cd) throws xTalkException {
@@ -386,6 +400,7 @@ final class HeadlessMenus {
 		}
 		cardFrom = st;
 		cardFiles.clear();
+		cardFiles3d = Scene3DAssets.filesFor(st, cardXml, cardBgXml); // its 3D models and textures (assets/3d), for another stack
 		keepFiles(cd);
 		if (bg != null) keepFiles(bg);
 	}
@@ -446,6 +461,7 @@ final class HeadlessMenus {
 			copy.changed = true;
 		}
 		pastePictures(st, cd);
+		if (cardFrom != st) Scene3DAssets.putFiles(st, cardFiles3d); // (the same names: a name is its content's hash)
 		cd.timelines = Timeline.pasted(cd.timelines,originalBackground,cd.bgid,bgHere!=null && cardFrom==st,cardFrom==st);
 		cd.shows = Show.pasted(cd.shows,originalBackground,cd.bgid,bgHere!=null && cardFrom==st,cardFrom==st);
 		cd.changed = true;

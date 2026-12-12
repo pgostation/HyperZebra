@@ -26,7 +26,7 @@ final class DiskWorkingCopy {
 		Path staging=Files.createTempDirectory(parent,".hyperzebra-disk-");
 		try{
 			Path copy=staging.resolve(disk.folder.getName());
-			WorkingCopies.copyDiskTree(disk.folder,copy.toFile());
+			MacFileCopy.copyTree(disk.folder,copy.toFile(),true);
 			if(!before.equals(signature(disk.folder)))
 				throw new IOException(International.t("The disk changed during export. Try exporting it again."));
 			for(int i=1;;i++){

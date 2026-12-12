@@ -18,7 +18,7 @@ class FileSystem68k {
 	final FileManager68k fileManager;
 	final File systemFolder;
 	/** Name of the startup disk seen by programs: the folder that holds the virtual System Folder. */
-	static final String BOOT_VOLUME_NAME="HyperZebra HD";
+	static final String BOOT_VOLUME_NAME=ClassicMac.BOOT_VOLUME_NAME;
 	private final Map<Integer,String> drivers=new HashMap<Integer,String>();
 	{drivers.put(QuickDraw68k.VIDEO_DRIVER_REF,".Display_Video_HyperZebra");drivers.put(FileManager68k.DISK_DRIVER_REF,DISK_DRIVER);drivers.put(FileManager68k.CD_DRIVER_REF,".AppleCD");drivers.put(-5,".Sony");} // the main screen's driver; fixed disks; optical images; the floppy driver
 	private static final String DISK_DRIVER=".HyperZebra_Disk";
@@ -37,6 +37,25 @@ class FileSystem68k {
 	 * ("HyperZebra HD:System Folder:Preferences:Blah Blob Data" from FindFolder) through this. Null for any other name.
 	 */
 	static File hostVolumeNamed(String name){
+		File v=namedVolume(name);
+		if(v!=null||name==null)return v;
+		//the first volume of an open stack's externals: its folder, under the folder's own name (FileManager68k(memory, stack)). A path an
+		//external built by walking up the catalog names it ("田中求之:work:" from G-XCollection's MtSelectFldr), and the stack then
+		//opens that path with "open file"
+		OStack shown=UiHost.get().cardWindowFrame()!=null?HZ.stack():null; // (the card window's stack)
+		if(shown!=null&&!name.isEmpty()){
+			List<OStack> stacks=new ArrayList<OStack>();stacks.add(shown);
+			if(shown.usingStacks!=null)stacks.addAll(shown.usingStacks);
+			for(OStack stack:stacks){File folder=externalsVolume(stack);if(folder!=null&&folder.isDirectory()&&sameVolumeName(folder.getName(),name))return folder;}
+		}
+		return null;
+	}
+	/**
+	 * {@link #hostVolumeNamed} without the open stacks' folders: the volumes {@link #macPathOf} names paths by. The command line
+	 * (hz run, hz test, hz mcp: CliUiHost) reads paths with this - no window, and PCARD (whose class set-up reads the app's
+	 * preferences) is never touched there.
+	 */
+	static File namedVolume(String name){
 		if(name==null)return null;
 		if(name.equalsIgnoreCase(BOOT_VOLUME_NAME))return bootVolumeDirectory();
 		if(name.equalsIgnoreCase("Home"))return new File(System.getProperty("user.home"));
@@ -45,14 +64,6 @@ class FileSystem68k {
 		for(DiskImages.Mounted m:DiskImages.mounted())if(m.name.equalsIgnoreCase(name)&&m.folder.isDirectory())return m.folder;
 		for(java.util.Map.Entry<String,File> v:UiHost.get().pageVolumes().entrySet())if(v.getKey().equalsIgnoreCase(name)&&v.getValue().isDirectory())return v.getValue();
 		if(HostXattr68k.macOS()&&!name.isEmpty()&&name.indexOf('/')<0){File v=new File("/Volumes",name);if(v.isDirectory())return v;}
-		//the first volume of an open stack's externals: its folder, under the folder's own name (FileManager68k(memory, stack)). A path an
-		//external built by walking up the catalog names it ("田中求之:work:" from G-XCollection's MtSelectFldr), and the stack then
-		//opens that path with "open file"
-		if(PCARD.pc!=null&&PCARD.pc.stack!=null&&!name.isEmpty()){
-			List<OStack> stacks=new ArrayList<OStack>();stacks.add(PCARD.pc.stack);
-			if(PCARD.pc.stack.usingStacks!=null)stacks.addAll(PCARD.pc.stack.usingStacks);
-			for(OStack stack:stacks){File folder=externalsVolume(stack);if(folder!=null&&folder.isDirectory()&&sameVolumeName(folder.getName(),name))return folder;}
-		}
 		return null;
 	}
 	/** The folder an external of {@code stack} has as its first volume (see FileManager68k(memory, stack)), or null. */
@@ -1326,7 +1337,7 @@ class FileSystem68k {
 	 * parse these fields themselves (the old opaque 'HZAL' record made them reject every data reference); {@link #resolveAlias}
 	 * prefers the private record and falls back to the absolute path, so aliases written by real programs resolve too.
 	 */
-	static final int ALIAS_HOST_PATH_RECORD=0x485a;
+	static final int ALIAS_HOST_PATH_RECORD=HostMacFiles.ALIAS_HOST_PATH_RECORD;
 	byte[] makeAlias(File file){
 		java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
 		try{

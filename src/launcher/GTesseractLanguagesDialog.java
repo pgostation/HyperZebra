@@ -141,7 +141,7 @@ final class GTesseractLanguagesDialog extends JDialog {
 		running = true;
 		ok.setEnabled(false); addFiles.setEnabled(false);
 		Thread t = new Thread(() -> {
-			String problem = TesseractInstall.installLanguages(download, new TesseractInstall.Progress() {
+			String problem = TesseractInstall.installLanguages(download, new Downloads.Progress() {
 				@Override public void report(String text, double fraction) {
 					SwingUtilities.invokeLater(() -> status.setText(fraction>=0 ? text+" "+(int)Math.round(fraction*100)+"%" : text));
 				}

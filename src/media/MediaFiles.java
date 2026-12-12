@@ -63,6 +63,15 @@ final class MediaFiles {
 
 	static BufferedImage readPicture(File source) throws IOException {
 		BufferedImage image = ImageIO.read(source);
+		if (image == null && source.length() < (256L << 20)) {
+			// WebP and Photoshop pictures (ImageIO reads neither)
+			byte[] data = java.nio.file.Files.readAllBytes(source.toPath());
+			HzImage other = ObjReader.picture(data);
+			if (other != null) {
+				image = new BufferedImage(other.width, other.height, BufferedImage.TYPE_INT_ARGB);
+				image.setRGB(0, 0, other.width, other.height, other.argb, 0, other.width);
+			}
+		}
 		if (image == null) image = PictureFile.loadPbm(source.getPath());
 		if (image == null) image = PictureFile.loadPICT(source.getPath());
 		if (image == null) throw new IOException("Unsupported image: " + source.getName());

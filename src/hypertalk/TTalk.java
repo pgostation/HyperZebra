@@ -61,7 +61,7 @@ class Message {
 	boolean keep; //エラー・中断・exit to HyperCard でキューが捨てられても残る(クローズボックスで閉じるスタック)
 	long dueNanos; //send … in N ticks: not taken before this nanoTime (0: now)
 	long timerId; //its number, the result of the send (cancel <id>)
-	OCard onCard; //only while this card is shown: dropped when it comes after a go to another card (Physics2D's b2kContact)
+	OCard onCard; //only while this card is shown: dropped when it comes after a go to another card (Physics2D's collide2D)
 }
 
 class MemoryData {
@@ -485,7 +485,7 @@ public class TTalk extends Thread {
 	//結果が数値になる組み込み関数。結果を算術演算の値として扱い、
 	//文字列に変換されるとき(式の結果や&での連結)にnumberFormatを適用する
 	static final java.util.HashSet<String> numericFuncSet = new java.util.HashSet<String>(java.util.Arrays.asList(
-		"abs","annuity","atan","average","compound","cos","exp","exp1","exp2","ln","ln1","log2",
+		"abs","annuity","atan","acos","asin","average","compound","cos","exp","exp1","exp2","ln","ln1","log2",
 		"max","min","random","round","sin","sqrt","sum","tan","trunc","length","offset","lineoffset","itemoffset","wordoffset","codepointtonum","chartonum",
 		"ticks","milliseconds","seconds","secs","mouseh","mousev","clickh","clickv","paramcount","heapspace","stackspace","diskspace"));
 
@@ -764,12 +764,32 @@ public class TTalk extends Thread {
         p--; while(p>=start && typeAry[p]==wordType.NOP) p--;
         return p>=start && typeAry[p]!=wordType.STRING && stringList.get(p).equalsIgnoreCase("number");
     }
+    /** The words at k are [card|bkgnd] and a plural object word that "number of" counts (the number of cd panels, the number
+     *  of bg buttons of card 2): a count even when a card has that name (a card named "Panels" was counted as its number) */
+    private static boolean pluralCountAt(ArrayList<String> stringList, wordType[] typeAry, int k, int end){
+        if(k+1<=end && typeAry[k]!=wordType.STRING && (isCardWord(stringList.get(k)) || isBackgroundWord(stringList.get(k)))) k++;
+        if(k>end || typeAry[k]==wordType.STRING) return false;
+        switch(stringList.get(k).toLowerCase(Locale.ROOT)){
+        case "btns": case "buttons": case "flds": case "fields": case "parts": case "panels": case "groups": case "grps": case "controls": case "shapes":
+        case "graphics": case "images": case "cds": case "cards": case "bgs": case "bkgnds": case "backgrounds": return true;
+        case "sprites": return spritesOn();
+        default: return false;
+        }
+    }
     /** Object words that are unquoted literals when nothing follows them (put stack into v = "stack", HyperCard J-2.3) */
     private static final java.util.Set<String> BARE_LITERAL_OBJECT_WORDS = java.util.Set.of("stack", "card", "cd",
         "background", "bkgnd", "bg", "window", "menu");
     static final java.util.Set<String> OBJECT_WORDS = java.util.Set.of("me", "target", "msg", "message",
         "titlebar", "menubar", "hypercard", "selection", "the");
     static volatile boolean idle=true;
+    /** Whether a user's click now is a click (mouseDown/mouseUp, queued) or only a mouseClick for a running handler: idle, or
+     *  only a game-loop tick running (its stepFrame handlers are not a handler the user waits on: the click runs after the
+     *  tick). A heavy stepFrame lost most clicks on the buttons over a 3D space before (the Kyoto RPG sample's はい). */
+    static boolean idleForClicks(){ return idle || GameLoop.inTick; }
+    /** A mouseEnter or mouseLeave HyperZebra sent because the pointer moved is running: not a handler the user waits on, and
+     *  the press that comes with the move belongs to the part under the pointer. The player keeps such a press for after the
+     *  handler (PlayerLoop.heldPress) unless the handler takes it with the mouseClick. */
+    static volatile boolean pointerMessageRunning;
     //New Card/New Backgroundの直後のgoで、openBackground/openCardの前に
     //newBackground/newCardを送るためのフラグ(GMenuBrowse.doMenuが立てる)
     static volatile boolean sendNewBackground=false;
@@ -794,11 +814,6 @@ public class TTalk extends Thread {
     static volatile boolean idleMessageRunning = false;
     static String itemDelimiter=",";
     static ArrayList<Message> messageList = new ArrayList<Message>();
-    static TSound tsound = UiHost.get().newSound();
-	    /** the soundChannel(HyperCard 2.3以降)ごとの再生キュー。チャンネル1は tsound。
-	     *  play / play stop / the sound は現在のチャンネルにだけ効くので、効果音用のチャンネルを
-	     *  play stop しても別チャンネルのBGMは止まらない。 */
-    static final java.util.HashMap<Integer,TSound> soundChannels = new java.util.HashMap<Integer,TSound>();
     static int soundChannel(){
     	try{ return Integer.parseInt(TUtil.compatibilityProperty("soundChannel").trim()); }
     	catch(NumberFormatException e){ return 1; }
@@ -806,7 +821,6 @@ public class TTalk extends Thread {
     /** Every soundChannel stops (play stop on each): the stack closed back to the launcher, as HyperCard quitting would.
      *  The notes playing get a short grace and fade (SoundMixer68k.release); the queued ones are dropped, the sound is done. */
     static void stopAllSounds(){ UiHost.get().stopAllSounds(); }
-    static TSound sound(){ return UiHost.get().sound(); }
     static volatile boolean stop = false;
     static volatile int tracemode = 0;
     static volatile boolean stepflag;
@@ -853,14 +867,33 @@ public class TTalk extends Thread {
      *  would otherwise bring the dialog back at once), but at once when the script catches its errors with
      *  lockErrorDialogs/errorDialog (HyperCard keeps sending idle; a driver that runs one step per idle waited 10 s each) */
     static volatile long idleResumeTime;
+    /** The queued message running now is one the engine sends over and over by itself (dispatch: idle, mouseWithin,
+     *  mouseStillDown, mouseMove, …); a game tick (GameLoop.inTick) is one too. See {@link #repeatedError}. */
+    private static volatile boolean repeatingMessageRunning;
+    /** Of them, idle or mouseWithin: they wait idleResumeTime after an error */
+    private static volatile boolean idleLikeMessageRunning;
+    /** A repeated error ended its handler quietly: the handlers it goes back through end without a dialog too (the flag
+     *  on the exception is lost where a caller makes an error of its own of it). Until the next message. */
+    private static volatile boolean repeatedErrorUnwinding;
+    /**
+     * Script errors whose dialog was closed with Cancel or Script (not Debug), each as {@link #repeatedErrorKey} gives it,
+     * for the stack they happened in. The same error again from a message the engine keeps sending brings no dialog back
+     * (handleScriptError): its handler just ends, as after Cancel.
+     */
+    private static final java.util.Set<String> dismissedErrors = new java.util.HashSet<String>();
+    private static java.lang.ref.WeakReference<OStack> dismissedErrorsStack = new java.lang.ref.WeakReference<OStack>(null);
     static boolean lockMessages = false;
     /** 直前の ReceiveMessage がハンドラに捕まえられず最後まで届いたか(キーボードコマンドの組み込み動作の判定用) */
     static boolean messageReachedSystem = false;
+    /** The message a dispatch is sending: reaching HyperZebra unhandled is no error then */
+    static String dispatchQuiet;
     /** visual effect で予約した効果({effect,toImage,speed})。次の go でまとめて順に再生する */
     static final ArrayList<CardVisualEffect> pendingVisuals = new ArrayList<>();
     /** lock screen 中に show menuBar されたら、unlock のときに表示する */
     static boolean showMenuBarOnUnlock = false;
     static int dragspeed = 0;
+	/** the result of a command StackGuard (the desktop's stack virus protection) refused */
+	static final String GUARD_REFUSED = "Not allowed";
     static int wait = 0; //2.xのボタン移動でも既定では余分な待機を入れない。set waitで明示指定可能
     static ArrayList<OpenFile> openFileList = new ArrayList<OpenFile>();
     private static final java.util.Set<String> READ_UNITS = java.util.Set.of("bytes", "byte", "chars", "char", "characters", "character");
@@ -1077,6 +1110,20 @@ public class TTalk extends Thread {
 		commandSet.add("convert");
 		commandSet.add("copy");
 		commandSet.add("create");
+		commandSet.add("duplicate"); //duplicate model3D "Enemy": a 3D node and what is in it (3D-BASIC-SPEC-ja.md §4.5)
+		commandSet.add("spawn"); //spawn sprite from template2D "Enemy": made while playing (SPRITE-GAMELOOP-SPEC-ja.md §4.1)
+		commandSet.add("emit"); //emit 30 from emitter2D "Sparks" [at x,y] (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §4.2)
+		commandSet.add("reveal"); //reveal field "Message" [at 30 chars per second] [from 0] (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.4)
+		commandSet.add("shake"); //shake camera|card [n] [for t seconds] [with frequency f] [and rotation r] (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §5.2)
+		commandSet.add("walk3d"); //walk3D model3D "Boy" to x,y,z | to model3D "Cat" [within d] [at speed s] (3D-RPG-SAMPLE-SPEC-ja.md §4.1)
+		commandSet.add("lookat"); //lookAt camera3D "Door" toward model3D "Key" | toward x,y,z: turns a 3D node to face it
+		commandSet.add("bake3d"); //bake3D model3D "Vase": its recipe made into a mesh of its own (bakedFrom keeps the recipe)
+		commandSet.add("merge3d"); //merge3D model3D "A", model3D "B" [into "name"]: put in one new model3D
+		commandSet.add("attach3d"); //attach3D model3D "Sword" to model3D "Hero" at "rightHand": held at a figure's bone
+		commandSet.add("place3d"); //place3D model3D "Desk" on|against|beside|inside model3D … [at x,z] [side front] (3D-MODELER-SPEC-ja.md §6.3)
+		commandSet.add("build3d"); //build3D <JSON plan> [replacing]: sky, background, main, decor (3D-MODELER-SPEC-ja.md §10)
+		commandSet.add("scatter3d"); //scatter3D "nature/tree" count 30 on model3D "Ground" [within x1,z1,x2,z2] [spacing 2] [seed n]
+		commandSet.add("importassets3d"); //importAssets3D "pack.zip" [into card|background] [with license "CC0-1.0"] [with baked maps] (ENGINE-ASSETS-SPEC-ja.md §9)
 		commandSet.add("debug");
 		commandSet.add("delete");
 		commandSet.add("dial");
@@ -1112,6 +1159,9 @@ public class TTalk extends Thread {
 		commandSet.add("open");
 		commandSet.add("pause");//HyperCard 2.4: pause movie
 		commandSet.add("play");
+		commandSet.add("grab2d"); //grab2D <part> [at x,y]: the part's 2D body follows the pointer until release2D
+		commandSet.add("push2d"); //push2D <part> with x,y [at x,y] / push2D <part> turning d: an impulse to a body of the 2D physics (BOX2D-ja.md)
+		commandSet.add("push3d"); //push3D <node> with x,y,z [at x,y,z]: an impulse to a body of the 3D physics (3D-BASIC-SPEC-ja.md §14.1)
 		commandSet.add("pop");
 		commandSet.add("print");
 		commandSet.add("push");
@@ -1150,12 +1200,15 @@ public class TTalk extends Thread {
 		funcSet.add("abs");//
 		funcSet.add("annuity");//
 		funcSet.add("atan");//
+		funcSet.add("acos"); funcSet.add("asin"); //OpenXTalk / LiveCode: arc cosine and arc sine in radians
 		funcSet.add("average");//
 		funcSet.add("chartonum");//
 		funcSet.add("clickchunk");
 		funcSet.add("clickh");//
 		funcSet.add("clickline");//
 		funcSet.add("clickloc");//
+		funcSet.add("shaders3d"); //the shaders3D: the built-in shaders, then the stack's own (SHADER-SPEC-ja.md §5.2)
+		funcSet.add("clicknode3d"); funcSet.add("clickpoint3d"); funcSet.add("clicknormal3d"); //the clickNode3D: what the last click hit in 3D (3D-BASIC-SPEC-ja.md §4.4)
 		funcSet.add("clicktext");
 		funcSet.add("clickv");//
 		funcSet.add("cmdkey");//
@@ -1202,6 +1255,7 @@ public class TTalk extends Thread {
 		funcSet.add("urldecode");//OpenXTalk
 		funcSet.add("screenrects");//OpenXTalk
 		funcSet.add("workingscreenrects");//OpenXTalk
+		funcSet.add("workingscreenrect");//OpenXTalk: the main screen's, without the menu bar and dock
 		funcSet.add("baseconvert");//OpenXTalk
 		funcSet.add("lineoffset");//OpenXTalk
 		funcSet.add("itemoffset");//OpenXTalk
@@ -1238,6 +1292,21 @@ public class TTalk extends Thread {
 		funcSet.add("selection");
 		funcSet.add("shiftkey");//
 		funcSet.add("keysdown");//LiveCode: the codes of the held keys
+		//the game loop (SPRITE-GAMELOOP-SPEC-ja.md §5.4, §5.5): the input taken for the tick, the loop's counts
+		funcSet.add("keyheld"); funcSet.add("keypressed"); funcSet.add("keyreleased");
+		funcSet.add("mouseheld"); funcSet.add("mousepressed"); funcSet.add("mousereleased"); funcSet.add("framemouseloc");
+		funcSet.add("gamepaused"); funcSet.add("framecount"); funcSet.add("gametime");
+		funcSet.add("padheld"); funcSet.add("padpressed"); funcSet.add("padreleased"); funcSet.add("padaxis");
+		//action names (INPUT-TOUCH-PWA-SPEC-ja.md §3.3)
+		funcSet.add("actionheld"); funcSet.add("actionpressed"); funcSet.add("actionreleased"); funcSet.add("actionaxis");
+		funcSet.add("actionvector"); funcSet.add("actiondevice");
+		//fingers (INPUT-TOUCH-PWA-SPEC-ja.md §4.1)
+		funcSet.add("touches"); funcSet.add("touchloc");
+		//save data (SAVE-INSPECT-SPEC-ja.md §3.1): the savedValue of "x" is savedValue("x")
+		funcSet.add("savedvalue"); funcSet.add("savedata"); funcSet.add("saveslot"); funcSet.add("saveslots");
+		//sprites (SPRITE-GAMELOOP-SPEC-ja.md §3.5)
+		funcSet.add("clicksprite"); funcSet.add("spritesat"); funcSet.add("spritesin"); funcSet.add("spritesof");
+		funcSet.add("nearestsprite"); funcSet.add("spritehits"); funcSet.add("spritestouch");
 		funcSet.add("sin");//
 		funcSet.add("sound");//
 		funcSet.add("sqrt");//
@@ -1263,12 +1332,18 @@ public class TTalk extends Thread {
 		funcSet.add("windows");//
 		
 		funcSet.add("systemname");//add
+		funcSet.add("displaylanguage");//HyperZebra's display language tag (International.language)
+		funcSet.add("audiolevel"); funcSet.add("audiobands"); funcSet.add("audioonset");//a timeline's sound now (MUSIC-VIDEO-SAMPLE-SPEC-ja.md §4.3)
 		funcSet.add("javaversion");//add
 		funcSet.add("javavmversion");//add
 		funcSet.add("controlkey");//add
 		
 		propertySet = new TreeSet<String>();
 		propertySet.add("address");
+		propertySet.add("skycolor"); propertySet.add("pixelspermeter"); //a card's 3D space (Scene3DWorld)
+		propertySet.addAll(Scene3DLook.NAMES); //the stack's look of its 3D (SHADER-SPEC-ja.md §11)
+		propertySet.add("shader"); propertySet.add("shaderparams"); propertySet.add("shadercolor"); //a model's or material3D's shader (§12)
+		propertySet.add("shaderparam"); //the shaderParam "speed" of …: one of them by name (SHADER-SPEC-ja.md §5.2)
 		propertySet.add("autohilite");
 		propertySet.add("autoselect");
 		propertySet.add("autotab");
@@ -1278,6 +1353,21 @@ public class TTalk extends Thread {
 		propertySet.add("bottomright");
 		propertySet.add("brush");
 		propertySet.add("cantabort");//set
+		propertySet.add("pausewheninactive");
+		propertySet.add("spacestyles3d"); propertySet.add("defaultspacestyle3d"); propertySet.add("volumesize3d"); propertySet.add("spacestyle3d");//how the Apple app shows the stack (REALITYKIT-SPEC-ja.md §3.3)
+		propertySet.add("showstats");//the numbers over the card (SAVE-INSPECT-SPEC-ja.md §4.3)
+		propertySet.add("beat");//where a timeline is in its tempo (MUSIC-VIDEO-SAMPLE-SPEC-ja.md §4.2)
+		propertySet.add("actions");
+		propertySet.add("playeractions");//the player's own bindings, kept outside the stack (INPUT-TOUCH-PWA-SPEC-ja.md §3.5)
+		propertySet.add("touchcontrols");//the touch controls a card shows (INPUT-TOUCH-PWA-SPEC-ja.md §4.2)
+		propertySet.add("touchfeedback");
+		propertySet.add("saveid");//the stack's save data (SAVE-INSPECT-SPEC-ja.md §3.1)
+		propertySet.add("saveversion");
+		propertySet.add("keepchanges");//the stack writes the changes made while playing (§3.4)
+		propertySet.add("orientation");//how a stack's web export holds the screen (INPUT-TOUCH-PWA-SPEC-ja.md §5.4)
+		propertySet.add("webdisplay");//the stack's action names (INPUT-TOUCH-PWA-SPEC-ja.md §3.1)
+		propertySet.add("spawnlimit");//the most things spawn makes on a card (SPRITE-GAMELOOP-SPEC-ja.md §4.1)
+		propertySet.add("spritelayer"); propertySet.add("spritescroll"); propertySet.add("spritezoom"); propertySet.add("spritefollow"); propertySet.add("spritebounds"); propertySet.add("spritefollowlag"); propertySet.add("spritedeadzone"); propertySet.add("spritelookahead"); propertySet.add("spritepixelsnap"); propertySet.add("spritefollowrect"); propertySet.add("camerashake");//a card's sprite layer (SPRITE-GAMELOOP-SPEC-ja.md §3.2)//the game loop stops while the window is in the back (SPRITE-GAMELOOP-SPEC-ja.md §5.3)
 		propertySet.add("cantdelete");//set
 		propertySet.add("cantmodify");//set
 		propertySet.add("cantpeek");//set
@@ -1292,6 +1382,7 @@ public class TTalk extends Thread {
 		propertySet.add("dontsearch");
 		propertySet.add("dontwrap");
 		propertySet.add("dragspeed");
+		propertySet.add("playloudness");
 		propertySet.add("editbkgnd");
 		propertySet.add("enabled");//set
 		propertySet.add("environment");
@@ -1414,6 +1505,10 @@ public class TTalk extends Thread {
 		propertySet.add("navigationarrows");//OpenXTalk
 		propertySet.add("randomseed");//OpenXTalk
 		propertySet.add("itemdel");//OpenXTalk
+		propertySet.add("columndelimiter");//OpenXTalk: the table chunks' cells and split/combine by column (TalkTable)
+		propertySet.add("rowdelimiter");//OpenXTalk: split/combine by row and by column (TalkTable)
+		propertySet.add("columndel");//OpenXTalk
+		propertySet.add("rowdel");//OpenXTalk
 		propertySet.add("defaultfolder");//OpenXTalk
 		propertySet.add("tooltipdelay");//OpenXTalk
 		propertySet.add("dialogdata");//OpenXTalk
@@ -1445,6 +1540,8 @@ public class TTalk extends Thread {
 		propertySet.add("blendingmode");//add set
 		propertySet.add("blendinglevel");//add set
 		propertySet.add("blendlevel");//OpenXTalk's name
+		propertySet.add("cooldown");//a button's wait after a press (Cooldowns)
+		propertySet.add("cooldownleft");
 		propertySet.add("color");//add set
 		propertySet.add("backcolor");//add set
 		propertySet.add("foregroundcolor");//set (OpenXTalk: 0-255)
@@ -1502,8 +1599,17 @@ public class TTalk extends Thread {
 				}
 				//68K externalの外部ウインドウ(XWindoid)はHyperCardのイベントループが暇なときにイベントを受け取る:
 				//ここがそれ。開いている間はidleイベントを間隔短く届ける
-				if(UiHost.get().xcmd68kHasSessions()){ Xcmd68k.pump(); this.TalkSleep(15); }
-				else if(delayedWaiting()) TalkSleepNanos(Math.min(15_000_000L, Math.max(1_000_000L, nanosToFirstDelayed()))); //only delayed sends wait: until the first is due
+				long pt = Prof3D.t();
+				//the game loop's ticks (stepFrame, 2D and 3D): posted when due. An error of its own is caught as returnToIdle's
+				//is: past here the script thread would end, and no message (open stack among them) would run again
+				long step;
+				try{ step = Host.get().hasCardWindow() ? GameLoop.poll() : -1; }
+				catch(RuntimeException e){ e.printStackTrace(); step = -1; }
+				Prof3D.add(Prof3D.STEP3D, pt);
+				if(UiHost.get().xcmd68kHasSessions()){ UiHost.get().xcmd68kPump(); this.TalkSleep(15); }
+				else if(step==0) {} //posted: run them
+				else if(delayedWaiting()) TalkSleepNanos(Math.min(step>0 ? step : 15_000_000L, Math.min(15_000_000L, Math.max(1_000_000L, nanosToFirstDelayed())))); //only delayed sends wait: until the first is due
+				else if(step>0) waitForMessage((int)Math.max(1, Math.min(50, step/1_000_000L))); //until the next stepFrame (input wakes it)
 				else waitForMessage(50);
 			}
 		}
@@ -1514,6 +1620,8 @@ public class TTalk extends Thread {
 	/** One queued message, as the script thread runs it (TTalk.run; the headless core's TalkPump calls this too). */
 	void dispatch(Message msg){
 		long messageStartTime = System.currentTimeMillis();
+		topTarget = null; //(set below for a message to an object: a step's error stops that target's steps)
+		repeatedErrorUnwinding = false;
 		//start task: the tasks of a card left, a stack closed or a target deleted end before the next message (ScriptTasks)
 		if(ScriptTasks.active()) ScriptTasks.sweep();
 		try {
@@ -1556,9 +1664,16 @@ public class TTalk extends Thread {
 			//other messages, not after idle), and every idle after it ended at once - the Probe's Run All, which runs one group per
 			//idle with error dialogs locked, stopped at the first group that ends in an error. (Command-period suppresses idle.)
 			if(msg.idle){ stop = false; idleMessageRunning = true; }
+			boolean pointerMessage = "mouseEnter".equalsIgnoreCase(msg.message) || "mouseLeave".equalsIgnoreCase(msg.message);
+			if(pointerMessage) pointerMessageRunning = true;
 			topMessage = msg.message;
+			topTarget = msgTarget;
 			afterKeyDown = msg.afterKey;
 			afterKeyTarget = msgTarget;
+			afterKeyParam = msg.param;
+			boolean wasRepeating = repeatingMessageRunning, wasIdleLike = idleLikeMessageRunning;
+			repeatingMessageRunning = msg.idle || msg.onCard!=null || isRepeatingMessage(msg.message);
+			idleLikeMessageRunning = msg.idle || "mouseWithin".equalsIgnoreCase(msg.message);
 			try{
 				boolean quiet = isPictureMessage(msg.message);
 				if(quiet) quietErrors++;
@@ -1566,7 +1681,10 @@ public class TTalk extends Thread {
 					if(msg.params!=null) ReceiveMessage(msg.message, msg.params, msgTarget, null, msg.idle);
 					else ReceiveMessage(msg.message, msg.param, msgTarget, null, msg.idle);
 				}finally{ if(quiet) quietErrors--; }
-			}finally{ afterKeyDown = null; afterKeyTarget = null; if(msg.idle) idleMessageRunning = false; }
+			}finally{
+				afterKeyDown = null; afterKeyTarget = null; afterKeyParam = null; if(msg.idle) idleMessageRunning = false; if(pointerMessage) pointerMessageRunning = false;
+				repeatingMessageRunning = wasRepeating; idleLikeMessageRunning = wasIdleLike;
+			}
 			//an idle handler that ends goes back to HyperCard's event loop, which unlocks the screen, whether another idle is queued
 			//or not (HyperPiece++'s clock locks the screen in every idle: with the next one queued in time, its hands never showed)
 			if(msg.idle && HZ.lockedScreen && !Host.get().paintToolActive() && !Host.get().authToolActive()) returnToIdle();
@@ -1587,6 +1705,53 @@ public class TTalk extends Thread {
 			return null;
 		}
 	}
+	/** Where a switch's case and default lines are and where it ends (found once per script line: a switch in a loop ran
+	 *  through every line of its body again each time, re-reading their words - most of the time a pixel loop with a switch
+	 *  inside took) */
+	static final class SwitchLayout {
+		int endSwitch, defaultLine = -1;
+		final ArrayList<Integer> labels = new ArrayList<Integer>();
+		final ArrayList<Boolean> isCase = new ArrayList<Boolean>();
+		String head; int size;
+	}
+	private static final java.util.Map<ArrayList<String>, java.util.Map<Integer, SwitchLayout>> SWITCHES =
+		java.util.Collections.synchronizedMap(new java.util.WeakHashMap<ArrayList<String>, java.util.Map<Integer, SwitchLayout>>());
+	private static SwitchLayout switchLayout(ArrayList<String> scriptList, int line, int end) throws xTalkException {
+		java.util.Map<Integer, SwitchLayout> byLine = SWITCHES.computeIfAbsent(scriptList, k -> new java.util.concurrent.ConcurrentHashMap<Integer, SwitchLayout>());
+		SwitchLayout known = byLine.get(line);
+		String head = scriptList.get(line);
+		if(known!=null && known.size==scriptList.size() && known.head.equals(head) && known.endSwitch<=end) return known;
+		SwitchLayout l = new SwitchLayout();
+		l.head = head; l.size = scriptList.size();
+		l.endSwitch = findEndSwitch(scriptList, line, end);
+		int depth = 0;
+		for(int caseLine=line+1; caseLine<l.endSwitch; caseLine++){
+			ArrayList<String> cw = new ArrayList<String>();
+			ArrayList<wordType> ct = new ArrayList<wordType>();
+			tokenizeControlLine(scriptList.get(caseLine), cw, ct);
+			if(cw.isEmpty() || cw.get(0).startsWith("--")) continue;
+			String w0 = cw.get(0).toLowerCase(Locale.ROOT);
+			if(w0.equals("switch")) depth++;
+			else if(w0.equals("end") && cw.size()>1 && cw.get(1).equalsIgnoreCase("switch")) depth--;
+			else if(depth==0 && w0.equals("default") && (cw.size()==1 || cw.get(1).startsWith("--"))){
+				l.labels.add(caseLine); l.isCase.add(false);
+				if(l.defaultLine<0) l.defaultLine = caseLine;
+			}
+			else if(depth==0 && w0.equals("case") && cw.size()>1){ l.labels.add(caseLine); l.isCase.add(true); }
+		}
+		byLine.put(line, l);
+		return l;
+	}
+
+	/** 0 when a queued message is due now; else nanos until the first delayed one is (-1: none queued) */
+	static long nanosToFirstDue(){
+		synchronized (messageList) {
+			if(messageList.isEmpty()) return -1;
+			long now = Platform.get().nanoTime(), best = Long.MAX_VALUE;
+			for(Message m : messageList){ if(m.dueNanos==0 || m.dueNanos-now<=0) return 0; best = Math.min(best, m.dueNanos-now); }
+			return best;
+		}
+	}
 	private static boolean delayedWaiting(){
 		synchronized (messageList) { return !messageList.isEmpty(); } //takeMessage found none due
 	}
@@ -1598,24 +1763,90 @@ public class TTalk extends Thread {
 		}
 	}
 	private static long nextTimerId = 0;
-	/** send "x" to <object> in N ticks|milliseconds|seconds: the message waits in the queue until it is due; the id is the result */
+	/** A message the engine sends later itself (walkEnd3D, animationEnd3D): its parameters plain words, a comma between */
 	static long sendLater(String text, OObject receiver, long delayNanos){
 		String t = text.trim();
 		int sp = t.indexOf(' ');
-		String name = sp<0 ? t : t.substring(0, sp);
 		String rest = sp<0 ? "" : t.substring(sp+1).trim();
+		return sendLater(sp<0 ? t : t.substring(0, sp), rest.isEmpty() ? new String[0] : rest.split("\\s*,\\s*"), receiver, delayNanos);
+	}
+	/**
+	 * send "x a, b" to <object> in N ticks|milliseconds|seconds: the parameters' values now, in the sending handler (OpenXTalk
+	 * evaluates them when send runs, as a send without a time evaluates them in the message's statement). They went as
+	 * raw text before - a quoted one with its quotes: Hozuki Night's send "strike" && quote & "Wisp 1" & quote … in 0.25
+	 * seconds gave strike the name "Wisp 1" in quotes, so no strike ever hurt a wisp, 2026-12-06. A part that cannot be
+	 * evaluated goes as it is written.
+	 */
+	private static String[] sendLaterParams(String rest, MemoryData memData, OObject object, OObject target){
+		if(rest.isBlank()) return new String[0];
+		ArrayList<String> words = new ArrayList<String>();
+		ArrayList<wordType> types = new ArrayList<wordType>();
+		try{ tokenize(rest, words, types, memData, false); }
+		catch(xTalkException | RuntimeException e){ return rest.trim().split("\\s*,\\s*"); }
+		wordType[] t = types.toArray(new wordType[0]);
+		ArrayList<String> out = new ArrayList<String>();
+		int depth = 0, from = 0;
+		for(int i=0; i<=words.size(); i++){
+			boolean cut = i==words.size();
+			if(!cut && t[i]!=wordType.STRING){
+				String w = words.get(i);
+				if(w.equals("(") || w.equals("[")) depth++;
+				else if(w.equals(")") || w.equals("]")) depth--;
+				else if(w.equals(",") && depth<=0) cut = true;
+			}
+			if(!cut) continue;
+			if(i>from){
+				try{ out.add(Evalution(words, t, from, i-1, memData, object, target)); }
+				catch(xTalkException | RuntimeException e){
+					StringBuilder b = new StringBuilder();
+					for(int k=from; k<i; k++){ if(b.length()>0) b.append(' '); b.append(words.get(k)); }
+					out.add(b.toString());
+				}
+			}
+			else out.add("");
+			from = i+1;
+		}
+		return out.toArray(new String[0]);
+	}
+	/** The message waits in the queue until it is due; the id is the result */
+	static long sendLater(String name, String[] params, OObject receiver, long delayNanos){
 		Message msg = new Message();
 		msg.message = name;
 		msg.object = receiver;
-		msg.params = rest.isEmpty() ? new String[0] : rest.split("\\s*,\\s*");
+		msg.params = params;
 		synchronized (messageList) {
 			msg.timerId = ++nextTimerId;
-			msg.dueNanos = Platform.get().nanoTime() + Math.max(1, delayNanos);
+			// (in 0 ticks: due now. It was 1 ns on, and a headless run (hz run) that looked again within that nanosecond
+			// found nothing due and ended with the message still queued, 2026-12-08; 0 stays "not a delayed one")
+			msg.dueNanos = Platform.get().nanoTime() + Math.max(0, delayNanos);
+			if(msg.dueNanos==0) msg.dueNanos = 1;
 			messageList.add(msg);
 			messageList.notifyAll();
 		}
 		return msg.timerId;
 	}
+	/**
+	 * the pendingMessages (OpenXTalk's): each message a send … in is holding, a line "id,time,message,object" in the order they
+	 * were sent; time is when it is due as the seconds give it (with milliseconds), object the receiver's long id
+	 */
+	static String pendingMessages(){
+		StringBuilder b = new StringBuilder();
+		java.util.Calendar clock = HCDateTime.now();
+		long millisNow = HCDateTime.toMacSeconds(clock)*1000 + clock.get(java.util.Calendar.MILLISECOND);
+		synchronized (messageList) {
+			long now = Platform.get().nanoTime();
+			for(Message m : messageList){
+				if(m.timerId==0) continue;
+				long dueMillis = millisNow + Math.max(0, m.dueNanos-now)/1_000_000L;
+				String millis = Long.toString(1000 + dueMillis%1000).substring(1);
+				if(b.length()>0) b.append('\n');
+				b.append(m.timerId).append(',').append(dueMillis/1000).append('.').append(millis).append(',')
+					.append(m.message).append(',').append(m.object==null ? "" : m.object.getLongId());
+			}
+		}
+		return b.toString();
+	}
+
 	/** cancel <id>: the pending message of that send; "cancel all" drops every delayed one */
 	static void cancelTimer(String id){
 		synchronized (messageList) {
@@ -1687,11 +1918,14 @@ public class TTalk extends Thread {
 	static volatile boolean startUpSent = false;
 
 	/** Where a message queued at idle time goes: one for a card (idle, arrowKey) to the card that is current by then; a part's
-	 *  (mouseWithin from OStack.mouseWithinCheck) stays the part's, null when its card was left meanwhile. Sent to the card,
+	 *  (mouseWithin from PointerUI.mouseWithinCheck) stays the part's, null when its card was left meanwhile. Sent to the card,
 	 *  the target of mouseWithin was the card and Mirage2's "set textSize of the target" failed. */
 	static OObject idleMessageTarget(OObject object, OCard cur){
 		if(object==null || object instanceof OCard) return cur;
-		return object.parent==cur || object.parent==cur.bg ? object : null;
+		//a 3D node (mouseWithin): on the current card when its scene part or the card's 3D space is
+		OObject where = object instanceof ONode3D n3 ? n3.scene() : object;
+		if(where==null) return null;
+		return where.parent==cur || where.parent==cur.bg ? object : null;
 	}
 
 	/** The messages the Picture XCMD sends (see {@link #quietErrors}). */
@@ -1747,7 +1981,7 @@ public class TTalk extends Thread {
 				e.printStackTrace();
 				if(errorDialogForTest==null){
 					UiHost.get().beep();
-					showScriptErrorDialog(e.getMessage(), msg.message, -1, null, false, false);
+					showScriptErrorDialog(e.getMessage(), ErrorHelp.runtimeHelp(e), msg.message, -1, null, false, false);
 				}
 			}
 		}finally{
@@ -1787,6 +2021,7 @@ public class TTalk extends Thread {
 		while(true){
 			//waitの間もHyperCardは外部ウインドウ(XWindoid)にイベントを配る(nullイベントは割り込みコードのあるウインドウだけ)
 			if(UiHost.get().xcmd68kHasSessions()) UiHost.get().xcmd68kPumpWhileWaiting();
+			Reveals.poll(); //a reveal goes on while a handler waits (wait until not the revealing of …: §6.4)
 
 			long left = deadline - platform.nanoTime();
 			if(left <= 0){
@@ -1842,7 +2077,11 @@ public class TTalk extends Thread {
 
 	/** The value to show in the message box for a typed line that ran (null: it was a command, the line stays). */
 	static String messageBoxValue(String line, long startTime) throws xTalkException {
-		String value;
+		String value = variableFirstExpression(line);
+		if(value!=null){
+			try{ return TalkCollection.display(value); }
+			catch(xTalkException badCollection){ return value; }
+		}
 		try{
 			Result r = doScriptforMenuResult(line);
 			value = r!=null && r.evaluated ? r.theResult : null;
@@ -1880,9 +2119,28 @@ public class TTalk extends Thread {
 		return messageBoxEvaluate(text);
 	}
 
+	/** A line that starts with one of the message box's variables (globals) and goes on as an expression ("gScore + 1",
+	 *  "gName & \",\" & gAge", "x is 42"): its value, or null when it is not that. Nothing could take its first word as a
+	 *  message (no handler on the card's path, no XCMD, no command of that name), so HyperCard shows the line's value; sent as
+	 *  a message, its parameters were "+ 1": "Invalid + operator", "Missing value to the left of &" (MCP evaluate, Dec 12). */
+	private static String variableFirstExpression(String line) {
+		String text = line.trim();
+		if(text.isEmpty() || text.indexOf('\n')>=0 || text.indexOf('\r')>=0) return null;
+		int end = 0;
+		while(end<text.length() && (Character.isLetterOrDigit(text.charAt(end)) || text.charAt(end)=='_')) end++;
+		if(end==0 || end==text.length() || !Character.isLetter(text.charAt(0))) return null; // (one word alone: the message path)
+		String first = text.substring(0, end);
+		if(!isGlobalName(first)) return null;
+		String lower = first.toLowerCase(Locale.ROOT);
+		if(commandSet!=null && commandSet.contains(lower)) return null;
+		if(commandHandlerKind(lower, null)!=0 || commandHandlerKind(first, null)!=0) return null;
+		return messageBoxEvaluate(text);
+	}
+
 	/** The words a chunk expression starts with (its chunk type, or an ordinal before it) */
 	private static final java.util.Set<String> MESSAGE_BOX_CHUNK_WORDS = java.util.Set.of("char", "chars", "character", "characters",
-		"word", "words", "item", "items", "line", "lines", "byte", "bytes", "first", "second", "third", "fourth", "fifth", "sixth",
+		"word", "words", "item", "items", "line", "lines", "byte", "bytes", "row", "rows", "cell", "cells", "column", "columns", "col", "cols",
+		"first", "second", "third", "fourth", "fifth", "sixth",
 		"seventh", "eighth", "ninth", "tenth", "last", "mid", "middle", "any",
 		// there is a stack "Home" (HyperCard shows true/false; the error named "a")
 		"there");
@@ -1962,10 +2220,58 @@ public class TTalk extends Thread {
 	//メッセージをスクリプトスレッドに投げる
 	/** The message the script thread took from the queue last */
 	private static volatile String topMessage;
+	/** A game tick's step goes to t now (GameLoop.tick: a script error in it stops that target's steps); null: the step ended */
+	static void stepTarget(OObject t){ topMessage = t==null ? null : "stepFrame"; topTarget = t; }
+
+	/** A game tick starts (GameLoop.tick, SPRITE-GAMELOOP-SPEC-ja.md §5.2 ②): the screen locked as lock screen does; it unlocks
+	 *  when the tick's action ends (HyperCard's unlock at idle), or at the step's own unlock screen */
+	static void lockForTick(){
+		if(!HZ.lockedScreen){
+			if(pendingVisuals.isEmpty() && !EAGER_LOCK_PICTURE) UiHost.get().vEffectLockLazily();
+			else UiHost.get().vEffectSetOldOff();
+			lockScreenDepth = 0;
+		}
+		HZ.lockedScreen = true;
+		lockScreenDepth++;
+	}
+
+	/** The object the queued message running now went to (a stepFrame's node, for Scene3DStepper.stoppedByError) */
+	private static volatile OObject topTarget;
 	/** What HyperCard does with the key whose keyDown is on its way through the message path */
 	private static volatile String afterKeyDown;
 	/** Where that keyDown started (the open field, or the card) */
 	private static volatile OObject afterKeyTarget;
+	/** The key of that message (commandKeyDown's character) */
+	private static volatile String afterKeyParam;
+	/** HyperCard's own action for a commandKeyDown from the keyboard that no menu item has (UiHost.commandKeyLeftThePath) */
+	static final String COMMAND_KEY = "commandKey";
+
+	/**
+	 * A Command key pressed on the card that no menu item holds (Command-~ Back, the Command-arrows, Command-Delete …):
+	 * commandKeyDown through the message path, HyperCard's action for the key only when it is passed (the menu items' own keys
+	 * come from the menu bar).
+	 */
+	public static void callCommandKeyDown(String key, OObject target) {
+		idleMessagesSuppressed = false;
+		Message msg = new Message();
+		msg.message = "commandKeyDown";
+		msg.object = target;
+		msg.param = key;
+		msg.afterKey = COMMAND_KEY;
+		synchronized (messageList) {
+			messageList.add(msg);
+			messageList.notifyAll();
+		}
+	}
+
+	/** The commandKeyDown reached HyperCard itself. */
+	static void commandKeyLeftThePath() {
+		String after = afterKeyDown, key = afterKeyParam;
+		afterKeyDown = null;
+		afterKeyParam = null;
+		if(!COMMAND_KEY.equals(after) || key==null || HZ.stack()==null || HZ.stack().curCard==null) return;
+		UiHost.get().commandKeyLeftThePath(key);
+	}
 
 	/** An arrow key, Esc, Return or Enter pressed on the card: keyDown first, arrowKey, go back, returnKey or enterKey only when
 	 *  the keyDown comes out of the path, unhandled or passed (HC J-2.3: a handler that keeps it stops them, and a script's own
@@ -1986,13 +2292,19 @@ public class TTalk extends Thread {
 		}
 	}
 
+	/** An arrowKey queued for an arrow the game reads as an action: it goes through the message path, but leaving it does not
+	 *  move to another card (InputActions.gameKey) */
+	static final String ARROW_STAYS = "arrowStays";
+	/** Whether the arrowKey message being handled is one whose card move is not done (ARROW_STAYS) */
+	static boolean arrowStays() { return ARROW_STAYS.equals(afterKeyDown); }
+
 	/** The keyDown reached HyperCard itself. */
 	static void keyDownLeftThePath() {
 		String after = afterKeyDown;
 		OObject from = afterKeyTarget;
 		afterKeyDown = null;
 		afterKeyTarget = null;
-		if(after==null || HZ.stack()==null || HZ.stack().curCard==null) return;
+		if(after==null || after.equals(ARROW_STAYS) || HZ.stack()==null || HZ.stack().curCard==null) return;
 		if(after.equals("returnInField") || after.equals("enterInField") || after.equals("tabKey")){
 			//the key command from where the keyDown started: through the path again, HyperCard's own action at its end
 			fieldKeyCommand(after, from instanceof OField ? from : HZ.stack().curCard);
@@ -2000,8 +2312,23 @@ public class TTalk extends Thread {
 		else if(after.equals("forwardDelete")){
 			if(from instanceof OField) runOnScriptThread(() -> deleteAfterCaret((OField)from));
 		}
-		else if(after.equals("back")) CallMessage("go back", "", HZ.stack().curCard, false, true);
+		else if(after.equals("back")){
+			//Esc bound to an action the game reads (the standard cancel): no go back (INPUT-TOUCH-PWA-SPEC-ja.md §3.7)
+			if(!InputActions.gameKey(HZ.stack(), HZ.stack().curCard, "escape")) CallMessage("go back", "", HZ.stack().curCard, false, true);
+		}
 		else if(after.equals("returnKey") || after.equals("enterKey")) CallMessage(after, "", HZ.stack().curCard, false, false);
+		else if(InputActions.gameKey(HZ.stack(), HZ.stack().curCard, after)){
+			//an arrow the game reads as an action: arrowKey is still sent, but no card move at the end of the path (§3.7)
+			Message msg = new Message();
+			msg.message = "arrowKey";
+			msg.object = HZ.stack().curCard;
+			msg.param = after;
+			msg.afterKey = ARROW_STAYS;
+			synchronized (messageList) {
+				messageList.add(msg);
+				messageList.notifyAll();
+			}
+		}
 		else CallMessage("arrowKey", after, HZ.stack().curCard, false, false);
 	}
 
@@ -2057,10 +2384,10 @@ public class TTalk extends Thread {
 			if(down==null) return false;
 		}
 		long limit = System.currentTimeMillis()+20000; //a release the window never heard of must not hang the script
-		while(GUI.mouseDown && !stop && System.currentTimeMillis()<limit){
+		while(UiHost.get().cardMouseDown() && !stop && System.currentTimeMillis()<limit){
 			try{ Platform.get().sleep(10); }catch(InterruptedException e){ Thread.currentThread().interrupt(); break; }
 		}
-		//the release queues mouseUp right after GUI.mouseDown goes false (a press that moved sends none from the card)
+		//the release queues mouseUp right after the button goes up (GUI.mouseDown) (a press that moved sends none from the card)
 		long upLimit = System.currentTimeMillis()+300;
 		while(true){
 			synchronized (messageList) {
@@ -2209,8 +2536,8 @@ public class TTalk extends Thread {
 		});
 	}
 
-	/** A message that belongs to what the card shows (Physics2D's b2kContact, b2kFrame): it is dropped when it comes after the
-	 *  card was left. once: not queued while the same message to the same object still waits (one b2kFrame at a time). */
+	/** A message that belongs to what the card shows (Physics2D's collide2D): it is dropped when it comes after the
+	 *  card was left. once: not queued while the same message to the same object still waits. */
 	static void CallCardMessage(String message, String[] params, OObject object, OCard card, boolean once)
 	{
 		Message msg = new Message();
@@ -2259,6 +2586,9 @@ public class TTalk extends Thread {
 			params[0] = param;
 		}
 		else params = new String[0];
+		//a button waiting after a press takes no clicks; a click's mouseUp starts its wait (Cooldowns)
+		if(Cooldowns.blocks(message, object)){ if(changeIdle) returnToIdle(); if(idlenow) idlePending = false; return; }
+		Cooldowns.pressed(message, object);
 		try{
 			lastResult = ReceiveMessage(message,params,object,object,memData);
 			if(lastResult!=null && lastResult.ret==-1) cancelPendingMessages();
@@ -2297,9 +2627,22 @@ public class TTalk extends Thread {
 			changeIdle=true;
 			UiHost.get().gUIForgetClicks();
 		}
+		if(Cooldowns.blocks(message, object)){ if(changeIdle) returnToIdle(); return; } //(Cooldowns)
+		Cooldowns.pressed(message, object);
 		lastResult = ReceiveMessage(message, params, object, object, memData);
 		if(lastResult!=null && lastResult.ret==-1) cancelPendingMessages();
 		if(changeIdle) returnToIdle();
+	}
+
+	/** A 3D node named by words s..e: an object reference (model3D "Boy", me), else an expression whose value is a node's
+	 *  long id or name (a variable holding a line of nodesNear3D); null when it names none */
+	private ONode3D node3D(ArrayList<String> words, wordType[] types, int s, int e, MemoryData memData, OObject object, OObject target) throws xTalkException {
+		if(s>e) return null;
+		if(types[s]!=wordType.STRING && (is3DWord(words.get(s)) || words.get(s).equalsIgnoreCase("me") || s<e && is3DWord(words.get(s+1)))){
+			OObject o = getObject(words, types, s, e, memData, object, target);
+			return o instanceof ONode3D n ? n : null;
+		}
+		return Scene3DWords.node(Evalution(words, types, s, e, memData, object, target));
 	}
 
 	private static boolean isMillisecondWord(String w){
@@ -2468,6 +2811,7 @@ public class TTalk extends Thread {
 				numFormat = DEFAULT_NUMBER_FORMAT_INSTANCE;
 			}
 			itemDelimiter=",";
+			TalkTable.reset(); //the columnDelimiter and rowDelimiter too
 			//lockMessages / lockErrorDialogs はハンドラがすべて終わると false に戻る(lockScreenと同様)
 			lockMessages = false;
 			if(errorDialogForTest==null) lockErrorDialogs = false; //テストではダイアログ抑止のため保持する
@@ -2621,24 +2965,9 @@ public class TTalk extends Thread {
 		java.util.List<String> script = object.scriptList;
 		//an AppleScript (OSA) object script is never run: no handlers, messages pass on through the object, as in HyperCard
 		//without the AppleScript extension (OsaScript)
-		//a stack that declares Box2D and carries Box2Dxt's Kit in its own script (the OpenXTalk Platformer): the extension's words
-		//stand in for the Kit's handlers, so those are left out; the messages the extension sends (b2kContact, b2kFrame…) stay
-		OStack kitStack = HZ.stack();
-		boolean extensionKit = kitStack!=null && Extensions.declares(kitStack, Extensions.BOX2D);
-		String skippingKit = null;
 		for(int line=0; object.osaScript==null && script!=null && line<script.size(); line++){
 			String[] words = handlerKeywords(splitScriptWords(script.get(line)));
 			if(words.length<=1){
-				continue;
-			}
-			if(skippingKit!=null){
-				if(words[0].equalsIgnoreCase("end") && words[1].equalsIgnoreCase(skippingKit)) skippingKit = null;
-				continue;
-			}
-			if(extensionKit && (words[0].equalsIgnoreCase("on") || words[0].equalsIgnoreCase("function")) &&
-					Extensions.forWord(words[1])==Extensions.BOX2D && !Physics2D.isNotification(words[1]) &&
-					Physics2D.handles(words[1], words[0].equalsIgnoreCase("function"))){
-				skippingKit = words[1];
 				continue;
 			}
 			if( words[0].equalsIgnoreCase("on") ||
@@ -2795,14 +3124,17 @@ public class TTalk extends Thread {
 		objectRingArray[ringCnt%128] = object;
 		ringCnt++;
 		UiHost.get().showInMessageWatcher(this, m, params, object, target, memData, result, isFunc, isDynamic, isBgroot, usingCnt);
+		boolean stats = GameStats.handlers;
+		if(stats) GameStats.enter(code.def, m);
 		try{ result = runHandler(handler, m, params, object, code, target, result, isFunc); }
-		finally{ if(trace) UiHost.get().traceHandlerEnd(result.ret); }
+		finally{ if(trace) UiHost.get().traceHandlerEnd(result.ret); if(stats) GameStats.exit(); }
 		if(ScriptDebugger.frameDepth()==0) UiHost.get().handlerRanInBehavior(dispatchSerial, m, code.def, object, target, isFunc, result.ret);
 		return result;
 	}
 
 	/** The next object up the static path: a button, field or shape in a panel → the panel, otherwise the parent. */
 	static OObject nextInPath(OObject obj){
+		if(obj instanceof ONode3D n3 && n3.parentNode()!=null) return n3.parentNode(); //a 3D node → its parent node
 		OPanel panel = obj.parent instanceof OCardBase ? ((OCardBase)obj.parent).panelOf(obj) : null;
 		return panel!=null ? panel : obj.parent;
 	}
@@ -2984,8 +3316,10 @@ public class TTalk extends Thread {
 			
 			HandlerEntry handler = handlerEntry(object, message, isFunc);
 			if(handler!=null){
+				boolean stats = GameStats.handlers;
+				if(stats) GameStats.enter(object, message);
 				try{ result = runHandler(handler, message, params, object, object, target, result, isFunc); }
-				finally{ if(trace) UiHost.get().traceHandlerEnd(result.ret); }
+				finally{ if(trace) UiHost.get().traceHandlerEnd(result.ret); if(stats) GameStats.exit(); }
 				//the Script Editor's message path as run: only the handlers of messages sent from outside any handler
 				if(ScriptDebugger.frameDepth()==0) UiHost.get().handlerRan(dispatchSerial, message, object, target, isFunc, result.ret);
 			}
@@ -3009,6 +3343,10 @@ public class TTalk extends Thread {
 			if(panel!=null){
 				//Panelに入っているボタン・フィールド・シェイプ: 部品 → Panel → カード(背景の部品もPanelの後で一度カードを通る)
 				result=ReceiveMessage(message, params, panel, target, memData, result, isFunc, isDynamic, isBgroot, usingCnt);
+			}
+			else if(object instanceof ONode3D n3 && n3.parentNode()!=null){
+				//a 3D node with a parent node: node → its parent → … → the scene (an arm's click reaches the body's script)
+				result=ReceiveMessage(message, params, n3.parentNode(), target, memData, result, isFunc, isDynamic, isBgroot, usingCnt);
 			}
 			else if(object.parent!=null){
 				//通常パス:親に送信
@@ -3105,6 +3443,8 @@ public class TTalk extends Thread {
 				else if(!commandSet.contains(message) || (!isFunc && UiHost.get().tXcmdRunnable68kExternal(message, "command")) ||
 						(isFunc && UiHost.get().tXcmdExternalOwner(message, "function")!=null)){ //an XFCN named like a command (バーチャマック's Drag(…))
 					messageReachedSystem = true; //どのハンドラにも捕まえられずにHyperCard自身へ届いた(組み込みコマンドと同名の XCMD もここで動く)
+					//a dispatched message passed on to HyperZebra that is not one of its commands: nothing (dispatch's it says passed)
+					if(!isFunc && message.equalsIgnoreCase(dispatchQuiet) && !commandSet.contains(message.toLowerCase(Locale.ROOT)) && !UiHost.get().tXcmdRunnable68kExternal(message, "command")) return result;
 					result=TUtil.CallSystemMessage(message, params, target, memData, isFunc);
 				}
 			}
@@ -3166,6 +3506,7 @@ public class TTalk extends Thread {
 			if(obj instanceof OStack) return null;
 			OPanel panel = obj.parent instanceof OCardBase ? ((OCardBase)obj.parent).panelOf(obj) : null;
 			if(panel!=null) obj = panel;
+			else if(obj instanceof ONode3D n3 && n3.parentNode()!=null) obj = n3.parentNode();
 			else if(obj.parent==null) return null;
 			else if(obj.parent.objectType.equals("background") && !obj.objectType.equals("card")){
 				OCard viewCard = ((OBackground)obj.parent).viewCard;
@@ -3292,7 +3633,8 @@ public class TTalk extends Thread {
 		//OpenXTalk: the itemDelimiter belongs to the handler (it starts as a comma, and the caller's comes back when it ends)
 		final boolean handlerDelimiter = HZ.stack()!=null && HZ.stack().oxtOrigin;
 		final String callerDelimiter = itemDelimiter;
-		if(handlerDelimiter) itemDelimiter = ",";
+		final String callerColumnDelimiter = TalkTable.columnDelimiter, callerRowDelimiter = TalkTable.rowDelimiter;
+		if(handlerDelimiter){ itemDelimiter = ","; TalkTable.reset(); }
 		if(sharesScriptVariables) enterScriptVariables(scriptState, code, object, memData2);
 		ScriptDebugger.Frame frame = ScriptDebugger.pushFrame(object, scriptOwner(object, code.scriptList), message, memData2, isFunc);
 		//the handler's statements are expressions of their own, also when it was called from inside one (a user
@@ -3318,6 +3660,9 @@ public class TTalk extends Thread {
 			if(result.ret==2 || result.ret==3 || result.ret==4 || result.ret==5) result.ret=0;
 		}
 		catch (xTalkException err) {
+			//inside try (quietErrors): no dialog was shown, the error goes on to the caller's try. Before, it became the silent
+			//exit below and the caller stopped without its catch, the error or what followed (3D Mix Bug Hunt)
+			if(quietErrors>0 && !(err instanceof ExitToHyperCard)) throw err;
 			//エラーダイアログは既に出ている(または中断)。呼び出し元へ伝える
 			result.ret = -1;
 		}
@@ -3330,7 +3675,11 @@ public class TTalk extends Thread {
 			result.ret = -1;
 		}
 		finally {
-			if(handlerDelimiter) itemDelimiter = callerDelimiter;
+			if(handlerDelimiter){
+				itemDelimiter = callerDelimiter;
+				TalkTable.columnDelimiter = callerColumnDelimiter;
+				TalkTable.rowDelimiter = callerRowDelimiter;
+			}
 			evalDepth = callerEvalDepth;
 			dynamicPathSkip = callerPathSkip;
 			if(sharesScriptVariables) leaveScriptVariables(scriptState, code, memData2);
@@ -3562,7 +3911,9 @@ public class TTalk extends Thread {
 			{
 				boolean explicit = endsWithContinuation(str);
 				i++;
-				if(explicit){ String code = withoutComment(str).stripTrailing(); str = code.substring(0, code.length()-1); }
+				String code = withoutComment(str).stripTrailing();
+				//an open dictionary goes on in the next line; a comment after it ends where the line does
+				str = explicit ? code.substring(0, code.length()-1) : code;
 				str = str+" "+scriptList.get(i);
 				scriptList.set(i-1, "");
 				scriptList.set(i, str);
@@ -3570,12 +3921,15 @@ public class TTalk extends Thread {
 		}
 	}
 
+	/** The braces a line leaves open, up to its "--" comment: a "{" in a comment (HyperBird's "--{（攻撃力 - 防御力/2）*1.2｝",
+	 *  commented JavaScript) opened a dictionary that joined every later line into it and lost the handlers there */
 	private static int dictionaryBraceDepth(String script) {
 		int depth=0;
 		boolean quoted=false;
 		for(int i=0; i<script.length(); i++){
 			char c=script.charAt(i);
 			if(c=='"') quoted=!quoted;
+			else if(!quoted && c=='-' && i+1<script.length() && script.charAt(i+1)=='-') break;
 			else if(!quoted && c=='{') depth++;
 			else if(!quoted && c=='}') depth--;
 		}
@@ -3843,6 +4197,38 @@ public class TTalk extends Thread {
 		return parseIfStructure(scriptList, header.thenLine, end, nestedStrings, nestedTypes);
 	}
 
+	/** The next line (past blank and comment lines) is "else 文", a one-line else that is not an else if */
+	private static boolean oneLineElseFollows(ArrayList<String> scriptList, int line, int end) {
+		int next = nextControlLine(scriptList, line+1, end);
+		if(next > end) return false;
+		ArrayList<String> words = new ArrayList<String>();
+		ArrayList<wordType> types = new ArrayList<wordType>();
+		tokenizeControlLine(scriptList.get(next), words, types);
+		return isElseLine(words) && words.size() > 1 && !words.get(1).startsWith("--") && !isKeywordAt(words, types, 1, "if");
+	}
+
+	/** "if A then if B then 文" ⏎ "else 文" (then also on a line of its own): the then statement is a one-line if with no
+	 *  else on its line, and an else line follows. That else is the inner if's, the nearest one, as in HyperCard J-2.3 (probe
+	 *  Tsubame Then If One Else); a second else line is then the outer if's (WindowScript 1.5 Demo's "if word 1 of gClip=…" ⏎
+	 *  "then if … then put … into p2Set" ⏎ "else put …" ⏎ "else put …"). The inner if read from the then statement, else null. */
+	private static IfStructure inlineIfWithElseBelow(ArrayList<String> scriptList, IfHeader header, int end)
+			throws xTalkException {
+		ArrayList<String> strings = header.strings;
+		int from = header.thenIndex + 1;
+		if(!isKeywordAt(strings, header.types, from, "if")) return null;
+		if(findToken(strings, header.types, from+1, "then") < 0) return null;
+		if(findOuterInlineElse(strings, header.types, header.thenIndex+1) >= 0) return null; //the line has the outer if's else
+		int next = nextControlLine(scriptList, header.thenLine+1, end);
+		if(next > end) return null;
+		ArrayList<String> nextWords = new ArrayList<String>();
+		ArrayList<wordType> nextTypes = new ArrayList<wordType>();
+		tokenizeControlLine(scriptList.get(next), nextWords, nextTypes);
+		if(!isElseLine(nextWords)) return null;
+		ArrayList<String> innerStrings = new ArrayList<String>(strings.subList(from, strings.size()));
+		ArrayList<wordType> innerTypes = new ArrayList<wordType>(header.types.subList(from, header.types.size()));
+		return parseIfStructure(scriptList, header.thenLine, end, innerStrings, innerTypes);
+	}
+
 	//if文の構造を読み取る。HyperTalkのif文は次の形をすべて受け付ける。
 	//  if 条件 then 文 [else 文]                     -- 1行で完結
 	//  if 条件 then if 条件 then / 文... / end if    -- then節が多行ifの見出しで、本体は次行以降
@@ -3862,6 +4248,7 @@ public class TTalk extends Thread {
 			// header: if/else ifの見出し(thenを含む)
 			if(!header.multiline) {
 				IfStructure nested = parseNestedInlineIf(scriptList, header, end);
+				IfStructure inner = nested == null ? inlineIfWithElseBelow(scriptList, header, end) : null;
 				if(nested != null) {
 					// 内側のend ifでこのif文全体が閉じる。続くelseは外側のif文のもの。
 					IfBranch branch = new IfBranch();
@@ -3869,46 +4256,61 @@ public class TTalk extends Thread {
 					branch.nested = nested;
 					structure.branches.add(branch);
 					structure.endLine = nested.endLine;
-					return structure;
+					//the inner if ended on an earlier line (its end if, or a one-line else of its own): a one-line else on the next line
+					//is this if's (HyperCard J-2.3, probes Tsubame Then Block Else Else / Tsubame End If Else; つばめ飛ぶ 1.61's
+					//"if … ⏎ then if … ⏎ then ⏎ … ⏎ else pass mousedown ⏎ else pass mousedown", E.A.T.Lib's wildFontFld). A bare else or
+					//else if is left to an if around this one, as before: HyperCard gives it to this if too, and then refuses the
+					//script when that leaves the outer block without its end if (probe Tsubame End If Else Block)
+					if(!oneLineElseFollows(scriptList, nested.endLine, end)) return structure;
 				}
-				int repeatEnd = thenRepeatEnd(scriptList, header, end);
-				if(repeatEnd >= 0) {
-					//"if 条件 ⏎ then repeat … ⏎ … ⏎ end repeat": then の文は end repeat までの repeat 構造で、end if は要らない
-					//(HyperCard J-2.3 で確認。Rites of Passage の Contents 1)
+				else if(inner != null) {
+					//"then if B then 文" ⏎ "else 文": the else is the inner if's (below)
 					IfBranch branch = new IfBranch();
 					branch.condition = header.condition;
-					StringBuilder body = new StringBuilder(combine(header.thenIndex+1, header.strings.size(), header.strings, header.types));
-					for(int k=header.thenLine+1; k<=repeatEnd; k++) body.append('\n').append(scriptList.get(k));
-					branch.inlineScript = body.toString();
+					branch.nested = inner;
 					structure.branches.add(branch);
-					structure.endLine = repeatEnd;
+					structure.endLine = inner.endLine;
 				}
 				else {
-					int openIf = addInlineBranches(structure.branches, header.condition, header.strings, header.types, header.thenIndex);
-					structure.endLine = header.thenLine;
-					if(openIf >= 0) {
-						//"… else if 条件 then" で終わる行: その else if は次の行からの多行の節(addInlineBranches)
-						header = parseIfHeader(scriptList, header.thenLine, end, header.strings, header.types, openIf+1);
-						continue;
+					int repeatEnd = thenRepeatEnd(scriptList, header, end);
+					if(repeatEnd >= 0) {
+						//"if 条件 ⏎ then repeat … ⏎ … ⏎ end repeat": then の文は end repeat までの repeat 構造で、end if は要らない
+						//(HyperCard J-2.3 で確認。Rites of Passage の Contents 1)
+						IfBranch branch = new IfBranch();
+						branch.condition = header.condition;
+						StringBuilder body = new StringBuilder(combine(header.thenIndex+1, header.strings.size(), header.strings, header.types));
+						for(int k=header.thenLine+1; k<=repeatEnd; k++) body.append('\n').append(scriptList.get(k));
+						branch.inlineScript = body.toString();
+						structure.branches.add(branch);
+						structure.endLine = repeatEnd;
 					}
-					IfBranch last = structure.branches.get(structure.branches.size()-1);
-					if(last.condition == null && isKeywordAt(header.strings, header.types, header.strings.size()-1, "else") &&
-							(last.inlineScript==null || last.inlineScript.trim().isEmpty())) {
-						//"if 条件 then 文 else" ⏎ 文… ⏎ end if: 行末の else から次の行以降が else 節(HyperCard J-2.3 で確認。
-						//HyperGobbledygook の togMB)
-						last.inlineScript = null;
-						last.bodyStart = header.thenLine + 1;
-						int close = findBlockEnd(scriptList, last.bodyStart, end);
-						last.bodyEnd = close - 1;
-						ArrayList<String> closeWords = new ArrayList<String>();
-						ArrayList<wordType> closeTypes = new ArrayList<wordType>();
-						tokenizeControlLine(scriptList.get(close), closeWords, closeTypes);
-						if(!isEndIfLine(closeWords)) throw new xTalkException("Cannot find end if");
-						structure.endLine = close;
-						return structure;
+					else {
+						int openIf = addInlineBranches(structure.branches, header.condition, header.strings, header.types, header.thenIndex);
+						structure.endLine = header.thenLine;
+						if(openIf >= 0) {
+							//"… else if 条件 then" で終わる行: その else if は次の行からの多行の節(addInlineBranches)
+							header = parseIfHeader(scriptList, header.thenLine, end, header.strings, header.types, openIf+1);
+							continue;
+						}
+						IfBranch last = structure.branches.get(structure.branches.size()-1);
+						if(last.condition == null && isKeywordAt(header.strings, header.types, header.strings.size()-1, "else") &&
+								(last.inlineScript==null || last.inlineScript.trim().isEmpty())) {
+							//"if 条件 then 文 else" ⏎ 文… ⏎ end if: 行末の else から次の行以降が else 節(HyperCard J-2.3 で確認。
+							//HyperGobbledygook の togMB)
+							last.inlineScript = null;
+							last.bodyStart = header.thenLine + 1;
+							int close = findBlockEnd(scriptList, last.bodyStart, end);
+							last.bodyEnd = close - 1;
+							ArrayList<String> closeWords = new ArrayList<String>();
+							ArrayList<wordType> closeTypes = new ArrayList<wordType>();
+							tokenizeControlLine(scriptList.get(close), closeWords, closeTypes);
+							if(!isEndIfLine(closeWords)) throw new xTalkException("Cannot find end if");
+							structure.endLine = close;
+							return structure;
+						}
+						// "then 文 else 文"で1行に閉じていれば終わり
+						if(last.condition == null) return structure;
 					}
-					// "then 文 else 文"で1行に閉じていれば終わり
-					if(last.condition == null) return structure;
 				}
 				// 次の行がelseならこのif文の続き。そうでなければここで閉じる。
 				int next = nextControlLine(scriptList, structure.endLine+1, end);
@@ -4586,29 +4988,19 @@ public class TTalk extends Thread {
 						break;
 					result.ret=0;
 				} //repeat終わり
-				else if(str0=="switch"){
+				else if(str0=="switch" && opensSwitchBlock(scriptList, line, end)){
 					//OpenXTalk: switch [expr] / case expr / default / break / end switch. The expression is read once and compared
 					//as text with each case in order; the matching case runs on through the following cases up to break
-					int endSwitch = findEndSwitch(scriptList, line, end);
+					SwitchLayout layout = switchLayout(scriptList, line, end);
+					int endSwitch = layout.endSwitch;
 					resumeLine = endSwitch;
 					int exprEnd = expressionEnd(sList, tList);
 					String selector = exprEnd>1 ? Evalution(combine(1,exprEnd,sList,tList),memData,object,target) : "true";
-					int matched = -1, defaultLine = -1, depth = 0;
-					ArrayList<Integer> labels = new ArrayList<Integer>(); //the case and default lines of this switch
-					for(int caseLine=line+1; caseLine<endSwitch; caseLine++){
-						ArrayList<String> cw = new ArrayList<String>();
-						ArrayList<wordType> ct = new ArrayList<wordType>();
-						tokenizeControlLine(scriptList.get(caseLine), cw, ct);
-						if(cw.isEmpty() || cw.get(0).startsWith("--")) continue;
-						String head = cw.get(0).toLowerCase(Locale.ROOT);
-						if(head.equals("switch")) depth++;
-						else if(head.equals("end") && cw.size()>1 && cw.get(1).equalsIgnoreCase("switch")) depth--;
-						else if(depth==0 && head.equals("default") && (cw.size()==1 || cw.get(1).startsWith("--"))){
-							labels.add(caseLine);
-							if(defaultLine<0) defaultLine = caseLine;
-						}
-						else if(depth==0 && head.equals("case") && cw.size()>1){
-							labels.add(caseLine);
+					int matched = -1, defaultLine = layout.defaultLine;
+					ArrayList<Integer> labels = layout.labels; //the case and default lines of this switch
+					for(int k=0; k<labels.size() && matched<0; k++){
+						int caseLine = labels.get(k);
+						if(layout.isCase.get(k)){
 							if(matched<0){
 								ArrayList<String> vw = new ArrayList<String>();
 								ArrayList<wordType> vt = new ArrayList<wordType>();
@@ -4928,8 +5320,31 @@ public class TTalk extends Thread {
 	{
 		if(e instanceof ExitToHyperCard) throw e; //not an error: the handlers just end
 		if(quietErrors>0) throw e;
+		if(!stop) repeatedErrorUnwinding = false;
+		//a handler a repeated error goes back through ends as the one it happened in did: no dialog, the queue kept
+		if(stop && (e.repeated || repeatedErrorUnwinding)){
+			if(e.repeated) throw e;
+			xTalkException quiet = new xTalkException(e);
+			quiet.repeated = true;
+			throw quiet;
+		}
+		//a 3D step that ended in a script error: no more steps for it until its script changes (not an error 60 times a second)
+		if("stepFrame".equals(topMessage) && topTarget!=null) Scene3DStepper.stoppedByError(topTarget);
 		String statement = "";
 		if(line>=0 && line < scriptList.size()) statement=scriptList.get(line).trim();
+		ScriptErrorListener listener = scriptErrorListener;
+		if(listener!=null) listener.scriptError(e, object, scriptList, line);
+		if(mode!=1 && !lockErrorDialogs && !stop && !abandonedThread() && repeatedError(e, scriptList, line, statement)){
+			//the error whose dialog was just cancelled, again from a message the engine keeps sending: the handler ends as after
+			//Cancel, with no dialog, beep or stack trace, and the messages queued meanwhile (a click, a key, a menu item) stay
+			lastErrorTime = System.currentTimeMillis();
+			if(idleLikeMessageRunning) idleResumeTime = lastErrorTime + 10*1000;
+			TTalk.stop = true;
+			repeatedErrorUnwinding = true;
+			xTalkException quiet = new xTalkException(e);
+			quiet.repeated = true;
+			throw quiet;
+		}
 		System.out.println("Error occurred at:"+statement);
 		
 		if(mode==1){ //内部呼び出しなので、ここではダイアログを出さず上位の呼び出し元に投げる
@@ -4975,7 +5390,8 @@ public class TTalk extends Thread {
 		if(canDebug){
 			//エディタがその行を赤く示す(次にそのスクリプトを保存するか、その位置以前を編集するまで)
 			object.lastErrorLine = line;
-			object.lastErrorMessage = e.getMessage();
+			ErrorHelp.Help help = ErrorHelp.runtimeHelp(e);
+			object.lastErrorMessage = help!=null ? help.oneLine() : e.getMessage();
 			UiHost.get().scriptEditorShowRuntimeError(object);
 		}
 		int choice;
@@ -4984,7 +5400,7 @@ public class TTalk extends Thread {
 		}
 		else{
 			UiHost.get().beep();
-			choice = showScriptErrorDialog(e.getMessage(), statement, line, object, hasScript, canDebug);
+			choice = showScriptErrorDialog(e.getMessage(), ErrorHelp.runtimeHelp(e), statement, line, object, hasScript, canDebug);
 		}
 		if(choice==ERROR_DEBUG && !canDebug) choice = ERROR_CANCEL;
 		
@@ -4992,6 +5408,9 @@ public class TTalk extends Thread {
 			ScriptDebugger.pauseAtError(object, line, memData, e.getMessage());
 			return;
 		}
+		rememberDismissedError(e, scriptList, line, statement);
+		//the pause of idle and mouseWithin counts from the dialog's closing: one read for longer than 10 s came back at once
+		idleResumeTime = System.currentTimeMillis() + 10*1000;
 		if(choice==ERROR_SCRIPT){
 			UiHost.get().openEditorAtError(this, e, object, scriptList, line, memData, mode);
 		}
@@ -5001,6 +5420,62 @@ public class TTalk extends Thread {
 		throw new xTalkException(e);
 	}
 
+	/** Told of each script error that is not caught (try) where it is handled: the innermost statement first, then each
+	 *  handler it unwinds through. The command line (HzCli: hz run, hz test) keeps the first one, with its place. */
+	interface ScriptErrorListener { void scriptError(xTalkException e, OObject object, ArrayList<String> scriptList, int line); }
+	static volatile ScriptErrorListener scriptErrorListener;
+
+	/** Messages the engine sends again and again while nothing changes: an error in their handlers comes right back */
+	private static final java.util.Set<String> REPEATING_MESSAGES = java.util.Set.of("idle", "mousewithin", "mousestilldown",
+		"mousemove", "touchmove", "stepframe", "entertrigger3d", "exittrigger3d", "collide3d", "endcollide3d");
+	static boolean isRepeatingMessage(String message){
+		return message!=null && REPEATING_MESSAGES.contains(message.toLowerCase(Locale.ROOT));
+	}
+
+	/**
+	 * The error, its line and the script it is in, as {@link #dismissedErrors} holds it. The script by its text: a sprite
+	 * spawned from another has a copy of its script (each new bullet's step brought the dialog again), and an edited script
+	 * shows its errors again.
+	 */
+	static String repeatedErrorKey(xTalkException e, ArrayList<String> scriptList, int line, String statement){
+		String what = e.sourceMessage()!=null ? e.sourceMessage() : String.valueOf(e.getMessage());
+		return what+"\u0000"+line+"\u0000"+statement+"\u0000"+(scriptList==null ? 0 : scriptList.hashCode());
+	}
+
+	/**
+	 * Whether this error is one whose dialog was closed with Cancel or Script, met again in a message the engine keeps sending
+	 * (idle, mouseWithin, mouseStillDown, mouseMove, a game tick's stepFrame and touches, …). Cancel was followed at once by
+	 * the same dialog before - 60 a second from a game's steps, or as soon as the pause of idle had run out - and nothing else
+	 * could be done, not even closing the stack. A click, a key or a menu item that meets the error shows it every time, as
+	 * HyperCard does.
+	 */
+	static boolean repeatedError(xTalkException e, ArrayList<String> scriptList, int line, String statement){
+		if(!repeatingMessageRunning && !GameLoop.inTick) return false;
+		synchronized(dismissedErrors){
+			if(dismissedErrors.isEmpty() || dismissedErrorsStack.get()!=HZ.stack()) return false;
+			return dismissedErrors.contains(repeatedErrorKey(e, scriptList, line, statement));
+		}
+	}
+
+	/** The error dialog was closed with Cancel or Script: the same error from a repeated message shows it no more */
+	static void rememberDismissedError(xTalkException e, ArrayList<String> scriptList, int line, String statement){
+		OStack stack = HZ.stack();
+		synchronized(dismissedErrors){
+			if(dismissedErrorsStack.get()!=stack || dismissedErrors.size()>=256){
+				dismissedErrors.clear();
+				dismissedErrorsStack = new java.lang.ref.WeakReference<OStack>(stack);
+			}
+			dismissedErrors.add(repeatedErrorKey(e, scriptList, line, statement));
+		}
+	}
+
+	/** Tests: what the running queued message is (dispatch sets it) */
+	static void setRepeatingMessageForTest(String message, boolean idle){
+		repeatingMessageRunning = message!=null && (idle || isRepeatingMessage(message));
+		idleLikeMessageRunning = message!=null && (idle || "mouseWithin".equalsIgnoreCase(message));
+	}
+	static void forgetDismissedErrorsForTest(){ synchronized(dismissedErrors){ dismissedErrors.clear(); } }
+
 	static final int ERROR_CANCEL = 0;
 	static final int ERROR_SCRIPT = 1;
 	static final int ERROR_DEBUG = 2;
@@ -5008,45 +5483,37 @@ public class TTalk extends Thread {
 	static java.util.function.IntSupplier errorDialogForTest;
 
 	/** エラーダイアログをEDT上で表示し、選ばれたボタンを返す */
-	static int showScriptErrorDialog(String errorMessage, String statement, int line, OObject object,
+	static int showScriptErrorDialog(String errorMessage, ErrorHelp.Help help, String statement, int line, OObject object,
 			boolean hasScript, boolean canDebug)
-	{ return UiHost.get().showScriptErrorDialog(errorMessage, statement, line, object, hasScript, canDebug); }
+	{ return UiHost.get().showScriptErrorDialog(errorMessage, help, statement, line, object, hasScript, canDebug); }
 
 	/** Shared by the dialog and headless checks, so details are retained in every language. */
 	static String scriptErrorText(String errorMessage, String statement, int line, OObject object){
-		StringBuilder text = new StringBuilder(International.t("Script Error"));
-		if(errorMessage!=null && errorMessage.length()>0){
-			text.append(": ").append(errorMessage);
+		return scriptErrorText(errorMessage, null, statement, line, object);
+	}
+
+	/** With beginner help (ErrorHelp): what happened, the line and where it is, how to fix it, then the error's own
+	 *  message in brackets (as HyperCard says it, for searching and for those who know it). Without help, as before. */
+	static String scriptErrorText(String errorMessage, ErrorHelp.Help help, String statement, int line, OObject object){
+		StringBuilder text = new StringBuilder();
+		if(help!=null) text.append(help.what);
+		else{
+			text.append(International.t("Script Error"));
+			if(errorMessage!=null && errorMessage.length()>0) text.append(": ").append(errorMessage);
 		}
 		if(statement!=null && statement.length()>0){
-			text.append("\n\n").append(statement);
+			//with help the line is set off from the sentences around it
+			text.append("\n\n").append(help!=null ? "    "+statement.strip() : statement);
 		}
 		if(object!=null){
 			text.append("\n").append(International.t("line {0} of {1}", line+1, object.getShortName()));
 		}
-		return text.toString();
-	}
-
-	static int showScriptErrorDialogOnEdt(String errorMessage, String statement, int line, OObject object,
-			boolean hasScript, boolean canDebug)
-	{
-		International intl = HZ.intl();
-		String text = scriptErrorText(errorMessage, statement, line, object);
-		if(!hasScript){
-			Object[] options = { intl.getDialogText("OK") };
-			JOptionPane.showOptionDialog(PCARD.pc, text, International.t("Script Error"),
-					JOptionPane.YES_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[0]);
-			return ERROR_CANCEL;
+		if(help!=null){
+			//one sentence per line, so that the dialog (which does not wrap) stays narrow
+			if(help.fix!=null) text.append("\n\n").append(International.t("How to fix: {0}", help.fix).replaceAll("(?:(?<=[。？！])[ \u3000]*|(?<=[.?!]) +)(?=\\S)", "\n"));
+			if(errorMessage!=null && errorMessage.length()>0) text.append("\n\n(").append(errorMessage).append(")");
 		}
-		String cancel = intl.getDialogText("Cancel");
-		String script = intl.getDialogText("Script");
-		String debug = intl.getDialogText("Debug");
-		Object[] options = canDebug ? new Object[]{ cancel, script, debug } : new Object[]{ cancel, script };
-		int retValue = JOptionPane.showOptionDialog(PCARD.pc, text, International.t("Script Error"),
-				JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[0]);
-		if(retValue==1) return ERROR_SCRIPT;
-		if(retValue==2) return ERROR_DEBUG;
-		return ERROR_CANCEL;
+		return text.toString();
 	}
 
 	static String evaluateSendMessage(ArrayList<String> stringList, wordType[] typeAry,
@@ -5070,6 +5537,8 @@ public class TTalk extends Thread {
 		final java.util.LinkedHashSet<String> globals = new java.util.LinkedHashSet<String>(); //global x outside any handler: declared in all of them
 		final java.util.LinkedHashMap<String,String> constants = new java.util.LinkedHashMap<String,String>();
 		final java.util.HashMap<String,String> values = new java.util.HashMap<String,String>();
+		/** The script variables that hold a computed number (putComputedValue): formatted when used as text, as in a handler */
+		final java.util.HashSet<String> rawNumbers = new java.util.HashSet<String>();
 		java.util.HashMap<String,String> constantValues;
 		ScriptState(ArrayList<String> script){ this.script = script; }
 		boolean shared(){ return !locals.isEmpty() || !constants.isEmpty() || !globals.isEmpty(); }
@@ -5151,7 +5620,10 @@ public class TTalk extends Thread {
 			if(memData.handlerLocals!=null && memData.handlerLocals.contains(name)) continue;
 			if(memData.indexOfName(name)<0) continue;
 			String value = getVariable(memData, name);
-			if(value!=null) state.values.put(name, value);
+			if(value==null) continue;
+			state.values.put(name, value);
+			//(a computed number stays one: put max(60, sB + p) into sB in a command showed 128.0 in the next handler)
+			if(isRawNumberVariable(memData, name)) state.rawNumbers.add(name); else state.rawNumbers.remove(name);
 		}
 	}
 
@@ -5159,6 +5631,10 @@ public class TTalk extends Thread {
 		for(String name : state.locals){
 			if(memData.handlerLocals!=null && memData.handlerLocals.contains(name)) continue;
 			setVariable(memData, name, state.values.getOrDefault(name, ""));
+			if(state.rawNumbers.contains(name)){
+				if(memData.rawNumbers==null) memData.rawNumbers = new java.util.HashSet<String>();
+				memData.rawNumbers.add(name);
+			}
 		}
 	}
 
@@ -5240,6 +5716,28 @@ public class TTalk extends Thread {
 		return n;
 	}
 
+	/** Whether the switch line {@code line} starts OpenXTalk's switch block: its end switch comes by {@code end}, before the
+	 *  handler ends. Otherwise it is HyperCard's call of a handler named switch ("Switch id" in Earth 〜紅玉の森〜, whose
+	 *  on Switch … end Switch is the handler; Train Set's on switch) */
+	static boolean opensSwitchBlock(java.util.List<String> script, int line, int end) {
+		int depth = 0;
+		for(int l=line+1; l<=end && l<script.size(); l++){
+			String[] w = handlerKeywords(splitScriptWords(withoutComment(script.get(l))));
+			if(w.length==0) continue;
+			if(w[0].equalsIgnoreCase("on") || w[0].equalsIgnoreCase("function")) return false; //the next handler
+			if(w[0].equalsIgnoreCase("switch")) depth++;
+			else if(w[0].equalsIgnoreCase("end") && w.length>1){
+				String block = w[1].toLowerCase(Locale.ROOT);
+				if(block.equals("switch")){
+					if(depth==0) return true;
+					depth--;
+				}
+				else if(!block.equals("if") && !block.equals("repeat") && !block.equals("try") && !block.equals("closure")) return false; //the handler's end
+			}
+		}
+		return false;
+	}
+
 	/** The line of the end switch that closes the switch on {@code line} */
 	static int findEndSwitch(ArrayList<String> script, int line, int end) throws xTalkException {
 		int depth = 0;
@@ -5272,7 +5770,7 @@ public class TTalk extends Thread {
 	/** The chunk types of OpenXTalk's repeat for each: line, word, item, char (character), codepoint is not told apart */
 	static boolean isEachChunkKind(String word){
 		switch(word.toLowerCase(Locale.ROOT)){
-			case "line": case "word": case "item": case "char": case "character": return true;
+			case "line": case "word": case "item": case "char": case "character": case "column": return true;
 			default: return false;
 		}
 	}
@@ -5283,6 +5781,7 @@ public class TTalk extends Thread {
 		ArrayList<String> out = new ArrayList<String>();
 		kind = kind.toLowerCase(Locale.ROOT);
 		if(text.isEmpty()) return out;
+		if(kind.equals("column")) return TalkTable.columns(normalizeLineBreaks(text)); //repeat for each column (TalkTable)
 		if(kind.equals("line") || kind.equals("item")){
 			String delimiter = kind.equals("line") ? "\n" : (itemDelimiter==null || itemDelimiter.isEmpty() ? "," : itemDelimiter);
 			int at = 0;
@@ -5916,6 +6415,34 @@ public class TTalk extends Thread {
 		finally{ sendToHyperCard = false; }
 	}
 
+	/** [the] column n [to m] of … or [the] <ordinal> column of … from pos (a column TalkWords made a chunk) */
+	private static boolean columnDestination(ArrayList<String> words, wordType[] types, int pos){
+		if(pos<words.size() && types[pos]!=wordType.STRING && words.get(pos).equalsIgnoreCase("the")) pos++;
+		if(pos+1>=words.size() || types[pos]==wordType.STRING) return false;
+		if(isRelativeChunkSpecifier(words.get(pos))) pos++;
+		return columnMode(words.get(pos)) && types[pos]==wordType.CHUNK;
+	}
+
+	/** put x before|after column n of <container>: the container's text with line k of x before|after the cell of row k, put
+	 *  back into the container (TalkTable.replaceColumns); a value with more lines adds rows */
+	private Result putBesideColumn(ArrayList<String> stringList, wordType[] typeAry, int next, boolean before,
+			MemoryData memData, OObject object, OObject target) throws xTalkException
+	{
+		int pos = next+1;
+		if(typeAry[pos]!=wordType.STRING && stringList.get(pos).equalsIgnoreCase("the")) pos++;
+		ChunkSpec spec = parseChunkSpec(stringList, typeAry, pos, true, memData, object, target);
+		if(spec==null || spec.next>=stringList.size()) throw new xTalkException("Cannot interpret {0}", serializeWords(stringList, typeAry, 0, stringList.size()-1));
+		String value = Evalution(new ArrayList<String>(stringList), typeAry.clone(), 1, next-1, memData, object, target);
+		String text = normalizeLineBreaks(Evalution(new ArrayList<String>(stringList), typeAry.clone(), spec.next, stringList.size()-1, memData, object, target));
+		resolveRelativeChunk(spec, text);
+		if(spec.start<0 && spec.end==spec.start) spec.start = spec.end = chunkOrdinalCode(spec.start, "column", text);
+		if(spec.start<1) spec.start = 1;
+		String newText = TalkTable.replaceColumns(text, spec.start, spec.end, value, before ? TalkTable.BEFORE : TalkTable.AFTER);
+		ArrayList<String> dest = new ArrayList<String>(stringList.subList(spec.next, stringList.size()));
+		wordType[] destTypes = java.util.Arrays.copyOfRange(typeAry, spec.next, stringList.size());
+		return builtinPutInto(newText, dest, destTypes, object, target, memData);
+	}
+
 	/** put <value> into <destination words> as the built-in (see builtinLine): the value is one string word, so quotes and
 	 *  returns in it stay as they are (a sorted chunk is written back with this) */
 	private Result builtinPutInto(String value, ArrayList<String> destWords, wordType[] destTypes, OObject object, OObject target,
@@ -5987,7 +6514,8 @@ public class TTalk extends Thread {
 			ChunkSpec outer = specs.get(i);
 			if(isChunkMode(outer.mode,"line")) texts[i+1] = normalizeLineBreaks(texts[i+1]);
 			resolveRelativeChunk(outer, texts[i+1]);
-			if(padsOuterOnly(outer.mode, outer.start, texts[i+1])){ level = i; break; }
+			//(a cell past the end of the table gets the rows and cells before it: put "x" into cell 3,2 of empty → return & tab & tab & "x")
+			if(!cellMode(specs.get(i-1).mode) && padsOuterOnly(outer.mode, outer.start, texts[i+1])){ level = i; break; }
 			texts[i] = getChunk(outer.mode, Integer.toString(outer.start), Integer.toString(outer.end), texts[i+1]);
 		}
 		ChunkSpec spec = specs.get(level);
@@ -6007,6 +6535,12 @@ public class TTalk extends Thread {
 	 *  placed (char 1 of item 2 of word 3 of "a b" → "a b,R"). Unlike HyperCard, a missing outer item does the same for a
 	 *  line or item in it (HC: line 2 of item 3 of "a,b" → "a,b"&return&"R", item 2 of item 3 of "x" → "x,R"). */
 	static boolean padsOuterOnly(String mode, int start, String text) {
+		if(cellMode(mode)){
+			final int from = start;
+			final String old = text;
+			return asCells(() -> padsOuterOnly("item", from, old));
+		}
+		if(columnMode(mode)) return false;
 		if(!isChunkMode(mode,"line") && !isChunkMode(mode,"item")) return false;
 		if(isChunkMode(mode,"line")) text = normalizeLineBreaks(text);
 		String delimiter = chunkDelimiter(mode);
@@ -6451,7 +6985,7 @@ public class TTalk extends Thread {
 			tabToNextField(caretField);
 			break;
 		case "arrowKey":
-			if(textArrows && caretField!=null && (caretField.fld!=null || caretField==openField)){
+			if(textArrows && caretField!=null && (caretField.hasView() || caretField==openField)){
 				UiHost.get().moveCaretInView(this, message, param, memData, caretField);
 			}else{
 				arrowKeyNavigation(param);
@@ -6620,7 +7154,7 @@ public class TTalk extends Thread {
 
 	private static void dropInsertionPoint(OField f) {
 		if(HZ.clickField==f) HZ.clickField = null;
-		if(f.fld==null) return;
+		if(!f.hasView()) return;
 		Host.get().runOnEDT(() -> {
 			int c = f.view().getSelectionEnd();
 			f.view().setSelectionStart(c);
@@ -6694,8 +7228,11 @@ public class TTalk extends Thread {
 		//there is a btn "Flag" is false with only a bg button Flag). Type It カナ2.2.1's bg button "color" does
 		//if there is a btn "color" then send mouseUp to btn "color" - true here, it sent mouseUp to itself until the
 		//script thread died
-		if(w.equalsIgnoreCase("button") || w.equalsIgnoreCase("btn")) return !"background".equals(obj.parent.objectType);
-		if(w.equalsIgnoreCase("field") || w.equalsIgnoreCase("fld")) return !"card".equals(obj.parent.objectType);
+		//a converted stack from the MetaCard family: a field or button is the card's (MetaCard's controls are on the card; a background is a group), as
+		//reading it finds it (there is a field "Log" is true for a field the script created on the card)
+		boolean either = HZ.stack()!=null && HZ.stack().oxtOrigin;
+		if(w.equalsIgnoreCase("button") || w.equalsIgnoreCase("btn")) return either || !"background".equals(obj.parent.objectType);
+		if(w.equalsIgnoreCase("field") || w.equalsIgnoreCase("fld")) return either || !"card".equals(obj.parent.objectType);
 		if(!isCardWord(w) && !isBackgroundWord(w)) return true;
 		String w1 = stringList.get(pos+1);
 		if(!(w1.equalsIgnoreCase("field") || w1.equalsIgnoreCase("fld") || w1.equalsIgnoreCase("button") || w1.equalsIgnoreCase("btn") || w1.equalsIgnoreCase("part"))) return true;
@@ -6770,8 +7307,8 @@ public class TTalk extends Thread {
 			}
 			//char x to the number of chars in s of s (AOL TestMaker): "in" ends an inner chunk like "of"
 			if(w.equalsIgnoreCase("in") && innerChunks>0){ innerChunks--; numberStart = false; continue; }
-			if(numberStart && isChunkWord(w)){ innerChunks++; continue; }
-			if(numberStart && isRelativeChunkSpecifier(w) && k+1<stringList.size() && isChunkWord(stringList.get(k+1))) continue;
+			if(numberStart && isChunkWordAt(stringList, typeAry, k)){ innerChunks++; continue; }
+			if(numberStart && isRelativeChunkSpecifier(w) && k+1<stringList.size() && isChunkWordAt(stringList, typeAry, k+1)) continue;
 			numberStart = w.equalsIgnoreCase("to") || type==wordType.OPERATOR; //it + item 2 of s: a chunk after an operator too
 		}
 		//no other "of" follows: the word before it was a variable named like the function (umich Bahtzee!: put the short
@@ -6785,9 +7322,9 @@ public class TTalk extends Thread {
 		if(pos<stringList.size() && typeAry[pos]!=wordType.STRING && stringList.get(pos).equalsIgnoreCase("the")) pos++;
 		if(pos+1>=stringList.size() || typeAry[pos]==wordType.STRING) return -1;
 		String w = stringList.get(pos);
-		if(isRelativeChunkSpecifier(w) && isChunkWord(stringList.get(pos+1)))
+		if(isRelativeChunkSpecifier(w) && isChunkWordAt(stringList, typeAry, pos+1))
 			return pos+2<stringList.size() && stringList.get(pos+2).equalsIgnoreCase("of") ? pos+3 : -1;
-		if(!isChunkWord(w)) return -1;
+		if(!isChunkWordAt(stringList, typeAry, pos)) return -1;
 		int of = chunkNumberOf(stringList, typeAry, pos+1, true);
 		return of<0 || of==pos+1 ? -1 : of+1;
 	}
@@ -6799,9 +7336,9 @@ public class TTalk extends Thread {
 		String prev = stringList.get(k-1).toLowerCase(Locale.ROOT);
 		switch(prev){
 		case "number": case "length": case "value":
-		case "lines": case "items": case "words": case "chars": case "characters":
+		case "lines": case "items": case "words": case "chars": case "characters": case "cells": case "columns":
 		case "cards": case "cds": case "buttons": case "btns": case "fields": case "flds": case "backgrounds": case "bkgnds": case "bgs":
-		case "panels": case "controls":
+		case "panels": case "groups": case "grps": case "controls":
 			return true;
 		}
 		//"the short name of me": a property word after "the" (within the last few words)
@@ -6846,6 +7383,88 @@ public class TTalk extends Thread {
 		return false;
 	}
 
+	/** The words of 3D objects (3D-BASIC-SPEC-ja.md §4) */
+	/** The recipe of create model3D from lathe|extrude|heightmap of <source> [options] [with <parameters>] */
+	private String fromShape3D(String how, ArrayList<String> words, wordType[] types, int start, int end, MemoryData memData, OObject object, OObject target) throws xTalkException {
+		java.util.Set<String> options = java.util.Set.of("segments","depth","bevel","resolution","width","height","base","caps","smooth");
+		int withAt = -1, optAt = -1;
+		for(int k=start+1; k<=end; k++){
+			if(types[k]==wordType.STRING) continue;
+			String w = words.get(k).toLowerCase();
+			if(w.equals("with") && withAt<0){ withAt = k; if(optAt<0) optAt = k; break; }
+			if(optAt<0 && options.contains(w) && k+1<=end) optAt = k;
+		}
+		int srcEnd = optAt>0 ? optAt-1 : end;
+		if(srcEnd<start) throw new xTalkException("Use create model3D from {0} of <shape or picture>", how);
+		// the source: a picture (card / bkgnd picture) or a shape
+		String first = words.get(start).toLowerCase(), last = words.get(srcEnd).toLowerCase();
+		OCardBase pictureOf = null;
+		if(last.equals("picture") && srcEnd-start<=1){
+			OCard cd = HZ.stack()==null ? null : HZ.stack().curCard;
+			boolean bg = first.equals("bkgnd") || first.equals("bg") || first.equals("background");
+			pictureOf = cd==null ? null : bg ? cd.bg : cd;
+		}
+		OShape shape = null;
+		if(pictureOf==null){
+			OObject o = getObject(words, types, start, srcEnd, memData, object, target);
+			if(!(o instanceof OShape s) || s.scene3d!=null) throw new xTalkException("A {0} is made of a shape or a picture (card picture)", how);
+			shape = s;
+		}
+		OCardBase owner = shape!=null ? (shape.parent instanceof OCardBase pb ? pb : null) : pictureOf;
+		float ppm = Scene3DFromShape.ppm(HZ.stack()!=null && HZ.stack().curCard!=null ? HZ.stack().curCard : owner);
+		StringBuilder params = new StringBuilder();
+		int res = 64;
+		if(optAt>0){
+			int k = optAt, stop = withAt>0 ? withAt-1 : end;
+			while(k<=stop){
+				String w = words.get(k).toLowerCase();
+				if(!options.contains(w) || k+1>stop) throw new xTalkException("Cannot understand {0} here", words.get(k));
+				int v = k+1;
+				while(v+1<=stop && !(types[v+1]!=wordType.STRING && options.contains(words.get(v+1).toLowerCase()))) v++;
+				String value = Evalution(words, types, k+1, v, memData, object, target).trim();
+				if(w.equals("resolution")){ try{ res = Integer.parseInt(value); }catch(NumberFormatException e){ throw new xTalkException("A resolution is a whole number"); } }
+				else params.append(", ").append(w).append(' ').append(value);
+				k = v+1;
+			}
+		}
+		String recipe;
+		switch(how){
+			case "lathe":
+				if(shape==null) throw new xTalkException("A lathe turns a shape's outline");
+				recipe = Scene3DFromShape.lathe(shape, ppm); break;
+			case "extrude":
+				recipe = shape!=null ? Scene3DFromShape.extrude(shape, ppm) : Scene3DFromShape.extrude(Scene3DFromShape.picture(pictureOf), ppm); break;
+			default:
+				if(pictureOf==null) throw new xTalkException("A heightmap is made of a picture (card picture or bkgnd picture)");
+				recipe = Scene3DFromShape.heightmap(Scene3DFromShape.picture(pictureOf), ppm, res);
+		}
+		recipe += params;
+		if(withAt>0){
+			String with = Evalution(words, types, withAt+1, end, memData, object, target).trim();
+			if(!with.isEmpty()) recipe += ", "+with;
+		}
+		return recipe;
+	}
+
+	/** sprite (SPRITE-GAMELOOP-SPEC-ja.md §3, §7.2): an object word only in a stack of level hz1 or later; in a HyperCard or
+	 *  OpenXTalk stack it stays a plain word (a variable named sprite, as HyperCard games have) */
+	static boolean isSpriteWord(String word) {
+		return (word.equalsIgnoreCase("sprite") || word.equalsIgnoreCase("template2d") || word.equalsIgnoreCase("tilelayer2d") || word.equalsIgnoreCase("tileset2d") || word.equalsIgnoreCase("picturelayer2d") || word.equalsIgnoreCase("emitter2d")) && spritesOn();
+	}
+	/** A sprite object starts at k, also after card or bkgnd (the columns of tileset2D 1, the cells of card tileLayer2D "G") */
+	static boolean spriteObjectAt(ArrayList<String> words, wordType[] types, int k, int end) {
+		if(k<=end && types[k]!=wordType.STRING && words.get(k).matches("(?i)card|cd|background|bkgnd|bg")) k++;
+		return k<=end && types[k]!=wordType.STRING && isSpriteWord(words.get(k));
+	}
+	static boolean spritesOn() {
+		OStack st = HZ.stack();
+		if(st==null) return false;
+		StackCompat c = st.compat();
+		return !c.hyperCard() && c!=StackCompat.OXT;
+	}
+	static boolean is3DWord(String word) {
+		return isSpriteWord(word) || word.equalsIgnoreCase("scene3d") || word.equalsIgnoreCase("model3d") || word.equalsIgnoreCase("camera3d") || word.equalsIgnoreCase("light3d") || word.equalsIgnoreCase("emitter3d") || word.equalsIgnoreCase("node3d") || word.equalsIgnoreCase("material3d") || word.equalsIgnoreCase("template3d");
+	}
 	static boolean isCardWord(String word) {
 		return word.equalsIgnoreCase("card") || word.equalsIgnoreCase("cd");
 	}
@@ -7489,7 +8108,7 @@ public class TTalk extends Thread {
 		if(ordinalMenu>0){
 			String o = stringList.get(ordinalMenu-1);
 			int n = menuCount();
-			int m = o.equalsIgnoreCase("last") ? n : o.equalsIgnoreCase("middle") ? (n+2)/2 : o.equalsIgnoreCase("any") ? 1+(int)(Math.random()*n) : ordinalChunkNumber(o);
+			int m = o.equalsIgnoreCase("last") ? n : o.equalsIgnoreCase("middle") ? (n+2)/2 : o.equalsIgnoreCase("any") ? 1+(int)(HzRandom.next()*n) : ordinalChunkNumber(o);
 			MMenu menu = findMenu(Integer.toString(m));
 			//menuItem 1 of the last menu (Intercom) after reset menubar: HyperCard's Style menu, a stand-in here
 			java.util.List<MMenu> menus = scriptMenus();
@@ -7552,7 +8171,7 @@ public class TTalk extends Thread {
 		int idx;
 		if(ref.equalsIgnoreCase("last")) idx = count-1;
 		else if(ref.equalsIgnoreCase("middle")) idx = count/2; //HyperCard: middle of 4 = 3rd
-		else if(ref.equalsIgnoreCase("any")) idx = (int)(Math.random()*count);
+		else if(ref.equalsIgnoreCase("any")) idx = (int)(HzRandom.next()*count);
 		else if(ordinalChunkNumber(ref)>0) idx = ordinalChunkNumber(ref)-1;
 		else idx = findMenuItemIndex(menu, ref);
 		//HyperCard の標準メニューにあって HyperZebra には無い項目(Go の Scroll、Edit の Text Style…): set … of it は何もしない
@@ -7600,7 +8219,7 @@ public class TTalk extends Thread {
 		}else{
 			int count = menu.getPopupMenu().getComponentCount();
 			int idx = menuItemRef.equalsIgnoreCase("last") ? count-1 : menuItemRef.equalsIgnoreCase("middle") ? count/2 :
-				menuItemRef.equalsIgnoreCase("any") ? (int)(Math.random()*count) : findMenuItemIndex(menu, menuItemRef);
+				menuItemRef.equalsIgnoreCase("any") ? (int)(HzRandom.next()*count) : findMenuItemIndex(menu, menuItemRef);
 			//HyperCard の標準メニューの項目で HyperZebra に無いもの(File の Page Setup…)の前後: メニューの最後に加える(Sonnet Folio)
 			boolean standardMissing = (idx<0 || idx>=count) && menu.getClientProperty("hz.scriptMenu")==null;
 			if(standardMissing) idx = count-1;
@@ -7705,7 +8324,7 @@ public class TTalk extends Thread {
 		if(ordinalMenu!=null){
 			int n = menuCount();
 			menuRef = Integer.toString(ordinalMenu.equalsIgnoreCase("last") ? n : ordinalMenu.equalsIgnoreCase("middle") ? (n+2)/2 :
-				ordinalMenu.equalsIgnoreCase("any") ? 1+(int)(Math.random()*n) : ordinalChunkNumber(ordinalMenu));
+				ordinalMenu.equalsIgnoreCase("any") ? 1+(int)(HzRandom.next()*n) : ordinalChunkNumber(ordinalMenu));
 		}else{
 			if(menuPos+1>end) throw new xTalkException("Missing menu name");
 			menuRef = Evalution(stringList, typeAry, menuPos+1, end, memData, object, target);
@@ -7815,7 +8434,7 @@ public class TTalk extends Thread {
 	}
 	private static final java.util.Set<String> MENU_MSG_EXPRESSION_STARTS = new java.util.HashSet<String>(java.util.Arrays.asList(
 		"the", "field", "fld", "fields", "flds", "bg", "bkgnd", "background", "card", "cd", "btn", "button", "msg", "message",
-		"line", "lines", "item", "items", "word", "words", "char", "chars", "character", "characters",
+		"line", "lines", "item", "items", "word", "words", "char", "chars", "character", "characters", "row", "cell", "column", "col",
 		"first", "second", "third", "last", "middle", "any", "url", "me", "target"));
 
 	/** Only bare words, numbers and commas (no quotes, operators or brackets) from first to last */
@@ -7910,7 +8529,7 @@ public class TTalk extends Thread {
 		Result result = new Result();
 		param = evaluateCoordinateItems(property, param, memData, object, target);
 		if(UiHost.get().stackGuardAllowsSet(obj, property, param)) TUtil.SetProperty(obj, property, param);
-		else result.theResult = StackGuard.REFUSED;
+		else result.theResult = GUARD_REFUSED;
 		lastResult = result;
 		return result;
 	}
@@ -7991,7 +8610,22 @@ public class TTalk extends Thread {
 	private static String[] givenArguments, givenRawArguments;
 
 	@SuppressWarnings("unchecked")
+	/** The variables of the statement running on this thread (3D references read a name or id held in one: scene3DObject) */
+	private static final ThreadLocal<MemoryData> statementMem = new ThreadLocal<MemoryData>();
+
 	final private Result CommandExecStatement(
+			ArrayList<String> stringList, wordType[] typeAry, OObject object, OObject target,
+			MemoryData memData, int startline)
+	throws xTalkException
+	{
+		MemoryData outer = statementMem.get(), outerEval = evalMem.get();
+		statementMem.set(memData);
+		evalMem.set(null); //(a handler called from an expression: its statements read their own variables, not the caller's)
+		try{ return CommandExecStatement0(stringList, typeAry, object, target, memData, startline); }
+		finally{ statementMem.set(outer); evalMem.set(outerEval); }
+	}
+
+	final private Result CommandExecStatement0(
 			ArrayList<String> stringList, wordType[] typeAry, OObject object, OObject target,
 			MemoryData memData, int startline)
 	throws xTalkException 
@@ -8065,10 +8699,11 @@ public class TTalk extends Thread {
 			else{
 				int nest=0;
 				for(int i=1; i<=stringList.size(); i++){
-					if( i<stringList.size() && (typeAry[i]==wordType.LFUNC || typeAry[i]==wordType.LBRACKET) ){
+					//(an array or dictionary literal's commas are its own: t [1, 2], 3 has two arguments)
+					if( i<stringList.size() && (typeAry[i]==wordType.LFUNC || typeAry[i]==wordType.LBRACKET || openingCollection(typeAry[i])) ){
 						nest++;
 					}
-					if( i<stringList.size() && (typeAry[i]==wordType.RBRACKET || typeAry[i]==wordType.RFUNC) ){
+					if( i<stringList.size() && (typeAry[i]==wordType.RBRACKET || typeAry[i]==wordType.RFUNC || closingCollection(typeAry[i])) ){
 						nest--;
 					}
 					if(i==stringList.size() || (typeAry[i]==wordType.COMMA && nest == 0) ){
@@ -8351,9 +8986,27 @@ public class TTalk extends Thread {
 					Result r = doScript(object, target, "", "put hzselectionvalue "+dirStr.toLowerCase(Locale.ROOT)+" "+chunk, memData, null, 1);
 					if(r!=null && r.ret==-1) return r;
 				}
+				else if(!dirStr.equalsIgnoreCase("into") && columnDestination(stringList, typeAry, next+1)){
+					//put x before|after column n of t: line k of x goes before|after row k's cell (TalkTable)
+					Result r = putBesideColumn(stringList, typeAry, next, dirStr.equalsIgnoreCase("before"), memData, object, target);
+					if(r!=null && r.ret==-1) return r;
+				}
 				else if(dirStr.equalsIgnoreCase("into") && next+1<stringList.size() &&
 						putIntoPanelData(stringList, typeAry, next, memData, object, target)){
 					//put ... into the data "key" of panel "P"
+				}
+				else if(dirStr.equalsIgnoreCase("after") && plainTextVariableAfter(stringList, typeAry, next, memData)){
+					//put … after <a variable holding text>: the text with the value added, without running
+					//"put ( v ) & value into v" again (3D Feature Lab card 05 builds its mesh this way, 600 lines a frame)
+					String name = stringList.get(next+1);
+					String value = Evalution(stringList, typeAry, 1, next-1, memData, object, target);
+					//the value first, then the variable as it is after that (probe Umich Put After Order); hzputaftervalue is
+					//left set as the rewritten form leaves it (TalkJit compiles it the same: TalkJitTest "put after unset")
+					setVariable(memData, "hzputaftervalue", value);
+					if(plainTextVariable(name, memData)) setVariable(memData, name, getVariable(memData, name)+value);
+					else{
+						doScript(object, target, "", "put ( "+name+" ) & hzputaftervalue into "+name, memData, null, 1);
+					}
 				}
 				else if(dirStr.equalsIgnoreCase("after")){
 					createEmptyDestinationVariable(stringList, typeAry, next, memData);
@@ -8434,6 +9087,7 @@ public class TTalk extends Thread {
 						stringList.get(chunkPos).equalsIgnoreCase("char") || stringList.get(chunkPos).equalsIgnoreCase("character")
 						|| stringList.get(chunkPos).equalsIgnoreCase("item") || stringList.get(chunkPos).equalsIgnoreCase("word")
 						|| stringList.get(chunkPos).equalsIgnoreCase("line")
+						|| tableChunkWord(stringList.get(chunkPos)) && typeAry[chunkPos]==wordType.CHUNK
 						|| (isRelativeChunkSpecifier(stringList.get(chunkPos)) &&
 							!stringList.get(chunkPos).equalsIgnoreCase("any") &&
 							//put x into last card field: an ordinal object, not a chunk (HCI'95 Postits)
@@ -8447,7 +9101,7 @@ public class TTalk extends Thread {
 							int chunkNumber = ordinalChunkNumber(relative);
 							if(relative.equalsIgnoreCase("last") || relative.equalsIgnoreCase("middle")){
 								//上書きされるのでコピーする
-								ArrayList<String> cpstringList =(ArrayList<String>) stringList.clone();
+								ArrayList<String> cpstringList = new ArrayList<String>(stringList);
 								wordType[] cptypeAry = (wordType[]) typeAry.clone();
 								String value1=Evalution(cpstringList,cptypeAry,chunkPos+3,cpstringList.size()-1, memData, object, target);
 								chunkNumber = getNumberOfChunk(cpstringList.get(chunkPos+1)+"s",value1);
@@ -8474,7 +9128,8 @@ public class TTalk extends Thread {
 						
 						if( next2+1<stringList.size() &&(
 								stringList.get(next2+1).equalsIgnoreCase("item") || stringList.get(next2+1).equalsIgnoreCase("word") 
-								|| stringList.get(next2+1).equalsIgnoreCase("line")) )
+								|| stringList.get(next2+1).equalsIgnoreCase("line")
+								|| tableChunkWord(stringList.get(next2+1)) && typeAry[next2+1]==wordType.CHUNK) )
 						{
 							int next4=chunkIndexEnd(stringList, typeAry, next2+2);
 							String chunkStart2="";
@@ -8743,8 +9398,21 @@ public class TTalk extends Thread {
 					}
 				}
 			}
+			if(SaveWords.set(this, stringList, typeAry, memData, object, target)) return result; //save data (SAVE-INSPECT-SPEC-ja.md §3.1)
+			if(TimelineWords.set(stringList, typeAry, memData, object, target)) return result; //a timeline track's level (MUSIC-VIDEO-SAMPLE-SPEC-ja.md §4.2)
+			{ //set the spaceStyle3D to <style>: no error when it can't be, the result says why (REALITYKIT-SPEC-ja.md §3.3)
+				int at = stringList.size()>1 && typeAry[1]!=wordType.STRING && stringList.get(1).equalsIgnoreCase("the") ? 2 : 1;
+				if(at+2<stringList.size() && typeAry[at]!=wordType.STRING && stringList.get(at).equalsIgnoreCase("spacestyle3d")
+						&& typeAry[at+1]!=wordType.STRING && stringList.get(at+1).equalsIgnoreCase("to")){
+					String v=Evalution(stringList, typeAry, at+2, stringList.size()-1, memData, object, target);
+					String why=SpaceStyle3D.set(HZ.stack(), v);
+					result.theResult = why.isEmpty() ? null : why;
+					return result;
+				}
+			}
 			if(collectionSetCommand(stringList, typeAry, memData, object, target)) return result;
 			if(panelDataSetCommand(stringList, typeAry, memData, object, target)) return result;
+			if(shaderParamSetCommand(stringList, typeAry, memData, object, target)) return result;
 			//set [the] xx [of xx xx] to xx xx
 			String property="";
 			OObject obj=null;
@@ -8883,6 +9551,11 @@ public class TTalk extends Thread {
 				String param = "";
 				next++;
 				int valueStart = next;
+				//a 3D vector's items (set the rotation of model3D n to a, a + i, 0): each evaluated at once, not the whole value
+				//first as one expression (that failed, and the failure and its message cost more than the items)
+				String vector = vector3DItems(property, stringList, typeAry, valueStart, memData, object, target);
+				if(vector!=null) param = vector;
+				else{
 				while(next<stringList.size()){
 					if(stringList.get(next).equals(",")&&typeAry[next]==wordType.COMMA){
 						if(property.equalsIgnoreCase("topleft") || property.equalsIgnoreCase("scroll") ||
@@ -8897,7 +9570,8 @@ public class TTalk extends Thread {
 								property.equalsIgnoreCase("color") || property.equalsIgnoreCase("backcolor") || property.equalsIgnoreCase("hilitecolor") ||
 								property.equalsIgnoreCase("foregroundcolor") || property.equalsIgnoreCase("forecolor") || property.equalsIgnoreCase("textcolor") || property.equalsIgnoreCase("backgroundcolor") ||
 								property.equalsIgnoreCase("brushcolor") || property.equalsIgnoreCase("pencolor") ||
-								property.equalsIgnoreCase("brushbackcolor") || property.equalsIgnoreCase("penbackcolor"))
+								property.equalsIgnoreCase("brushbackcolor") || property.equalsIgnoreCase("penbackcolor") ||
+								NUMBER_LISTS_2D.contains(property.toLowerCase(Locale.ROOT)))
 						{
 							//loc,rectの場合はコンマで分割
 							param += Evalution(value, memData, object, target)+",";
@@ -8956,9 +9630,10 @@ public class TTalk extends Thread {
 				}
 				//"x-8,y-5": HyperCard evaluates the items of a point or rectangle that are not numbers (any object, the card window too)
 				param = evaluateCoordinateItems(property, param, memData, object, target);
+				}
 				//asked no: the stack stays as it is and the script goes on, as with a locked stack
 				if(UiHost.get().stackGuardAllowsSet(obj, property, param)) TUtil.SetProperty(obj, property, param);
-				else result.theResult = StackGuard.REFUSED;
+				else result.theResult = GUARD_REFUSED;
 			}
 		}
 		else if(str=="go"){
@@ -8966,7 +9641,13 @@ public class TTalk extends Thread {
 			//"in a new window" is this go's own: a go run by a handler it triggers starts without it
 			boolean saved = goInNewWindow;
 			goInNewWindow = windowMode; //as sheet/modal…: the stack left stays behind, close this stack comes back to it
-			try{ return CommandExec3(stringList, typeAry, object, target, memData, result, str); }
+			try{
+				Result went = CommandExec3(stringList, typeAry, object, target, memData, result, str);
+				//no such card or stack: HyperCard's result, and a warning unless the next lines read it (TalkWarnings)
+				if(TalkWarnings.enabled && went!=null && went.theResult!=null && !went.theResult.isEmpty())
+					TalkWarnings.goFailed(statementText(stringList, typeAry, 1, stringList.size()-1), went.theResult);
+				return went;
+			}
 			finally{ goInNewWindow = saved; }
 		}
 		else return CommandExec3(stringList, typeAry, object, target, memData, result, str);
@@ -9164,7 +9845,7 @@ public class TTalk extends Thread {
 				else{
 					if(w.equalsIgnoreCase("last")) n = count;
 					else if(w.equalsIgnoreCase("middle")) n = count/2+1;
-					else if(w.equalsIgnoreCase("any")) n = 1+(int)(Math.random()*count);
+					else if(w.equalsIgnoreCase("any")) n = 1+(int)(HzRandom.next()*count);
 					else n = ordinalChunkNumber(w);
 					if(n<1 || n>count){
 						result.theResult = "No such card";
@@ -9633,6 +10314,9 @@ public class TTalk extends Thread {
 				setVariable(memData, "it", clicked);
 			}
 		}
+		else if(str=="add" && meshAdd3D(stringList, typeAry, memData, object, target)){
+			//add vertex x,y,z [normal nx,ny,nz] [uv u,v] to model3D … / add triangle a,b,c[,slot] to model3D …: done (it is its number)
+		}
 		else if(str=="add"){
 			int next=1;
 			while(next<stringList.size()){
@@ -9644,7 +10328,8 @@ public class TTalk extends Thread {
 			if(next>=stringList.size()) throw new xTalkException("Cannot understand add");
 			//OpenXTalk: add one to x with x never set: an unset variable is empty (and 0 to add)
 			if(HZ.stack()!=null && HZ.stack().oxtOrigin && next==stringList.size()-2 && typeAry[next+1]!=wordType.STRING
-					&& stringList.get(next+1).matches("[A-Za-z_][A-Za-z0-9_]*") && !memData.nameList.contains(stringList.get(next+1)))
+					&& stringList.get(next+1).matches("[A-Za-z_][A-Za-z0-9_]*") && !memData.nameList.contains(stringList.get(next+1))
+					&& getVariable(memData, stringList.get(next+1))==null) //(a global the handler declared has its value: add 1 to gCount)
 				setVariable(memData, stringList.get(next+1), "");
 			// The common scalar form needs neither a reconstructed "put" command nor
 			// another pass through the command parser. Keep Evalution responsible for
@@ -10143,7 +10828,7 @@ public class TTalk extends Thread {
 			setVariable(memData, "it", out);
 			result.theResult = "";
 		}
-		else if(str=="dispatch" && HZ.stack()!=null && HZ.stack().oxtOrigin){
+		else if(str=="dispatch" && HZ.stack()!=null){ //OpenXTalk's dispatch, in every stack (a stack's own dispatch handler comes first)
 			int n = stringList.size();
 			boolean function = false;
 			int from = 1;
@@ -10160,7 +10845,8 @@ public class TTalk extends Thread {
 			int msgEnd = (toAt>=0 ? toAt : withAt>=0 ? withAt : n)-1;
 			if(msgEnd<from) throw new xTalkException("Use dispatch <message> [to <object>] [with <parameters>]");
 			String message = Evalution(new ArrayList<String>(stringList), typeAry.clone(), from, msgEnd, memData, object, target).trim();
-			OObject receiver = object;
+			//(no "to": the object whose script dispatches, as OpenXTalk; the message box's line: the current card)
+			OObject receiver = object!=null ? object : HZ.stack().curCard;
 			if(toAt>=0){
 				int toEnd = (withAt>=0 ? withAt : n)-1;
 				receiver = getObject(stringList, typeAry, toAt+1, toEnd, memData, object, target);
@@ -10171,8 +10857,8 @@ public class TTalk extends Thread {
 				int j = withAt+1; nest = 0;
 				for(int k=withAt+1; k<=n; k++){
 					if(k<n && typeAry[k]!=wordType.STRING){
-						if(typeAry[k]==wordType.LFUNC || typeAry[k]==wordType.LBRACKET) nest++;
-						else if(typeAry[k]==wordType.RFUNC || typeAry[k]==wordType.RBRACKET) nest--;
+						if(typeAry[k]==wordType.LFUNC || typeAry[k]==wordType.LBRACKET || openingCollection(typeAry[k])) nest++;
+						else if(typeAry[k]==wordType.RFUNC || typeAry[k]==wordType.RBRACKET || closingCollection(typeAry[k])) nest--;
 					}
 					if(k==n || (nest==0 && typeAry[k]==wordType.COMMA)){
 						args.add(j>k-1 ? "" : Evalution(new ArrayList<String>(stringList), typeAry.clone(), j, k-1, memData, object, target));
@@ -10180,12 +10866,27 @@ public class TTalk extends Thread {
 					}
 				}
 			}
-			if(!function && commandHandlerKind(message, receiver)==0 && !commandSet.contains(message.toLowerCase(Locale.ROOT))){
+			//it: handled (a handler took it), passed (one passed it on to HyperZebra) or unhandled (none on the path), as OpenXTalk
+			boolean hadHandler = handlerOnPath(receiver, message);
+			if(!function && !hadHandler && commandHandlerKind(message, receiver)==0 && !commandSet.contains(message.toLowerCase(Locale.ROOT))){
 				result.theResult = "unhandled"; //no handler on the path: nothing happens
+				setVariable(memData, "it", "unhandled");
 				return result;
 			}
-			Result r = function ? callFunction(message, args.toArray(new String[0]), receiver, receiver, memData)
-				: ReceiveMessage(message, args.toArray(new String[0]), receiver, receiver, memData);
+			boolean reachedBefore = messageReachedSystem;
+			messageReachedSystem = false;
+			String quietBefore = dispatchQuiet;
+			dispatchQuiet = message;
+			Result r;
+			try{
+				r = function ? callFunction(message, args.toArray(new String[0]), receiver, receiver, memData)
+					: ReceiveMessage(message, args.toArray(new String[0]), receiver, receiver, memData);
+			}finally{
+				dispatchQuiet = quietBefore;
+				boolean reached = messageReachedSystem;
+				messageReachedSystem = reachedBefore || reached;
+				setVariable(memData, "it", !reached ? "handled" : hadHandler ? "passed" : "unhandled");
+			}
 			result.theResult = r==null || r.theResult==null ? "" : r.theResult;
 		}
 		else if(str=="insert" && stringList.size()>3 && typeAry[1]!=wordType.STRING && typeAry[2]!=wordType.STRING &&
@@ -10203,6 +10904,22 @@ public class TTalk extends Thread {
 		}
 		else return CommandExec6(stringList, typeAry, object, target, memData, result, str);
 		return result;
+	}
+
+	/** Whether an object on the message path from o (o, its owners, the card, background and stack) has a handler for message */
+	private static boolean handlerOnPath(OObject o, String message){
+		String m = message.toLowerCase(Locale.ROOT);
+		java.util.Set<OObject> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+		OStack st = HZ.stack();
+		java.util.List<OObject> path = new ArrayList<OObject>();
+		for(OObject p = o; p!=null && seen.add(p); p = p instanceof ONode3D n3 && n3.parentNode()!=null ? n3.parentNode() : p.parent) path.add(p);
+		if(st!=null && st.curCard!=null){ path.add(st.curCard); if(st.curCard.bg!=null) path.add(st.curCard.bg); path.add(st); }
+		for(OObject p : path){
+			if(p==null || p.scriptList==null) continue;
+			ensureHandlerList(p);
+			if(p.handlerList!=null && p.handlerList.contains(m)) return true;
+		}
+		return false;
 	}
 
 	/** insert panel template <name> into <card|background> [as <panel name>]: a new panel made from a template of the same
@@ -10373,7 +11090,10 @@ public class TTalk extends Thread {
 					double amount;
 					try{ amount = Double.parseDouble(Evalution(stringList, typeAry, inAt+1, stringList.size()-2, memData, object, target).trim()); }
 					catch(NumberFormatException e){ throw new xTalkException("The delay of send is not a number"); }
-					result.theResult = Long.toString(sendLater(newStr2, receiver, Math.round(amount*unitNanos)));
+					String t2 = newStr2.trim();
+					int sp2 = t2.indexOf(' ');
+					String[] given = sendLaterParams(sp2<0 ? "" : t2.substring(sp2+1), memData, object, target);
+					result.theResult = Long.toString(sendLater(sp2<0 ? t2 : t2.substring(0, sp2), given, receiver, Math.round(amount*unitNanos)));
 					return result;
 				}
 			}
@@ -10503,10 +11223,90 @@ public class TTalk extends Thread {
 			}
 		}
 		else if(TalkPixels.importOverlay(this, stringList, typeAry, memData, object, target, str)){}
-		else if(UiHost.get().editorsAndPictures(this, stringList, typeAry, object, target, memData, result, str)){}
+		// (export scene3D / panorama3D go on to their own branches in CommandExec13: the hook took every export - the
+		// desktop's as "Cannot understand export", the player's silently - so neither had ever written a file, 2026-12-06)
+		else if(!export3D(stringList, typeAry, str) && UiHost.get().editorsAndPictures(this, stringList, typeAry, object, target, memData, result, str)){}
+		else if(str=="play" && animation3DOf(stringList, typeAry, memData)>0){
+			//play animation ["clip"] of model3D <ref> [looping]: a glTF model's clip, from its start (3D-BASIC-SPEC-ja.md §4.5)
+			int of = animation3DOf(stringList, typeAry, memData), end = stringList.size()-1;
+			boolean looping = typeAry[end]!=wordType.STRING && stringList.get(end).equalsIgnoreCase("looping");
+			if(looping) end--;
+			OObject who = getObject(stringList, typeAry, of+1, end, memData, object, target);
+			if(!(who instanceof ONode3D) || ((ONode3D)who).kind!=ONode3D.MODEL) throw new xTalkException("play animation plays a model3D's animation");
+			String clip = of>2 ? Evalution(stringList, typeAry, 2, of-1, memData, object, target) : "";
+			((ONode3D)who).playAnimation(clip, looping);
+		}
+		else if("grab2d".equalsIgnoreCase(str)){
+			//grab2D <part> [at x,y]: the part's 2D body follows the pointer until release2D (BOX2D-ja.md)
+			int at = -1, end = stringList.size()-1;
+			for(int k=2; k<=end; k++) if(typeAry[k]!=wordType.STRING && stringList.get(k).equalsIgnoreCase("at")) at = k;
+			if(end<1 || at==1 || at==end) throw new xTalkException("Use grab2D <part> [at x,y]");
+			OObject who = getObject(stringList, typeAry, 1, at>0 ? at-1 : end, memData, object, target);
+			if(who==null) throw new xTalkException("No such object");
+			int[] stop = new int[1];
+			double[] point = at>0 ? Physics2D.numbers2(evalPointList(stringList, typeAry, at+1, null, stop, memData, object, target), 2) : null;
+			Physics2D.grab(who, point);
+		}
+		else if("push2d".equalsIgnoreCase(str)){
+			//push2D <part> with x,y [at x,y]: an impulse (kg·px/s) to a part's 2D body; push2D <part> turning d (kg·px²·°/s)
+			int with = -1, at = -1, end = stringList.size()-1;
+			boolean turning = false;
+			for(int k=1; k<=end; k++){
+				if(typeAry[k]==wordType.STRING) continue;
+				if(with<0 && (stringList.get(k).equalsIgnoreCase("with") || stringList.get(k).equalsIgnoreCase("turning"))){ with = k; turning = stringList.get(k).equalsIgnoreCase("turning"); }
+				else if(with>0 && !turning && stringList.get(k).equalsIgnoreCase("at")) at = k;
+			}
+			if(with<2 || with==end || at==end) throw new xTalkException("Use push2D <part> with x,y [at x,y]");
+			OObject who = getObject(stringList, typeAry, 1, with-1, memData, object, target);
+			if(who==null) throw new xTalkException("No such object");
+			int[] stop = new int[1];
+			double[] impulse = Physics2D.numbers2(evalPointList(stringList, typeAry, with+1, turning ? null : "at", stop, memData, object, target), turning ? 1 : 2);
+			double[] point = at>0 ? Physics2D.numbers2(evalPointList(stringList, typeAry, at+1, null, stop, memData, object, target), 2) : null;
+			Physics2D.push(who, impulse, point, turning);
+		}
+		else if("push3d".equalsIgnoreCase(str)){
+			//push3D <node> with x,y,z [at x,y,z]: an impulse (N·s) to a body of the 3D physics (3D-BASIC-SPEC-ja.md §14.1)
+			//push3D <node> turning x,y,z: a turning impulse (N·m·s, world axes)
+			int with = -1, at = -1, end = stringList.size()-1;
+			boolean turning = false;
+			for(int k=1; k<=end; k++){
+				if(typeAry[k]==wordType.STRING) continue;
+				if(with<0 && (stringList.get(k).equalsIgnoreCase("with") || stringList.get(k).equalsIgnoreCase("turning"))){ with = k; turning = stringList.get(k).equalsIgnoreCase("turning"); }
+				else if(with>0 && !turning && stringList.get(k).equalsIgnoreCase("at")) at = k;
+			}
+			if(with<2 || with==end || at==end) throw new xTalkException("Use push3D <node> with x,y,z [at x,y,z]");
+			OObject who = getObject(stringList, typeAry, 1, with-1, memData, object, target);
+			if(!(who instanceof ONode3D)) throw new xTalkException("push3D pushes a model3D");
+			int[] stop = new int[1];
+			float[] impulse = ONode3D.numbers("push3D", evalPointList(stringList, typeAry, with+1, "at", stop, memData, object, target), 3);
+			float[] point = at>0 ? ONode3D.numbers("push3D", evalPointList(stringList, typeAry, at+1, null, stop, memData, object, target), 3) : null;
+			Physics3D.Body b = ScenePhysics3D.bodyOf((ONode3D)who);
+			if(b!=null && turning) Physics3D.turn(b, new double[]{impulse[0],impulse[1],impulse[2]});
+			else if(b!=null) Physics3D.push(b, new double[]{impulse[0],impulse[1],impulse[2]}, point==null?null:new double[]{point[0],point[1],point[2]});
+			Soft3D soft = b==null && !turning ? ScenePhysics3D.softOf((ONode3D)who) : null;
+			if(soft!=null) soft.push(new double[]{impulse[0],impulse[1],impulse[2]}); // (a cloth or soft body: spread over its points)
+		}
+		else if(str=="play" && sound3DAt(stringList, typeAry)>0){
+			//play <sound> at <3D node> [looping]: a sound of the stack from the node, heard from the scene's camera (Scene3DSound)
+			//play stop at <3D node>: that node's sound stops
+			int at = sound3DAt(stringList, typeAry), end = stringList.size()-1;
+			boolean looping = typeAry[end]!=wordType.STRING && stringList.get(end).equalsIgnoreCase("looping");
+			if(looping) end--;
+			OObject who = getObject(stringList, typeAry, at+1, end, memData, object, target);
+			if(!(who instanceof ONode3D)) throw new xTalkException("play … at plays a sound from a model3D, camera3D or light3D");
+			if(at==2 && typeAry[1]!=wordType.STRING && stringList.get(1).equalsIgnoreCase("stop")) Scene3DSound.stop((ONode3D)who);
+			else{
+				String name = Evalution(stringList, typeAry, 1, at-1, memData, object, target);
+				if(!Scene3DSound.play((ONode3D)who, name, looping)) result.theResult = "Couldn't load sound";
+			}
+		}
 		else if(str=="play" && stringList.size()>=3 && typeAry[1]!=wordType.STRING && stringList.get(1).equalsIgnoreCase("movie")){
 			//play movie <ref> (HyperCard 2.4)
 			movieCommand("play", stringList, typeAry, memData, object, target);
+		}
+		else if(str=="pause" && stringList.size()==2 && typeAry[1]!=wordType.STRING && stringList.get(1).equalsIgnoreCase("game")){
+			//pause game: the card's game loop stops (SPRITE-GAMELOOP-SPEC-ja.md §5.3); resume game is a message (TUtil.CallSystemMessage)
+			GameLoop.setPaused(true);
 		}
 		else if(str=="pause" || str=="rewind"){
 			//pause movie <ref> / rewind movie <ref> (HyperCard 2.4)
@@ -10527,9 +11327,22 @@ public class TTalk extends Thread {
 			int next=1;
 			if(next>=stringList.size())
 				throw new xTalkException("Cannot understand play");
-			if(stringList.get(next).equalsIgnoreCase("stop")){
-				//play stop
+			int last = stringList.size()-1;
+			boolean looping = last>=2 && typeAry[last]!=wordType.STRING && stringList.get(last).equalsIgnoreCase("looping")
+				&& getVariable(memData, "looping")==null;
+			if(looping && last==2 && typeAry[1]!=wordType.STRING && stringList.get(1).equalsIgnoreCase("stop")){
+				//play stop looping: only the looping sound
+				UiHost.get().playStopLooping();
+			} else if(stringList.get(next).equalsIgnoreCase("stop")){
+				//play stop (the sounds played from 3D nodes and the looping one too)
 				UiHost.get().playStop();
+				Scene3DSound.stopAll();
+			} else if(looping){
+				//play <sound> looping (LiveCode's word): round after round beside the queue, which goes on playing what play gives it
+				String sound = Evalution(stringList, typeAry, 1, last-1, memData, object, target);
+				result.theResult = UiHost.get().playLooping(!Host.get().hasCardWindow() ? null : HZ.stack(), sound) ? "" : UiHost.get().soundLastError();
+				if(TalkWarnings.enabled && result.theResult!=null && !result.theResult.isEmpty()) TalkWarnings.playFailed(sound, result.theResult);
+				result.ret = 0;
 			} else {
 				//commas between the parts are separators: play "harpsichord", "c d" / play "harpsichord" tempo 400 ,"g5 c6"
 				//(いまなんじ?; both play in HyperCard J-2.3). Commas inside a function call's brackets stay
@@ -10773,6 +11586,7 @@ public class TTalk extends Thread {
 				}
 				//失敗はエラーにせず the result で知らせる: "Couldn't load sound" / "Sound is off"(HyperCard)
 				result.theResult = playFailed ? UiHost.get().soundLastError() : "";
+				if(playFailed && TalkWarnings.enabled) TalkWarnings.playFailed(soundRsrc, result.theResult);
 				result.ret = 0;
 			}
 		}
@@ -10980,6 +11794,7 @@ public class TTalk extends Thread {
 	throws xTalkException
 	{
 		if(str=="delete"){
+			if(SaveWords.delete(this, stringList, typeAry, memData, object, target)) return result; //delete save slot (SAVE-INSPECT-SPEC-ja.md §3.1)
 			if(collectionDeleteCommand(stringList, typeAry, memData, object, target)) return result;
 			int next=1;
 			//delete with nothing after it (also the message delete no handler takes: Sedit3.1's palette passes Delete) -
@@ -10990,6 +11805,12 @@ public class TTalk extends Thread {
 				//その部分を消す。変数はそのまま(HyperCard 2.4、Power Tools Resource Mover の "Remove")
 				String v = getVariable(memData, stringList.get(1));
 				if(v!=null && isChunkDescriptor(v)){
+					doScriptLine("delete "+v.trim(), object, target, memData, 0);
+					return result;
+				}
+				//delete other in spriteHit: the sprite its long id names (SPRITES-ja.md; it only emptied other, and Sprite
+				//Shooter's shots went on through the enemies they hit). The variable keeps the reference, as for a chunk
+				if(v!=null && isSpriteDescriptor(v)){
 					doScriptLine("delete "+v.trim(), object, target, memData, 0);
 					return result;
 				}
@@ -11068,6 +11889,15 @@ public class TTalk extends Thread {
 				if(idx<0) throw new xTalkException("No such menu item: {0}", itemRef);
 				menu.remove(idx);
 				menuChanged();
+			}
+			else if((stringList.get(next).equalsIgnoreCase("file") || stringList.get(next).equalsIgnoreCase("folder") ||
+					stringList.get(next).equalsIgnoreCase("directory")) && typeAry[next]!=wordType.STRING && next+1<stringList.size()){
+				//OpenXTalk delete file <path> / delete folder <path> (Kanban Board's Start over): a file, or a folder with nothing
+				//in it (either word deletes either, as OpenXTalk's engine does); the result is empty, or "can't delete that file".
+				//On the desktop the Sandbox asks, and a file the stack did not make goes to Deleted Files (UiHost.deleteScriptFile)
+				String path = Evalution(stringList, typeAry, next+1, stringList.size()-1, memData, object, target);
+				File f = path.trim().isEmpty() ? null : new File(resolveFilePath(path));
+				result.theResult = f!=null && UiHost.get().deleteScriptFile(f) ? "" : "can't delete that file";
 			}
 			else if(deletePanelCommand(stringList, typeAry, memData, object, target)){
 				//delete [card|bkgnd] panel <ref>: its members stay, out of any panel
@@ -11357,7 +12187,8 @@ public class TTalk extends Thread {
 		}
 		else if(str=="copy"){
 			//copy template <name> to stack <stack>: 印刷レポートのテンプレートはHyperZebraには無い
-			if(stringList.size()>1 && stringList.get(1).equalsIgnoreCase("template")){
+			if(SaveWords.copy(this, stringList, typeAry, memData, object, target)){} //copy save slot (SAVE-INSPECT-SPEC-ja.md §3.1)
+			else if(stringList.size()>1 && stringList.get(1).equalsIgnoreCase("template")){
 				result.theResult = "Can't copy template.";
 			}
 			else if(stringList.size()>2 && typeAry[1]!=wordType.STRING && (stringList.get(1).equalsIgnoreCase("panel") ||
@@ -11425,6 +12256,7 @@ public class TTalk extends Thread {
 				card.changed = true;
 			}
 		}
+		else if(str=="save" && SaveWords.save(stringList, typeAry, result)){} //save game (SAVE-INSPECT-SPEC-ja.md §3.1)
 		else if(UiHost.get().saveCommand(this, stringList, typeAry, object, target, memData, result, str)){}
 		else if(str=="select"){
 			//select empty | select text of <field> | select [before|after] <chunk> of <field> | select <button|field>
@@ -11494,10 +12326,10 @@ public class TTalk extends Thread {
 				//選択を解除する(どのフィールドの選択でも)。リストフィールド(autoSelect)の選択行は残る
 				//(HyperCard J-2.3 / 2.4: select empty の後も the selectedLine of <リスト> は "line 2 to 2 of card field 2")
 				OField sel = TUtil.findFocusedOrClickedField();
-				if(sel!=null && sel.fld!=null && !sel.autoSelect){ int c = sel.view().getSelectionEnd(); sel.view().setSelectionStart(c); sel.view().setSelectionEnd(c); sel.setSelectedLine(0); }
+				if(sel!=null && sel.hasView() && !sel.autoSelect){ int c = sel.view().getSelectionEnd(); sel.view().setSelectionStart(c); sel.view().setSelectionEnd(c); sel.setSelectedLine(0); }
 				if(HZ.stack()!=null && HZ.stack().curCard!=null){
-					for(OField f : HZ.stack().curCard.fldList){ if(f.autoSelect) continue; if(f.fld!=null && f.view().getSelectionEnd()>f.view().getSelectionStart()){ int c=f.view().getSelectionEnd(); f.view().setSelectionStart(c); f.view().setSelectionEnd(c);} f.setSelectedLine(0); }
-					if(HZ.stack().curCard.bg!=null) for(OField f : HZ.stack().curCard.bg.fldList){ if(f.autoSelect) continue; if(f.fld!=null && f.view().getSelectionEnd()>f.view().getSelectionStart()){ int c=f.view().getSelectionEnd(); f.view().setSelectionStart(c); f.view().setSelectionEnd(c);} f.setSelectedLine(0); }
+					for(OField f : HZ.stack().curCard.fldList){ if(f.autoSelect) continue; if(f.hasView() && f.view().getSelectionEnd()>f.view().getSelectionStart()){ int c=f.view().getSelectionEnd(); f.view().setSelectionStart(c); f.view().setSelectionEnd(c);} f.setSelectedLine(0); }
+					if(HZ.stack().curCard.bg!=null) for(OField f : HZ.stack().curCard.bg.fldList){ if(f.autoSelect) continue; if(f.hasView() && f.view().getSelectionEnd()>f.view().getSelectionStart()){ int c=f.view().getSelectionEnd(); f.view().setSelectionStart(c); f.view().setSelectionEnd(c);} f.setSelectedLine(0); }
 				}
 				if(target!=null && target.getClass()==OField.class && !((OField)target).autoSelect) ((OField)target).setSelectedLine(0);
 				HZ.clickField = null;
@@ -11640,16 +12472,395 @@ public class TTalk extends Thread {
 
 	@SuppressWarnings("unchecked")
 	/** OpenXTalk create field|button "name" in panel "p": where the "in panel" words start (-1 when absent). */
+	/** export scene3D … / export panorama3D … (CommandExec13) */
+	private static boolean export3D(ArrayList<String> stringList, wordType[] typeAry, String str){
+		return str=="export" && stringList.size()>=2 && typeAry[1]!=wordType.STRING
+			&& (stringList.get(1).equalsIgnoreCase("scene3d") || stringList.get(1).equalsIgnoreCase("panorama3d"));
+	}
 	private static int inPanelAt(ArrayList<String> stringList, wordType[] typeAry, int from){
 		for(int k=from; k+1<stringList.size(); k++)
 			if(typeAry[k]!=wordType.STRING && stringList.get(k).equalsIgnoreCase("in") && typeAry[k+1]!=wordType.STRING && stringList.get(k+1).equalsIgnoreCase("panel")) return k;
 		return -1;
 	}
 
+	/**
+	 * add vertex x,y,z [normal nx,ny,nz] [uv u,v] to <model3D> / add triangle a,b,c[,slot] to <model3D>: builds the model's
+	 * script mesh (3D-BASIC-SPEC-ja.md §6.3); it is the new vertex's or triangle's number. False when the words are not that.
+	 */
+	private boolean meshAdd3D(ArrayList<String> words, wordType[] types, MemoryData memData, OObject object, OObject target) throws xTalkException {
+		if(words.size()<5 || types[1]==wordType.STRING) return false;
+		String what = words.get(1).toLowerCase(Locale.ROOT);
+		if(!what.equals("vertex") && !what.equals("triangle")) return false;
+		int to = -1;
+		for(int k=words.size()-2; k>=2; k--)
+			if(types[k]!=wordType.STRING && types[k+1]!=wordType.STRING && words.get(k).equalsIgnoreCase("to") && is3DWord(words.get(k+1))){ to = k; break; }
+		if(to<0) return false;
+		OObject who = getObject(words, types, to+1, words.size()-1, memData, object, target);
+		if(!(who instanceof ONode3D) || ((ONode3D)who).kind!=ONode3D.MODEL) throw new xTalkException("add {0} adds to a model3D's mesh", what);
+		ONode3D node = (ONode3D)who;
+		if(what.equals("triangle")){
+			float[] v = ONode3D.numbers(itemsOf3D(words, types, 2, to-1, memData, object, target));
+			setVariable(memData, "it", Integer.toString(node.addTriangle(v)));
+			return true;
+		}
+		int normalAt = -1, uvAt = -1;
+		for(int k=2; k<to; k++) if(types[k]!=wordType.STRING){
+			if(words.get(k).equalsIgnoreCase("normal") && normalAt<0) normalAt = k;
+			else if(words.get(k).equalsIgnoreCase("uv") && uvAt<0) uvAt = k;
+		}
+		int posEnd = Math.min(normalAt<0?to:normalAt, uvAt<0?to:uvAt)-1;
+		float[] p = ONode3D.numbers(itemsOf3D(words, types, 2, posEnd, memData, object, target));
+		float[] n = null, uv = null;
+		if(normalAt>=0) n = ONode3D.numbers(itemsOf3D(words, types, normalAt+1, (uvAt>normalAt?uvAt:to)-1, memData, object, target));
+		if(uvAt>=0) uv = ONode3D.numbers(itemsOf3D(words, types, uvAt+1, (normalAt>uvAt?normalAt:to)-1, memData, object, target));
+		if(p==null || p.length!=3 || normalAt>=0 && (n==null || n.length!=3) || uvAt>=0 && (uv==null || uv.length!=2))
+			throw new xTalkException("Use add vertex x,y,z [normal nx,ny,nz] [uv u,v] to model3D …");
+		setVariable(memData, "it", Integer.toString(node.addVertex(p, n, uv)));
+		return true;
+	}
+	/** Words from..to as items: each comma-separated part (outside brackets) evaluated, joined by commas */
+	private String itemsOf3D(ArrayList<String> words, wordType[] types, int from, int to, MemoryData memData, OObject object, OObject target) throws xTalkException {
+		if(from>to) throw new xTalkException("Numbers are missing here");
+		StringBuilder out = new StringBuilder();
+		int depth = 0, start = from;
+		for(int k=from; k<=to+1; k++){
+			boolean end = k>to;
+			if(!end && types[k]!=wordType.STRING){
+				String w = words.get(k);
+				if(w.equals("(")) depth++;
+				else if(w.equals(")")) depth--;
+			}
+			if(end || depth==0 && types[k]!=wordType.STRING && words.get(k).equals(",")){
+				if(k-1<start) throw new xTalkException("Numbers are missing here");
+				if(out.length()>0) out.append(',');
+				out.append(Evalution(new ArrayList<>(words), types.clone(), start, k-1, memData, object, target).trim());
+				start = k+1;
+			}
+		}
+		return out.toString();
+	}
+
+	/**
+	 * … panorama3D to file <path> [at <width>] [fps <n>] [stereo]: {end of the path, the width's first and last word, the fps's
+	 * first and last word, 1 for stereo} (0: not given); the words after panorama3D must be "to file"
+	 */
+	private static int[] panoramaOptions(ArrayList<String> w, wordType[] t, String use) throws xTalkException {
+		if(w.size()<5 || t[2]==wordType.STRING || !w.get(2).equalsIgnoreCase("to") || t[3]==wordType.STRING || !w.get(3).equalsIgnoreCase("file"))
+			throw new xTalkException("Use {0}", use);
+		int at=-1, fps=-1, stereo=-1, depth=0;
+		for(int k=5; k<w.size(); k++){
+			if(t[k]==wordType.LBRACKET || t[k]==wordType.LFUNC) depth++;
+			else if((t[k]==wordType.RBRACKET || t[k]==wordType.RFUNC) && depth>0) depth--;
+			if(depth!=0 || t[k]==wordType.STRING) continue;
+			if(w.get(k).equalsIgnoreCase("at") && at<0) at=k;
+			else if(w.get(k).equalsIgnoreCase("fps") && fps<0) fps=k;
+			else if(w.get(k).equalsIgnoreCase("stereo") && stereo<0 && k==w.size()-1) stereo=k;
+		}
+		int end=w.size()-1;
+		java.util.TreeSet<Integer> marks=new java.util.TreeSet<Integer>();
+		for(int k: new int[]{at, fps, stereo}) if(k>0) marks.add(k);
+		int pathEnd=(marks.isEmpty()?end+1:marks.first())-1;
+		Integer afterAt=at>0?marks.higher(at):null, afterFps=fps>0?marks.higher(fps):null;
+		int atEnd=at>0?(afterAt!=null?afterAt-1:end):0, fpsEnd=fps>0?(afterFps!=null?afterFps-1:end):0;
+		if(pathEnd<4 || (at>0 && atEnd<at+1) || (fps>0 && fpsEnd<fps+1)) throw new xTalkException("Use {0}", use);
+		return new int[]{pathEnd, at>0?at+1:0, atEnd, fps>0?fps+1:0, fpsEnd, stereo>0?1:0};
+	}
+
+	private static int panoramaNumber(String v, String word) throws xTalkException {
+		try { return (int)Math.round(Double.parseDouble(v.trim())); }
+		catch(NumberFormatException e) { throw new xTalkException("{0} needs a number", word); }
+	}
+
+	/** play <sound> at <3D node> [looping] / play stop at <3D node>: the "at" before the node (0 when the words are not that) */
+	private static int sound3DAt(ArrayList<String> words, wordType[] types){
+		int depth=0;
+		for(int k=2; k<words.size()-1; k++){
+			wordType t=types[k];
+			if(t==wordType.LBRACKET || t==wordType.LFUNC) depth++;
+			else if((t==wordType.RBRACKET || t==wordType.RFUNC) && depth>0) depth--;
+			if(depth!=0 || t==wordType.STRING || !words.get(k).equalsIgnoreCase("at")) continue;
+			String n=words.get(k+1).toLowerCase(java.util.Locale.ROOT);
+			if((n.equals("card") || n.equals("cd") || n.equals("bkgnd") || n.equals("bg") || n.equals("background")) && k+2<words.size())
+				n=words.get(k+2).toLowerCase(java.util.Locale.ROOT);
+			if(n.equals("model3d") || n.equals("camera3d") || n.equals("light3d") || n.equals("emitter3d") || n.equals("node3d") || n.equals("me")) return k;
+		}
+		return 0;
+	}
+
+	/** play|stop animation […] of <3D node> […]: the "of" before the node (0 when the words are not that). The node may follow
+	 *  card or bkgnd (of card model3D id 5) or be in a variable (of it, of w: the card model3D id 5 that spawn and create give) */
+	private static int animation3DOf(ArrayList<String> words, wordType[] types, MemoryData memData){
+		if(words.size()<4 || types[1]==wordType.STRING || !words.get(1).equalsIgnoreCase("animation")) return 0;
+		for(int k=2; k+1<words.size(); k++){
+			if(types[k]==wordType.STRING || types[k+1]==wordType.STRING || !words.get(k).equalsIgnoreCase("of")) continue;
+			String n=words.get(k+1);
+			if(is3DWord(n)) return k;
+			if(n.matches("(?i)card|cd|background|bkgnd|bg") && k+2<words.size() && types[k+2]!=wordType.STRING && is3DWord(words.get(k+2))) return k;
+			if(memData!=null && (types[k+1]==wordType.X || types[k+1]==wordType.VARIABLE || types[k+1]==wordType.GLOBAL)){
+				String v=peekVariable(memData, n);
+				if(v!=null && v.length()<80 && v.trim().toLowerCase(Locale.ROOT).matches("((card|cd|background|bkgnd|bg)\\s+)?(model3d|node3d)\\s+\\S.*")) return k;
+			}
+		}
+		return 0;
+	}
+
 	private Result CommandExec11(ArrayList<String> stringList, wordType[] typeAry, OObject object, OObject target,
 			MemoryData memData, Result result, String str)
 	throws xTalkException
 	{
+		if(str=="importassets3d"){
+			//importAssets3D <package> [into card | background] [with license <name>]: the package's models, pictures, sounds and
+			//Godot scenes into the current card's (or background's) 3D space and resources; it gets the report (one line a thing:
+			//taken/changed/left, a tab, what). The licence given is for the files whose own documents name none.
+			//… with baked maps: Tiled and LDtk maps drawn into card pictures, not tile layers (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §3.6)
+			int into = -1, with = -1, bakedAt = -1;
+			for(int k=1; k<stringList.size(); k++){
+				if(typeAry[k]==wordType.STRING) continue;
+				if(into<0 && stringList.get(k).equalsIgnoreCase("into")) into = k;
+				if(with<0 && stringList.get(k).equalsIgnoreCase("with") && k+1<stringList.size() && stringList.get(k+1).equalsIgnoreCase("license")) with = k;
+				if(bakedAt<0 && stringList.get(k).equalsIgnoreCase("with") && k+2<stringList.size() && typeAry[k+1]!=wordType.STRING && stringList.get(k+1).equalsIgnoreCase("baked") && stringList.get(k+2).equalsIgnoreCase("maps")) bakedAt = k;
+			}
+			int words = bakedAt>=0 ? bakedAt : stringList.size(); //(the baked clause is last)
+			int end = into>=0 && into<words ? into : with>=0 && with<words ? with : words;
+			if(end<=1) throw new xTalkException("Use importAssets3D <file or folder> [into card | background] [with license <name>]");
+			String path = Evalution(stringList, typeAry, 1, end-1, memData, object, target);
+			boolean background = false;
+			if(into>=0 && into<words){
+				String w = into+1<words ? stringList.get(into+1).toLowerCase() : "";
+				if(w.equals("background") || w.equals("bkgnd") || w.equals("bg")) background = true;
+				else if(!w.equals("card") && !w.equals("cd")) throw new xTalkException("importAssets3D goes into card or into background");
+			}
+			String license = with>=0 && with+2<words ? Evalution(stringList, typeAry, with+2, words-1, memData, object, target) : null;
+			OStack st = HZ.stack();
+			if(st==null || st.curCard==null || st.file==null) throw new xTalkException("There is no stack to take the assets into");
+			if(st.cantModify) throw new xTalkException("This stack can't be modified");
+			java.io.File f = Scene3DAssets.scriptFile(st, path); //inside the stack, a packed one's too
+			if(!f.exists()) throw new xTalkException("No such file: {0}", f.getPath());
+			if(!UiHost.get().allowScriptFile(f, "READ")) throw new xTalkException("File access was denied: {0}", f.getPath());
+			try{
+				setVariable(memData, "it", UiHost.get().importAssets3D(st, f, background, license, bakedAt>=0));
+			}catch(java.io.IOException e){
+				throw new xTalkException("Cannot read the package: {0}", String.valueOf(e.getMessage()));
+			}catch(IllegalArgumentException e){
+				throw new xTalkException("{0}", String.valueOf(e.getMessage()));
+			}
+		}
+		else if(str=="place3d"){
+			//place3D <model3D> on|against|beside|inside <model3D> [at x,z] [side front|back|left|right] (3D-MODELER-SPEC-ja.md §6.3)
+			int how = -1, at = -1, side = -1;
+			for(int k=2; k<stringList.size(); k++){
+				if(typeAry[k]==wordType.STRING) continue;
+				String w = stringList.get(k).toLowerCase(Locale.ROOT);
+				if(how<0 && (w.equals("on")||w.equals("against")||w.equals("beside")||w.equals("inside"))) how = k;
+				else if(how>0 && at<0 && w.equals("at")) at = k;
+				else if(how>0 && side<0 && w.equals("side")) side = k;
+			}
+			if(how<0 || how+1>=stringList.size()) throw new xTalkException("Use place3D <model3D> on, against, beside or inside <model3D> [at x,z] [side front]");
+			int toEnd = Math.min(at>0?at:stringList.size(), side>0?side:stringList.size())-1;
+			OObject who = getObject(stringList, typeAry, 1, how-1, memData, object, target);
+			OObject to = getObject(stringList, typeAry, how+1, toEnd, memData, object, target);
+			if(!(who instanceof ONode3D w3) || !(to instanceof ONode3D t3)) throw new xTalkException("place3D puts a model3D on, against, beside or inside another");
+			float[] xz = null;
+			if(at>0){
+				int end = (side>at ? side : stringList.size())-1;
+				float[] v = ONode3D.numbers(String.join(",", itemValues(stringList, typeAry, at+1, end, memData, object, target)));
+				if(v==null || v.length!=2) throw new xTalkException("place3D … at x,z");
+				xz = v;
+			}
+			String sideWord = side>0 ? Evalution(stringList, typeAry, side+1, (at>side ? at : stringList.size())-1, memData, object, target).trim() : null;
+			Scene3DPlace.place(w3, stringList.get(how).toLowerCase(Locale.ROOT), t3, xz, sideWord);
+			return result;
+		}
+		else if(str=="build3d"){
+			//build3D <JSON plan> [replacing]: the card's 3D space built from it (Scene3DBuild); it = the ids made, one a line; the
+			//result = what could not be done, one a line (empty: all of it)
+			int last = stringList.size()-1;
+			boolean replace = last>1 && typeAry[last]!=wordType.STRING && stringList.get(last).equalsIgnoreCase("replacing");
+			String json = Evalution(stringList, typeAry, 1, replace ? last-1 : last, memData, object, target);
+			java.util.Map<String,Object> out = Scene3DBuild.build(HZ.stack().curCard, TalkJson.parse(json), replace);
+			StringBuilder ids = new StringBuilder();
+			for(Object o : (java.util.List<?>)out.get("made")) if(o instanceof java.util.Map<?,?> m){ if(ids.length()>0) ids.append('\n'); ids.append("model3D id ").append(m.get("id")); }
+			setVariable(memData, "it", ids.toString());
+			Object problems = out.get("problems");
+			result.theResult = problems==null ? "" : String.join("\n", ((java.util.List<?>)problems).stream().map(String::valueOf).toList());
+			return result;
+		}
+		else if(str=="scatter3d"){
+			//scatter3D <recipe> count <n> on <model3D> [within x1,z1,x2,z2] [spacing s] [seed n]: it is the new models' ids, one a line
+			java.util.Map<String,Integer> at = new java.util.HashMap<>();
+			for(int k=2; k<stringList.size(); k++){
+				if(typeAry[k]==wordType.STRING) continue;
+				String w = stringList.get(k).toLowerCase(Locale.ROOT);
+				if((w.equals("count")||w.equals("on")||w.equals("within")||w.equals("spacing")||w.equals("seed")) && !at.containsKey(w)) at.put(w, k);
+			}
+			if(!at.containsKey("count") || !at.containsKey("on")) throw new xTalkException("Use scatter3D <preset> count <n> on <model3D> [within x1,z1,x2,z2] [spacing s] [seed n]");
+			java.util.function.IntUnaryOperator endOf = k -> { int e = stringList.size(); for(int v : at.values()) if(v>k && v<e) e = v; return e-1; };
+			String recipe = Evalution(stringList, typeAry, 1, at.get("count")-1, memData, object, target);
+			int count = (int)Math.round(Double.parseDouble(Evalution(stringList, typeAry, at.get("count")+1, endOf.applyAsInt(at.get("count")), memData, object, target).trim()));
+			OObject on = getObject(stringList, typeAry, at.get("on")+1, endOf.applyAsInt(at.get("on")), memData, object, target);
+			if(!(on instanceof ONode3D on3)) throw new xTalkException("scatter3D … on <model3D>");
+			float[] within = null;
+			if(at.containsKey("within")){
+				within = ONode3D.numbers(String.join(",", itemValues(stringList, typeAry, at.get("within")+1, endOf.applyAsInt(at.get("within")), memData, object, target)));
+				if(within==null || within.length!=4) throw new xTalkException("scatter3D … within x1,z1,x2,z2");
+			}
+			float spacing = at.containsKey("spacing") ? Float.parseFloat(Evalution(stringList, typeAry, at.get("spacing")+1, endOf.applyAsInt(at.get("spacing")), memData, object, target).trim()) : 1;
+			long seed = at.containsKey("seed") ? Math.round(Double.parseDouble(Evalution(stringList, typeAry, at.get("seed")+1, endOf.applyAsInt(at.get("seed")), memData, object, target).trim())) : 1;
+			StringBuilder ids = new StringBuilder();
+			for(ONode3D n : Scene3DPlace.scatter(recipe, count, on3, within, spacing, seed)){ if(ids.length()>0) ids.append('\n'); ids.append(n.getIdName()); }
+			setVariable(memData, "it", ids.toString());
+			return result;
+		}
+		else if(str=="lookat"){
+			//lookAt <3D node> toward <3D node | x,y,z>: turned so that its -Z (where a camera looks, where a light shines)
+			//points at it, up kept as far as it can be
+			int toward = -1;
+			for(int k=2; k<stringList.size(); k++) if(typeAry[k]!=wordType.STRING && stringList.get(k).equalsIgnoreCase("toward")){ toward = k; break; }
+			if(toward<0 || toward+1>=stringList.size()) throw new xTalkException("Use lookAt <model3D, camera3D or light3D> toward <one of them or x,y,z>");
+			OObject who = getObject(stringList, typeAry, 1, toward-1, memData, object, target);
+			if(!(who instanceof ONode3D)) throw new xTalkException("lookAt turns a model3D, camera3D or light3D");
+			ONode3D node = (ONode3D)who;
+			float[] at = null;
+			if(typeAry[toward+1]!=wordType.STRING && is3DWord(stringList.get(toward+1))){
+				OObject o = getObject(stringList, typeAry, toward+1, stringList.size()-1, memData, object, target);
+				if(o instanceof ONode3D t) at = t.worldPosition();
+			}
+			if(at==null){
+				//x,y,z as items (each may be an expression), or one value that holds them (a variable, the position of …)
+				String src = sourceAfterWord(statementSource.get(), "toward", 1);
+				String[] items = src==null ? null : evaluateExpressionList(src, -1, memData, object, target);
+				if(items==null) items = new String[]{Evalution(stringList, typeAry, toward+1, stringList.size()-1, memData, object, target)};
+				float[] p = ONode3D.numbers(String.join(",", items));
+				if(p==null || p.length!=3) throw new xTalkException("lookAt needs a 3D object or x,y,z after toward");
+				at = p;
+			}
+			if(Scene3DFigures.hasBone(node, "head")){ node.setProperty("gaze", ONode3D.nums(at)); return result; } // (a figure: its head and eyes)
+			float[] from = node.worldPosition();
+			node.setWorldRotation(Math3D.quatLookAt(from, at));
+			return result;
+		}
+		else if(str=="walk3d" && stringList.size()>3){
+			//walk3D <model3D> to <3D node> [within d] [at speed s] | to x,y,z [at speed s]: along the floor of the walkable models,
+			//round the obstacles (3D-RPG-SAMPLE-SPEC-ja.md §4.1); walkEnd3D true|false when it gets there. The result is
+			//"unreachable" when it can only go as near as it can. A physics character is steered by its walk (the physics moves it)
+			int to = -1, within = -1, atSpeed = -1;
+			for(int k=2; k<stringList.size(); k++) if(typeAry[k]!=wordType.STRING){
+				String w = stringList.get(k);
+				if(to<0 && w.equalsIgnoreCase("to")) to = k;
+				else if(to>0 && within<0 && w.equalsIgnoreCase("within")) within = k;
+				else if(to>0 && atSpeed<0 && w.equalsIgnoreCase("at") && k+2<stringList.size() && stringList.get(k+1).equalsIgnoreCase("speed")) atSpeed = k;
+			}
+			if(to<0 || to+1>=stringList.size()) throw new xTalkException("Use walk3D <model3D> to <3D object or x,y,z> [within d] [at speed s]");
+			int end = stringList.size()-1;
+			if(within>0) end = Math.min(end, within-1);
+			if(atSpeed>0) end = Math.min(end, atSpeed-1);
+			ONode3D node = node3D(stringList, typeAry, 1, to-1, memData, object, target);
+			if(node==null) throw new xTalkException("walk3D moves a model3D");
+			ONode3D toward = null; float[] at = null;
+			if(typeAry[to+1]!=wordType.STRING && (is3DWord(stringList.get(to+1)) || stringList.get(to+1).equalsIgnoreCase("me"))){
+				OObject o = getObject(stringList, typeAry, to+1, end, memData, object, target);
+				if(!(o instanceof ONode3D t)) throw new xTalkException("walk3D goes to a 3D object or to x,y,z");
+				toward = t;
+			}else{
+				String[] items = evaluateExpressionList(statementText(stringList, typeAry, to+1, end), -1, memData, object, target);
+				if(items==null || items.length!=3) items = new String[]{Evalution(stringList, typeAry, to+1, end, memData, object, target)};
+				at = ONode3D.numbers(String.join(",", items));
+				if(at==null || at.length!=3){
+					//an expression whose value names a 3D object: a long id in a variable (nodesNear3D's lines), a name
+					toward = items.length==1 ? Scene3DWords.node(items[0]) : null;
+					if(toward==null) throw new xTalkException("walk3D needs a 3D object or x,y,z after to");
+					at = null;
+				}
+			}
+			float d = -1;
+			if(within>0){
+				int wEnd = atSpeed>within ? atSpeed-1 : stringList.size()-1;
+				d = ONode3D.number("within", Evalution(stringList, typeAry, within+1, wEnd, memData, object, target));
+				if(toward==null) throw new xTalkException("within goes with walking to a 3D object");
+			}
+			if(atSpeed>0){
+				int sEnd = within>atSpeed ? within-1 : stringList.size()-1;
+				node.setProperty("walkspeed", Evalution(stringList, typeAry, atSpeed+2, sEnd, memData, object, target));
+			}
+			result.theResult = Walk3D.start(node, at, toward, d);
+			return result;
+		}
+		else if(str=="bake3d"){
+			//bake3D <model3D>: its recipe (and the models merged in it) made into its own mesh, the recipe kept as bakedFrom
+			if(stringList.size()<2) throw new xTalkException("Use bake3D <model3D>");
+			OObject who = getObject(stringList, typeAry, 1, stringList.size()-1, memData, object, target);
+			if(!(who instanceof ONode3D)) throw new xTalkException("bake3D bakes a model3D");
+			Scene3DFromShape.bake((ONode3D)who);
+			return result;
+		}
+		else if(str=="merge3d"){
+			//merge3D <model3D>, <model3D> [and …] [into "name"]: put in one new model3D (it is that one's long id)
+			int end = stringList.size()-1, into = -1;
+			for(int k=2; k<=end; k++) if(typeAry[k]!=wordType.STRING && stringList.get(k).equalsIgnoreCase("into")){ into = k; break; }
+			String name = into>0 ? Evalution(stringList, typeAry, into+1, end, memData, object, target) : "";
+			int last = into>0 ? into-1 : end;
+			java.util.List<ONode3D> nodes = new java.util.ArrayList<>();
+			int from = 1;
+			for(int k=1; k<=last+1; k++){
+				boolean cut = k>last || typeAry[k]!=wordType.STRING && (stringList.get(k).equals(",") || stringList.get(k).equalsIgnoreCase("and"));
+				if(!cut) continue;
+				if(k>from){
+					OObject o = getObject(stringList, typeAry, from, k-1, memData, object, target);
+					if(!(o instanceof ONode3D on)) throw new xTalkException("merge3D merges model3Ds");
+					nodes.add(on);
+				}
+				from = k+1;
+			}
+			ONode3D g = Scene3DFromShape.merge(nodes, name);
+			setVariable(memData, "it", g.getLongId());
+			return result;
+		}
+		else if(str=="attach3d"){
+			//attach3D <node> to <figure model3D> at "<bone>": put in the figure, held at the bone (a hand closes on it);
+			//attach3D <node> to none: let go (it stays where it is, in the scene)
+			int to = -1, at = -1;
+			for(int k=2; k<stringList.size(); k++) if(typeAry[k]!=wordType.STRING){
+				if(to<0 && stringList.get(k).equalsIgnoreCase("to")) to = k;
+				else if(to>0 && stringList.get(k).equalsIgnoreCase("at")) at = k;
+			}
+			if(to<0) throw new xTalkException("Use attach3D <model3D, camera3D or light3D> to <figure model3D> at \"bone\"");
+			OObject who = getObject(stringList, typeAry, 1, to-1, memData, object, target);
+			if(!(who instanceof ONode3D)) throw new xTalkException("attach3D attaches a model3D, camera3D or light3D");
+			ONode3D node = (ONode3D)who;
+			if(to==stringList.size()-2 && typeAry[to+1]!=wordType.STRING && stringList.get(to+1).equalsIgnoreCase("none")){
+				float[] wp = node.worldPosition(), wr = node.worldRotation();
+				node.setProperty("attachbone", "");
+				node.setProperty("parent", "");
+				node.setWorldPosition(wp); node.setWorldRotation(wr);
+				return result;
+			}
+			if(at<0) throw new xTalkException("attach3D needs at \"bone\" (leftHand, rightHand, head …)");
+			OObject fig = getObject(stringList, typeAry, to+1, at-1, memData, object, target);
+			if(!(fig instanceof ONode3D) || !Scene3DFigures.hasBone((ONode3D)fig, "hips") && Scene3DFigures.figure((ONode3D)fig)==null) throw new xTalkException("attach3D attaches to a figure model3D (figure/human …)");
+			String bone = Evalution(stringList, typeAry, at+1, stringList.size()-1, memData, object, target);
+			if(!Scene3DFigures.hasBone((ONode3D)fig, bone)) throw new xTalkException("No such bone: {0}. Use one of: {1}", bone, String.join(", ", Scene3DFigures.figure((ONode3D)fig).bones));
+			node.attachTo((ONode3D)fig, bone);
+			return result;
+		}
+		if(str=="spawn" && spritesOn()){ spawnCommand(stringList, typeAry, memData, object, target); return result; }
+		if(str=="shake" && spritesOn()){ shakeCommand(stringList, typeAry, memData, object, target); return result; }
+		if(str=="reveal" && spritesOn()){ revealCommand(stringList, typeAry, memData, object, target); return result; }
+		if(str=="emit" && spritesOn()){ int[] made = emitCommand(stringList, typeAry, memData, object, target); if(made[0]<made[1]) result.theResult = Integer.toString(made[0]); return result; }
+		if(str=="duplicate"){
+			//duplicate model3D|camera3D|light3D|node3D <ref>: a copy beside it (the same model file, scripts and changes; what is
+			//in it copied too, new ids); it is the copy's long id
+			if(stringList.size()<2) throw new xTalkException("Cannot understand the arguments of {0}", "duplicate");
+			OObject original = getObject(stringList, typeAry, 1, stringList.size()-1, memData, object, target);
+			if(original instanceof OSprite sprite){ //duplicate sprite <ref>: a copy over it, a new id (§3.5); it is the copy
+				OSprite c = SpriteLayer.duplicate(sprite);
+				setVariable(memData, "it", "sprite id "+c.id);
+				return result;
+			}
+			if(!(original instanceof ONode3D)) throw new xTalkException("duplicate copies a model3D, camera3D or light3D");
+			ONode3D copy = ((ONode3D)original).duplicate();
+			setVariable(memData, "it", copy.getLongId());
+			return result;
+		}
 		if(str=="create"){
 			int next=1;
 			if(next>=stringList.size()) throw new xTalkException("Cannot understand create");
@@ -11658,7 +12869,8 @@ public class TTalk extends Thread {
 			if(next+1<stringList.size() && typeAry[next]!=wordType.STRING){
 				String layerWord = stringList.get(next).toLowerCase(Locale.ROOT);
 				String kindWord = stringList.get(next+1).toLowerCase(Locale.ROOT);
-				if((kindWord.equals("button") || kindWord.equals("btn") || kindWord.equals("field") || kindWord.equals("fld")) &&
+				if((kindWord.equals("button") || kindWord.equals("btn") || kindWord.equals("field") || kindWord.equals("fld") ||
+						kindWord.equals("model3d") || kindWord.equals("camera3d") || kindWord.equals("light3d") || kindWord.equals("emitter3d") || kindWord.equals("scene3d") || isSpriteWord(kindWord)) &&
 						(layerWord.equals("card") || layerWord.equals("cd") || layerWord.equals("bkgnd") || layerWord.equals("bg") || layerWord.equals("background"))){
 					createInBackground = !(layerWord.equals("card") || layerWord.equals("cd"));
 					next++;
@@ -11686,7 +12898,8 @@ public class TTalk extends Thread {
 				next++;
 				if(next>=stringList.size()) throw new xTalkException("Cannot understand create folder");
 				String path = Evalution(stringList, typeAry, next, stringList.size()-1, memData, object, target);
-				java.io.File folder = new java.io.File(path);
+				//(a name with no folder is in the stack's folder, as open file, there is a folder and delete folder read it)
+				java.io.File folder = new java.io.File(path.trim().isEmpty() ? path : resolveFilePath(path));
 				if(!UiHost.get().allowScriptFile(folder, "CREATE")) throw new xTalkException("File access was denied: {0}", folder.getPath());
 				result.theResult = folder.isDirectory() || folder.mkdirs() ? "" : "can't create folder";
 			}
@@ -11784,7 +12997,7 @@ public class TTalk extends Thread {
 						obtn.setPanel(panel);
 					}
 					
-        			OCard.reloadCurrentCard();
+        			UiHost.get().partAdded(obtn); //(its view only: the card is not built again, SPRITE-GAMELOOP-SPEC-ja.md §4.4)
         			UiHost.get().selectNewButton(this, stringList, typeAry, object, target, memData, result, str, obtn);
         			//HyperCardと同様、作られたボタン自身へ newButton を送る(HyperZebra拡張の create button)
         			setVariable(memData, "it", (createInBackground ? "bkgnd" : "card")+" button id "+obtn.id); //OpenXTalk: it is the new object
@@ -11820,11 +13033,246 @@ public class TTalk extends Thread {
 						ofld.setPanel(panel);
 					}
 					
-        			OCard.reloadCurrentCard();
+        			UiHost.get().partAdded(ofld);
         			UiHost.get().selectNewField(this, stringList, typeAry, object, target, memData, result, str, ofld);
         			//作られたフィールド自身へ newField を送る
         			setVariable(memData, "it", (createInBackground ? "bkgnd" : "card")+" field id "+ofld.id);
         			ReceiveMessage("newField", new String[0], ofld, ofld, memData);
+				}
+			}
+			else if(typeAry[next]!=wordType.STRING && stringList.get(next).equalsIgnoreCase("shader3d")){
+				//create shader3D ["name"] with <shader text>: the stack's own shader made, or made again (SHADER-SPEC-ja.md §5.3); it = its name
+				int last = stringList.size()-1, withAt = -1;
+				for(int k=next+1; k<last; k++) if(typeAry[k]!=wordType.STRING && stringList.get(k).equalsIgnoreCase("with")){ withAt = k; break; }
+				if(withAt<0) throw new xTalkException("Use create shader3D [name] with <shader text>");
+				String name = next+1<=withAt-1 ? Evalution(stringList, typeAry, next+1, withAt-1, memData, object, target) : "";
+				String text = Evalution(stringList, typeAry, withAt+1, last, memData, object, target);
+				setVariable(memData, "it", StackShaders3D.create(HZ.stack(), name, text));
+			}
+			else if(typeAry[next]!=wordType.STRING && isSpriteWord(stringList.get(next)) && stringList.get(next).equalsIgnoreCase("template2d")){
+				//create template2D ["name"] from sprite …: a template of the sprite (its script moves to the template, §4.3)
+				int last = stringList.size()-1, fromAt = -1;
+				for(int k=next+1; k<last; k++) if(typeAry[k]!=wordType.STRING && stringList.get(k).equalsIgnoreCase("from")){ fromAt = k; break; }
+				if(fromAt<0) throw new xTalkException("Use create template2D [name] from sprite …");
+				String name = next+1<=fromAt-1 ? Evalution(stringList, typeAry, next+1, fromAt-1, memData, object, target) : "";
+				OObject src = getObject(stringList, typeAry, fromAt+1, last, memData, object, target);
+				if(!(src instanceof OSprite from)) throw new xTalkException("Use create template2D [name] from sprite …");
+				OBehavior t = SpriteLayer.makeTemplate(name, from);
+				setVariable(memData, "it", "template2D id "+t.id);
+			}
+			else if(typeAry[next]!=wordType.STRING && isSpriteWord(stringList.get(next)) && stringList.get(next).equalsIgnoreCase("tileset2d")){
+				//create tileset2D ["name"] [from picture|icon <picture>] [with size w,h]: a tileset of the stack (TILE-…-SPEC-ja.md §3.1)
+				Object[] words = tilesetWords(stringList, typeAry, next, memData, object, target);
+				OTileset ts = TileLayers.createTileset(HZ.stack(), (String)words[0], (String)words[1], (Integer)words[2], (Integer)words[3]);
+				setVariable(memData, "it", "tileset2D id "+ts.id);
+			}
+			else if(typeAry[next]!=wordType.STRING && isSpriteWord(stringList.get(next)) && stringList.get(next).equalsIgnoreCase("emitter2d")){
+				//create [card|bkgnd] emitter2D ["name"] [from preset <preset>]: a particle emitter (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §4.2)
+				int last = stringList.size()-1, fromAt = -1;
+				for(int k=next+1; k<last; k++) if(typeAry[k]!=wordType.STRING && stringList.get(k).equalsIgnoreCase("from")){ fromAt = k; break; }
+				int nameEnd = fromAt>=0 ? fromAt-1 : last;
+				String name = next+1<=nameEnd ? Evalution(stringList, typeAry, next+1, nameEnd, memData, object, target) : "";
+				String preset = "";
+				if(fromAt>=0){
+					int at = fromAt+1;
+					if(at<=last && typeAry[at]!=wordType.STRING && stringList.get(at).equalsIgnoreCase("preset")) at++;
+					if(at>last) throw new xTalkException("Use create emitter2D [name] from preset <preset>");
+					preset = Evalution(stringList, typeAry, at, last, memData, object, target);
+				}
+				OCardBase owner = createInBackground ? HZ.stack().curCard.bg : HZ.stack().curCard;
+				if(owner==null) throw new xTalkException("Cannot create an emitter2D here");
+				OEmitter e = Emitters.create(owner, name, preset);
+				setVariable(memData, "it", (createInBackground ? "bkgnd" : "card")+" emitter2D id "+e.id);
+			}
+			else if(typeAry[next]!=wordType.STRING && isSpriteWord(stringList.get(next)) && stringList.get(next).equalsIgnoreCase("picturelayer2d")){
+				//create [card|bkgnd] pictureLayer2D ["name"] [from picture <picture>]: a picture layer (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §5.3)
+				int last = stringList.size()-1, fromAt = -1;
+				for(int k=next+1; k<last; k++) if(typeAry[k]!=wordType.STRING && stringList.get(k).equalsIgnoreCase("from")){ fromAt = k; break; }
+				int nameEnd = fromAt>=0 ? fromAt-1 : last;
+				String name = next+1<=nameEnd ? Evalution(stringList, typeAry, next+1, nameEnd, memData, object, target) : "";
+				String picture = "";
+				if(fromAt>=0){
+					int at = fromAt+1;
+					if(at<=last && typeAry[at]!=wordType.STRING && (stringList.get(at).equalsIgnoreCase("picture") || stringList.get(at).equalsIgnoreCase("icon"))) at++;
+					if(at>last) throw new xTalkException("Use create pictureLayer2D [name] from picture <picture>");
+					picture = Evalution(stringList, typeAry, at, last, memData, object, target);
+				}
+				OCardBase owner = createInBackground ? HZ.stack().curCard.bg : HZ.stack().curCard;
+				if(owner==null) throw new xTalkException("Cannot create a pictureLayer2D here");
+				OPictureLayer l = PictureLayers.create(owner, name, picture);
+				setVariable(memData, "it", (createInBackground ? "bkgnd" : "card")+" pictureLayer2D id "+l.id);
+			}
+			else if(typeAry[next]!=wordType.STRING && isSpriteWord(stringList.get(next)) && stringList.get(next).equalsIgnoreCase("tilelayer2d")){
+				//create [card|bkgnd] tileLayer2D ["name"] [with tileset2D <tileset>] [size cols,rows]: a tile layer (§3.2)
+				Object[] words = tileLayerWords(stringList, typeAry, next, false, memData, object, target);
+				String name = (String)words[0];
+				OTileset ts = (OTileset)words[1];
+				int cols = (Integer)words[2], rows = (Integer)words[3];
+				if(ts!=null && ts.spawned) throw new xTalkException("A kept tileLayer2D cannot use a spawned tileset2D (spawn the layer too)");
+				OCardBase owner = createInBackground ? HZ.stack().curCard.bg : HZ.stack().curCard;
+				if(owner==null) throw new xTalkException("Cannot create a tileLayer2D here");
+				OTileLayer l = TileLayers.create(owner, name, ts, cols, rows);
+				setVariable(memData, "it", (createInBackground ? "bkgnd" : "card")+" tileLayer2D id "+l.id);
+			}
+			else if(typeAry[next]!=wordType.STRING && isSpriteWord(stringList.get(next))){
+				//create [card|bkgnd] sprite ["name"] [from icon <icon> | from animation <animation> | from template2D <t>]: a sprite
+				//kept with the card (SPRITE-GAMELOOP-SPEC-ja.md §3.5); it is the new sprite
+				int last = stringList.size()-1, fromAt = -1;
+				for(int k=next+1; k<last; k++) if(typeAry[k]!=wordType.STRING && stringList.get(k).equalsIgnoreCase("from")){ fromAt = k; break; }
+				int nameEnd = fromAt>=0 ? fromAt-1 : last;
+				String name = next+1<=nameEnd ? Evalution(stringList, typeAry, next+1, nameEnd, memData, object, target) : "";
+				OCardBase owner = createInBackground ? HZ.stack().curCard.bg : HZ.stack().curCard;
+				if(owner==null) throw new xTalkException("Cannot create a sprite here");
+				String fromKind = null, fromWhat = null;
+				if(fromAt>=0){
+					if(fromAt+2>last || typeAry[fromAt+1]==wordType.STRING) throw new xTalkException("Use create sprite [name] from icon <icon> or from animation <animation>");
+					fromKind = stringList.get(fromAt+1).toLowerCase(Locale.ROOT);
+					if(!fromKind.equals("icon") && !fromKind.equals("animation") && !fromKind.equals("template2d")) throw new xTalkException("Use create sprite [name] from icon <icon> or from animation <animation>");
+					fromWhat = fromKind.equals("template2d") ? templateRef(stringList, typeAry, fromAt+2, last, memData, object, target)
+						: Evalution(stringList, typeAry, fromAt+2, last, memData, object, target);
+				}
+				OSprite sp;
+				if("template2d".equals(fromKind)){
+					OBehavior t = SpriteLayer.template(HZ.stack(), fromWhat);
+					if(t==null) throw new xTalkException("No such template2D: {0}", fromWhat);
+					sp = SpriteLayer.createFrom(owner, name, t);
+				}
+				else sp = SpriteLayer.create(owner, name);
+				if(fromKind!=null && !fromKind.equals("template2d")) sp.setProperty(fromKind, fromWhat);
+				setVariable(memData, "it", "sprite id "+sp.id);
+			}
+			else if(typeAry[next]!=wordType.STRING && is3DWord(stringList.get(next))){
+				//create scene3D ["name"]: a 3D scene part on this card (a camera and a sun in it); create model3D|camera3D|light3D
+				//["name"] [in <scene3D>]: a node in that scene (else the card's first, then its background's). It is the new object
+				String word = stringList.get(next).toLowerCase(Locale.ROOT);
+				int last = stringList.size()-1, inAt = -1, fromAt = -1;
+				for(int k=next+1; k<last; k++) if(typeAry[k]!=wordType.STRING && stringList.get(k).equalsIgnoreCase("in")){ inAt = k; break; }
+				//create model3D "Robot" from file "robot.glb" [in scene3D …]: a model of that glTF file
+				for(int k=next+1; k<(inAt>=0?inAt:last); k++) if(typeAry[k]!=wordType.STRING && stringList.get(k).equalsIgnoreCase("from")){ fromAt = k; break; }
+				int nameEnd = fromAt>=0 ? fromAt-1 : inAt>=0 ? inAt-1 : last;
+				String fromFile = null;
+				boolean fromMesh = false, fromAsset = false;
+				String fromObj = null, fromMtl = null, fromPreset = null, emitterPreset = null;
+				OBehavior fromTemplate = null; ONode3D fromTemplateSource = null;
+				if(fromAt>=0){
+					int f = fromAt+1;
+					int fEnd = inAt>=0 ? inAt-1 : last;
+					if(typeAry[f]!=wordType.STRING && is3DWord(stringList.get(f))){
+						//create model3D [name] from template3D …  /  create template3D [name] from model3D …
+						OObject src = getObject(stringList, typeAry, f, fEnd, memData, object, target);
+						if(word.equals("model3d") && src instanceof OBehavior tb && tb.isTemplate3D()) fromTemplate = tb;
+						else if(word.equals("template3d") && src instanceof ONode3D sn && sn.kind==ONode3D.MODEL) fromTemplateSource = sn;
+						else throw new xTalkException(word.equals("template3d") ? "Use create template3D [name] from model3D …" : "Use create model3D [name] from template3D …");
+						fromMesh = true; // (no file: skips the file's words below)
+					}
+					else if(f==fEnd && typeAry[f]!=wordType.STRING && stringList.get(f).equalsIgnoreCase("mesh") && word.equals("model3d")) fromMesh = true; //create model3D [name] from mesh: an empty mesh for the script to build
+					else if(f+1<fEnd && typeAry[f]!=wordType.STRING && typeAry[f+1]!=wordType.STRING && stringList.get(f+1).equalsIgnoreCase("of") && word.equals("model3d")
+							&& (stringList.get(f).equalsIgnoreCase("lathe") || stringList.get(f).equalsIgnoreCase("extrude") || stringList.get(f).equalsIgnoreCase("heightmap"))){
+						//create model3D [name] from lathe|extrude|heightmap of <shape | card picture | bkgnd picture> [segments n | depth n | bevel n | resolution n …] [with <parameters>]
+						//(3D-MODELER-SPEC-ja.md §8.1): the outline's points or the picture's heights copied into the recipe
+						fromPreset = fromShape3D(stringList.get(f).toLowerCase(), stringList, typeAry, f+2, fEnd, memData, object, target);
+						fromMesh = true; // (no file)
+					}
+					else if(f<fEnd && typeAry[f]!=wordType.STRING && stringList.get(f).equalsIgnoreCase("preset") && word.equals("emitter3d")){
+						//create emitter3D [name] from preset fire|smoke|…: an emitter with that preset's settings (PARTICLE-3D-SPEC-ja.md §3.4)
+						emitterPreset = Evalution(stringList, typeAry, f+1, fEnd, memData, object, target);
+						fromMesh = true; // (no file)
+					}
+					else if(f<fEnd && typeAry[f]!=wordType.STRING && stringList.get(f).equalsIgnoreCase("preset") && word.equals("model3d")){
+						//create model3D [name] from preset <recipe> [with <parameters>]: a model a preset makes (3D-MODELER-SPEC-ja.md §2)
+						int withAt = -1;
+						for(int k=f+2; k<fEnd; k++) if(typeAry[k]!=wordType.STRING && stringList.get(k).equalsIgnoreCase("with")){ withAt = k; break; }
+						fromPreset = Evalution(stringList, typeAry, f+1, withAt>=0 ? withAt-1 : fEnd, memData, object, target);
+						if(withAt>=0){
+							String with = Evalution(stringList, typeAry, withAt+1, fEnd, memData, object, target).trim();
+							if(!with.isEmpty()) fromPreset = fromPreset.trim()+" "+with;
+						}
+						fromMesh = true; // (no file)
+					}
+					else if(f<fEnd && typeAry[f]!=wordType.STRING && stringList.get(f).equalsIgnoreCase("obj") && word.equals("model3d")){
+						//create model3D [name] from obj <OBJ text> [with mtl <MTL text>]: a model of OBJ text (3D-BASIC-SPEC-ja.md: the text, not a file)
+						int withAt = -1;
+						for(int k=f+2; k<fEnd; k++) if(typeAry[k]!=wordType.STRING && typeAry[k+1]!=wordType.STRING && stringList.get(k).equalsIgnoreCase("with") && stringList.get(k+1).equalsIgnoreCase("mtl")){ withAt = k; break; }
+						fromObj = Evalution(stringList, typeAry, f+1, withAt>=0 ? withAt-1 : fEnd, memData, object, target);
+						fromMtl = withAt>=0 ? Evalution(stringList, typeAry, withAt+2, fEnd, memData, object, target) : "";
+						fromMesh = true; // (no file)
+					}
+					else if(f<=last && typeAry[f]!=wordType.STRING && stringList.get(f).equalsIgnoreCase("file")) f++;
+					//create model3D [name] from asset <the asset of another model>: the model the stack already keeps (3D-BASIC-SPEC-ja.md §4.5)
+					else if(f<fEnd+1 && typeAry[f]!=wordType.STRING && stringList.get(f).equalsIgnoreCase("asset") && word.equals("model3d")){ fromAsset = true; f++; }
+					if(emitterPreset==null && fromTemplate==null && fromTemplateSource==null && (f>fEnd || !word.equals("model3d"))) throw new xTalkException(word.equals("emitter3d") ? "Use create emitter3D [name] from preset <preset>" : "Use create model3D [name] from file <path>");
+					if(!fromMesh) fromFile = Evalution(stringList, typeAry, f, fEnd, memData, object, target);
+					if(fromObj!=null) fromMesh = false;
+					if(fromTemplate!=null || fromTemplateSource!=null) fromFile = null;
+				}
+				String newName = next+1<=nameEnd ? Evalution(stringList, typeAry, next+1, nameEnd, memData, object, target) : "";
+				if(word.equals("template3d")){
+					//create template3D ["name"] from model3D …: a 3D part template of that model (its script becomes the template's)
+					if(fromTemplateSource==null) throw new xTalkException("Use create template3D [name] from model3D …");
+					OBehavior t = Scene3DTemplates.make(newName, fromTemplateSource);
+					setVariable(memData, "it", "template3D id "+t.id);
+					return result;
+				}
+				if(word.equals("scene3d")){
+					OCardBase cdbase = createInBackground ? HZ.stack().curCard.bg : HZ.stack().curCard;
+					int shapeId = cdbase.newPartId();
+					boolean taken = true;
+					while(taken){ taken = false; for(OShape other : cdbase.shapeList) if(other.id==shapeId){ taken = true; shapeId++; break; } }
+					OShape scene = Scene3DPart.create(cdbase, shapeId);
+					scene.name = newName;
+					cdbase.shapeList.add(scene);
+					cdbase.changed = true;
+					OCard.reloadCurrentCard();
+					setVariable(memData, "it", (createInBackground ? "bkgnd" : "card")+" scene3D id "+scene.id);
+				}else{
+					if(word.equals("node3d")) throw new xTalkException("Create a model3D, camera3D, light3D or emitter3D");
+					OShape scene = null;
+					if(inAt>=0){
+						ObjResult r = getObjectfromList(stringList, typeAry, inAt+1, object, target);
+						if(r!=null && r.obj instanceof OStack ost && ost.curCard!=null) r.obj = ost.curCard;
+						if(r!=null && r.obj instanceof OCardBase icb) scene = Scene3DWorld.of(icb, true).shape; //create model3D in this card: its 3D space
+						else if(r==null || !(r.obj instanceof OShape) || ((OShape)r.obj).scene3d==null) throw new xTalkException("No such scene3D");
+						else scene = (OShape)r.obj;
+					}else{
+						//the card's 3D space (create bg model3D …: the background's), 3D-BASIC-SPEC-ja.md §4.5 (0.5). A card that
+						//shows a scene3D part and has nothing in its 3D space yet puts it in that part, as 0.1 to 0.4 did
+						OCard cd = HZ.stack().curCard;
+						OCardBase into = createInBackground ? cd.bg : cd;
+						Scene3DPart w = Scene3DWorld.of(into, false);
+						if(w==null || w.nodes.isEmpty()){
+							for(OCardBase owner : createInBackground ? new OCardBase[]{cd.bg} : new OCardBase[]{cd, cd.bg}) if(scene==null && owner!=null) for(OShape sh : owner.shapeList) if(sh.scene3d!=null){ scene = sh; break; }
+							Scene3DPart bgw = createInBackground ? null : Scene3DWorld.of(cd.bg, false);
+							if(bgw!=null && !bgw.nodes.isEmpty()) scene = null; //(the background's space is in use: the card's space then)
+						}
+						if(scene==null) scene = Scene3DWorld.of(into, true).shape;
+					}
+					int kind = word.equals("camera3d") ? ONode3D.CAMERA : word.equals("light3d") ? ONode3D.LIGHT : word.equals("emitter3d") ? ONode3D.EMITTER : ONode3D.MODEL;
+					if(fromTemplate!=null){
+						ONode3D made = Scene3DTemplates.instantiate(fromTemplate, scene, newName);
+						if(!made.recipe.isEmpty() && made.children().isEmpty()) Scene3DPresets.apply(made, made.recipe); //(a stack's own preset: its parts made)
+						//(as a node made otherwise: in the card's 3D space no "of" its hidden part, which no reference reaches)
+						setVariable(memData, "it", Scene3DWorld.is(scene) ? made.getIdName() : made.getIdName()+" of "+scene.getIdName());
+						return result;
+					}
+					ONode3D n = scene.scene3d.addNode(kind, newName);
+					if(fromMesh && fromObj==null && fromPreset==null) n.makeScriptMesh();
+					if(fromObj!=null){
+						try{ n.setObjText(fromObj, fromMtl); }
+						catch(xTalkException e){ scene.scene3d.removeNode(n); throw e; }
+					}
+					if(fromFile!=null){
+						try{ n.setProperty(fromAsset ? "asset" : "file", fromFile); }
+						catch(xTalkException e){ scene.scene3d.removeNode(n); throw e; }
+					}
+					if(fromPreset!=null){
+						try{ Scene3DPresets.apply(n, fromPreset); }
+						catch(xTalkException e){ scene.scene3d.removeNode(n); throw e; }
+					}
+					if(emitterPreset!=null){
+						try{ n.emitter.applyPreset(emitterPreset); }
+						catch(xTalkException e){ scene.scene3d.removeNode(n); throw e; }
+					}
+					setVariable(memData, "it", Scene3DWorld.is(scene) ? n.getIdName() : n.getIdName()+" of "+scene.getIdName());
 				}
 			}
 			else if(stringList.get(next).equalsIgnoreCase("shape") || stringList.get(next).equalsIgnoreCase("graphic")){
@@ -11851,7 +13299,7 @@ public class TTalk extends Thread {
 				}
 				cdbase.shapeList.add(shape);
 				cdbase.changed = true;
-				OCard.reloadCurrentCard();
+				UiHost.get().partAdded(shape);
 				setVariable(memData, "it", "shape id "+shape.id);
 			}
 			else throw new xTalkException("create supports menu and stack (HyperZebra extensions: button/field)");
@@ -12061,10 +13509,91 @@ public class TTalk extends Thread {
 	 * HyperCard J-2.3: the loc/rect/topLeft/botRight of buttons and fields and show … at take such items, "max(300,1),b"
 	 * too (probes group_pgx_*); text that is no such list is left as it is and the setter reports it.
 	 */
+	/** The other 3D numbers set as items, each item an expression as position's: set the velocity of b to vx*2, 5, vz */
+	private static final java.util.Set<String> VECTOR_ITEMS_3D = java.util.Set.of("velocity", "angularvelocity", "force", "torque",
+		"gravity", "gravity2d", "wind", "walk", "jointpoint", "jointaxis", "jointlimits", "jointmotor", "jointspring", "jointbreak",
+		"worldposition", "worldrotation", "position3d", "rotation3d", "scale3d");
+	/**
+	 * A 3D vector property's value of items with commas between them (position, rotation, scale…: a, a + i, 0), its items
+	 * evaluated each as evaluateCoordinateItems evaluates the value's text as an expression list - the same items, split at
+	 * the commas outside brackets - or null when it is not that plain (a string, a word the list does not take, an item that
+	 * fails: the value goes the usual way then)
+	 */
+	private String vector3DItems(String property, ArrayList<String> stringList, wordType[] typeAry, int from, MemoryData memData, OObject object, OObject target){
+		String p = property.toLowerCase(Locale.ROOT);
+		if(!(p.equals("position") || p.equals("loc3d") || p.equals("rotation") || p.equals("scale") || p.equals("quaternion") ||
+				p.equals("transform") || p.equals("direction") || VECTOR_ITEMS_3D.contains(p))) return null;
+		int to = stringList.size()-1;
+		if(from > to) return null;
+		boolean comma = false;
+		for(int k=from; k<=to; k++){
+			wordType t = typeAry[k];
+			if(t==wordType.COMMA){ comma = true; continue; }
+			if(t==wordType.OPERATOR || t==wordType.LBRACKET || t==wordType.RBRACKET || t==wordType.LFUNC || t==wordType.RFUNC) continue;
+			//an array's element (eX[i]), a function's own commas (round(x, 3)): the old way joins the words into a text and
+			//reads it again, and in that text eX[i] is no longer an index (set the position of model3D p to round(eX[i], 3), 0, 0
+			//set the literal words)
+			if(openingCollection(t) || closingCollection(t) || t==wordType.COMMA_FUNC) continue;
+			//(a number is a STRING token, as it is in the expression list the old way compiled; other strings: the usual way)
+			if(t==wordType.STRING){ if(!plainNumberToken(stringList.get(k))) return null; continue; }
+			if(t==wordType.X || t==wordType.VARIABLE || t==wordType.GLOBAL || t==wordType.CONST || t==wordType.FUNC){
+				String w = stringList.get(k);
+				for(int c=0; c<w.length(); c++){ char ch = w.charAt(c); if(!(ch<128 && (Character.isLetterOrDigit(ch) || ch=='_' || ch=='.'))) return null; }
+				continue;
+			}
+			return null;
+		}
+		if(!comma) return null;
+		ArrayList<int[]> items = new ArrayList<int[]>();
+		int depth = 0, itemStart = from;
+		for(int k=from; k<=to+1; k++){
+			if(k <= to){
+				wordType t = typeAry[k];
+				if(t==wordType.LBRACKET || t==wordType.LFUNC || openingCollection(t)) depth++;
+				else if(t==wordType.RBRACKET || t==wordType.RFUNC || closingCollection(t)) depth--;
+				if(depth > 0 || t!=wordType.COMMA) continue;
+			}
+			if(!compilableItem(stringList, typeAry, itemStart, k-1)) return null;
+			items.add(new int[]{itemStart, k-1});
+			itemStart = k+1;
+		}
+		StringBuilder out = new StringBuilder();
+		for(int i=0; i<items.size(); i++){
+			int[] item = items.get(i);
+			String v = "";
+			if(item[0] <= item[1]){
+				try{ v = Evalution(new ArrayList<String>(stringList), typeAry.clone(), item[0], item[1], memData, object, target); }
+				catch(xTalkException e){ return null; }
+			}
+			if(i>0) out.append(',');
+			out.append(v.trim());
+		}
+		return out.toString();
+	}
+
+	private static boolean plainNumberToken(String w){
+		int n = w.length(), k = 0, digits = 0;
+		while(k<n && Character.isDigit(w.charAt(k))){ k++; digits++; }
+		if(k<n && w.charAt(k)=='.'){ k++; while(k<n && Character.isDigit(w.charAt(k))){ k++; digits++; } }
+		return digits>0 && k==n;
+	}
+
+	/**
+	 * The 2D engine's properties whose value is a list of numbers (sprites, picture and tile layers, tilesets, emitters, the card's
+	 * camera): set like a loc, item by item, so a variable or an expression may be an item (set the spriteScroll of this card to
+	 * x, 0) and the value needs no source text (an else line's statement). Their values never are other text with commas.
+	 */
+	static final java.util.Set<String> NUMBER_LISTS_2D = java.util.Set.of("spritescroll", "spritedeadzone", "spritelookahead", "spritefollowrect",
+		"spritebounds", "origin", "scrollspeed", "region", "hitbox", "tilesize", "size", "parallax", "offset", "lifetime", "speed",
+		"spin", "angle", "opacity");
+
 	private String evaluateCoordinateItems(String property, String value, MemoryData memData, OObject object, OObject target){
 		String p = property.toLowerCase(Locale.ROOT);
-		if(!(p.equals("scroll") || p.equals("rect") || p.equals("rectangle") || p.equals("loc") || p.equals("location") ||
-				p.equals("topleft") || p.equals("botright") || p.equals("bottomright") || p.equals("globalrect") || p.equals("globalloc"))) return value;
+		if(!(p.equals("scroll") || NUMBER_LISTS_2D.contains(p) || p.equals("rect") || p.equals("rectangle") || p.equals("loc") || p.equals("location") ||
+				p.equals("topleft") || p.equals("botright") || p.equals("bottomright") || p.equals("globalrect") || p.equals("globalloc") ||
+				//a 3D node's vectors: set the position of me to (item 1 of the position of me + 0.3),0.4,0.3
+				p.equals("position") || p.equals("loc3d") || p.equals("rotation") || p.equals("scale") || p.equals("quaternion") ||
+				p.equals("transform") || p.equals("direction") || VECTOR_ITEMS_3D.contains(p))) return value;
 		String[] items = value.split(",", -1);
 		boolean numbers = true;
 		for(String item : items){
@@ -12110,7 +13639,7 @@ public class TTalk extends Thread {
 			}
 			else voice = withPos>=0 && withPos+1<stringList.size() ? Evalution(stringList, typeAry, withPos+1, last, memData, object, target) : "";
 			String program = UiHost.get().speechProgramName();
-			if(program!=null && !text.trim().isEmpty() && UiHost.get().sandboxAllowOther(UiHost.get().sandboxScriptRequester(), Sandbox.RUN_PROGRAM, program)) UiHost.get().speechSpeak(text, voice);
+			if(program!=null && !text.trim().isEmpty() && UiHost.get().sandboxAllowOther(UiHost.get().sandboxScriptRequester(), UiHost.SANDBOX_RUN_PROGRAM, program)) UiHost.get().speechSpeak(text, voice);
 			else if(program!=null && text.trim().isEmpty()) UiHost.get().speechStop();
 			result.theResult = "";
 			return result;
@@ -12550,9 +14079,29 @@ public class TTalk extends Thread {
 		else if(str=="invoke" && stringList.size()>=2 && typeAry[1]!=wordType.STRING && stringList.get(1).equalsIgnoreCase("closure")){
 			return TalkClosure.invoke(this, stringList, typeAry, memData, object, target);
 		}
+		else if(str=="export" && stringList.size()>=2 && typeAry[1]!=wordType.STRING && stringList.get(1).equalsIgnoreCase("scene3d")){
+			//export scene3D to file <path>: the card's 3D as a USDZ file (SHADER-SPEC-ja.md §9 H3, Scene3DUsdz); it = what was left out
+			if(stringList.size()<5 || !stringList.get(2).equalsIgnoreCase("to") || !stringList.get(3).equalsIgnoreCase("file"))
+				throw new xTalkException("Use export scene3D to file \"room.usdz\"");
+			String path = Evalution(stringList, typeAry, 4, stringList.size()-1, memData, object, target);
+			setVariable(memData, "it", Scene3DUsdz.export(path));
+		}
+		else if(str=="export" && stringList.size()>=2 && typeAry[1]!=wordType.STRING && stringList.get(1).equalsIgnoreCase("panorama3d")){
+			//export panorama3D to file <path> [at <width>]: an equirectangular PNG of the card's 3D space seen all round (Scene3DPanorama)
+			int[] opts = panoramaOptions(stringList, typeAry, "export panorama3D to file \"view.png\" [at 2048] [stereo]");
+			if(opts[3]>0) throw new xTalkException("Use export panorama3D to file \"view.png\" [at 2048] [stereo]");
+			String path = Evalution(stringList, typeAry, 4, opts[0], memData, object, target);
+			int width = opts[1]>0 ? panoramaNumber(Evalution(stringList, typeAry, opts[1], opts[2], memData, object, target), "at") : Scene3DPanorama.DEFAULT_WIDTH;
+			byte[] png = Scene3DPanorama.png(Scene3DPanorama.shown(), width, opts[5]==1);
+			UiHost.get().scriptWebStore("binfile:" + path, TalkBinary.string(png), false);
+		}
 		else if(str=="start"){
 			int next=1;
 			if(next>=stringList.size()) throw new xTalkException("Cannot understand start");
+			OEmitter em = emitterNamed(stringList, typeAry, memData, object, target);
+			if(em!=null){ Emitters.start(em); return result; } //start emitter2D "Rain" (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §4.2)
+			ONode3D em3 = emitter3DNamed(stringList, typeAry, stringList.size()-1, memData, object, target);
+			if(em3!=null){ em3.emitter.start(); return result; } //start emitter3D "Fire" (PARTICLE-3D-SPEC-ja.md §4.2)
 			if(typeAry[next]!=wordType.STRING && stringList.get(next).equalsIgnoreCase("task")){
 				startTask(stringList, typeAry, memData, object, target);
 				return result;
@@ -12620,6 +14169,37 @@ public class TTalk extends Thread {
 		else if(str=="stop"){
 			int next=1;
 			if(next>=stringList.size()) throw new xTalkException("Cannot understand stop");
+			OEmitter em = emitterNamed(stringList, typeAry, memData, object, target);
+			if(em!=null){ Emitters.stop(em); return result; } //stop emitter2D "Rain" (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §4.2)
+			{
+				//stop emitter3D "Fire" [now]: no more particles (now: those out go too), PARTICLE-3D-SPEC-ja.md §4.2
+				int end = stringList.size()-1;
+				boolean now = end>2 && typeAry[end]!=wordType.STRING && stringList.get(end).equalsIgnoreCase("now");
+				ONode3D em3 = emitter3DNamed(stringList, typeAry, now ? end-1 : end, memData, object, target);
+				if(em3!=null){ em3.emitter.stop(now); return result; }
+			}
+			if(spritesOn() && stringList.size()==3 && typeAry[1]!=wordType.STRING && stringList.get(1).equalsIgnoreCase("shaking")
+					&& typeAry[2]!=wordType.STRING && (stringList.get(2).equalsIgnoreCase("camera") || isCardWord(stringList.get(2)))){
+				//stop shaking camera|card (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §5.2)
+				OStack st = HZ.stack();
+				if(st!=null && st.curCard!=null) CameraShake.stop(st.curCard, !stringList.get(2).equalsIgnoreCase("camera"));
+				return result;
+			}
+			if(stringList.size()>=3 && typeAry[1]!=wordType.STRING && stringList.get(1).equalsIgnoreCase("walk3d")){
+				//stop walk3D model3D <ref>: it stays where its walk took it, no walkEnd3D (3D-RPG-SAMPLE-SPEC-ja.md §4.1)
+				ONode3D who = node3D(stringList, typeAry, 2, stringList.size()-1, memData, object, target);
+				if(who==null) throw new xTalkException("stop walk3D stops a model3D");
+				Walk3D.stop(who);
+				return result;
+			}
+			int of3d = animation3DOf(stringList, typeAry, memData);
+			if(of3d>0){
+				//stop animation [<clip>] of model3D <ref>: the model stays in the pose it reached
+				OObject who = getObject(stringList, typeAry, of3d+1, stringList.size()-1, memData, object, target);
+				if(!(who instanceof ONode3D) || ((ONode3D)who).kind!=ONode3D.MODEL) throw new xTalkException("stop animation stops a model3D's animation");
+				((ONode3D)who).stopAnimation();
+				return result;
+			}
 			if(stringList.get(next).equalsIgnoreCase("sound") && next+1==stringList.size()){
 				//stop sound = play stop (Mono Eye runs it on HyperCard 2.3 and later)
 				UiHost.get().stopSound(this, stringList, typeAry, object, target, memData, result, str);
@@ -12744,12 +14324,21 @@ public class TTalk extends Thread {
 	//start の "(" に対応する ")" が end にあるか
 	/** The "to" at {@code k} ends a chunk range ("word 5 to n of …"): a chunk word a few words before it, no "of" between. */
 	static boolean chunkRangeTo(ArrayList<String> stringList, wordType[] typeAry, int k){
+		//cells c1,r1 to c2,r2 of tileLayer2D … (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §3.4): the range of cells, however long the column and row
+		for(int j=k-1, depth=0; j>=1; j--){
+			if(typeAry[j]==wordType.STRING) continue;
+			String w = stringList.get(j);
+			if(w.equals(")") || w.equals("]")) depth++;
+			else if(w.equals("(") || w.equals("[")) depth--;
+			else if(depth==0 && (w.equalsIgnoreCase("of") || w.equalsIgnoreCase("in") || w.equalsIgnoreCase("to"))) break;
+			else if(depth==0 && w.equalsIgnoreCase("cells")) return spritesOn();
+		}
 		for(int j=k-1; j>=1 && j>=k-4; j--){
 			if(typeAry[j]==wordType.STRING) continue;
 			String w = stringList.get(j).toLowerCase(Locale.ROOT);
 			if(w.equals("of") || w.equals("in")) return false;
 			//(the number of words to x: a chunk word right before "to" is a count's, no range)
-			if(w.equals("char") || w.equals("character") || w.equals("word") || w.equals("item") || w.equals("line")) return j<k-1 && k+1<stringList.size();
+			if(w.equals("char") || w.equals("character") || w.equals("word") || w.equals("item") || w.equals("line") || w.equals("cell") || w.equals("column")) return j<k-1 && k+1<stringList.size();
 		}
 		return false;
 	}
@@ -13291,17 +14880,29 @@ public class TTalk extends Thread {
 		return value!=null && CHUNK_DESCRIPTOR.matcher(value.trim().toLowerCase()).matches();
 	}
 
+	/** One line naming a sprite (card sprite id 1000012 of card id 3001 …, spriteHit's other; sprite "Shot"), hz1 stacks only */
+	private static final java.util.regex.Pattern SPRITE_DESCRIPTOR = java.util.regex.Pattern.compile("((card|cd|background|bkgnd|bg)\\s+)?sprite\\s+\\S.*");
+	static boolean isSpriteDescriptor(String value) {
+		if(value==null || value.length()>1000 || !spritesOn()) return false;
+		return SPRITE_DESCRIPTOR.matcher(value.trim().toLowerCase(Locale.ROOT)).matches();
+	}
+
 	private static final String ORDINAL_PREFIX = "(the\\s+)?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|middle|any|next|prev|previous)\\s+";
 	private static final java.util.regex.Pattern[] OBJECT_DESCRIPTORS = {
 		java.util.regex.Pattern.compile("this\\s+(card|cd|background|bkgnd|bg|stack)"),
 		java.util.regex.Pattern.compile("(the\\s+)?(msg|message)\\s+window"), //put Which && "window" into w; the height of w (HyperPiece 2 モニターのまん中)
 		java.util.regex.Pattern.compile("(the\\s+)?(card|cd|background|bkgnd|bg|button|btn|field|fld|part|panel|shape|stack|window|menuitem)\\s+\\S.*"),
 		java.util.regex.Pattern.compile(ORDINAL_PREFIX+"(card|cd|background|bkgnd|bg|button|btn|field|fld|part)(\\s+\\S.*)?"),
+		//model3D "Tree 1": a line of the nodes of this card in a variable (the name of n, the template of n); emitter3D "Burst" too
+		java.util.regex.Pattern.compile("(scene3d|model3d|camera3d|light3d|emitter3d|node3d|material3d|template3d)\\s+\\S.*"),
+		//card tileLayer2D id 3 (it after create card tileLayer2D)
+		java.util.regex.Pattern.compile("(card|cd|background|bkgnd|bg)\\s+(sprite|tilelayer2d|picturelayer2d|emitter2d)\\s+\\S.*"),
 	};
 	/** The words an object description can start with (each OBJECT_DESCRIPTORS pattern starts with one). */
 	private static final java.util.Set<String> OBJECT_DESCRIPTOR_STARTS = java.util.Set.of("this", "the", "msg", "message",
 		"card", "cd", "background", "bkgnd", "bg", "button", "btn", "field", "fld", "part", "panel", "shape", "stack", "window", "menuitem",
-		"first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "last", "middle", "any", "next", "prev", "previous");
+		"first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "last", "middle", "any", "next", "prev", "previous",
+		"scene3d", "model3d", "camera3d", "light3d", "emitter3d", "node3d", "material3d", "template3d");
 	/** 変数の値がオブジェクト記述("card button id 5"、"bkgnd field \"x\""、"this card")に見えるか */
 	static boolean isObjectDescriptor(String value) {
 		if(value==null) return false;
@@ -13310,18 +14911,32 @@ public class TTalk extends Thread {
 		int a = 0, n = value.length();
 		while(a<n && value.charAt(a)<=' ') a++;
 		int b = a;
-		while(b<n && b-a<=10 && !regexSpace(value.charAt(b))) b++;
+		while(b<n && b-a<=14 && !regexSpace(value.charAt(b))) b++;
+		if(b>a && b-a<=14 && spritesOn()){
+			//sprite id 1000000 / template2D "Enemy" in a variable (it after spawn: set the velocity of it …), hz1 stacks only (§7.2);
+			//tileLayer2D id 3 / tileset2D "Forest" (it after create)
+			String first = value.substring(a, b).toLowerCase();
+			if((first.equals("sprite") || first.equals("template2d") || first.equals("tilelayer2d") || first.equals("tileset2d") || first.equals("picturelayer2d") || first.equals("emitter2d")) && b<n && value.substring(b).trim().length()>0) return true;
+		}
+		if(b>a && b-a<=10 && OXT_DESCRIPTOR_STARTS.contains(value.substring(a, b).toLowerCase()) && HZ.stack()!=null && HZ.stack().oxtOrigin)
+			return OXT_DESCRIPTOR.matcher(value.trim().toLowerCase()).matches();
 		if(b==a || b-a>10 || !OBJECT_DESCRIPTOR_STARTS.contains(value.substring(a, b).toLowerCase())) return false;
 		String v = value.trim().toLowerCase();
 		for(java.util.regex.Pattern p : OBJECT_DESCRIPTORS) if(p.matcher(v).matches()) return true;
+		if(HZ.stack()!=null && HZ.stack().oxtOrigin && OXT_DESCRIPTOR.matcher(v).matches()) return true; //the last control, the second group
 		return false;
 	}
+	/** OpenXTalk's own words of a long id or a reference in a variable, in a stack from OpenXTalk: graphic id 1003 of card id
+	 *  1002 of stack "…" (the Script Viewer's svRefresh), group id 7, image "logo", control 3, the last group */
+	private static final java.util.Set<String> OXT_DESCRIPTOR_STARTS = java.util.Set.of("graphic", "image", "group", "grp", "control");
+	private static final java.util.regex.Pattern OXT_DESCRIPTOR = java.util.regex.Pattern.compile(
+		"(graphic|image|group|grp|control)\\s+\\S.*|"+ORDINAL_PREFIX+"(graphic|image|group|grp|control|panel|shape)(\\s+\\S.*)?");
 	/** A character regex \\s matches. */
 	private static boolean regexSpace(char c){ return c==' ' || c=='\t' || c=='\n' || c==0x0B || c=='\f' || c=='\r'; }
 
 	static boolean isChunkTextProperty(String property) {
 		return property.equalsIgnoreCase("textstyle") || property.equalsIgnoreCase("textfont") || property.equalsIgnoreCase("textsize") ||
-			property.equalsIgnoreCase("formattedtop") || isChunkColorProperty(property);
+			property.equalsIgnoreCase("formattedtop") || isChunkColorProperty(property) || property.equalsIgnoreCase("textruby") && spritesOn();
 	}
 
 	/** OpenXTalk the foregroundColor / backgroundColor of char 3 to 5 of field X */
@@ -13340,7 +14955,7 @@ public class TTalk extends Thread {
 
 	/** Position of the "of" that separates a chunk expression from the field it belongs to
 	 *  ("char 1 to 2 of word 3 of cd fld "x"" -> the last "of"), or -1. */
-	private static final java.util.Set<String> NUMBER_OF_CHUNKS = java.util.Set.of("lines", "chars", "characters", "words", "items");
+	private static final java.util.Set<String> NUMBER_OF_CHUNKS = java.util.Set.of("lines", "chars", "characters", "words", "items", "cells", "columns");
 	static int fieldOfPosition(ArrayList<String> stringList, wordType[] typeAry, int from, int to) {
 		//前から探す: "char 1 to 2 of word 3 of cd fld x" の最初の "of word" はチャンクの入れ子、
 		//"of cd" が境界。後ろから探すと "… of cd fld x & the textStyle of char 1 of cd fld y" の
@@ -13365,6 +14980,42 @@ public class TTalk extends Thread {
 		return -1;
 	}
 
+	/** reveal field <field> [at <n> chars per second] [from <k>]: the field's characters one after another (Reveals,
+	 *  TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.4); without a speed the field's revealSpeed, from k characters shown (0) */
+	private void revealCommand(ArrayList<String> stringList, wordType[] typeAry, MemoryData memData, OObject object, OObject target) throws xTalkException {
+		int last = stringList.size()-1, atPos = -1, fromPos = -1;
+		for(int k=2; k<=last; k++){
+			if(typeAry[k]==wordType.STRING) continue;
+			String w = stringList.get(k);
+			if(atPos<0 && w.equalsIgnoreCase("at")) atPos = k;
+			else if(fromPos<0 && w.equalsIgnoreCase("from")) fromPos = k;
+		}
+		int objEnd = Math.min(atPos<0 ? last+1 : atPos, fromPos<0 ? last+1 : fromPos)-1;
+		if(objEnd<1) throw new xTalkException("Use reveal field <field> [at <n> chars per second] [from <n>]");
+		OObject o = getObject(stringList, typeAry, 1, objEnd, memData, object, target);
+		if(!(o instanceof OField)) throw new xTalkException("Use reveal field <field> [at <n> chars per second] [from <n>]");
+		double speed = 0;
+		if(atPos>=0){
+			int stop = fromPos>atPos ? fromPos-1 : last;
+			for(int k=atPos+1; k<=stop; k++){
+				String w = stringList.get(k);
+				if(typeAry[k]!=wordType.STRING && (w.equalsIgnoreCase("chars") || w.equalsIgnoreCase("characters") || w.equalsIgnoreCase("char"))){ stop = k-1; break; }
+			}
+			if(stop<atPos+1) throw new xTalkException("Use reveal field <field> [at <n> chars per second] [from <n>]");
+			String v = Evalution(stringList, typeAry, atPos+1, stop, memData, object, target);
+			try{ speed = Double.parseDouble(v.trim()); }catch(NumberFormatException e){ throw new xTalkException("reveal needs a number: {0}", v); }
+			if(!(speed>0)) throw new xTalkException("{0} must be above 0", "reveal");
+		}
+		int from = 0;
+		if(fromPos>=0){
+			int stop = atPos>fromPos ? atPos-1 : last;
+			if(stop<fromPos+1) throw new xTalkException("Use reveal field <field> [at <n> chars per second] [from <n>]");
+			String v = Evalution(stringList, typeAry, fromPos+1, stop, memData, object, target);
+			try{ from = (int)Math.round(Double.parseDouble(v.trim())); }catch(NumberFormatException e){ throw new xTalkException("reveal needs a number: {0}", v); }
+		}
+		Reveals.reveal((OField)o, speed, Math.max(0, from));
+	}
+
 	/** the textStyle|textFont|textSize of <chunk> of <field>: the common value over the chunk, "mixed" when it varies.
 	 *  consumed[0] receives the index of the last token of the field reference. */
 	String getChunkTextProperty(String property, ArrayList<String> stringList, wordType[] typeAry, int from, int end,
@@ -13381,6 +15032,7 @@ public class TTalk extends Thread {
 		if(property.equalsIgnoreCase("formattedtop")) return TUtil.formattedTopAt(fld, range[0]);
 		int s = range[0], e = Math.max(range[0], range[1]);
 		if(e==s) e = s+1; //空のチャンクは挿入位置のスタイル
+		if(property.equalsIgnoreCase("textruby")) return Ruby.over(fld.rubiesNow(), s, e); //its reading, "mixed" over different ones (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.3)
 		String value = null;
 		for(int pos=s; pos<e; pos++){
 			OField.TextStyleSpec spec = fld.textStyleAt(pos);
@@ -13395,6 +15047,12 @@ public class TTalk extends Thread {
 	/** set the textStyle|textFont|textSize of <chunk> of <field>: the other two attributes of every run in the range are kept. */
 	static void setChunkTextProperty(OField fld, int start, int end, String property, String value) throws xTalkException {
 		if(end<=start) return;
+		if(property.equalsIgnoreCase("textruby")){
+			//the reading over the chunk (empty: none), TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.3
+			try{ fld.setRuby(start, end, value); }
+			catch(IllegalArgumentException e){ throw new xTalkException("A ruby cannot go over a line break"); }
+			return;
+		}
 		int runStart = start;
 		OField.TextStyleSpec current = fld.textStyleAt(start);
 		ArrayList<int[]> runs = new ArrayList<int[]>();
@@ -13491,27 +15149,6 @@ public class TTalk extends Thread {
 		return new int[]{base, base+sub.length()};
 	}
 
-	/** click at on a scrolling field's bar moves the text and sends no message: an arrow a line, above or below the thumb a page,
-	 *  whole lines, the page down one line shorter (HC J-2.3: 96 to 272 and 0 in a field of 12 lines, HyperPiece++ キーボードでスクロール). */
-	static boolean scrollBarClick(OField f, int x, int y) {
-		if(f.style!=5 || x<f.left+f.width-17 || x>=f.left+f.width || y<=f.top || y>=f.top+f.height) return false;
-		int line = Math.max(1, f.lineHeight());
-		int page = (f.height-4)/line*line;
-		int at = f.scroll, to = at;
-		int fromTop = y-f.top, fromBottom = f.top+f.height-y;
-		if(fromTop<16) to = at-line;
-		else if(fromBottom<16) to = at+line;
-		else{
-			javax.swing.JScrollBar bar = f.scrollPane==null ? null : f.scrollPane.getVerticalScrollBar();
-			int max = bar==null ? 0 : Math.max(0, MyScrollPane.toLogicalScroll(bar.getMaximum()-bar.getVisibleAmount()));
-			int thumb = f.top+16 + (max==0 ? 0 : at*Math.max(0, f.height-48)/max);
-			if(y<thumb) to = Math.floorDiv(at-page, line)*line;
-			else if(y>=thumb+16) to = -Math.floorDiv(-(at+page-line), line)*line;
-		}
-		f.setScroll(Math.max(0, to));
-		return true;
-	}
-
 	/** put x before line 2 of the target: as a destination "the target" is the field, read as a value it is the field's name
 	 *  (HyperPiece++ ドラッグで並べ替え lost the line it was put before) */
 	private static String readableChunk(String destination) {
@@ -13522,14 +15159,6 @@ public class TTalk extends Thread {
 	static void cardWindowMoved() throws xTalkException {
 		OCard cd = HZ.stack()==null ? null : HZ.stack().curCard;
 		if(cd!=null && onScriptThread()) talk.ReceiveMessage("moveWindow", "", cd, null, false);
-	}
-
-	/** カード座標をスクリーン座標へ(Robot用)。mouseWithinCheck の逆変換 */
-	static java.awt.Point cardToScreen(int x, int y) {
-		java.awt.Point origin = PCARD.pc.getLocationOnScreen();
-		int mx = PCARD.pc.mainPane!=null ? PCARD.pc.mainPane.getX() : 0;
-		int my = PCARD.pc.mainPane!=null ? PCARD.pc.mainPane.getY() : 0;
-		return new java.awt.Point(origin.x+mx+Host.get().toPhysical(x), origin.y+my+Host.get().toPhysical(y));
 	}
 
 	/** click/drag/type の "with key1,key2,…" を GUI.key の添字(shift=11, option=12, control=13, command=14)に変換する。
@@ -13563,47 +15192,6 @@ public class TTalk extends Thread {
 		param.append(k>segStart ? Evalution(stringList, typeAry, segStart, k-1, memData, object, target) : "");
 		stop[0] = k;
 		return param.toString();
-	}
-
-	/**
-	 * click at / drag from … to … while a paint tool is chosen: the tool gets mouseDown, mouseStillDown along the way
-	 * and mouseUp in card coordinates on the event thread, and the command returns when the tool has done its work
-	 * (a selection made by the select tool is there for doMenu "Copy Picture" on the next line). The dragSpeed (pixels a
-	 * second, 0 = at once) paces the steps. False when no paint tool is chosen (the button/field tools keep the old way).
-	 */
-	static boolean paintToolDrag(int sx, int sy, int ex, int ey, int[] modKeys){
-		if(!Host.get().hasCardWindow() || !Host.get().paintToolActive() || Host.get().authToolActive()) return false;
-		//held (2): 1 is GUI's "just released", which the shape tools read as up (drag … with shiftKey made no square)
-		for(int k : modKeys) GUI.key[k] = 2;
-		try{
-			double d = Math.hypot(ex-sx, ey-sy);
-			int steps = (int)Math.min(200, Math.max(1, Math.ceil(d/4)));
-			long pause = dragspeed>0 ? Math.round(d*1000.0/dragspeed/steps) : 0;
-			if(pause==0 && !StackSpeed.limited()){
-				//at once: the whole drag is one task for the event thread (a game draws thousands of these), and a shape
-				//that is only redrawn along the way needs just its end point
-				runOnEventThread(() -> {
-					PaintTool.owner = PCARD.pc;
-					PaintTool.mouseDown(sx, sy);
-					if(PaintTool.dragIsOneStroke()) PaintTool.mouseStillDown(ex, ey);
-					else if(!PaintTool.endPointIsEnough()){
-						for(int i=1; i<=steps; i++) PaintTool.mouseStillDown(sx+(int)Math.round((ex-sx)*(double)i/steps), sy+(int)Math.round((ey-sy)*(double)i/steps));
-					}
-					PaintTool.mouseUp(ex, ey);
-				});
-				return true;
-			}
-			runOnEventThread(() -> { PaintTool.owner = PCARD.pc; PaintTool.mouseDown(sx, sy); });
-			for(int i=1; i<=steps; i++){
-				final int x = sx+(int)Math.round((ex-sx)*(double)i/steps), y = sy+(int)Math.round((ey-sy)*(double)i/steps);
-				runOnEventThread(() -> PaintTool.mouseStillDown(x, y));
-				if(pause>0){ try{ Platform.get().sleep(Math.min(pause, 200)); }catch(InterruptedException e){ break; } }
-			}
-			runOnEventThread(() -> PaintTool.mouseUp(ex, ey));
-		}finally{
-			for(int k : modKeys) GUI.key[k] = 0;
-		}
-		return true;
 	}
 
 	static void runOnEventThread(Runnable r){ UiHost.get().runOnEventThread(r); }
@@ -13768,7 +15356,7 @@ public class TTalk extends Thread {
 				//there is a file "Cosmic Osmo CD:Cosmic Osmo Files:CO.Resource")
 				if(f.getName().isEmpty() || f.getName().toLowerCase(Locale.ROOT).endsWith(".hzb")) return false;
 				File hzb = new File(f.getPath()+".hzb");
-				return hzb.isFile() || new File(hzb, "_stack.xml").isFile();
+				return hzb.isFile() || new File(hzb, "_stack.xml").isFile() || new File(hzb, StackText.MARKER).isFile();
 			}
 			//an empty name is no folder (HC 2.4 / J-2.3 probes Hcde There Is Folder Empty), not the current folder it resolves to
 			//(ExtractIt! for Stacks: else if there is a folder whereGlobal then - with whereGlobal empty)
@@ -13826,7 +15414,7 @@ public class TTalk extends Thread {
 				return longForm ? HZ.hcVersionCode(HZ.longVersion) : HZ.version;
 			case "mac os": {
 				//the emulated System's version, the long form zero-filled to 8 digits (Mac OS 8.1 → 00000810)
-				String v = Toolbox68k.SYSTEM_VERSION_STRING;
+				String v = ClassicMac.SYSTEM_VERSION_STRING;
 				if(!longForm) return v;
 				String digits = v.replace(".", "");
 				while(digits.length()<3) digits += "0";
@@ -13858,7 +15446,7 @@ public class TTalk extends Thread {
 		try{ uri = new java.net.URI(url); }
 		catch(java.net.URISyntaxException e){ return "Could not open the specified URL."; }
 		if(uri.getScheme()==null) return "Could not open the specified URL.";
-		if(!UiHost.get().sandboxAllowOther(UiHost.get().sandboxScriptRequester(), Sandbox.OPEN_URL, url)) return "Could not open the specified URL: access not allowed.";
+		if(!UiHost.get().sandboxAllowOther(UiHost.get().sandboxScriptRequester(), UiHost.SANDBOX_OPEN_URL, url)) return "Could not open the specified URL: access not allowed.";
 		return UiHost.get().browseUrl(uri);
 	}
 
@@ -13867,8 +15455,8 @@ public class TTalk extends Thread {
 		ArrayList<String> params = new ArrayList<String>();
 		int j = from, nest = 0;
 		for(int i=from; i<=to+1; i++){
-			if(i<=to && (typeAry[i]==wordType.LFUNC || typeAry[i]==wordType.LBRACKET)) nest++;
-			if(i<=to && (typeAry[i]==wordType.RBRACKET || typeAry[i]==wordType.RFUNC)) nest--;
+			if(i<=to && (typeAry[i]==wordType.LFUNC || typeAry[i]==wordType.LBRACKET || openingCollection(typeAry[i]))) nest++;
+			if(i<=to && (typeAry[i]==wordType.RBRACKET || typeAry[i]==wordType.RFUNC || closingCollection(typeAry[i]))) nest--;
 			if(i>to || (typeAry[i]==wordType.COMMA && nest==0)){
 				params.add(j<=i-1 ? Evalution(stringList, typeAry, j, i-1, memData, object, target) : "");
 				j = i+1;
@@ -13963,20 +15551,6 @@ public class TTalk extends Thread {
 		return Long.toString(h & 0xFFFFFFFFL);
 	}
 
-	/** A card-window component that draws a disabled button (enabled false). */
-	static boolean disabledButtonOf(Component c){
-		OButton b = null;
-		if(c instanceof MyPopup) b = ((MyPopup)c).btnData;
-		else if(c instanceof MyPopupNameLabel) b = ((MyPopupNameLabel)c).btnData;
-		else if(c instanceof MyCheck) b = ((MyCheck)c).btnData;
-		else if(c instanceof MyRadio) b = ((MyRadio)c).btnData;
-		else if(c instanceof RoundButton) b = ((RoundButton)c).btnData;
-		else if(c instanceof RectButton) b = ((RectButton)c).btnData;
-		else if(c instanceof RoundedCornerButton) b = ((RoundedCornerButton)c).btnData;
-		else if(c instanceof MyButton) b = ((MyButton)c).btnData;
-		return b!=null && !b.enabled;
-	}
-
 	/** The default answer of ask ... with <text>. HyperCard 2.4 (measured in the VM) evaluates it like value(): text that is
 	 *  no expression - unquoted words such as Text Style, Card Script, the Card Script, Field (Streamlining HyperCard's
 	 *  abbreviation quiz) - is its own literal text, while a container (Message Box, a variable) gives its contents. */
@@ -14013,10 +15587,29 @@ public class TTalk extends Thread {
 	/** スタックのパス表記を正規化する(フォルダ形式スタックの _stack.xml はフォルダで表す) */
 	static String stackIdentityPath(String path) {
 		if(path==null) return null;
+		long now = System.nanoTime();
+		synchronized(IDENTITY_PATHS){
+			Object[] memo = IDENTITY_PATHS.get(path);
+			if(memo!=null && now-(Long)memo[1]>=0 && now-(Long)memo[1]<IDENTITY_MEMO_NANOS) return (String)memo[0];
+		}
 		File f = UiHost.get().stackBundleHost(new File(path)); //a stack file (.hzb ZIP) whether named by its file or its working folder
 		if(f.getName().equals("_stack.xml") || f.getName().equals("toc.xml")) f = f.getParentFile();
-		try{ return f.getCanonicalPath(); }catch(IOException e){ return f.getAbsolutePath(); }
+		String identity;
+		try{ identity = f.getCanonicalPath(); }catch(IOException e){ identity = f.getAbsolutePath(); }
+		synchronized(IDENTITY_PATHS){
+			if(IDENTITY_PATHS.size()>=64) IDENTITY_PATHS.clear();
+			IDENTITY_PATHS.put(path, new Object[]{identity, now});
+		}
+		return identity;
 	}
+	/**
+	 * stackIdentityPath's answers of the last quarter of a second, by the path asked (a frame's references share one). It asks the file system for the canonical path, a call
+	 * to the disk on Windows (one that fails, with an exception, for a classic path "Home:…"), and a part named by its long id
+	 * asks it twice for the stack in that id (isCurrentStackPath): a card reading the loc of 40 sprites by their long ids each
+	 * frame spent 60 ms a frame there (2D Camera &amp; Input Lab's 07), 3D Feature Lab's coins and gems a little less.
+	 */
+	private static final java.util.Map<String,Object[]> IDENTITY_PATHS = new java.util.HashMap<String,Object[]>();
+	private static final long IDENTITY_MEMO_NANOS = 250_000_000L;
 
 	/** Stacks read only to answer "the <property> of stack X" for a stack that is not the open one (HyperCard reads the file). */
 	private static final java.util.Map<String,OStack> referencedStacks = new java.util.HashMap<String,OStack>();
@@ -14272,11 +15865,11 @@ public class TTalk extends Thread {
 		for(int depth=0; depth<3 && !level.isEmpty(); depth++){
 			ArrayList<File> next = new ArrayList<File>();
 			for(File dir : level){
-				File[] children = FileManager68k.catalogEntries(dir);
+				File[] children = UiHost.get().fileManager68kCatalogEntries(dir);
 				if(children==null) continue;
 				for(File c : children){
 					if(c.isDirectory()) next.add(c);
-					else if(names.contains(stackNameKey(FileManager68k.displayName(c.getName())))) return c;
+					else if(names.contains(stackNameKey(UiHost.get().fileManager68kDisplayName(c.getName())))) return c;
 				}
 			}
 			level = next;
@@ -14405,7 +15998,7 @@ public class TTalk extends Thread {
 	/** A file (a HyperCard stack or anything the opener recognises), or a folder that holds a converted stack. */
 	static boolean isStackCandidate(File f) {
 		if(f.isFile()) return true;
-		return f.isDirectory() && (new File(f, "_stack.xml").isFile() || new File(f, "toc.xml").isFile());
+		return f.isDirectory() && (new File(f, "_stack.xml").isFile() || new File(f, "toc.xml").isFile() || new File(f, StackText.MARKER).isFile());
 	}
 
 	/**
@@ -14416,7 +16009,7 @@ public class TTalk extends Thread {
 	static File preferConverted(File stackFile) {
 		if(stackFile==null || !stackFile.isFile()) return stackFile;
 		File converted = new File(stackFile.getPath()+".hzb");
-		if(new File(converted, "_stack.xml").isFile() || UiHost.get().stackBundleIsPacked(converted)) return converted;
+		if(new File(converted, "_stack.xml").isFile() || new File(converted, StackText.MARKER).isFile() || UiHost.get().stackBundleIsPacked(converted)) return converted;
 		//今開いているスタックの変換先(_stack.xml は保存スレッドが少し後で書く): 開いた直後の openStack から
 		//go to stack "音频帮助" と自分自身を指すと、元のファイルをもう一度変換していた
 		OStack current = Host.get().hasCardWindow() ? HZ.stack() : null;
@@ -14491,7 +16084,7 @@ public class TTalk extends Thread {
 			if(words==null){ words = new ArrayList<String>(stringList); types = typeAry.clone(); }
 			String text = Evalution(new ArrayList<String>(words), types.clone(), k+3, size-1, memData, object, target);
 			int count = getNumberOfChunk(mode.toLowerCase(Locale.ROOT)+"s", text);
-			int n = count<1 ? 1 : 1+(int)(Math.random()*count);
+			int n = count<1 ? 1 : 1+(int)(HzRandom.next()*count);
 			//"any char" → "char N" in the same two words
 			words.set(k, mode); types[k] = typeAry[k+1];
 			words.set(k+1, Integer.toString(n)); types[k+1] = wordType.STRING;
@@ -14520,7 +16113,7 @@ public class TTalk extends Thread {
 				String mode = words.get(k).toLowerCase(Locale.ROOT);
 				int count = getNumberOfChunk((mode.startsWith("char") ? "char" : mode)+"s", text);
 				words.set(k-1, words.get(k)); types[k-1] = types[k];
-				words.set(k, Integer.toString(count<1 ? 1 : 1+(int)(Math.random()*count))); types[k] = wordType.STRING;
+				words.set(k, Integer.toString(count<1 ? 1 : 1+(int)(HzRandom.next()*count))); types[k] = wordType.STRING;
 				continue;
 			}
 			//chunk <number> [to <number>] of: each number that calls a function is read now
@@ -14648,32 +16241,6 @@ public class TTalk extends Thread {
 	/** the destination (HyperCard 2.2): the stack HyperCard is going to while closeStack and the like run, else null */
 	static volatile String destinationStack = null;
 
-	/** answer program's list: the programs PpcBrowser68k lists for an external, HyperCard (this program) first */
-	static java.util.List<String> answerProgramNames() {
-		java.util.List<String> names = new ArrayList<String>();
-		names.add("HyperCard");
-		for(MacApp68k a : MacApp68k.runningApplications()){
-			if(a.toolbox!=null && !a.finished && !(a.hosted instanceof ControlPanelHost68k) && a.name!=null && !names.contains(a.name)) names.add(a.name);
-		}
-		if(Toolbox68k.finderStandInPresent()) names.add("Finder");
-		return names;
-	}
-	/** The program picked in answer program's chooser (index), -1 = Cancel; PpcBrowser68k.chooser stands in for it in tests */
-	static int chooseProgram(String prompt, java.util.List<String> names) {
-		java.util.function.BiFunction<String,java.util.List<String>,Integer> c = PpcBrowser68k.chooser;
-		if(c!=null) return c.apply(prompt, names);
-		if(java.awt.GraphicsEnvironment.isHeadless()) return -1;
-		final int[] picked = {-1};
-		Runnable show = ()->{
-			Object[] values = names.toArray();
-			Object answer = JOptionPane.showInputDialog(PCARD.pc, prompt, "", JOptionPane.QUESTION_MESSAGE, null, values, values[0]);
-			picked[0] = answer==null ? -1 : names.indexOf(answer);
-		};
-		if(SwingUtilities.isEventDispatchThread()) show.run();
-		else try{ SwingUtilities.invokeAndWait(show); }catch(Exception e){ return -1; }
-		return picked[0];
-	}
-
 	/** A file the user chose (answer file, answer folder, ask file) as HyperCard hands it to the script: a classic full path
 	 *  "<volume>:<folder>:…:<name>" (FileSystem68k.macPathOf). The host's path came back before: Home's NewLink cuts the file name
 	 *  off at the last colon and named the link button with the whole path. */
@@ -14750,8 +16317,16 @@ public class TTalk extends Thread {
 		final String path; final int cardId; final java.awt.Point location;
 		/** hide titleBar belongs to the stack's own window (HyperCard 2.x): it comes back without one */
 		final boolean titleBarHidden;
-		WindowStack(String path, int cardId, java.awt.Point location, boolean titleBarHidden){
+		/**
+		 * Its card had spawned things when it was left (SPRITE-GAMELOOP-SPEC-ja.md §4.1). HyperCard keeps a stack of another
+		 * window as it is; HyperZebra reads it again from its file, and what spawn made is not saved: the card comes back
+		 * without them, so its visit starts again with openCard, where a stack makes them (§5.3). 2D Camera & Input Lab's
+		 * contents card moved sprite "Hero" every frame and stopped on "no such sprite" after another window
+		 */
+		final boolean spawned;
+		WindowStack(String path, int cardId, java.awt.Point location, boolean titleBarHidden, boolean spawned){
 			this.path = path; this.cardId = cardId; this.location = location; this.titleBarHidden = titleBarHidden;
+			this.spawned = spawned;
 		}
 	}
 	static final java.util.LinkedHashMap<String, WindowStack> windowStacks = new java.util.LinkedHashMap<String, WindowStack>();
@@ -14812,7 +16387,7 @@ public class TTalk extends Thread {
 		synchronized(windowStacks){ windowStacks.clear(); windowStackTitles.clear(); }
 		UiHost.get().forgetParkedStack(null);
 		ScriptTasks.windowStackClosed(null); //their tasks end now
-		GStackWindow.disposeAll();
+		UiHost.get().stackWindowsDisposeAll();
 	}
 
 	/** One stack of the other windows closes (its window's close box, the launcher's dock): it was saved when it was left */
@@ -14841,13 +16416,13 @@ public class TTalk extends Thread {
 			synchronized(windowStacks){ w = windowStacks.get(key); }
 			boolean ok = false;
 			try{
-				if(w==null){ GStackWindow.discard(key); return; }
+				if(w==null){ UiHost.get().stackWindowDiscard(key); return; }
 				OCard card = Host.get().hasCardWindow() && HZ.stack()!=null ? HZ.stack().curCard : null;
 				ok = talk.goToStack(w.path, null, menuMemory(), card, card);
 			}catch(xTalkException e){
 				//the stack on show could not be saved and stays
 			}finally{
-				if(!ok) GStackWindow.notBroughtBack(key);
+				if(!ok) UiHost.get().stackWindowNotBroughtBack(key);
 			}
 		});
 	}
@@ -14862,7 +16437,7 @@ public class TTalk extends Thread {
 		boolean ok = false;
 		try{ ok = talk.goToStack(w.path, null, menuMemory(), card, card); }
 		catch(xTalkException e){ /* the stack on show could not be left */ }
-		if(!ok) GStackWindow.notBroughtBack(key);
+		if(!ok) UiHost.get().stackWindowNotBroughtBack(key);
 		return ok && HZ.stack()!=null && HZ.stack().path!=null && key.equals(windowStackKey(HZ.stack().path));
 	}
 
@@ -14986,6 +16561,7 @@ public class TTalk extends Thread {
 		if(saveStack.curCard!=null) saveStack.recordRecentCard(saveStack.curCard);
 		PushedCard left = null;
 		if(saveStack.curCard!=null && saveStack.path!=null){ left = new PushedCard(); left.stackPath = saveStack.path; left.cardId = saveStack.curCard.id; }
+		boolean leftSpawned = SpriteLayer.spawnedOn(saveStack.curCard); //(before the stack gone to can spawn on its own card)
 		//スタックを離れる前に未保存の変更を書き出す(自動保存スレッドはidle時に1秒間隔なので、
 		//スクリプトから続けて go stack すると変更が失われることがあった)
 		//書けなかったら尋ねる(再試行・別の場所に保存・移動をやめる)。やめたらこのスタックに留まる
@@ -15030,7 +16606,7 @@ public class TTalk extends Thread {
 			synchronized(windowStacks){
 				String k = windowStackKey(left.stackPath);
 				windowStacks.remove(k);
-				windowStacks.put(k, new WindowStack(left.stackPath, left.cardId, leftLocation, leftTitleBarHidden));
+				windowStacks.put(k, new WindowStack(left.stackPath, left.cardId, leftLocation, leftTitleBarHidden, leftSpawned));
 				windowStackTitles.put(k, saveStack.getTitleName());
 			}
 		}
@@ -15079,6 +16655,10 @@ public class TTalk extends Thread {
 		if (beforeStartup!=null && cur!=null) beforeStartup.accept(HZ.stack());
 		if(resumed!=null && beforeStartup==null){
 			if(!suppress && cur!=null) ReceiveMessage("resumeStack", new String[0], cur, cur, memData);
+			//its spawned things did not come back with it (WindowStack.spawned): the card's visit starts again, unless
+			//resumeStack went to another card (that go sent openCard there)
+			if(!suppress && cur!=null && resumed.spawned && HZ.stack()!=null && HZ.stack().curCard==cur && !lockMessages)
+				ReceiveMessage("openCard", new String[0], cur, cur, memData);
 			return true;
 		}
 		// An explicit recorded opening runs startup even from an authoring tool; the loop still honors lockMessages.
@@ -15106,28 +16686,22 @@ public class TTalk extends Thread {
 	}
 	/** OpenXTalk preOpenStack / preOpenBackground / preOpenCard: sent only when a handler of that name is on the path. */
 	private void sendPreOpen(String message, OCard cur, MemoryData memData) throws xTalkException {
-		if(cur==null) return;
-		String lower = message.toLowerCase(Locale.ROOT);
-		boolean handled = false;
-		for(OObject o=cur; o!=null && !handled; o=nextInPath(o)){
-			ensureHandlerList(o);
-			handled = o.handlerList!=null && o.handlerList.contains(lower) || behaviorHandles(o, lower);
-		}
-		if(handled) ReceiveMessage(message, new String[0], cur, cur, memData);
+		if(cur!=null && handledOnPath(cur, message)) ReceiveMessage(message, new String[0], cur, cur, memData);
 	}
-
-	/** Puts the card window back where the stack's window was, unless that place is off every screen ("set loc of the card window to 100,-500") */
-	static void restoreWindowLocation(java.awt.Point p){
-		if(p==null || !Host.get().hasCardWindow()) return;
-		boolean onScreen = false;
-		for(java.awt.GraphicsDevice d : java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()){
-			java.awt.Rectangle b = d.getDefaultConfiguration().getBounds();
-			if(b.contains(p.x+40, p.y+20)){ onScreen = true; break; }
+	/** Whether a handler of that name is on the object's message path (its script and behaviors, then the objects after it) */
+	static boolean handledOnPath(OObject from, String message){
+		String lower = message.toLowerCase(Locale.ROOT);
+		for(OObject o=from; o!=null; o=nextInPath(o)){
+			ensureHandlerList(o);
+			if(o.handlerList!=null && o.handlerList.contains(lower) || behaviorHandles(o, lower)) return true;
 		}
-		if(!onScreen) return;
-		if(javax.swing.SwingUtilities.isEventDispatchThread()){ PCARD.pc.setLocation(p); return; }
-		try{ javax.swing.SwingUtilities.invokeAndWait(() -> PCARD.pc.setLocation(p)); }
-		catch(Exception e){ /* keep it where it is */ }
+		return false;
+	}
+	/** A stack opened in the headless core (HeadlessStacks: hz run, the browser player): the OpenXTalk preOpen messages a
+	 *  handler takes, queued before its openStack as the desktop sends them (they were missing there: 2048's preOpenCard) */
+	public static void queuePreOpen(OCard cur){
+		for(String m : new String[]{"preOpenStack", "preOpenBackground", "preOpenCard"})
+			if(cur!=null && handledOnPath(cur, m)) CallMessage(m, cur);
 	}
 
 	//---- open file / read / write / close file のユーティリティ ----
@@ -15546,15 +17120,33 @@ public class TTalk extends Thread {
 		return out.toString();
 	}
 
-	/** OpenXTalk split <var> with <delim> / by <row> [and <col>] (to an array) and filter <var> with|without <pattern> [into <var>]. */
+	/** OpenXTalk split <var> with <delim> / by <row> [and <col>] (to an array), split|combine <var> by row|column (TalkTable),
+	 *  combine <var> using|by|with <row> [and <col>] and filter <var> with|without <pattern> [into <var>]. */
 	private boolean oxtSplitFilter(String verb, ArrayList<String> words, wordType[] types, MemoryData memData, OObject object, OObject target)
 	throws xTalkException {
 		String name=words.get(1);
 		if(!name.matches("[A-Za-z_][A-Za-z0-9_]*") || types[2]==wordType.STRING) return false;
 		int n=words.size();
+		String table=tableSplitWord(words, types, memData);
+		if(table!=null && !verb.equals("filter")){
+			//split|combine <var> by row|column (OpenXTalk; TalkTable): the rows, or the columns, of a table
+			String value=Evalution(new ArrayList<String>(java.util.Arrays.asList(name)), new wordType[]{wordType.X}, 0, 0, memData, object, target);
+			if(verb.equals("split")){
+				TalkCollection dict=TalkCollection.dictionary();
+				ArrayList<String> parts=table.equals("row") ? TalkTable.splitRows(value) : TalkTable.splitColumns(value);
+				for(int i=0;i<parts.size();i++) dict.entries.put(Integer.toString(i+1), parts.get(i));
+				setVariable(memData, name, dict.entries.isEmpty() ? "" : dict.encode());
+				return true;
+			}
+			if(!TalkCollection.isCollection(value)) return true;
+			java.util.List<String> elements=numberedElements(TalkCollection.decode(value));
+			setVariable(memData, name, table.equals("row") ? TalkTable.combineRows(elements) : TalkTable.combineColumns(elements));
+			return true;
+		}
 		if(verb.equals("combine")){
-			//combine <array> using <row> [and <column>]: the elements joined (by key order) back into text
-			if(!words.get(2).equalsIgnoreCase("using")) return false;
+			//combine <array> using|by|with <row> [and <column>]: the elements joined (by key order) back into text
+			String kw=words.get(2).toLowerCase(Locale.ROOT);
+			if(!(kw.equals("using") || kw.equals("by") || kw.equals("with"))) return false;
 			int and=-1;
 			for(int k=3;k<n;k++) if(types[k]!=wordType.STRING && words.get(k).equalsIgnoreCase("and")){ and=k; break; }
 			String row=Evalution(new ArrayList<String>(words), types.clone(), 3, (and<0 ? n : and)-1, memData, object, target);
@@ -15607,6 +17199,30 @@ public class TTalk extends Thread {
 		String dest=into<0 ? name : words.get(into+1);
 		setVariable(memData, dest, out.toString());
 		return true;
+	}
+
+	/** split|combine <var> by|with|using row|column: "row" or "column" (a variable of that name with a value is a delimiter, as before), else null */
+	private static String tableSplitWord(ArrayList<String> words, wordType[] types, MemoryData memData){
+		if(words.size()!=4 || types[2]==wordType.STRING || types[3]==wordType.STRING) return null;
+		String kw=words.get(2).toLowerCase(Locale.ROOT), w=words.get(3).toLowerCase(Locale.ROOT);
+		if(!(kw.equals("by") || kw.equals("with") || kw.equals("using"))) return null;
+		if(!(w.equals("row") || w.equals("column"))) return null;
+		return getVariable(memData, words.get(3))==null ? w : null;
+	}
+
+	/** combine by row|column: the elements in the order of their numbered keys (OpenXTalk takes only numbered keys there) */
+	private static java.util.List<String> numberedElements(TalkCollection c) throws xTalkException {
+		if(c.isArray()) return c.arrayItems();
+		ArrayList<java.util.Map.Entry<Double,String>> numbered=new ArrayList<java.util.Map.Entry<Double,String>>();
+		for(java.util.Map.Entry<String,String> e : c.dictionaryEntries().entrySet()){
+			double k;
+			try{ k=Double.parseDouble(e.getKey().trim()); }catch(NumberFormatException x){ throw new xTalkException("combine by row or column takes numbered keys only: {0}", e.getKey()); }
+			numbered.add(new java.util.AbstractMap.SimpleEntry<Double,String>(k, e.getValue()));
+		}
+		numbered.sort(java.util.Map.Entry.comparingByKey());
+		ArrayList<String> out=new ArrayList<String>();
+		for(java.util.Map.Entry<Double,String> e : numbered) out.add(e.getValue());
+		return out;
 	}
 
 	/** A handler of that name along the message path from the object: a script's own on <name> comes before a built-in reading. */
@@ -15831,6 +17447,64 @@ public class TTalk extends Thread {
 		}
 	}
 
+	/**
+	 * One parameter of a 3D shader by its name: the shaderParam "speed" of material3D 1 of model3D "旗" / the shaderParam["speed"]
+	 * of … (SHADER-SPEC-ja.md §5.2; Scene3DShaders.paramOf). Read as the Panel Data's key is, before the collections.
+	 */
+	private static void reduceShaderParam(ArrayList<String> words, wordType[] types, int start, int end,
+			MemoryData memData, OObject object, OObject target) throws xTalkException {
+		for(int i=start+1; i<end; i++) {
+			if(types[i]==wordType.STRING || types[i]==wordType.NOP || !words.get(i).equalsIgnoreCase("shaderparam")) continue;
+			if(types[i-1]==wordType.STRING || !words.get(i-1).equalsIgnoreCase("the")) continue;
+			ShaderParamRef ref=shaderParamRef(words, types, i-1, end, memData, object, target);
+			if(ref==null) continue;
+			int first=i-1;
+			words.set(first, Scene3DShaders.paramOf(ref.obj, ref.key));
+			types[first]=wordType.STRING;
+			for(int k=first+1; k<=ref.end; k++) types[k]=wordType.NOP;
+			i=ref.end;
+		}
+	}
+	private static final class ShaderParamRef {
+		OObject obj;
+		String key;
+		int end;//the last word of the object's reference
+	}
+	/** [the] shaderParam <name> of <model3D or material3D>, from from to at most last (null: not that) */
+	private static ShaderParamRef shaderParamRef(ArrayList<String> words, wordType[] types, int from, int last,
+			MemoryData memory, OObject object, OObject target) throws xTalkException {
+		int p=from;
+		if(p<=last && types[p]!=wordType.STRING && words.get(p).equalsIgnoreCase("the")) p++;
+		if(p+3>last || types[p]==wordType.STRING || !words.get(p).equalsIgnoreCase("shaderparam")) return null;
+		if(types[p+1]!=wordType.STRING && words.get(p+1).equalsIgnoreCase("of")) throw new xTalkException("Missing shaderParam name");
+		for(int of=p+2; of<last; of++){
+			if(types[of]==wordType.STRING || types[of]==wordType.NOP || !words.get(of).equalsIgnoreCase("of")) continue;
+			ObjResult r=panelAfter(words, types, of+1, last, memory, object, target);
+			if(r==null || !(r.obj instanceof ONode3D || r.obj instanceof OMaterial3D) || of+r.cnt>last) continue;
+			ArrayList<String> keyWords=new ArrayList<>(words);
+			wordType[] keyTypes=types.clone();
+			int keyStart=p+1, keyEnd=of-1;
+			if(openingCollection(keyTypes[keyStart]) && collectionClose(keyTypes, keyStart, keyEnd)==keyEnd){ keyStart++; keyEnd--; }
+			if(keyEnd<keyStart) throw new xTalkException("Missing shaderParam name");
+			ShaderParamRef ref=new ShaderParamRef();
+			ref.obj=r.obj;
+			ref.key=Evalution(keyWords, keyTypes, keyStart, keyEnd, memory, object, target);
+			ref.end=of+r.cnt;
+			return ref;
+		}
+		return null;
+	}
+	/** set [the] shaderParam "speed" of material3D 1 of model3D "旗" to 2 */
+	private static boolean shaderParamSetCommand(ArrayList<String> words, wordType[] types,
+			MemoryData memory, OObject object, OObject target) throws xTalkException {
+		int to=collectionCommandWord(words, types, 2, "to");
+		if(to<0) return false;
+		ShaderParamRef ref=shaderParamRef(words, types, 1, to-1, memory, object, target);
+		if(ref==null || ref.end!=to-1 || to+1>=words.size()) return false;
+		Scene3DShaders.setParamOf(ref.obj, ref.key, Evalution(words, types, to+1, words.size()-1, memory, object, target));
+		return true;
+	}
+
 	/** The object a reference from {@code from} names, or null. The Panel Data words are read before an expression's variables
 	 *  get their values, so the reference's values are read here, on a copy of the words: a variable
 	 *  ({@code the data "k" of panel i}, {@code panel id n of card c}) and a value in parentheses ({@code panel (i + 1)}).
@@ -15898,12 +17572,32 @@ public class TTalk extends Thread {
 			// A bracket following a value is an access, rather than an array literal.
 			int previous=i-1;
 			while(previous>=start && types[previous]==wordType.NOP) previous--;
+			//a call's result: imageToArray(d)[1][1], JSONToArray(t)["name"] - the call first, then its element
+			boolean called=false;
+			//(previous>=start: a literal at the start of the expression - repeat for each item in [20,21] - has nothing before it)
+			if(array && previous>=start && previous==i-1 && types[previous]==wordType.RFUNC) {
+				int depth=0, open=-1;
+				for(int k=previous; k>=start; k--) {
+					if(types[k]==wordType.RFUNC) depth++;
+					else if(types[k]==wordType.LFUNC && --depth==0){ open=k; break; }
+				}
+				int name=open-1;
+				while(name>=start && types[name]==wordType.NOP) name--;
+				if(open>start && name>=start && (types[name]==wordType.FUNC || types[name]==wordType.USER_FUNC || types[name]==wordType.XFCN)) {
+					String value=Evalution(words, types, name, previous, memData, object, target);
+					words.set(name, value);
+					types[name]=wordType.STRING;
+					for(int k=name+1; k<=previous; k++) types[k]=wordType.NOP;
+					previous=name;
+					called=true;
+				}
+			}
 			boolean access=array && previous>=start && (previous==i-1 ||
 				(types[previous]==wordType.STRING && (TalkCollection.isCollection(words.get(previous)) ||
 					accessEnd==i-1 && words.get(previous).isEmpty()))) &&
 				(types[previous]==wordType.X || types[previous]==wordType.VARIABLE ||
 				 types[previous]==wordType.STRING || types[previous]==wordType.RCOLLECTION ||
-				 types[previous]==wordType.RDICTIONARY);
+				 types[previous]==wordType.RDICTIONARY) || called;
 			if(access && previous==i-1 && (types[previous]==wordType.X || types[previous]==wordType.VARIABLE)) {
 				//compiled code read it before calls it made (TalkJit): the value it read then, as the keys are not evaluated again
 				String replayed=replayedIndex();
@@ -15947,7 +17641,7 @@ public class TTalk extends Thread {
 				String base=Evalution(words, types, previous, previous, memData, object, target);
 				String replayed=TalkCollection.isCollection(base) ? null : replayedIndex();
 				if(replayed==null && (base.isEmpty() || !TalkCollection.isCollection(base))){
-					//an element of an empty variable (or of a text that is no array) is empty (OpenXTalk: sOrder[1] when the array has no non-empty elements; Portal Chess gRevLook[x][y])
+					//an element of an empty variable (or of a text that is no array) is empty (MetaCard: a[1] of a variable that holds no array; a[x][y] of one never filled)
 					words.set(previous, "");
 					types[previous]=wordType.STRING;
 					for(int k=i; k<=close; k++) types[k]=wordType.NOP;
@@ -16021,23 +17715,66 @@ public class TTalk extends Thread {
 			if(of+1>end || !words.get(of).equalsIgnoreCase("of") || types[of]==wordType.STRING) continue;
 			int base=of+1;
 			String value=null;
+			//the JSON of JSONToArray(t), the keys of f(x): the call's value first (only for these two: other phrases keep their
+			//order of evaluation)
+			if(!item && (words.get(i).equalsIgnoreCase("json") || words.get(i).equalsIgnoreCase("keys")) && base+1<=end &&
+					(types[base]==wordType.FUNC || types[base]==wordType.USER_FUNC || types[base]==wordType.XFCN) && types[base+1]==wordType.LFUNC){
+				int depth=0, close=-1;
+				for(int k=base+1; k<=end; k++){
+					if(types[k]==wordType.LFUNC) depth++;
+					else if(types[k]==wordType.RFUNC && --depth==0){ close=k; break; }
+				}
+				if(close>0){
+					String called=Evalution(words, types, base, close, memData, object, target);
+					words.set(base, called);
+					types[base]=wordType.STRING;
+					for(int k=base+1; k<=close; k++) types[k]=wordType.NOP;
+				}
+			}
+			//the minified JSON of (f(x)): the value in parentheses
+			else if(!item && (words.get(i).equalsIgnoreCase("json") || words.get(i).equalsIgnoreCase("keys")) && base+1<=end &&
+					types[base]==wordType.LBRACKET){
+				int depth=0, close=-1;
+				for(int k=base; k<=end; k++){
+					if(types[k]==wordType.LBRACKET) depth++;
+					else if(types[k]==wordType.RBRACKET && --depth==0){ close=k; break; }
+				}
+				if(close>base+1){
+					String inner=Evalution(words, types, base+1, close-1, memData, object, target);
+					words.set(base, inner);
+					types[base]=wordType.STRING;
+					for(int k=base+1; k<=close; k++) types[k]=wordType.NOP;
+				}
+			}
 			if(types[base]==wordType.STRING) value=words.get(base);
 			else if(base==end || types[base+1]==wordType.NOP || types[base+1]==wordType.OPERATOR ||
 					types[base+1]==wordType.RBRACKET || types[base+1]==wordType.COMMA ||
 					types[base+1]==wordType.COMMA_FUNC) value=getVariable(memData, words.get(base));
 			if(!item && words.get(i).equalsIgnoreCase("keys") && value!=null && (value.isEmpty() || TalkCollection.isCollection(value))){
-				//OpenXTalk: the keys of an array: one per line (an array's are 1…n; an empty value has none)
-				StringBuilder keyText=new StringBuilder();
-				if(!value.isEmpty()){
-					TalkCollection keyed=TalkCollection.decode(value);
-					if(keyed.isArray()){ for(int n=1; n<=keyed.items.size(); n++) keyText.append(keyText.length()>0 ? "\n" : "").append(n); }
-					else for(String key : keyed.entries.keySet()) keyText.append(keyText.length()>0 ? "\n" : "").append(key);
-				}
+				String keyString=keysText(value);
 				int firstKeys=i>start && words.get(i-1).equalsIgnoreCase("the") && types[i-1]!=wordType.STRING ? i-1 : i;
-				words.set(firstKeys, keyText.toString());
+				words.set(firstKeys, keyString);
 				types[firstKeys]=wordType.STRING;
 				for(int k=firstKeys+1; k<=base; k++) types[k]=wordType.NOP;
 				i=firstKeys;
+				continue;
+			}
+			//the [minified|prettified] JSON of v: ArrayToJSON(v) (libreXTalk's form). Like the keys of, it wins over a key named
+			//json (read that one as v["json"]); a word that is no variable (the json of me) stays an object's property
+			if(!item && words.get(i).equalsIgnoreCase("json") && value!=null &&
+					(types[base]==wordType.STRING || peekVariable(memData, words.get(base))!=null)){
+				int firstJson=i;
+				boolean pretty=false;
+				if(firstJson>start && types[firstJson-1]!=wordType.STRING && types[firstJson-1]!=wordType.NOP){
+					String mode=words.get(firstJson-1);
+					if(mode.equalsIgnoreCase("prettified")){ pretty=true; firstJson--; }
+					else if(mode.equalsIgnoreCase("minified")) firstJson--;
+				}
+				if(firstJson>start && words.get(firstJson-1).equalsIgnoreCase("the") && types[firstJson-1]!=wordType.STRING) firstJson--;
+				words.set(firstJson, TalkJson.write(value, "", pretty));
+				types[firstJson]=wordType.STRING;
+				for(int k=firstJson+1; k<=base; k++) types[k]=wordType.NOP;
+				i=firstJson;
 				continue;
 			}
 			if(!TalkCollection.isCollection(value)) continue;
@@ -16053,10 +17790,162 @@ public class TTalk extends Thread {
 		}
 	}
 
+	/**
+	 * Built-in functions whose value follows from their arguments alone: a call of one changes nothing that the words around
+	 * it read (orderedOperands). random is not one of them: any and random take the next numbers in the order written.
+	 */
+	private static final java.util.Set<String> ORDER_PURE_FUNCTIONS = java.util.Set.of("abs", "annuity", "atan", "average",
+		"compound", "cos", "exp", "exp1", "exp2", "ln", "ln1", "log2", "max", "min", "round", "sin", "sqrt", "sum", "tan", "trunc",
+		"length", "offset", "chartonum", "numtochar", "number", "jsonvalue", "jsontoarray", "arraytojson", "replacetext", "textencode", "textdecode", "compress",
+		"decompress", "base64encode", "base64decode", "md5digest", "sha1digest", "messagedigest", "binaryencode", "bytetonum",
+		"numtobyte", "byteoffset", "itemoffset", "lineoffset", "wordoffset", "toupper", "tolower", "upper", "lower");
+	/** Operand flags of orderedOperands */
+	private static final int OPERAND_READS = 1, OPERAND_CALLS = 2, OPERAND_EARLY = 4;
+
+	/** Word i makes a call (a function in parentheses that is not ORDER_PURE_FUNCTIONS) or takes a random number (any, random) */
+	private static boolean orderEffect(ArrayList<String> words, wordType[] types, int i, int start) {
+		wordType t = types[i];
+		if(t==wordType.STRING || t==wordType.NOP) return false;
+		if(t==wordType.LFUNC){
+			if(i<=start || types[i-1]==wordType.STRING) return false; //"(" at the start: parentheses (evalBracketsAndCalls)
+			String name = words.get(i-1);
+			if(name.equalsIgnoreCase("of") && i-2>=start && types[i-2]!=wordType.STRING) name = words.get(i-2); //the sqrt of (x)
+			return !ORDER_PURE_FUNCTIONS.contains(name.toLowerCase(Locale.ROOT));
+		}
+		String w = words.get(i);
+		if(w.length()==3 && w.equalsIgnoreCase("any")) return true;
+		return t==wordType.FUNC && (w.equalsIgnoreCase("random") || w.equalsIgnoreCase("value"));
+	}
+
+	/**
+	 * The operands of an expression that are to be evaluated first, left to right, each as if it were in parentheses: from, to,
+	 * from, to… or null when Evalution2's passes give the same. HyperCard J-2.3 evaluates an expression's operands left to right
+	 * (HyperTalk Probe "Eval Order": x && f() && x, f changing x, is "old mid new"; item 1 of fld & f(); gN + f()), and any and
+	 * random take their numbers in the order written. The passes go by kind instead: array elements and URLs first, then
+	 * every call, then variables, properties, chunks and containers. So when an operand after the first makes a call (or takes
+	 * a random number) and an operand before it reads anything, or one after it reads an element or a URL, the operands up to
+	 * the last that calls are evaluated one after the other before the passes. Operands are what the binary operators (OPERATOR,
+	 * OPERATOR_SUB) at the top level separate; an operator in a chunk's number (item n+1 of v) belongs to the chunk until its
+	 * "of". Forms this cannot tell apart (there is a, is among, is a with no type name, commas and colons at the top) keep the
+	 * passes' order. Only the words are read, so TalkJit's Sim asks it at compile time and goes in the same order.
+	 */
+	static int[] orderedOperands(ArrayList<String> words, wordType[] types, int start, int end) {
+		boolean effect = false;
+		for(int i=start; i<=end && !effect; i++) effect = orderEffect(words, types, i, start);
+		if(!effect) return null;
+		int[] ops = new int[12];
+		int n = 0, depth = 0, from = -1, last = -1, flags = 0;
+		boolean chunkNumber = false, typeName = false;
+		for(int i=start; i<=end; i++){
+			wordType t = types[i];
+			if(t==wordType.NOP) continue;
+			String w = words.get(i);
+			if(typeName){
+				if(t!=wordType.OPERATOR_SUB) return null; //is a <not a type name>: an object or a value, as evalComparisons reads it
+				typeName = false;
+			}
+			if(depth==0){
+				if((t==wordType.OPERATOR || t==wordType.OPERATOR_SUB) && !beforeCallParen(types, i, end)){
+					if(w.equalsIgnoreCase("there")) return null;
+					if(from>=0 && chunkNumber){ last = i; flags |= OPERAND_READS; continue; } //item n+1 of v
+					if(from>=0){
+						if(n+3>ops.length) ops = java.util.Arrays.copyOf(ops, ops.length*2);
+						ops[n++] = from; ops[n++] = last; ops[n++] = flags;
+						from = -1;
+					}
+					if(t==wordType.OPERATOR_SUB && (w.equalsIgnoreCase("a") || w.equalsIgnoreCase("an"))) typeName = true;
+					continue;
+				}
+				if(t==wordType.COMMA || t==wordType.COMMA_FUNC || t==wordType.COLON) return null;
+				if(t!=wordType.STRING && w.equalsIgnoreCase("among")) return null;
+			}
+			if(from<0){ from = i; flags = 0; chunkNumber = false; }
+			last = i;
+			if(t==wordType.LBRACKET || t==wordType.LFUNC || t==wordType.LCOLLECTION || t==wordType.LDICTIONARY){
+				if(t==wordType.LCOLLECTION) flags |= OPERAND_EARLY;
+				depth++;
+			}
+			else if(t==wordType.RBRACKET || t==wordType.RFUNC || t==wordType.RCOLLECTION || t==wordType.RDICTIONARY){
+				if(--depth<0) return null;
+			}
+			else if(depth==0 && t!=wordType.STRING){
+				if(t==wordType.CHUNK) chunkNumber = true;
+				else if(w.equalsIgnoreCase("of") || w.equalsIgnoreCase("in")) chunkNumber = false;
+			}
+			if(t!=wordType.STRING && t!=wordType.CONST) flags |= OPERAND_READS;
+			if(t!=wordType.STRING && (w.equalsIgnoreCase("url") || w.equalsIgnoreCase("data") || w.equalsIgnoreCase("shaderparam"))) flags |= OPERAND_EARLY;
+			if(orderEffect(words, types, i, start)) flags |= OPERAND_CALLS;
+		}
+		if(depth!=0 || typeName) return null;
+		if(from>=0){
+			if(n+3>ops.length) ops = java.util.Arrays.copyOf(ops, ops.length*2);
+			ops[n++] = from; ops[n++] = last; ops[n++] = flags;
+		}
+		int lastCall = -1;
+		for(int k=0; k<n; k+=3) if((ops[k+2]&OPERAND_CALLS)!=0) lastCall = k;
+		if(lastCall<0) return null;
+		boolean needed = false;
+		for(int k=0; k<lastCall && !needed; k+=3) needed = (ops[k+2]&OPERAND_READS)!=0;
+		for(int k=lastCall+3; k<n && !needed; k+=3) needed = (ops[k+2]&OPERAND_EARLY)!=0;
+		if(!needed) return null;
+		int count = 0;
+		for(int k=0; k<=lastCall; k+=3) if((ops[k+2]&OPERAND_READS)!=0) count++;
+		int[] ranges = new int[count*2];
+		count = 0;
+		for(int k=0; k<=lastCall; k+=3) if((ops[k+2]&OPERAND_READS)!=0){ ranges[count++] = ops[k]; ranges[count++] = ops[k+1]; }
+		return ranges;
+	}
+
+	/** The next word after i is a call's "(" (LFUNC): word i is the function's name, as evalBracketsAndCalls reads it, also an
+	 *  operator's word (a handler named within: within(7)) */
+	private static boolean beforeCallParen(wordType[] types, int i, int end) {
+		for(int k=i+1; k<=end; k++){
+			if(types[k]==wordType.NOP) continue;
+			return types[k]==wordType.LFUNC;
+		}
+		return false;
+	}
+
+	/**
+	 * Evaluates the operands orderedOperands gave, one after the other, each as Evalution evaluates the words in parentheses;
+	 * gives whether each is a computed number. A variable alone is read as evalConstantsAndVariables reads it in the whole
+	 * expression: a computed number in it is formatted unless it is next to arithmetic, and a closure cannot be text here.
+	 */
+	private static boolean[] evalOrderedOperands(ArrayList<String> stringList, wordType[] typeAry, int start, int end, int[] ranges,
+			MemoryData memData, OObject object, OObject target) throws xTalkException {
+		boolean[] numbers = new boolean[ranges.length/2];
+		for(int k=0; k<ranges.length; k+=2){
+			int from = ranges[k], to = ranges[k+1];
+			boolean variable = from==to && (typeAry[from]==wordType.VARIABLE || typeAry[from]==wordType.X);
+			boolean arithmetic = variable && nextToArithmetic(stringList, typeAry, from, start, end);
+			Object[] read = variable ? replayedRead() : null;
+			String value;
+			boolean number;
+			if(read!=null){
+				//compiled code read it before it left the statement to the interpreter (TalkJit.recordRead): its value then
+				value = (String)read[2];
+				number = read[1]!=null;
+			}
+			else{
+				value = Evalution(stringList, typeAry, from, to, memData, object, target);
+				number = lastEvalNumeric;
+			}
+			if(variable){
+				if(TalkClosure.isToken(value)) throw TalkClosure.asText();
+				if(number && !arithmetic){ value = applyNumberFormat(value); number = false; }
+			}
+			stringList.set(from, value);
+			typeAry[from] = wordType.STRING;
+			for(int i=from+1; i<=to; i++) typeAry[i] = wordType.NOP;
+			numbers[k/2] = number;
+		}
+		return numbers;
+	}
+
 	final private static String Evalution2(
 			ArrayList<String> stringList, wordType[] typeAry, int start, int end,
 			MemoryData memData, OObject object, OObject target)
-	throws xTalkException 
+	throws xTalkException
 	{
 		//リストに入った単語を解釈/演算していく
 		//単語数が減るときは左側を残して右側をwordType.NOPにする
@@ -16088,8 +17977,12 @@ public class TTalk extends Thread {
 			else break;
 		}
 		if(xTalkException.TRACE!=null){ StringBuilder sb=new StringBuilder("EVAL"); for(int q=start;q<=end;q++) sb.append(' ').append(stringList.get(q)).append('/').append(typeAry[q]); System.err.println(sb); }
+		//operands that read or call before a later operand's call: left to right first, as HyperCard (orderedOperands)
+		int[] ordered = orderedOperands(stringList, typeAry, start, end);
+		boolean[] orderedNumbers = ordered==null ? null : evalOrderedOperands(stringList, typeAry, start, end, ordered, memData, object, target);
 		reduceUrls(stringList, typeAry, start, end, memData, object, target);
 		reducePanelData(stringList, typeAry, start, end, memData, object, target);
+		reduceShaderParam(stringList, typeAry, start, end, memData, object, target);
 		reduceCollections(stringList, typeAry, start, end, memData, object, target);
 		boolean literalNumbers = numFormat!=DEFAULT_NUMBER_FORMAT_INSTANCE;
 		if(start==end){
@@ -16116,6 +18009,8 @@ public class TTalk extends Thread {
 		else{
 			for(int i=start; i<=end; i++) if(typeAry[i]==wordType.STRING && literalNumber(stringList.get(i), false)) numeric[i] = true;
 		}
+		//(an operand's value is no literal of the script: a computed number or text, as the words in parentheses give it)
+		if(ordered!=null) for(int k=0; k<ordered.length; k+=2) numeric[ordered[k]] = orderedNumbers[k/2];
 
 		//the short name of the prev cd (AOL SODAFlipBook): "the" before next/prev card is the article, read as "of prev cd"
 		for(int i=start+1; i+2<=end; i++){
@@ -16134,6 +18029,10 @@ public class TTalk extends Thread {
 		int[] numberOfAt = literalNumbers ? numberOfPositions(stringList, typeAry, start, end) : null;
 
 		evalControlParens(stringList, typeAry, start, end, memData, object, target);
+
+		eval3DParens(stringList, typeAry, start, end, memData, object, target);
+
+		evalExistsCalls(stringList, typeAry, start, end, memData, object, target);
 
 		evalBracketsAndCalls(stringList, typeAry, start, end, numeric, memData, object, target);
 
@@ -16376,8 +18275,72 @@ public class TTalk extends Thread {
 
 	}
 
+	private static boolean isLayerWord(String w){
+		String l=w.toLowerCase(Locale.ROOT);
+		return l.equals("card") || l.equals("cd") || l.equals("bg") || l.equals("bkgnd") || l.equals("background");
+	}
+
 	//Evalution2の1段階(Evalution2が大きすぎてJITコンパイルされないので分けてある)
+	/** A text this long or longer is kept with what was made from it (keysCache, amongCache): the same text asked again
+	 *  (one String: a variable's or an element's value not changed since) gives it back without going through the text */
+	private static final int LARGE_TEXT=256;
+	/** The last large value "the keys of" was asked of and its keys' text: {value, keys} */
+	private static volatile Object[] keysCache;
+	/** The last large text "is among" looked through, by the chunk it was asked of: {text, kind, its chunks folded (amongFold), or
+	 *  null when it has been asked of once} */
+	private static volatile Object[] amongCache;
+
+	/** A text with each character as equalsIgnoreCase compares it (among's comparison): two texts fold the same exactly when
+	 *  they are equal ignoring case */
+	static String amongFold(String s) {
+		StringBuilder b=null;
+		for(int i=0; i<s.length(); ) {
+			int c=s.codePointAt(i);
+			int f=Character.toLowerCase(Character.toUpperCase(c));
+			if(f!=c && b==null) b=new StringBuilder(s.length()).append(s, 0, i);
+			if(b!=null) b.appendCodePoint(f);
+			i+=Character.charCount(c);
+		}
+		return b==null ? s : b.toString();
+	}
+
 	/** OpenXTalk: x is [not] among the items|lines|words|chars of <expression> (the expression runs up to and/or) */
+	/** The keys of a value that is empty or a collection, one per line (an array's are 1…n; an empty value has none): OpenXTalk.
+	 *  (The same text as the last large one, as a loop reads one dictionary's keys again: the keys made then.) TalkJit too. */
+	static String keysText(String value) throws xTalkException {
+		Object[] kc=keysCache;
+		if(kc!=null && kc[0]==value) return (String)kc[1];
+		StringBuilder keyText=new StringBuilder();
+		if(!value.isEmpty()){
+			TalkCollection keyed=TalkCollection.decode(value);
+			if(keyed.isArray()){ for(int n=1; n<=keyed.items.size(); n++) keyText.append(keyText.length()>0 ? "\n" : "").append(n); }
+			else for(String key : keyed.entries.keySet()) keyText.append(keyText.length()>0 ? "\n" : "").append(key);
+		}
+		String keyString=keyText.toString();
+		if(value.length()>=LARGE_TEXT) keysCache=new Object[] {value, keyString};
+		return keyString;
+	}
+
+	/** left is among the kind (item, line, word, char) chunks of text. (The same large text as the last time, as a loop asks of one
+	 *  dictionary's keys: its chunks looked up, not gone through; the first time it is gone through as any text, as a text asked
+	 *  once or growing between asks.) TalkJit too. */
+	static boolean amongText(String kind, String left, String text) {
+		boolean found=false;
+		Object[] ac=amongCache;
+		if(ac!=null && ac[0]==text && ac[1].equals(kind) && ac[2]!=null) found=((java.util.HashSet<?>)ac[2]).contains(amongFold(left));
+		else if(text.length()>=LARGE_TEXT && ac!=null && ac[0]==text && ac[1].equals(kind)){
+			java.util.HashSet<String> folded=new java.util.HashSet<>();
+			for(String chunk : eachChunks(kind, text)) folded.add(amongFold(chunk));
+			amongCache=new Object[] {text, kind, folded};
+			found=folded.contains(amongFold(left));
+		}
+		else{
+			if(text.length()>=LARGE_TEXT) amongCache=new Object[] {text, kind, null};
+			for(String chunk : eachChunks(kind, text)) if(chunk.equalsIgnoreCase(left)){ found=true; break; }
+		}
+		return found;
+	}
+
 	private static void evalAmong(ArrayList<String> stringList, wordType[] typeAry, int start, int end,
 			MemoryData memData, OObject object, OObject target) throws xTalkException
 	{
@@ -16412,8 +18375,15 @@ public class TTalk extends Thread {
 				switch(stringList.get(head-1).toLowerCase(Locale.ROOT)){
 					case "panel": case "group": case "grp": case "button": case "btn": case "field": case "fld": case "card": case "cd":
 					case "bg": case "bkgnd": case "background": case "shape": case "graphic": case "image": case "img": case "part":
-						if(head-2>=start && typeAry[head-2]!=wordType.STRING && stringList.get(head-2).equalsIgnoreCase("of")) head--;
+					case "model3d": case "camera3d": case "light3d": case "emitter3d": case "node3d": case "scene3d": {
+						//(card button 1 / bkgnd field 2: the layer word in front of it is part of the object too)
+						int w=head-1;
+						String obj=stringList.get(w).toLowerCase(Locale.ROOT);
+						if(!obj.equals("card") && !obj.equals("cd") && !obj.equals("bg") && !obj.equals("bkgnd") && !obj.equals("background") &&
+								w-1>=start && typeAry[w-1]!=wordType.STRING && isLayerWord(stringList.get(w-1))) w--;
+						if(w-1>=start && typeAry[w-1]!=wordType.STRING && stringList.get(w-1).equalsIgnoreCase("of")) head = w;
 						break;
+					}
 					default: break;
 				}
 			}
@@ -16437,9 +18407,7 @@ public class TTalk extends Thread {
 			String left=head<j ? Evalution(stringList, typeAry, head, j, memData, object, target) : Evalution(stringList, typeAry, j, j, memData, object, target);
 			j=head;
 			String text=Evalution(stringList, typeAry, from, to, memData, object, target);
-			boolean found=false;
-			for(String chunk : eachChunks(kind, text)) if(chunk.equalsIgnoreCase(left)){ found=true; break; }
-			if(!found && left.isEmpty() && (kind.equals("item") || kind.equals("line")) && text.isEmpty()) found=false;
+			boolean found=amongText(kind, left, text);
 			stringList.set(j, (found!=negated) ? "true" : "false");
 			typeAry[j]=wordType.STRING;
 			for(int m=j+1; m<=to; m++) typeAry[m]=wordType.NOP;
@@ -16941,6 +18909,9 @@ public class TTalk extends Thread {
 					str1 = TalkCollection.display(str1);
 					String str2 = "";
 					if(stringList.get(i+1)=="&"){
+						//&& with nothing after it (put a && -- a comment): the same error as & at the end, not the index past the
+						//words (an ArrayIndexOutOfBoundsException whose text the JVM may leave out once the code is hot)
+						if(i+2>end) throw new xTalkException("Invalid {0} operator", "&&");
 						try {
 							str2 = Evalution(stringList, typeAry, i+2, i+2, memData, object, target);
 							if(numeric[i+2]) str2 = applyNumberFormat(str2);
@@ -17059,6 +19030,26 @@ public class TTalk extends Thread {
 	 * when the text does not compile (see {@link #compileExpressionList}), has another number of items (count >= 0) or an
 	 * item cannot be evaluated.
 	 */
+	/** The values of comma-separated expressions among the words start..end (place3D … at x,z; scatter3D … within …) */
+	static String[] itemValues(ArrayList<String> stringList, wordType[] typeAry, int start, int end, MemoryData memData, OObject object, OObject target) throws xTalkException {
+		ArrayList<String> out = new ArrayList<>();
+		int from = start, depth = 0;
+		for(int k=start; k<=end+1; k++){
+			boolean last = k>end;
+			if(!last && typeAry[k]!=wordType.STRING){
+				String w = stringList.get(k);
+				if(w.equals("(")) depth++;
+				else if(w.equals(")")) depth--;
+			}
+			if(last || depth==0 && typeAry[k]!=wordType.STRING && stringList.get(k).equals(",")){
+				if(k>from) out.add(Evalution(stringList, typeAry, from, k-1, memData, object, target).trim());
+				from = k+1;
+			}
+		}
+		// one value holding them all (a variable with x,z in it)
+		return out.toArray(new String[0]);
+	}
+
 	static String[] evaluateExpressionList(String value, int count, MemoryData memData, OObject object, OObject target) {
 		TreeSet<String> names = memData!=null ? memData.treeset : new TreeSet<String>();
 		int oldVariableCount = names.size();
@@ -17143,11 +19134,17 @@ public class TTalk extends Thread {
 		wordType t = types[k];
 		if(t==wordType.STRING) return true;
 		if(t!=wordType.X && t!=wordType.VARIABLE && t!=wordType.CONST) return false;
+		//the 2D objects' words too, where they are objects (isSpriteWord: not in a HyperCard stack, whose sprite is a
+		//variable): set the velocity of sprite "Hero" to item 1 of the velocity of sprite "Hero", -420 (2D Game Frameworks'
+		//stomp) read sprite "Hero" as two values side by side, and set gave the words as written ("velocity requires a number")
+		if(isSpriteWord(words.get(k))) return false;
 		return !LIST_JOINING_WORDS.contains(words.get(k).toLowerCase(Locale.ROOT));
 	}
 
 	private static final java.util.Set<String> LIST_JOINING_WORDS = new java.util.HashSet<String>(java.util.Arrays.asList(
-		"of", "to", "id", "the", "in"));
+		"of", "to", "id", "the", "in",
+		//the 3D objects' words (not OBJECT tokens: they are plain words outside a reference, 3D-BASIC-SPEC-ja.md §2)
+		"scene3d", "model3d", "camera3d", "light3d", "emitter3d", "node3d", "material3d", "template3d"));
 
 	/** Whether HyperCard J-2.3 can compile the text as HyperTalk where HyperZebra's tokenizer is more lenient: no character
 	 *  outside its syntax ("$5") and no letter glued to a number ("5a"; "1e2" - J-2.3 has no exponent literals). Quoted
@@ -17330,6 +19327,47 @@ public class TTalk extends Thread {
 
 	/** An OpenXTalk scope held in a variable ("button x of pWhere"): the card or group its value names, else null. */
 	private static OObject scopeInVariable(ArrayList<String> stringList, wordType[] typeAry, int at, OObject object){
+		OObject scope = heldObject(stringList, typeAry, at, object);
+		return scope instanceof OPanel ? ((OPanel)scope).owner : scope;
+	}
+
+	/**
+	 * OpenXTalk exists(<object>) in a stack from OpenXTalk: whether the reference in the brackets names an object that is
+	 * there - exists(button "OK"), exists(control 3 of card 2), exists(tObj) with a long id in tObj (the Script Viewer's
+	 * svShow). The brackets are read as an object, not as its contents. In other stacks exists(…) is a call: a handler of
+	 * the stack's own takes it first, else TUtil's exists reads the object its argument's value names.
+	 */
+	private static void evalExistsCalls(ArrayList<String> stringList, wordType[] typeAry, int start, int end,
+			MemoryData memData, OObject object, OObject target){
+		OStack here = HZ.stack();
+		if(here==null || !here.oxtOrigin) return;
+		for(int i=start; i+2<=end; i++){
+			if(typeAry[i]==wordType.STRING || typeAry[i]==wordType.NOP || typeAry[i+1]!=wordType.LFUNC || !stringList.get(i).equalsIgnoreCase("exists")) continue;
+			int depth=0, close=-1;
+			for(int k=i+1; k<=end; k++){
+				if(typeAry[k]==wordType.LFUNC || typeAry[k]==wordType.LBRACKET) depth++;
+				else if((typeAry[k]==wordType.RFUNC || typeAry[k]==wordType.RBRACKET) && --depth==0){ close=k; break; }
+			}
+			if(close<0) continue;
+			ArrayList<String> words = new ArrayList<String>();
+			ArrayList<wordType> types = new ArrayList<wordType>();
+			for(int k=i+2; k<close; k++){
+				if(typeAry[k]==wordType.NOP) continue;
+				words.add(stringList.get(k)); types.add(typeAry[k]);
+			}
+			if(words.isEmpty()) continue;
+			boolean found;
+			try{ found = getObject(words, types.toArray(new wordType[0]), 0, words.size()-1, memData, object, target)!=null; }
+			catch(xTalkException e){ found = false; }
+			catch(RuntimeException e){ found = false; }
+			stringList.set(i, found ? "true" : "false");
+			typeAry[i] = wordType.STRING;
+			for(int k=i+1; k<=close; k++) typeAry[k] = wordType.NOP;
+		}
+	}
+
+	/** The object a variable's value names (a card's, a group's or a control's long id: "control 3 of tCard"), else null. */
+	private static OObject heldObject(ArrayList<String> stringList, wordType[] typeAry, int at, OObject object){
 		if(at>=stringList.size() || typeAry[at]==wordType.NOP) return null;
 		if(typeAry[at]!=wordType.STRING && stringList.get(at).equalsIgnoreCase("me") && object instanceof OCardBase) return object;
 		if(at+1<stringList.size() && typeAry[at+1]!=wordType.NOP && typeAry[at+1]!=wordType.STRING && stringList.get(at+1).equalsIgnoreCase("of")) return null; //a longer reference
@@ -17340,10 +19378,8 @@ public class TTalk extends Thread {
 			value = mem==null ? null : getVariable(mem, stringList.get(at));
 		}
 		if(value==null || !isObjectDescriptor(value)) return null;
-		try{
-			OObject scope = getObject(value, evalMem.get(), null);
-			return scope instanceof OPanel ? ((OPanel)scope).owner : scope;
-		}catch(xTalkException e){ return null; }
+		try{ return getObject(value, evalMem.get(), null); }
+		catch(xTalkException e){ return null; }
 	}
 
 	/** In a stack from OpenXTalk an empty value stands in for a boolean the script would not have read (and/or/not short-circuit there). */
@@ -17399,6 +19435,35 @@ public class TTalk extends Thread {
 					}
 				}
 			}
+		}
+	}
+
+	/**
+	 * A 3D reference's bracketed name, number or id (3D-BASIC-SPEC-ja.md §4.5): model3D ("Enemy" & i), model3D id (k),
+	 * material3D (n) of …, card camera3D (…). The bracket's value takes its place as a name and the rest of the expression
+	 * moves up behind it, so model3D ("x" & i) of scene3D "Map" or … of this card reads as model3D "x1" of scene3D "Map" does.
+	 */
+	private static void eval3DParens(ArrayList<String> stringList, wordType[] typeAry, int start, int end,
+			MemoryData memData, OObject object, OObject target) throws xTalkException {
+		for(int i=start; i<end; i++){
+			if(typeAry[i]==wordType.STRING || !is3DWord(stringList.get(i))) continue;
+			int open=i+1;
+			if(open<=end && typeAry[open]!=wordType.STRING && stringList.get(open).equalsIgnoreCase("id")) open++;
+			if(open>end || typeAry[open]!=wordType.LBRACKET) continue;
+			int depth=0, close=-1;
+			for(int k=open; k<=end; k++){
+				if(typeAry[k]==wordType.LBRACKET || typeAry[k]==wordType.LFUNC) depth++;
+				else if(typeAry[k]==wordType.RBRACKET || typeAry[k]==wordType.RFUNC){ if(--depth==0){ close=k; break; } }
+			}
+			if(close<=open) continue;
+			String v=Evalution(new ArrayList<String>(stringList), typeAry.clone(), open, close, memData, object, target);
+			ArrayList<String> tail=new ArrayList<String>();
+			ArrayList<wordType> tailTypes=new ArrayList<wordType>();
+			for(int k=close+1; k<=end; k++){ tail.add(stringList.get(k)); tailTypes.add(typeAry[k]); }
+			stringList.set(open, v);
+			typeAry[open]=wordType.STRING;
+			for(int k=0; k<tail.size(); k++){ stringList.set(open+1+k, tail.get(k)); typeAry[open+1+k]=tailTypes.get(k); }
+			for(int k=open+1+tail.size(); k<=end; k++){ typeAry[k]=wordType.NOP; stringList.set(k, ""); }
 		}
 	}
 
@@ -17990,7 +20055,8 @@ public class TTalk extends Thread {
 				if(stringList.get(i)=="number" &&
 					stringList.get(i+1)=="of" &&
 					(c=='s' || c=='S') && (i+2>end || stringList.get(i+2)!="chars" &&
-							stringList.get(i+2)!="characters" && stringList.get(i+2)!="items" && stringList.get(i+2)!="words" && stringList.get(i+2)!="lines")
+							stringList.get(i+2)!="characters" && stringList.get(i+2)!="items" && stringList.get(i+2)!="words" && stringList.get(i+2)!="lines" &&
+							stringList.get(i+2)!="cells" && stringList.get(i+2)!="columns")
 					){
 					//number of xxxs
 					ObjResult objres2=null;
@@ -18192,6 +20258,18 @@ public class TTalk extends Thread {
 				else if(i<=end-1 && stringList.get(i+1).equalsIgnoreCase("of") && typeAry[i+1]==wordType.X) {
 					if(i+1>end-1) throw new xTalkException("Missing object name after of");
 					String str=stringList.get(i);
+				if((str.equals("volume") || str.equals("pan")) && i+2<=end && typeAry[i+2]!=wordType.STRING && stringList.get(i+2).equalsIgnoreCase("track")){
+					//the volume|pan of track "歌" of animation "MV" of this stack: a timeline track's level (MUSIC-VIDEO-SAMPLE-SPEC-ja.md §4.2)
+					int[] used = new int[1];
+					String v = TimelineWords.property(str, stringList, typeAry, i+2, end, used, memData, object, target);
+					if(v!=null){
+						int first = (i>start && stringList.get(i-1).equalsIgnoreCase("the")) ? i-1 : i;
+						stringList.set(first, v);
+						typeAry[first] = wordType.STRING;
+						for(int j=first+1; j<=used[0]; j++) typeAry[j] = wordType.NOP;
+						continue;
+					}
+				}
 					ObjResult objres=null;
 					objres = getObjectfromList(stringList, typeAry, i+2, object, target);
 					if(objres!=null && objres.obj!=null){
@@ -18591,7 +20669,9 @@ public class TTalk extends Thread {
 		"milliseconds", "mouseh", "mousev", "mouseloc", "clickh", "clickv", "clickloc", "clicktext", "clickchunk", "clickline",
 		"foundtext", "foundchunk", "foundline", "foundfield", "result", "tool", "sound", "screenrect", "screenloc", "paramcount", "params",
 		"menus", "windows", "stacks", "stacksinuse", "commandkey", "cmdkey", "optionkey", "shiftkey", "capslockkey", "keysdown", "mouse",
-		"mouseclick", "heapspace", "stackspace", "systemversion");
+		"mouseclick", "heapspace", "stackspace", "systemversion", "clicknode3d", "clickpoint3d", "clicknormal3d",
+		"clicksprite", "framecount", "gametime", "gamepaused", "framemouseloc", "actiondevice", "touches", "savedata", "saveslot", "saveslots",
+		"shaders3d");
 
 	/** The "of" at {@code of} is the argument of the function just before it ("item random of 4 of x") */
 	private static boolean functionTakesOf(ArrayList<String> words, wordType[] types, int of) {
@@ -18608,7 +20688,7 @@ public class TTalk extends Thread {
 		if(p<from || types[p]==wordType.STRING) return false;
 		if(words.get(p).equalsIgnoreCase("number")) return true;
 		String w = words.get(p).toLowerCase();
-		if(!(w.equals("words") || w.equals("chars") || w.equals("characters") || w.equals("items") || w.equals("lines"))) return false;
+		if(!(w.equals("words") || w.equals("chars") || w.equals("characters") || w.equals("items") || w.equals("lines") || w.equals("cells") || w.equals("columns"))) return false;
 		int q = p-1;
 		while(q>=from && types[q]==wordType.NOP) q--;
 		if(q<from || !words.get(q).equalsIgnoreCase("of")) return false;
@@ -18648,7 +20728,7 @@ public class TTalk extends Thread {
 				String str=stringList.get(i)/*.toLowerCase()*/;
 				if(str=="char" || str=="character" ||
 					str=="item" || str=="word" ||
-					str=="line" )
+					str=="line" || str=="cell" || str=="column" )
 				{
 					String relative = stringList.get(i-1);
 					int ordinal = ordinalChunkNumber(relative);
@@ -18676,12 +20756,14 @@ public class TTalk extends Thread {
 							if(chunk>0) chunkValue=getChunk(str, Integer.toString(chunk/2+1), "", value);
 						}else if(relative.equalsIgnoreCase("any")){
 							int number = getNumberOfChunk(str+"s",value);
-							if(number>0) chunkValue=getChunk(str, Integer.toString((int)(number*Math.random())+1), "", value);
+							if(number>0) chunkValue=getChunk(str, Integer.toString((int)(number*HzRandom.next())+1), "", value);
 						}else if(ordinal>0){
 							chunkValue=getChunk(str, Integer.toString(ordinal), "", value);
 						}
 						int resultIndex = i-1;
 						if(i-2>=start && stringList.get(i-2).equalsIgnoreCase("the")) resultIndex=i-2;
+						if(ordinal>0 && TalkWarnings.enabled && chunkValue.isEmpty() && !value.isEmpty())
+							TalkWarnings.chunkRead(str, Integer.toString(ordinal), value, stringList, typeAry, resultIndex, k, start, end);
 						stringList.set(resultIndex,chunkValue);
 						typeAry[resultIndex] = wordType.STRING;
 						for(int m=resultIndex+1; m<=k; m++) {
@@ -18703,7 +20785,7 @@ public class TTalk extends Thread {
 				String str=stringList.get(i)/*.toLowerCase()*/;
 				if(str=="char" || str=="character" ||
 					str=="item" || str=="word" ||
-					str=="line" )
+					str=="line" || str=="cell" || str=="column" )
 				{
 					if(i>start && isRelativeChunkSpecifier(stringList.get(i-1))){
 						evalRelativeChunkAt(stringList, typeAry, i, start, end, memData, object, target);
@@ -18762,7 +20844,11 @@ public class TTalk extends Thread {
 					if(j+1>end) j=end-1;
 					if(j<=i) break;//####
 					String value = Evalution(stringList, typeAry, j+1, k-1, memData, object, target);
-					stringList.set(i,getChunk(str, chunkNumberText(chunkStart), chunkNumberText(chunkEnd), value));
+					String chunkValue = getChunk(str, chunkNumberText(chunkStart), chunkNumberText(chunkEnd), value);
+					//empty from a text with fewer chunks: HyperCard's empty, and a warning (TalkWarnings)
+					if(TalkWarnings.enabled && chunkValue.isEmpty() && !value.isEmpty())
+						TalkWarnings.chunkRead(str, chunkNumberText(chunkStart), value, stringList, typeAry, i, k-1, start, end);
+					stringList.set(i,chunkValue);
 					typeAry[i] = wordType.STRING;
 					for(int m=i+1; m<=k-1; m++) {
 						//stringList.set(m,"");
@@ -18778,7 +20864,7 @@ public class TTalk extends Thread {
 				String str=stringList.get(i)/*.toLowerCase()*/;
 				if(str=="char" || str=="character" ||
 					str=="item" || str=="word" ||
-					str=="line" )
+					str=="line" || str=="cell" || str=="column" )
 				{
 					String relative = stringList.get(i-1);
 					int ordinal = ordinalChunkNumber(relative);
@@ -18802,12 +20888,14 @@ public class TTalk extends Thread {
 							if(chunk>0) chunkValue=getChunk(str, Integer.toString(chunk/2+1), "", value);
 						}else if(relative.equalsIgnoreCase("any")){
 							int number = getNumberOfChunk(str+"s",value);
-							if(number>0) chunkValue=getChunk(str, Integer.toString((int)(number*Math.random())+1), "", value);
+							if(number>0) chunkValue=getChunk(str, Integer.toString((int)(number*HzRandom.next())+1), "", value);
 						}else if(ordinal>0){
 							chunkValue=getChunk(str, Integer.toString(ordinal), "", value);
 						}
 						int resultIndex = i-1;
 						if(i-2>=start && stringList.get(i-2).equalsIgnoreCase("the")) resultIndex=i-2;
+						if(ordinal>0 && TalkWarnings.enabled && chunkValue.isEmpty() && !value.isEmpty())
+							TalkWarnings.chunkRead(str, Integer.toString(ordinal), value, stringList, typeAry, resultIndex, k, start, end);
 						stringList.set(resultIndex,chunkValue);
 						typeAry[resultIndex] = wordType.STRING;
 						for(int m=resultIndex+1; m<=k; m++) {
@@ -18824,7 +20912,7 @@ public class TTalk extends Thread {
 				String str=stringList.get(i)/*.toLowerCase()*/;
 				if(str=="chars" || str=="characters" ||
 					str=="items" || str=="words" ||
-					str=="lines" )
+					str=="lines" || str=="cells" || str=="columns" )
 				{
 					if(stringList.get(i-1).equalsIgnoreCase("of")&&
 						stringList.get(i-2).equalsIgnoreCase("number") &&
@@ -18853,8 +20941,9 @@ public class TTalk extends Thread {
 					}
 				}
 				else if(str=="btns" || str=="buttons" ||
-					str=="flds" || str=="fields" || str=="parts" || str=="panels" || str=="controls" ||
+					str=="flds" || str=="fields" || str=="parts" || str=="panels" || str=="groups" || str=="grps" || str=="controls" ||
 					str=="shapes" || str=="graphics" || str=="images" ||
+					(str.equals("sprites") && spritesOn()) ||
 					str=="cds" || str=="cards" ||
 					str=="bgs" || str=="bkgnds" || str=="backgrounds" )
 				{
@@ -18886,6 +20975,12 @@ public class TTalk extends Thread {
 							stringList.get(i+1).equalsIgnoreCase("in")))
 						{
 							ObjResult oResult = getObjectfromList(stringList, typeAry, i+2, object, target);
+							if(oResult==null || oResult.obj==null){
+								//OpenXTalk: of a variable holding a card's or group's long id (the Script Viewer's the number of controls of tCard)
+								//(a group's are its members, as of group "Grp")
+								OObject held = heldObject(stringList, typeAry, i+2, object);
+								if(held!=null){ oResult = new ObjResult(); oResult.obj = held; oResult.cnt = 1; }
+							}
 							if(oResult==null || oResult.obj==null) throw new xTalkException("Cannot identify the object to count with number of");
 							parent = oResult.obj;
 							endoff = oResult.cnt+1;
@@ -18918,10 +21013,17 @@ public class TTalk extends Thread {
 								}
 								number = ((OCardBase)parent).fldList.size();
 							}
-							else if( 0==str.compareTo("panels") ){
+							else if( 0==str.compareTo("panels") || 0==str.compareTo("groups") || 0==str.compareTo("grps") ){
 								//the number of [card|bkgnd] panels: this card's (or its background's), as buttons are counted
+								//(groups: OpenXTalk's word for them, Kanban Board)
 								if(bg_flag && parent instanceof OCard) parent = ((OCard)parent).getBg();
 								if(parent instanceof OCardBase) number = ((OCardBase)parent).panelList.size();
+							}
+							else if( 0==str.compareTo("sprites") ){
+								//the number of [card|bkgnd] sprites: without either, the card's and its background's together (§3.5)
+								if(bg_flag && parent instanceof OCard) parent = ((OCard)parent).getBg();
+								number = parent instanceof OCardBase cbs ? cbs.sprites.size() : 0;
+								if(offset==0 && parent instanceof OCard pc && pc.bg!=null) number += pc.bg.sprites.size();
 							}
 							else if( 0==str.compareTo("shapes") || 0==str.compareTo("graphics") || 0==str.compareTo("images") ){
 								//OpenXTalk: graphics are the shapes without a picture, images the shapes with one
@@ -18996,7 +21098,7 @@ public class TTalk extends Thread {
 	//Evalution2の1段階(Evalution2が大きすぎてJITコンパイルされないので分けてある)
 	/** The chunk word (char/word/item/line, singular or plural abbreviations), or null. */
 	private static String ordinalOrChunkWord(String w){
-		switch(w.toLowerCase(Locale.ROOT)){case "char": case "character": case "word": case "item": case "line": return w;}
+		switch(w.toLowerCase(Locale.ROOT)){case "char": case "character": case "word": case "item": case "line": case "cell": case "column": return w;}
 		return null;
 	}
 
@@ -19096,6 +21198,9 @@ public class TTalk extends Thread {
 						/*stringList.get(i)!="number" &&*/ stringList.get(i)!="chars" &&
 						stringList.get(i)!="characters" && stringList.get(i)!="items"&&
 						stringList.get(i)!="words" && stringList.get(i)!="lines" &&
+						//the cells of tileLayer2D "Ground", the columns of tileset2D "T": the sprite object's property, not a
+						//table chunk (TalkTable)
+						(stringList.get(i)!="cells" && stringList.get(i)!="columns" || spriteObjectAt(stringList, typeAry, i+2, end)) &&
 						(windowPropertyOf(stringList, typeAry, i, end) || //buttons of window PROPERTIES: an external window's property (PowerPalettes)
 						stringList.get(i)!="cds" && stringList.get(i)!="cards" &&
 						stringList.get(i)!="btns" && stringList.get(i)!="buttons" &&
@@ -19107,7 +21212,22 @@ public class TTalk extends Thread {
 				{
 					if(i+1>end-1) throw new xTalkException("Missing object name after of");
 					String str=stringList.get(i);
+				if((str.equals("volume") || str.equals("pan")) && i+2<=end && typeAry[i+2]!=wordType.STRING && stringList.get(i+2).equalsIgnoreCase("track")){
+					//the volume|pan of track "歌" of animation "MV" of this stack: a timeline track's level (MUSIC-VIDEO-SAMPLE-SPEC-ja.md §4.2)
+					int[] used = new int[1];
+					String v = TimelineWords.property(str, stringList, typeAry, i+2, end, used, memData, object, target);
+					if(v!=null){
+						int first = (i>start && stringList.get(i-1).equalsIgnoreCase("the")) ? i-1 : i;
+						stringList.set(first, v);
+						typeAry[first] = wordType.STRING;
+						numeric[first] = true;
+						for(int j=first+1; j<=used[0]; j++) typeAry[j] = wordType.NOP;
+						continue;
+					}
+				}
 				if(str=="number") BuiltinCommandMessage.noteProperty("number"); //the number of cards: like any other function
+				//the number of card panels: a count of objects (evalChunks), not the number of a card named "Panels"
+				if(str=="number" && pluralCountAt(stringList, typeAry, i+2, end)) continue;
 				if(str=="number" && i+3<=end && typeAry[i+2]==wordType.STRING && typeAry[i+3]==wordType.NOP &&
 						stringList.get(i+2).trim().matches("(?i)((card|cd|background|bkgnd|bg) )?(buttons|btns|fields|flds|parts)|cards|cds|backgrounds|bkgnds|bgs")){
 					//number of (x & "s") with x "card button": a parenthesized value naming the objects (1行ショーブだっ！ ObjNameList)
@@ -19274,6 +21394,9 @@ public class TTalk extends Thread {
 							//get the commandChar of menuItem "Print Card" of menu "File" (scoreWriter II): an item of HyperCard's
 							//standard menus HyperZebra lacks reads as an item with no command key (set of it already does nothing)
 							String v = e.isHyperCardOnlyMenu() ? absentMenuItemProperty(str) : null;
+							//a 3D node that is not there: its own error (No such object for model3D "x"), not "Cannot interpret name" later
+							if(v==null && i+2<=end && typeAry[i+2]!=wordType.STRING && (is3DWord(stringList.get(i+2)) ||
+									i+3<=end && typeAry[i+3]!=wordType.STRING && isLayerWord(stringList.get(i+2)) && is3DWord(stringList.get(i+3)))) throw e;
 							int last = v==null ? -1 : menuItemReferenceEnd(stringList, typeAry, i+2, end);
 							if(last>0){
 								int first = (i>start && stringList.get(i-1).equalsIgnoreCase("the")) ? i-1 : i;
@@ -19599,14 +21722,18 @@ public class TTalk extends Thread {
 					stringList.set(i, TUtil.CallSystemFunction("selection", new String[0], target, memData, true).theResult);
 					typeAry[i] = wordType.STRING;
 				}
-				else if(typeAry[i]==wordType.VARIABLE){
-					//a local that is put into only in a branch not taken (Arrows(2D): if icon of target is … then put "Up" into vMove)
-					//has no value yet: like any unassigned word it is its own name, not an error
-					typeAry[i] = wordType.X;
+				else{
+					if(typeAry[i]==wordType.VARIABLE){
+						//a local that is put into only in a branch not taken (Arrows(2D): if icon of target is … then put "Up" into vMove)
+						//has no value yet: like any unassigned word it is its own name, not an error
+						typeAry[i] = wordType.X;
+					}
+					//its own name, as HyperCard: a warning when a global of the name or a variable spelt nearly so has a value
+					if(typeAry[i]==wordType.X && TalkWarnings.enabled) TalkWarnings.unsetWord(stringList.get(i), memData);
 				}
 			}
 		}
-		
+
 	}
 
 	/** Where put puts its value when a closure cannot go there: the destination as written, TalkClosure.AS_TEXT for before|after,
@@ -19847,6 +21974,16 @@ public class TTalk extends Thread {
 		return (String)replay.remove(0)[2];
 	}
 
+	/** On the list of compiled code's calls: a variable alone it read before a call (TalkJit.recordRead), with Boolean.TRUE when it
+	 *  is a computed number as it is (read next to arithmetic), the text as it was read */
+	static final String VALUE_READ = "\u0000read";
+	/** The read of a variable compiled code made here before it left the statement to the interpreter, or null: read it */
+	private static Object[] replayedRead(){
+		ArrayList<Object[]> replay = funcReplay;
+		if(replay==null || replay.isEmpty() || replay.get(0)[0]!=VALUE_READ) return null;
+		return replay.remove(0);
+	}
+
 	private static boolean compiledCallIsNext(String funcName){
 		ArrayList<Object[]> replay = funcReplay;
 		if(replay==null || replay.isEmpty()) return false;
@@ -19971,6 +22108,23 @@ public class TTalk extends Thread {
 		if(!Character.isLetter(name.charAt(0)) && name.charAt(0)!='_') return;
 		if(getVariable(memData, name)!=null) return;
 		try{ setVariable(memData, name, ""); }catch(Exception e){ /* not a variable name (a keyword): leave it to the command */ }
+	}
+
+	/** put … after <one word>: true when that word is a variable (made empty if unset, as createEmptyDestinationVariable) */
+	private boolean plainTextVariableAfter(ArrayList<String> stringList, wordType[] typeAry, int prep, MemoryData memData) {
+		if(prep+2!=stringList.size() || memData==null || typeAry[prep+1]==wordType.STRING) return false;
+		String name = stringList.get(prep+1);
+		if(name==null || name.isEmpty() || OBJECT_WORDS.contains(name.toLowerCase(Locale.ROOT))) return false;
+		createEmptyDestinationVariable(stringList, typeAry, prep, memData);
+		return getVariable(memData, name)!=null;
+	}
+
+	/** A variable whose value is plain text: not a collection, not a number kept raw (those read through the numberFormat) */
+	private static boolean plainTextVariable(String name, MemoryData memData) {
+		if(getVariable(memData, name)==null || TalkCollection.isCollection(peekVariable(memData, name))) return false;
+		String n = name.toLowerCase(Locale.ROOT);
+		if(memData.rawNumbers!=null && memData.rawNumbers.contains(n)) return false;
+		return !(memData.indexOfName(n)<0 && memData.seesGlobal(n) && globalData.rawNumbers!=null && globalData.rawNumbers.contains(n));
 	}
 
 	//変数の値の取得
@@ -20100,7 +22254,7 @@ public class TTalk extends Thread {
 				if(count<=0) throw new xTalkException("No marked cards");
 				if(last) number = count;
 				else if(middle) number = count/2+1; //HyperCard: middle of 4 = 3rd
-				else number = 1+(int)(Math.random()*count);
+				else number = 1+(int)(HzRandom.next()*count);
 			}
 			stringList.set(i, "marked");
 			stringList.set(i+1, stringList.get(i+2));
@@ -20130,8 +22284,11 @@ public class TTalk extends Thread {
 		boolean isBtn = t.equalsIgnoreCase("button") || t.equalsIgnoreCase("btn") || t.equalsIgnoreCase("buttons") || t.equalsIgnoreCase("btns");
 		boolean isFld = t.equalsIgnoreCase("field") || t.equalsIgnoreCase("fld") || t.equalsIgnoreCase("fields") || t.equalsIgnoreCase("flds");
 		boolean isPart = t.equalsIgnoreCase("part") || t.equalsIgnoreCase("parts"); //HyperCard 2.x: last part of this card (コリントゲーム)
-		if(!isCard && !isBg && !isBtn && !isFld && !isPart && !isMenu && !isMovie && !isPicture) return false;
-		if(prefix!=null && (isCard || isBg || isMenu || isMovie || isPicture)) return false;
+		//OpenXTalk: last control (the front one of the card's buttons, fields and shapes), last group (a panel here)
+		boolean isControl = t.equalsIgnoreCase("control") || t.equalsIgnoreCase("controls");
+		boolean isPanel = t.equalsIgnoreCase("panel") || t.equalsIgnoreCase("panels");
+		if(!isCard && !isBg && !isBtn && !isFld && !isPart && !isMenu && !isMovie && !isPicture && !isControl && !isPanel) return false;
+		if(prefix!=null && (isCard || isBg || isMenu || isMovie || isPicture || isControl || isPanel)) return false;
 		if(isPicture && i+2<stringList.size() && (stringList.get(i+2).equalsIgnoreCase("of") || stringList.get(i+2).equalsIgnoreCase("in"))) return false; //"picture of card X" is the card picture, not a window
 		//書き換え後にトークン数が変わらないよう、番号は型の語の直後(のNOPトークン)には置けないので
 		//序数の語自体を型の語に、型の語を番号に置き換える(prefix があれば prefix,型,番号 の順)
@@ -20143,15 +22300,29 @@ public class TTalk extends Thread {
 			OStack st = HZ.stack();
 			//"of <card|bg>" が続く場合はその中で数える("last cd in this bg" も同じ: ParliDEX)
 			OCardBase owner = null;
+			OPanel group = null;
 			int ofPos = typePos+1;
 			if(ofPos+1<stringList.size() && (stringList.get(ofPos).equalsIgnoreCase("of") ||
 					(isCard && stringList.get(ofPos).equalsIgnoreCase("in")))){
 				try{
 					ObjResult r = getObjectfromList(stringList, typeAry, ofPos+1, object, target);
 					if(r!=null && r.obj instanceof OCardBase) owner = (OCardBase)r.obj;
+					else if(r!=null && r.obj instanceof OPanel) group = (OPanel)r.obj;
+					else if(r!=null && r.obj instanceof OStack && ((OStack)r.obj).curCard!=null) owner = ((OStack)r.obj).curCard;
 				}catch(xTalkException e){}
+				if(owner==null && group==null && (isControl || isPanel)){
+					//last control of tCard: a variable holding a card's (or group's) long id
+					OObject held = heldObject(stringList, typeAry, ofPos+1, object);
+					if(held instanceof OCardBase) owner = (OCardBase)held;
+					else if(held instanceof OPanel) group = (OPanel)held;
+				}
 			}
-			if(isMenu) count = menuCount();
+			if(isControl || isPanel){
+				OCardBase base = owner!=null ? owner : st.curCard;
+				if(base==null) return false;
+				count = isControl ? (group!=null ? group.members().size() : base.stacking().size()) : base.panelList.size();
+			}
+			else if(isMenu) count = menuCount();
 			else if(isMovie) count = OWindow.movies().size(); //HyperCard 2.4: last movie / any picture
 			else if(isPicture) count = OWindow.pictures().size();
 			else if(isCard){
@@ -20176,7 +22347,7 @@ public class TTalk extends Thread {
 			if(count<=0) throw new xTalkException("No such object: {0} {1}", w, t);
 			if(last) number = count;
 			else if(middle) number = count/2+1; //HyperCard: middle of 4 = 3rd
-			else number = 1+(int)(Math.random()*count);
+			else number = 1+(int)(HzRandom.next()*count);
 		}
 		int numberPos;
 		if(prefix!=null){
@@ -20221,7 +22392,7 @@ public class TTalk extends Thread {
 
 	static boolean isPluralChunkWord(String w) {
 		return w.equalsIgnoreCase("chars") || w.equalsIgnoreCase("characters") || w.equalsIgnoreCase("words") ||
-			w.equalsIgnoreCase("items") || w.equalsIgnoreCase("lines");
+			w.equalsIgnoreCase("items") || w.equalsIgnoreCase("lines") || w.equalsIgnoreCase("cells") || w.equalsIgnoreCase("columns");
 	}
 
 	/** Whether {@code name} names the card window: HyperCard calls it by the stack's name (with or without ".hzb" here). */
@@ -20720,6 +22891,283 @@ public class TTalk extends Thread {
 		}
 	}
 
+	/**
+	 * A 3D scene part or one of its nodes (3D-BASIC-SPEC-ja.md §4): [card|bkgnd] scene3D <name|number|id n> [of <card or bkgnd>],
+	 * model3D | camera3D | light3D | node3D <name|number|id n> [of <scene3D> | of <card or bkgnd>]. Without a scene, the
+	 * card's scenes are searched first, then its background's. Null when the words are not one of these (a variable may have
+	 * the name).
+	 */
+	/** The last word of a 3D reference's name, number or id from at: one word, a bracketed (…) group, or name[…] */
+	private static int ref3DEnd(ArrayList<String> words, wordType[] types, int at){
+		int depth = 0, k = at;
+		if(types[at]!=wordType.STRING && words.get(at).equals("(")){
+			for(; k<words.size(); k++){
+				if(types[k]==wordType.STRING) continue;
+				if(words.get(k).equals("(")) depth++;
+				else if(words.get(k).equals(")") && --depth==0) return k;
+			}
+			return at;
+		}
+		if(at+1<words.size() && types[at+1]!=wordType.STRING && words.get(at+1).equals("[")){
+			for(k=at+1; k<words.size(); k++){
+				if(types[k]==wordType.STRING) continue;
+				if(words.get(k).equals("[")) depth++;
+				else if(words.get(k).equals("]") && --depth==0) return k;
+			}
+		}
+		return at;
+	}
+
+	private static ObjResult scene3DObject(ArrayList<String> words, wordType[] types, int start, OObject object, OObject target) throws xTalkException {
+		String w = words.get(start).toLowerCase(Locale.ROOT);
+		int p = start;
+		boolean bgOnly = false, cardOnly = false;
+		if((isCardWord(w) || isBackgroundWord(w)) && start+1<words.size() && types[start+1]!=wordType.STRING && is3DWord(words.get(start+1)) && !words.get(start+1).equalsIgnoreCase("template3d") && !words.get(start+1).equalsIgnoreCase("template2d") && !words.get(start+1).equalsIgnoreCase("tileset2d") && !words.get(start+1).equalsIgnoreCase("material3d")){
+			//card scene3D … / bg model3D …: only the card's (its world and scene3D parts) or only the background's
+			bgOnly = isBackgroundWord(w); cardOnly = !bgOnly; p = start+1; w = words.get(start+1).toLowerCase(Locale.ROOT);
+		}
+		if(isSpriteWord(w) && w.equals("template2d")){
+			//template2D <name|number> / template2D id <n>: a sprite template of the stack (SPRITE-GAMELOOP-SPEC-ja.md §4.3)
+			if(p+1>=words.size()) return null;
+			boolean tById = types[p+1]!=wordType.STRING && words.get(p+1).equalsIgnoreCase("id");
+			if(tById && p+2>=words.size()) throw new xTalkException("{0} requires an id", words.get(p));
+			ObjResult r = new ObjResult();
+			r.cnt = p+(tById?3:2)-start;
+			r.obj = SpriteLayer.template(HZ.stack(), words.get(p+(tById?2:1)), tById);
+			return r;
+		}
+		if(isSpriteWord(w) && w.equals("tileset2d")){
+			//tileset2D <name|number> / tileset2D id <n>: a tileset of the stack (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §3.1)
+			if(p+1>=words.size()) return null;
+			boolean tById = types[p+1]!=wordType.STRING && words.get(p+1).equalsIgnoreCase("id");
+			if(tById && p+2>=words.size()) throw new xTalkException("{0} requires an id", words.get(p));
+			int r0 = p+(tById?2:1), r1 = ref3DEnd(words, types, r0);
+			String ref = words.get(r0);
+			MemoryData mem = evalMem.get()!=null ? evalMem.get() : statementMem.get();
+			boolean variable = r1==r0 && types[r0]!=wordType.STRING && mem!=null && !ref.matches("[0-9]+") && getVariable(mem, ref)!=null;
+			if(mem!=null && (r1>r0 || variable)) ref = Evalution(new ArrayList<String>(words), types.clone(), r0, r1, mem, object, target);
+			ObjResult r = new ObjResult();
+			r.cnt = r1+1-start;
+			r.obj = TileLayers.tileset(HZ.stack(), (tById ? "id " : "")+ref);
+			return r;
+		}
+		if(isSpriteWord(w)) return spriteObject(words, types, start, p, bgOnly, cardOnly, object, target, w);
+		if((w.equals("cell") || w.equals("cells") || w.equals("tile")) && p==start && spritesOn()) return tileCellObject(words, types, start, w, object, target);
+		int kind = switch(w){ case "scene3d" -> -2; case "model3d" -> ONode3D.MODEL; case "camera3d" -> ONode3D.CAMERA; case "light3d" -> ONode3D.LIGHT; case "emitter3d" -> ONode3D.EMITTER; case "node3d" -> -1; case "material3d" -> -4; case "template3d" -> -5; default -> -3; };
+		if(kind==-3 || p+1>=words.size()) return null;
+		if(kind==-5){
+			//template3D <name|number> / template3D id <n>: a 3D part template of the stack (a shared behavior with a node)
+			boolean tById = types[p+1]!=wordType.STRING && words.get(p+1).equalsIgnoreCase("id");
+			if(tById && p+2>=words.size()) throw new xTalkException("{0} requires an id", words.get(p));
+			ObjResult r = new ObjResult();
+			r.cnt = p+(tById?3:2)-start;
+			r.obj = Scene3DTemplates.find(HZ.stack(), words.get(p+(tById?2:1)), tById);
+			return r;
+		}
+		if(kind==-4){
+			//material3D <number|name> of <model3D …>: a slot of that model (the slot also in a variable or a bracket: material3D (k) of …)
+			int s1 = ref3DEnd(words, types, p+1), q4 = s1+1;
+			if(q4>=words.size() || types[q4]==wordType.STRING || !(words.get(q4).equalsIgnoreCase("of") || words.get(q4).equalsIgnoreCase("in")))
+				throw new xTalkException("Write which model the material3D is of: material3D 1 of model3D \"Robot\"");
+			ObjResult scope = getObjectfromList(words, types, q4+1, object, target);
+			if(scope==null || !(scope.obj instanceof ONode3D) || ((ONode3D)scope.obj).kind!=ONode3D.MODEL) throw new xTalkException("A material3D belongs to a model3D");
+			ONode3D model = (ONode3D)scope.obj;
+			String slotRef = words.get(p+1);
+			MemoryData slotMem = evalMem.get()!=null ? evalMem.get() : statementMem.get();
+			if(slotMem!=null && (s1>p+1 || types[p+1]!=wordType.STRING && !slotRef.matches("[0-9]+") && getVariable(slotMem, slotRef)!=null))
+				slotRef = Evalution(new ArrayList<String>(words), types.clone(), p+1, s1, slotMem, object, target); //material3D tSlot of …, material3D (k) of …
+			int slot = model.findSlot(slotRef);
+			ObjResult r = new ObjResult();
+			r.cnt = q4+1+scope.cnt-start;
+			r.obj = slot<0 ? null : model.materialObject(slot, true);
+			return r;
+		}
+		boolean byId = types[p+1]!=wordType.STRING && words.get(p+1).equalsIgnoreCase("id");
+		int q = p+(byId?3:2);
+		if(q>words.size()) throw new xTalkException("{0} requires an id", words.get(p));
+		String ref = words.get(p+(byId?2:1));
+		{
+			//the name, number or id held in a variable, an array element or a bracketed expression (model3D id tNode,
+			//model3D id sParts["sun"], model3D ("Enemy" & i)): worked out with the running statement's variables
+			int r0 = p+(byId?2:1), r1 = ref3DEnd(words, types, r0);
+			MemoryData mem = evalMem.get()!=null ? evalMem.get() : statementMem.get();
+			//(a local, or a global the statement sees: the message box keeps its variables as globals)
+			boolean variable = r1==r0 && types[r0]!=wordType.STRING && mem!=null && !ref.matches("[0-9]+") && getVariable(mem, ref)!=null;
+			if(mem!=null && (r1>r0 || variable)){
+				ref = Evalution(new ArrayList<String>(words), types.clone(), r0, r1, mem, object, target);
+				q = r1+1;
+			}
+		}
+		OStack st = HZ.stack();
+		if(st==null || st.curCard==null) return null;
+		java.util.List<OCardBase> owners = new ArrayList<>();
+		OShape scene = null;
+		if(q<words.size() && types[q]!=wordType.STRING && (words.get(q).equalsIgnoreCase("of") || words.get(q).equalsIgnoreCase("in"))){
+			ObjResult scope = getObjectfromList(words, types, q+1, object, target);
+			if(scope==null || scope.obj==null) throw new xTalkException("No such object for {0}", words.get(p));
+			if(scope.obj instanceof OStack os && os.curCard!=null) scope.obj = os.curCard;
+			if(kind!=-2 && scope.obj instanceof OShape sh && sh.scene3d!=null) scene = sh;
+			else if(scope.obj instanceof OCard scd && bgOnly) owners.add(scd.bg); //bkgnd model3D id 3 of card id 7: its background's
+			else if(scope.obj instanceof OCardBase cb) owners.add(cb);
+			else throw new xTalkException("A {0} belongs to a scene3D, a card or a background", words.get(p));
+			q += 1+scope.cnt;
+		}else{
+			if(!bgOnly) owners.add(st.curCard);
+			if(!cardOnly && st.curCard.bg!=null) owners.add(st.curCard.bg);
+		}
+		ObjResult r = new ObjResult();
+		r.cnt = q-start;
+		if(kind==-2){
+			for(OCardBase owner : owners){
+				int number = 0;
+				for(OShape sh : owner.shapeList){
+					if(sh.scene3d==null) continue;
+					number++;
+					if(byId ? Integer.toString(sh.id).equals(ref.trim()) : sh.name.equalsIgnoreCase(ref) || ref.trim().equals(Integer.toString(number))){ r.obj = sh; return r; }
+				}
+			}
+			return r;
+		}
+		java.util.List<OShape> scenes = new ArrayList<>();
+		if(scene!=null) scenes.add(scene);
+		else{
+			//the card's and its background's 3D spaces first (3D-BASIC-SPEC-ja.md §4.2, 0.5), then their scene3D parts as before
+			for(OCardBase owner : owners){ Scene3DPart ow = Scene3DWorld.of(owner, false); if(ow!=null) scenes.add(ow.shape); }
+			for(OCardBase owner : owners) for(OShape sh : owner.shapeList) if(sh.scene3d!=null) scenes.add(sh);
+		}
+		for(OShape sh : scenes){
+			ONode3D n = sh.scene3d.find(kind, ref, byId);
+			if(n!=null){ r.obj = n; return r; }
+		}
+		return r;
+	}
+
+	/**
+	 * A sprite (SPRITE-GAMELOOP-SPEC-ja.md §3.1): [card|bkgnd] sprite <name|number|id n> [of <card or bkgnd>]; without the
+	 * card or background, the card's sprites first, then its background's. The name, number or id may be in a variable or a
+	 * bracket (sprite id tEnemy, sprite ("bullet" & i)).
+	 */
+	private static ObjResult spriteObject(ArrayList<String> words, wordType[] types, int start, int p, boolean bgOnly, boolean cardOnly,
+			OObject object, OObject target, String kind) throws xTalkException {
+		if(p+1>=words.size()) return null;
+		boolean byId = types[p+1]!=wordType.STRING && words.get(p+1).equalsIgnoreCase("id");
+		int q = p+(byId?3:2);
+		if(q>words.size()) throw new xTalkException("{0} requires an id", words.get(p));
+		String ref = words.get(p+(byId?2:1));
+		{
+			int r0 = p+(byId?2:1), r1 = ref3DEnd(words, types, r0);
+			MemoryData mem = evalMem.get()!=null ? evalMem.get() : statementMem.get();
+			boolean variable = r1==r0 && types[r0]!=wordType.STRING && mem!=null && !ref.matches("[0-9]+") && getVariable(mem, ref)!=null;
+			if(mem!=null && (r1>r0 || variable)){
+				ref = Evalution(new ArrayList<String>(words), types.clone(), r0, r1, mem, object, target);
+				q = r1+1;
+			}
+		}
+		OStack st = HZ.stack();
+		if(st==null || st.curCard==null) return null;
+		java.util.List<OCardBase> owners = new ArrayList<>();
+		if(q<words.size() && types[q]!=wordType.STRING && (words.get(q).equalsIgnoreCase("of") || words.get(q).equalsIgnoreCase("in"))){
+			ObjResult scope = getObjectfromList(words, types, q+1, object, target);
+			if(scope==null || scope.obj==null) throw new xTalkException("No such object for {0}", words.get(p));
+			if(scope.obj instanceof OStack os && os.curCard!=null) scope.obj = os.curCard;
+			if(scope.obj instanceof OCard scd && bgOnly) owners.add(scd.bg);
+			else if(scope.obj instanceof OCardBase cb) owners.add(cb);
+			else throw new xTalkException("A {0} belongs to a card or a background", words.get(p));
+			q += 1+scope.cnt;
+		}else{
+			if(!bgOnly) owners.add(st.curCard);
+			if(!cardOnly && st.curCard.bg!=null) owners.add(st.curCard.bg);
+		}
+		ObjResult r = new ObjResult();
+		r.cnt = q-start;
+		//sprite n with no card or bkgnd: the n-th of the card's sprites and then the background's, as the number of sprites
+		//counts them both (a name first, as for any sprite)
+		if(kind.equals("sprite") && !byId && owners.size()==2 && !ref.trim().isEmpty() && ref.trim().length()<9 && ref.trim().chars().allMatch(Character::isDigit)){
+			for(OCardBase owner : owners) for(OSprite s : owner.sprites) if(s.name.equalsIgnoreCase(ref.trim())){ r.obj = s; return r; }
+			int n = Integer.parseInt(ref.trim());
+			for(OCardBase owner : owners){
+				if(n>=1 && n<=owner.sprites.size()){ r.obj = owner.sprites.get(n-1); return r; }
+				n -= owner.sprites.size();
+			}
+			return r;
+		}
+		for(OCardBase owner : owners){
+			OObject sp = kind.equals("tilelayer2d") ? TileLayers.find(owner, ref, byId) : kind.equals("picturelayer2d") ? PictureLayers.find(owner, ref, byId)
+				: kind.equals("emitter2d") ? Emitters.find(owner, ref, byId) : SpriteLayer.find(owner, ref, byId);
+			if(sp!=null){ r.obj = sp; return r; }
+		}
+		return r;
+	}
+
+	/**
+	 * A cell or cells of a tile layer, or a tile of a tileset (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §3.4):
+	 * cell c,r of tileLayer2D …, cells c1,r1 to c2,r2 of tileLayer2D …, tile n of tileset2D …. Cells count from 0 at the top
+	 * left. Null (the words are something else: a variable named tile) unless "of" and a tile layer or tileset follow.
+	 */
+	private static ObjResult tileCellObject(ArrayList<String> words, wordType[] types, int start, String w, OObject object, OObject target) throws xTalkException {
+		int ofAt = -1, depth = 0;
+		for(int k=start+1; k+1<words.size(); k++){
+			if(types[k]==wordType.STRING) continue;
+			String t = words.get(k);
+			if(t.equals("(") || t.equals("[")) depth++;
+			else if(t.equals(")") || t.equals("]")) depth--;
+			else if(depth==0 && t.equalsIgnoreCase("of") && types[k+1]!=wordType.STRING){
+				String n1 = words.get(k+1).toLowerCase(Locale.ROOT);
+				String n2 = k+2<words.size() && types[k+2]!=wordType.STRING ? words.get(k+2).toLowerCase(Locale.ROOT) : "";
+				boolean layerWord = n1.equals("tilelayer2d") || (isCardWord(n1) || isBackgroundWord(n1)) && n2.equals("tilelayer2d");
+				if(w.equals("tile") ? n1.equals("tileset2d") : layerWord){ ofAt = k; break; }
+			}
+		}
+		if(ofAt<=start+1) return null;
+		ObjResult scope = getObjectfromList(words, types, ofAt+1, object, target);
+		ObjResult r = new ObjResult();
+		r.cnt = scope==null ? ofAt+1-start : ofAt+1+scope.cnt-start;
+		if(scope==null || scope.obj==null) return r;
+		MemoryData mem = evalMem.get()!=null ? evalMem.get() : statementMem.get();
+		if(w.equals("tile")){
+			if(!(scope.obj instanceof OTileset ts)) throw new xTalkException("A tile belongs to a tileset2D");
+			String v = tileWords(words, types, start+1, ofAt-1, mem, object, target);
+			int n;
+			try{ n = (int)Math.round(Double.parseDouble(v.trim())); }catch(NumberFormatException e){ throw new xTalkException("Not a tile number: {0}", v); }
+			if(n<1) throw new xTalkException("Not a tile number: {0}", v);
+			r.obj = new OTile(ts, n);
+			return r;
+		}
+		if(!(scope.obj instanceof OTileLayer layer)) throw new xTalkException("A cell belongs to a tileLayer2D");
+		int toAt = -1; depth = 0;
+		if(w.equals("cells")) for(int k=start+1; k<ofAt; k++){
+			if(types[k]==wordType.STRING) continue;
+			String t = words.get(k);
+			if(t.equals("(") || t.equals("[")) depth++;
+			else if(t.equals(")") || t.equals("]")) depth--;
+			else if(depth==0 && t.equalsIgnoreCase("to")){ toAt = k; break; }
+		}
+		int[] a = cellPoint(tileWords(words, types, start+1, toAt>0 ? toAt-1 : ofAt-1, mem, object, target));
+		int[] b = toAt>0 ? cellPoint(tileWords(words, types, toAt+1, ofAt-1, mem, object, target)) : a;
+		if(a[0]<0 || a[1]<0 || b[0]<0 || b[1]<0 || Math.max(a[0], b[0])>=layer.cols || Math.max(a[1], b[1])>=layer.rows)
+			throw new xTalkException("No such cell: {0} (the layer has {1} by {2})", a[0]+","+a[1], Integer.toString(layer.cols), Integer.toString(layer.rows));
+		r.obj = new OTileCell(layer, a[0], a[1], b[0], b[1]);
+		return r;
+	}
+	/** The value of words that may be a list apart by commas (3,10 / c+1,r / 16,16): each part worked out */
+	private static String commaValue(ArrayList<String> words, wordType[] types, int s, int e, MemoryData mem, OObject object, OObject target) throws xTalkException {
+		String list = oxtCommaList(new ArrayList<String>(words), types.clone(), s, e, mem, object, target);
+		return list!=null ? list : Evalution(new ArrayList<String>(words), types.clone(), s, e, mem, object, target);
+	}
+	private static String tileWords(ArrayList<String> words, wordType[] types, int s, int e, MemoryData mem, OObject object, OObject target) throws xTalkException {
+		if(e<s) throw new xTalkException("Cannot understand {0}", words.get(Math.max(0, s-1)));
+		if(mem!=null) return commaValue(words, types, s, e, mem, object, target);
+		StringBuilder b = new StringBuilder();
+		for(int k=s; k<=e; k++) b.append(words.get(k));
+		return b.toString();
+	}
+	private static int[] cellPoint(String v) throws xTalkException {
+		String[] it = v.split(",");
+		if(it.length!=2) throw new xTalkException("A cell is column,row: {0}", v);
+		try{ return new int[]{(int)Math.floor(Double.parseDouble(it[0].trim())), (int)Math.floor(Double.parseDouble(it[1].trim()))}; }
+		catch(NumberFormatException e){ throw new xTalkException("A cell is column,row: {0}", v); }
+	}
+
 	private static ObjResult getObjectfromListHere(ArrayList<String> stringList, wordType[] typeAry, int start,
 			OObject object, OObject target)
 	throws xTalkException 
@@ -20743,6 +23191,20 @@ public class TTalk extends Thread {
 			ObjResult r = getObjectfromList(stringList, typeAry, next+1, object, target);
 			if(r!=null && r.obj!=null){ r.cnt++; return r; }
 			return r;
+		}
+		if(typeAry[next]!=wordType.STRING && next+1<stringList.size() && typeAry[next+1]!=wordType.STRING && isRelativeChunkSpecifier(str) &&
+				(stringList.get(next+1).equalsIgnoreCase("control") || stringList.get(next+1).equalsIgnoreCase("panel")) &&
+				rewriteOrdinalObject(stringList, typeAry, start, object, target)){
+			//OpenXTalk last control / last group: control N, panel N (read by the branches below)
+			str = stringList.get(next);
+		}
+		if(typeAry[next]!=wordType.STRING){
+			ObjResult in3d = scene3DObject(stringList, typeAry, start, object, target);
+			//a node that is not there: say so, as a button does (No button named …), not "Cannot interpret position" later.
+			//(there is a model3D … catches it: false)
+			if(in3d!=null && in3d.obj==null && in3d.cnt>0)
+				throw new xTalkException("No such object for {0}", serializeWords(stringList, typeAry, start, Math.min(stringList.size()-1, start+in3d.cnt-1)));
+			if(in3d!=null) return in3d;
 		}
 		if(str.equalsIgnoreCase("HyperCard")) {
 			objres.cnt = 1;
@@ -20869,7 +23331,15 @@ public class TTalk extends Thread {
 			int q=start+(byId?3:2);
 			OCardBase owner=HZ.stack().curCard;
 			if(q<stringList.size()&&typeAry[q]!=wordType.STRING&&stringList.get(q).equalsIgnoreCase("of")){
-				ObjResult scope=getObjectfromList(stringList,typeAry,q+1,object,target);
+				ObjResult scope;
+				try{ scope=getObjectfromList(stringList,typeAry,q+1,object,target); }
+				catch(xTalkException e){ if(heldObject(stringList,typeAry,q+1,object)==null) throw e; scope=null; }
+				if(scope==null||scope.obj==null){
+					//control i of tCard (OpenXTalk's Script Viewer): a variable holding a card's or group's long id
+					OObject held=heldObject(stringList,typeAry,q+1,object);
+					if(held instanceof OStack && ((OStack)held).curCard!=null) held=((OStack)held).curCard;
+					if(held!=null){ scope=new ObjResult(); scope.obj=held; scope.cnt=1; }
+				}
 				if(scope!=null&&scope.obj instanceof OPanel){ //control 3 of panel "World": the group's members
 					ArrayList<OObject> members=new ArrayList<OObject>(((OPanel)scope.obj).members());
 					q+=1+scope.cnt;
@@ -20972,6 +23442,25 @@ public class TTalk extends Thread {
 						objres.cnt += 3;
 						q += 3;
 						continue;
+					}
+					//"this card of stack X", X this stack (a name, a path or a variable holding one): the card shown (OpenXTalk's
+					//Script Viewer: put the long id of this card of stack sTarget into tCard)
+					if(q+2<stringList.size() && typeAry[q]!=wordType.STRING && stringList.get(q).equalsIgnoreCase("of") &&
+							typeAry[q+1]!=wordType.STRING && stringList.get(q+1).equalsIgnoreCase("stack") && typeAry[q+2]!=wordType.NOP &&
+							(q+3>=stringList.size() || typeAry[q+3]==wordType.NOP || !stringList.get(q+3).equalsIgnoreCase("of"))){
+						String which = stringList.get(q+2);
+						if(typeAry[q+2]!=wordType.STRING){
+							MemoryData mem = evalMem.get();
+							String value = mem==null ? null : getVariable(mem, which);
+							if(value!=null) which = value;
+						}
+						String stackName = HZ.stack().name==null ? "" : HZ.stack().name;
+						if(isCurrentStackPath(which) || which.equalsIgnoreCase(stackName) || which.equalsIgnoreCase(stackName.replaceAll("(?i)\\.hzb$", "")) ||
+								stackNamed(HZ.stack(), which)){
+							objres.cnt += 3;
+							q += 3;
+							continue;
+						}
 					}
 					//"this card of bg "G"" (Jyajya: get item 2 of short name of this card of bg "G")
 					if(ofBackgroundAt(stringList, typeAry, q)){
@@ -22161,23 +24650,10 @@ public class TTalk extends Thread {
 		return n;
 	}
 
-	/** The stack came from HyperCard (created by 1.x/2.x), not made in HyperZebra (created by its own 3.x version). */
+	/** The stack came from HyperCard (its level is hc1 or hc2: StackCompat), not made in HyperZebra. */
 	static boolean madeByHyperCard(OStack st) {
-		String v = st.createdByVersion;
-		if(v==null) return false;
-		//asked for every length(): the answer of the last version string (hcVersionCode's regular expression is slow, in the browser most)
-		if(v==madeByVersion) return madeByAnswer;
-		boolean made;
-		if(v.trim().isEmpty()) made = false;
-		else {
-			try { made = Integer.parseInt(HZ.hcVersionCode(v).substring(0,2)) < 3; }
-			catch(NumberFormatException e) { made = false; }
-		}
-		madeByAnswer = made; madeByVersion = v;
-		return made;
+		return st.compat().hyperCard();
 	}
-	private static volatile String madeByVersion;
-	private static volatile boolean madeByAnswer;
 
 	/** A character that is two bytes in Shift-JIS (everything but ASCII, half-width katakana and Mac's one-byte extras). */
 	static boolean isDoubleByteChar(char c) {
@@ -22214,6 +24690,10 @@ public class TTalk extends Thread {
 	//item/lineでは空のテキストも「1個の空チャンク」として扱う(代入時のパディングのため)。
 	//チャンクの個数を数える場合はgetNumberOfChunkを使う。
 	private static ArrayList<int[]> chunkRanges(String mode, String text) {
+		if(cellMode(mode)){
+			final String old = text;
+			return asCells(() -> chunkRanges("item", old));
+		}
 		ArrayList<int[]> ranges = new ArrayList<int[]>();
 		if(isChunkMode(mode,"char")){
 			for(int i=0; i<text.length(); i++) ranges.add(new int[]{i,i+1});
@@ -22253,6 +24733,26 @@ public class TTalk extends Thread {
 
 	private static final int CHUNK_OTHER = 0, CHUNK_CHAR = 1, CHUNK_WORD = 2, CHUNK_ITEM = 3, CHUNK_LINE = 4;
 
+	/** cell / cells: a piece between columnDelimiters, as an item is between itemDelimiters (TalkTable) */
+	static boolean cellMode(String mode){ return mode!=null && (mode.equalsIgnoreCase("cell") || mode.equalsIgnoreCase("cells")); }
+	/** column / columns (col, cols): cell n of every row, a row a line (TalkTable) */
+	static boolean columnMode(String mode){
+		return mode!=null && (mode.equalsIgnoreCase("column") || mode.equalsIgnoreCase("columns") || mode.equalsIgnoreCase("col") || mode.equalsIgnoreCase("cols"));
+	}
+	/** A table chunk word (cell, column, col): one only where TalkWords made it a chunk (CHUNK), else a variable's name */
+	static boolean tableChunkWord(String word){ return cellMode(word) || columnMode(word); }
+	private static boolean tableCells; //the item code is running for cells (asCells): HyperCard's blank last item does not apply
+	/** The item code for a cell: it runs with the columnDelimiter as the itemDelimiter */
+	private static <T> T asCells(java.util.function.Supplier<T> f){
+		String saved = itemDelimiter;
+		boolean was = tableCells;
+		itemDelimiter = TalkTable.col();
+		tableCells = true;
+		try{ return f.get(); }
+		finally{ itemDelimiter = saved; tableCells = was; }
+	}
+	private static String cellsAsItems(String mode){ return mode.length()>4 ? "items" : "item"; }
+
 	/** Which chunk a mode word names, as isChunkMode tells it: the usual spellings without comparing, others as before */
 	private static int chunkKind(String mode) {
 		if(mode==null) return CHUNK_OTHER;
@@ -22287,10 +24787,27 @@ public class TTalk extends Thread {
 	}
 
 	/** A chunk number a script gave: blank (0) and numbers go on to parseChunkIndex; other text is HyperCard J-2.3's
-	 *  "Expected integer here" (char "a" of "xyz", line "a" of v: probes group_pgx_char_index/line_index; was empty) */
+	 *  "Expected integer here" (char "a" of "xyz", line "a" of v: probes group_pgx_char_index/line_index; was empty).
+	 *  So is a number that is not whole: char 2.7, char -0.2, char 1 to 3.5, put into / delete char 2.5 (HC J-2.2, J-2.3 and
+	 *  2.4 stop; HyperZebra took the floor: probe groups group_fc_*). A whole number written with a fraction (2.0, 4 / 2) is
+	 *  that number. A stack from OpenXTalk keeps reading a fraction without an error, as OpenXTalk does. */
 	static String chunkNumberText(String value) throws xTalkException {
-		if(value==null || value.trim().isEmpty() || isNumberString(value)) return value;
+		if(value==null || value.trim().isEmpty()) return value;
+		if(isNumberString(value)){
+			if(wholeNumberText(value) || HZ.stack()!=null && HZ.stack().oxtOrigin) return value;
+		}
 		throw new xTalkException("An integer is required here");
+	}
+
+	/** A number's text (isNumberString) has no fraction part but zeros: "2", "2.0", "2.", "-1.00", ".0" */
+	private static boolean wholeNumberText(String number) {
+		int dot = number.indexOf('.');
+		if(dot<0) return true;
+		for(int i=dot+1; i<number.length(); i++){
+			char c = number.charAt(i);
+			if(c!='0' && !Character.isWhitespace(c)) return false;
+		}
+		return true;
 	}
 
 	private static int parseChunkIndex(String str, int defaultValue) {
@@ -22333,6 +24850,11 @@ public class TTalk extends Thread {
 	}
 
 	static int getNumberOfChunk(String mode, String source) {
+		if(cellMode(mode)){
+			final String text = source;
+			return asCells(() -> getNumberOfChunk("items", text));
+		}
+		if(columnMode(mode)) return TalkTable.columnCount(normalizeLineBreaks(source));
 		if(isChunkMode(mode,"char")){
 			return source.length();
 		}
@@ -22342,7 +24864,7 @@ public class TTalk extends Thread {
 		if(isChunkMode(mode,"item")){
 			//HyperCard 2.4: a last item of nothing but blanks is no item (" " has 0 items, "a, " has 1)
 			int n = (source.length()>=CHUNK_INDEX_MIN_LENGTH) ? chunkIndex(source, false, chunkDelimiter(mode)).count() : countDelimited(source, chunkDelimiter(mode));
-			if(n>0 && blankLastItem(source, chunkDelimiter(mode))) n--;
+			if(n>0 && !tableCells && blankLastItem(source, chunkDelimiter(mode))) n--;
 			return n;
 		}
 		if((isChunkMode(mode,"item") || isChunkMode(mode,"line")) && source.length()>=CHUNK_INDEX_MIN_LENGTH){
@@ -22404,6 +24926,10 @@ public class TTalk extends Thread {
 	}
 
 	static String getChunk(String mode, String chunkStart, String chunkEnd, String source) {
+		if(cellMode(mode)){
+			final String items = cellsAsItems(mode), from = chunkStart, to = chunkEnd, text = source;
+			return asCells(() -> getChunk(items, from, to, text));
+		}
 		if(HZ.stack()!=null && HZ.stack().oxtOrigin && ((chunkStart!=null && chunkStart.startsWith("-")) || (chunkEnd!=null && chunkEnd.startsWith("-")))){
 			//OpenXTalk counts negative chunk numbers from the end: char 1 to -2 of x is all but the last character
 			int from = parseChunkIndex(chunkStart, 0);
@@ -22430,6 +24956,7 @@ public class TTalk extends Thread {
 		if(start<1) start=1;
 		if(end<start) end = reverseRangeEnd(mode, start, end);
 		if(end<start) return "";
+		if(columnMode(mode)) return TalkTable.column(normalizeLineBreaks(source), start, end);
 		int kind = chunkKind(mode);
 		boolean line = kind==CHUNK_LINE;
 		if((line || kind==CHUNK_ITEM) && source.length()>=CHUNK_INDEX_MIN_LENGTH){
@@ -22599,13 +25126,19 @@ public class TTalk extends Thread {
 	//チャンクを setstr で置き換えた新しいテキストを返す(put ... into chunk)。
 	//存在しないチャンクへの代入は、item/lineなら区切り文字、wordなら空白で埋めてから追加する。
 	static String replaceChunk(String mode, int start, int end, String setstr, String text) {
-		if(isChunkMode(mode,"line")) text = normalizeLineBreaks(text);
+		if(cellMode(mode)){
+			final int from = start, to = end;
+			final String value = setstr, old = text;
+			return asCells(() -> replaceChunk("item", from, to, value, old));
+		}
+		if(isChunkMode(mode,"line") || columnMode(mode)) text = normalizeLineBreaks(text);
 		if(start<0 && end==start){
 			start = end = chunkOrdinalCode(start, mode, text);
 			if(start==WHOLE_CHUNK) return setstr;
 		}
 		if(start<1) start=1;
 		end = reverseRangeEnd(mode, start, end);
+		if(columnMode(mode)) return TalkTable.replaceColumns(text, start, end, setstr, TalkTable.INTO);
 		if(isChunkMode(mode,"char")){
 			//1文字ずつの範囲一覧を作らない(put "x" into char n of v を繰り返すループでテキスト長に比例していた)
 			int length = text.length();
@@ -22641,7 +25174,7 @@ public class TTalk extends Thread {
 		if(isChunkMode(mode2,"line")) text = normalizeLineBreaks(text);
 		//past the end of the outer line/item the value goes there as it is (item 2 of line 3 of "a,b"&return&"c" →
 		//"a,b"&return&"c"&return&"R", HC J-2.3 probe I PutNestedPadding; was …&return&",R")
-		if(padsOuterOnly(mode2, start2, text)) return replaceChunk(mode2, start2, end2, setstr, text);
+		if(!cellMode(mode) && padsOuterOnly(mode2, start2, text)) return replaceChunk(mode2, start2, end2, setstr, text); //(a cell: TalkTable)
 		String outer = getChunk(mode2, Integer.toString(start2), Integer.toString(end2), text);
 		String inner = replaceChunk(mode, start, end, setstr, outer);
 		return replaceChunk(mode2, start2, end2, inner, text);
@@ -22650,12 +25183,34 @@ public class TTalk extends Thread {
 	//チャンクを削除した新しいテキストを返す(delete chunk)。
 	//item/line/wordでは区切り文字も一緒に取り除く(末尾のチャンクなら直前の区切りを取り除く)。
 	static String deleteChunk(String mode, int start, int end, String text) {
+		if(cellMode(mode)){
+			final int from = start, to = end;
+			final String old = text;
+			return asCells(() -> deleteChunk("item", from, to, old));
+		}
+		if(columnMode(mode)){
+			//delete column n of t: its cell and one delimiter from every row (TalkTable)
+			text = normalizeLineBreaks(text);
+			if(start<0 && end==start){
+				start = end = chunkOrdinalCode(start, mode, text);
+				if(start==WHOLE_CHUNK) return "";
+			}
+			if(start<1) start = 1;
+			end = reverseRangeEnd(mode, start, end);
+			return TalkTable.deleteColumns(text, start, end);
+		}
 		if(isChunkMode(mode,"line")) text = normalizeLineBreaks(text);
 		int[] range = deleteChunkRange(mode, start, end, text);
 		return range==null ? text : text.substring(0,range[0]) + text.substring(range[1]);
 	}
 	/** The characters [from, to) delete chunk takes out of text (line breaks already normalized for a line), null for none. */
 	static int[] deleteChunkRange(String mode, int start, int end, String text) {
+		if(cellMode(mode)){
+			final int from = start, to = end;
+			final String old = text;
+			return asCells(() -> deleteChunkRange("item", from, to, old));
+		}
+		if(columnMode(mode)) return null; //a column is no one run of characters: deleteChunk
 		if(start<0 && end==start){
 			start = end = chunkOrdinalCode(start, mode, text);
 			if(start==WHOLE_CHUNK) return new int[]{0, text.length()};
@@ -22881,6 +25436,12 @@ public class TTalk extends Thread {
 		return isChunkMode(word,"char") || isChunkMode(word,"item") ||
 			isChunkMode(word,"word") || isChunkMode(word,"line");
 	}
+	/** isChunkWord, or cell / column where TalkWords made it a chunk (else it is a variable of that name) */
+	private static boolean isChunkWordAt(ArrayList<String> words, wordType[] types, int pos) {
+		if(pos>=words.size() || types[pos]==wordType.STRING) return false;
+		String word = words.get(pos);
+		return isChunkWord(word) || tableChunkWord(word) && types[pos]==wordType.CHUNK;
+	}
 
 	//pos から始まるチャンク指定("[the] item 2 to 3 of" や "last line of")を解析する。
 	//チャンク指定でなければnullを返す。
@@ -22896,7 +25457,7 @@ public class TTalk extends Thread {
 		if(pos+1>=stringList.size()) return null;
 		ChunkSpec spec = new ChunkSpec();
 		String word = stringList.get(pos);
-		if(isRelativeChunkSpecifier(word) && isChunkWord(stringList.get(pos+1))){
+		if(isRelativeChunkSpecifier(word) && isChunkWordAt(stringList, typeAry, pos+1)){
 			if(pos+2>=stringList.size() || !stringList.get(pos+2).equalsIgnoreCase("of")) return null;
 			spec.mode = stringList.get(pos+1);
 			spec.relative = word;
@@ -22905,7 +25466,7 @@ public class TTalk extends Thread {
 			spec.next = pos+3;
 			return spec;
 		}
-		if(!isChunkWord(word)) return null;
+		if(!isChunkWordAt(stringList, typeAry, pos)) return null;
 		int ofIdx = chunkNumberOf(stringList, typeAry, pos+1, expressionOfs);
 		if(ofIdx<0 || ofIdx==pos+1) return null;
 		int toIdx=pos+1;
@@ -22932,12 +25493,26 @@ public class TTalk extends Thread {
 	}
 
 	//last/middleを対象テキストの個数から具体的な番号に解決する
+	/**
+	 * OpenXTalk counts negative chunk numbers from the end, in delete as in a read (getChunk): delete char -2 to -1 of t takes
+	 * the last two characters (the Script Viewer's svHandlers; HyperCard's -2 = last was used, and a range did nothing). In a
+	 * stack from OpenXTalk the numbers become the ones from the start; false when that leaves no chunk to delete. Other stacks:
+	 * as they were.
+	 */
+	private static boolean chunkFromEnd(ChunkSpec spec, String text) {
+		if((spec.start>=0 && spec.end>=0) || HZ.stack()==null || !HZ.stack().oxtOrigin) return true;
+		int count = getNumberOfChunk(spec.mode+"s", text);
+		if(spec.start<0) spec.start = count+spec.start+1;
+		if(spec.end<0) spec.end = count+spec.end+1;
+		return spec.start>=1 && spec.end>=spec.start && spec.start<=count; //(char -9 of "abc" is nothing, as getChunk reads it)
+	}
+
 	private static void resolveRelativeChunk(ChunkSpec spec, String text) {
 		if(spec.relative==null) return;
 		int count = getNumberOfChunk(spec.mode+"s", text);
 		if(spec.relative.equalsIgnoreCase("last")) spec.start = count;
 		else if(spec.relative.equalsIgnoreCase("middle")) spec.start = count/2+1;
-		else if(spec.relative.equalsIgnoreCase("any")) spec.start = 1+(int)(Math.random()*Math.max(1, count)); //delete any item of yama (MARJANG)
+		else if(spec.relative.equalsIgnoreCase("any")) spec.start = 1+(int)(HzRandom.next()*Math.max(1, count)); //delete any item of yama (MARJANG)
 		spec.end = spec.start;
 	}
 
@@ -23096,7 +25671,7 @@ public class TTalk extends Thread {
 		return true;
 	}
 
-	private static int collectionSize(TalkCollection c) { return c.isArray() ? c.items.size() : c.entries.size(); }
+	static int collectionSize(TalkCollection c) { return c.isArray() ? c.items.size() : c.entries.size(); }
 
 	private static boolean isArrayVariable(MemoryData memory, String name) throws xTalkException {
 		LiveNode node = liveCollection(memory, name);
@@ -23195,14 +25770,466 @@ public class TTalk extends Thread {
 		if(p>=stringList.size() || typeAry[p]==wordType.STRING) return false;
 		String w = stringList.get(p);
 		boolean panelWord = w.equalsIgnoreCase("panel") ||
-			(isCardWord(w) || isBackgroundWord(w)) && p+1<stringList.size() && stringList.get(p+1).equalsIgnoreCase("panel");
+			(isCardWord(w) || isBackgroundWord(w) || isRelativeChunkSpecifier(w)) && p+1<stringList.size() && typeAry[p+1]!=wordType.STRING &&
+				stringList.get(p+1).equalsIgnoreCase("panel"); //(delete last group: OpenXTalk's ordinal, a panel here)
 		if(!panelWord || !Host.get().hasCardWindow() || HZ.stack()==null) return false;
 		OObject panelObject = getObject(stringList, typeAry, p, stringList.size()-1, memData, object, target); //(a variable names the panel too: delete panel c)
 		if(!(panelObject instanceof OPanel)) throw new xTalkException("No such panel");
 		OPanel panel = (OPanel)panelObject;
 		try{ ReceiveMessage("deletePanel", new String[0], panel, panel, memData); }catch(xTalkException e){}
+		//OpenXTalk: delete group takes its controls with it (Kanban Board's kbBuildAll deletes its cards' groups and makes them
+		//again: the old cards stayed, one more set each time)
+		ArrayList<OObject> members = TUtil.fromOpenXTalk(panel) ? panel.members() : null;
 		panel.owner.deletePanel(panel);
+		if(members!=null) for(OObject member : members) deletePart(member, stringList, typeAry, memData, object, target);
 		return true;
+	}
+
+	/** A sprite deleted by a script: a spawned one gets despawned first (SPRITE-GAMELOOP-SPEC-ja.md §4.2) */
+	private void deleteSprite(OSprite sp, MemoryData memData) throws xTalkException {
+		if(sp.spawned){
+			try{ ReceiveMessage("despawned", new String[0], sp, sp, memData); }catch(xTalkException e){ if(stop) throw e; }
+		}
+		if(SpriteLayer.alive(sp)) SpriteLayer.delete(sp);
+	}
+
+	/** A template named after "from template2D": its name, number or id (template2D "x" / template2D id 3 / a variable) */
+	private String templateRef(ArrayList<String> stringList, wordType[] typeAry, int from, int to, MemoryData memData, OObject object, OObject target) throws xTalkException {
+		if(from<=to && typeAry[from]!=wordType.STRING && stringList.get(from).equalsIgnoreCase("id"))
+			return "id "+Evalution(stringList, typeAry, from+1, to, memData, object, target);
+		return Evalution(stringList, typeAry, from, to, memData, object, target);
+	}
+
+	/**
+	 * spawn sprite ["name"] [from template2D <t> | from icon <icon> | from animation <a>] [at <x,y>] [in background] /
+	 * spawn model3D ["name"] from template3D <t> [at <x,y,z>] (SPRITE-GAMELOOP-SPEC-ja.md §4.1): made while playing, never
+	 * saved, gone when the card is left. It is the new one, which gets spawned.
+	 */
+	/**
+	 * shake camera|card [strength] [for t seconds|ticks] [with frequency f] [and|with rotation r] (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md
+	 * §5.2): the sprite layer's drawing (camera) or the whole card shakes, from the strength (pixels, 8) down to 0 over the time
+	 * (0.3 seconds), f times a second (25), turning up to r degrees (0)
+	 */
+	/** The emitter a start or stop names (start emitter2D "Rain", stop card emitter2D 2), else null (start using, stop …) */
+	private OEmitter emitterNamed(ArrayList<String> stringList, wordType[] typeAry, MemoryData memData, OObject object, OObject target) throws xTalkException {
+		if(!spritesOn() || stringList.size()<3 || typeAry[1]==wordType.STRING) return null;
+		String w = stringList.get(1);
+		boolean named = w.equalsIgnoreCase("emitter2d") || (isCardWord(w) || isBackgroundWord(w)) && typeAry[2]!=wordType.STRING && stringList.get(2).equalsIgnoreCase("emitter2d");
+		if(!named) return null;
+		OObject o = getObject(stringList, typeAry, 1, stringList.size()-1, memData, object, target);
+		if(!(o instanceof OEmitter e)) throw new xTalkException("No such emitter2D");
+		return e;
+	}
+
+	/** The emitter3D a start or stop names (start emitter3D "Fire", stop card emitter3D 2 now), else null */
+	private ONode3D emitter3DNamed(ArrayList<String> stringList, wordType[] typeAry, int end, MemoryData memData, OObject object, OObject target) throws xTalkException {
+		if(!spritesOn() || stringList.size()<3 || typeAry[1]==wordType.STRING || end<2) return null;
+		String w = stringList.get(1);
+		boolean named = w.equalsIgnoreCase("emitter3d") || (isCardWord(w) || isBackgroundWord(w)) && typeAry[2]!=wordType.STRING && stringList.get(2).equalsIgnoreCase("emitter3d");
+		if(!named) return null;
+		OObject o = getObject(stringList, typeAry, 1, end, memData, object, target);
+		if(!(o instanceof ONode3D n) || n.emitter==null) throw new xTalkException("No such emitter3D");
+		return n;
+	}
+
+	/**
+	 * emit <n> from emitter2D <emitter> [at x,y] (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §4.2): n particles at once, from its
+	 * loc or the point given; the result is how many came out when fewer (its maxParticles, the card's limit)
+	 */
+	private int[] emitCommand(ArrayList<String> stringList, wordType[] typeAry, MemoryData memData, OObject object, OObject target) throws xTalkException {
+		int n = stringList.size(), fromAt = -1, atAt = -1;
+		for(int k=1; k<n; k++){
+			if(typeAry[k]==wordType.STRING) continue;
+			if(fromAt<0 && stringList.get(k).equalsIgnoreCase("from")) fromAt = k;
+			else if(fromAt>0 && stringList.get(k).equalsIgnoreCase("at")) atAt = k;
+		}
+		if(fromAt<2 || fromAt+1>=n) throw new xTalkException("Use emit <number> from emitter2D <emitter> [at x,y]");
+		String count = Evalution(stringList, typeAry, 1, fromAt-1, memData, object, target);
+		int many;
+		try{ many = (int)Math.round(Double.parseDouble(count.trim())); }catch(NumberFormatException e){ throw new xTalkException("emit needs a number: {0}", count); }
+		OObject o = getObject(stringList, typeAry, fromAt+1, atAt>0 ? atAt-1 : n-1, memData, object, target);
+		if(o instanceof ONode3D n3 && n3.emitter!=null){
+			//emit <n> from emitter3D <emitter> [at x,y,z] (PARTICLE-3D-SPEC-ja.md §4.2): at a world point, else from its emit shape
+			double[] at = null;
+			if(atAt>0){
+				String[] xyz = evalPointList(stringList, typeAry, atAt+1, "in", new int[1], memData, object, target).split(",");
+				if(xyz.length!=3) throw new xTalkException("Use emit <number> from emitter3D <emitter> [at x,y,z]");
+				try{ at = new double[]{Double.parseDouble(xyz[0].trim()), Double.parseDouble(xyz[1].trim()), Double.parseDouble(xyz[2].trim())}; }
+				catch(NumberFormatException e){ throw new xTalkException("Use emit <number> from emitter3D <emitter> [at x,y,z]"); }
+			}
+			int out = Emitters3D.emit(n3, Math.max(0, many), at);
+			return new int[]{out, Math.max(0, many)};
+		}
+		if(!(o instanceof OEmitter em)) throw new xTalkException("Use emit <number> from emitter2D <emitter> [at x,y]");
+		double[] at = null;
+		if(atAt>0){
+			String[] xy = evalPointList(stringList, typeAry, atAt+1, "in", new int[1], memData, object, target).split(",");
+			if(xy.length<2) throw new xTalkException("Use emit <number> from emitter2D <emitter> [at x,y]");
+			try{ at = new double[]{Double.parseDouble(xy[0].trim()), Double.parseDouble(xy[1].trim())}; }catch(NumberFormatException e){ throw new xTalkException("Use emit <number> from emitter2D <emitter> [at x,y]"); }
+		}
+		OStack st = HZ.stack();
+		int out = Emitters.emit(em, st==null ? null : st.curCard, Math.max(0, many), at);
+		return new int[]{out, Math.max(0, many)};
+	}
+
+	/** spawn emitter2D [name] [from preset <preset>] [at x,y] [in background] (§4.2): it is the new one, not kept */
+	private void spawnEmitter(ArrayList<String> stringList, wordType[] typeAry, MemoryData memData, OObject object, OObject target) throws xTalkException {
+		int last = stringList.size()-1;
+		boolean inBg = false;
+		if(last>=3 && typeAry[last-1]!=wordType.STRING && stringList.get(last-1).equalsIgnoreCase("in") && isBackgroundWord(stringList.get(last))){ inBg = true; last -= 2; }
+		int fromAt = -1, atAt = -1;
+		for(int k=2; k<=last; k++){
+			if(typeAry[k]==wordType.STRING) continue;
+			if(fromAt<0 && stringList.get(k).equalsIgnoreCase("from")) fromAt = k;
+			else if(stringList.get(k).equalsIgnoreCase("at")) atAt = k;
+		}
+		int nameEnd = fromAt>=0 ? fromAt-1 : atAt>=0 ? atAt-1 : last;
+		String name = 2<=nameEnd ? Evalution(stringList, typeAry, 2, nameEnd, memData, object, target) : "";
+		String preset = "";
+		if(fromAt>=0){
+			int a = fromAt+1, end = atAt>fromAt ? atAt-1 : last;
+			if(a<=end && typeAry[a]!=wordType.STRING && stringList.get(a).equalsIgnoreCase("preset")) a++;
+			if(a>end) throw new xTalkException("Use spawn emitter2D [name] from preset <preset> [at x,y]");
+			preset = Evalution(stringList, typeAry, a, end, memData, object, target);
+		}
+		double[] at = null;
+		if(atAt>0){
+			String[] xy = evalPointList(stringList, typeAry, atAt+1, "in", new int[1], memData, object, target).split(",");
+			try{ at = new double[]{Double.parseDouble(xy[0].trim()), Double.parseDouble(xy[1].trim())}; }catch(RuntimeException e){ throw new xTalkException("Use spawn emitter2D [name] from preset <preset> [at x,y]"); }
+		}
+		OStack st = HZ.stack();
+		OCard cd = st==null ? null : st.curCard;
+		if(cd==null) throw new xTalkException("Cannot create an emitter2D here");
+		OCardBase owner = inBg && cd.bg!=null ? cd.bg : cd;
+		OEmitter e = Emitters.spawn(owner, cd, name, preset, at);
+		setVariable(memData, "it", (owner==cd ? "card" : "bkgnd")+" emitter2D id "+e.id);
+	}
+
+	/**
+	 * spawn emitter3D [name] from preset <preset> [at x,y,z | on <node>] (PARTICLE-3D-SPEC-ja.md §4.2): in the card's 3D space,
+	 * not kept; on a node: inside it (it moves with it). It is the new one
+	 */
+	/** spawn model3D [name] [from mesh | from preset <recipe> [with <parameters>] | from asset <asset> | from template3D …] [at x,y,z | on <node>],
+	 *  spawn camera3D|light3D [name] [at x,y,z | on <node>]: a 3D object in the card's 3D space while playing (GODOT-NODES-SPEC-ja.md §13.1,
+	 *  SPRITE-GAMELOOP-SPEC-ja.md §4.1): never saved, the stack not changed, gone when the card is left. on: in that node, at its place */
+	private void spawnNode3D(String kind, ArrayList<String> stringList, wordType[] typeAry, MemoryData memData, OObject object, OObject target) throws xTalkException {
+		boolean model = kind.equals("model3d");
+		String usage = model ? "Use spawn model3D [name] [from mesh|preset …|asset …|template3D …] [at x,y,z | on <node>]"
+			: kind.equals("camera3d") ? "Use spawn camera3D [name] [at x,y,z | on <node>]" : "Use spawn light3D [name] [at x,y,z | on <node>]";
+		int last = stringList.size()-1, fromAt = -1, atAt = -1, onAt = -1;
+		for(int k=2; k<=last; k++){
+			if(typeAry[k]==wordType.STRING) continue;
+			String w = stringList.get(k);
+			if(fromAt<0 && atAt<0 && onAt<0 && w.equalsIgnoreCase("from")) fromAt = k;
+			else if(atAt<0 && onAt<0 && w.equalsIgnoreCase("at")) atAt = k;
+			else if(atAt<0 && onAt<0 && w.equalsIgnoreCase("on")) onAt = k;
+		}
+		if(fromAt>=0 && !model) throw new xTalkException(usage);
+		int placeAt = atAt>=0 ? atAt : onAt;
+		int nameEnd = fromAt>=0 ? fromAt-1 : placeAt>=0 ? placeAt-1 : last;
+		int fromEnd = placeAt>=0 ? placeAt-1 : last;
+		if(placeAt==last) throw new xTalkException(usage);
+		String name = 2<=nameEnd ? Evalution(stringList, typeAry, 2, nameEnd, memData, object, target) : "";
+		String at = atAt>=0 ? evalPointList(stringList, typeAry, atAt+1, "in", new int[1], memData, object, target) : null;
+		ONode3D on = null;
+		if(onAt>=0){
+			OObject o = getObject(stringList, typeAry, onAt+1, last, memData, object, target);
+			if(!(o instanceof ONode3D on3)) throw new xTalkException(usage);
+			on = on3;
+		}
+		// what it is made from
+		OBehavior template = null;
+		String preset = null, asset = null;
+		boolean mesh = false;
+		if(fromAt>=0){
+			if(fromAt+1>fromEnd || typeAry[fromAt+1]==wordType.STRING) throw new xTalkException(usage);
+			String w = stringList.get(fromAt+1);
+			if(w.equalsIgnoreCase("template3d")){
+				if(fromAt+2>fromEnd) throw new xTalkException(usage);
+				String ref = templateRef(stringList, typeAry, fromAt+2, fromEnd, memData, object, target);
+				boolean byId = ref.startsWith("id ");
+				template = Scene3DTemplates.find(HZ.stack(), byId ? ref.substring(3).trim() : ref, byId);
+				if(template==null) throw new xTalkException("No such template3D: {0}", ref);
+			}
+			else if(w.equalsIgnoreCase("mesh") && fromAt+1==fromEnd) mesh = true;
+			else if(w.equalsIgnoreCase("preset") && fromAt+2<=fromEnd){
+				int withAt = -1;
+				for(int k=fromAt+3; k<fromEnd; k++) if(typeAry[k]!=wordType.STRING && stringList.get(k).equalsIgnoreCase("with")){ withAt = k; break; }
+				preset = Evalution(stringList, typeAry, fromAt+2, withAt>=0 ? withAt-1 : fromEnd, memData, object, target);
+				if(withAt>=0){
+					String with = Evalution(stringList, typeAry, withAt+1, fromEnd, memData, object, target).trim();
+					if(!with.isEmpty()) preset = preset.trim()+" "+with;
+				}
+			}
+			else if(w.equalsIgnoreCase("asset") && fromAt+2<=fromEnd) asset = Evalution(stringList, typeAry, fromAt+2, fromEnd, memData, object, target);
+			else throw new xTalkException(usage);
+		}
+		OStack st = HZ.stack();
+		OCard cd = st==null ? null : st.curCard;
+		if(cd==null) throw new xTalkException("Cannot create a sprite here");
+		SpriteLayer.follow(cd);
+		SpriteLayer.checkLimit();
+		OShape world = on!=null ? on.scene() : Scene3DWorld.of(cd, true).shape;
+		ONode3D node;
+		Scene3DPart.spawning++;
+		try{
+			if(template!=null) node = Scene3DTemplates.instantiate(template, world, name);
+			else {
+				node = world.scene3d.addNode(model ? ONode3D.MODEL : kind.equals("camera3d") ? ONode3D.CAMERA : ONode3D.LIGHT, name);
+				node.spawned = true;
+				try{
+					if(mesh) node.makeScriptMesh();
+					if(preset!=null) Scene3DPresets.apply(node, preset);
+					if(asset!=null) node.setProperty("asset", asset);
+				}catch(xTalkException e){ world.scene3d.removeNode(node); throw e; }
+			}
+			// it and what it holds (a template's tree, a preset's parts) are spawned: not kept, gone with the card
+			java.util.List<ONode3D> made = new ArrayList<>();
+			made.add(node);
+			for(int i=0; i<made.size(); i++) made.addAll(made.get(i).children());
+			for(ONode3D m : made){ m.spawned = true; SpriteLayer.noteSpawned(m); }
+			if(on!=null){ node.setParentNode(on); node.position = new float[]{0,0,0}; node.rotation = Math3D.quatIdentity(); node.changed(); } //(at its place, turned as it is)
+			if(at!=null) node.setProperty("position", at); //(on a node: in its space)
+		} finally { Scene3DPart.spawning--; }
+		UiHost.get().world3DChanged(cd);
+		setVariable(memData, "it", node.getIdName());
+		ReceiveMessage("spawned", new String[0], node, node, memData);
+	}
+
+	private void spawnEmitter3D(ArrayList<String> stringList, wordType[] typeAry, MemoryData memData, OObject object, OObject target) throws xTalkException {
+		int last = stringList.size()-1;
+		int fromAt = -1, atAt = -1, onAt = -1;
+		for(int k=2; k<=last; k++){
+			if(typeAry[k]==wordType.STRING) continue;
+			if(fromAt<0 && stringList.get(k).equalsIgnoreCase("from")) fromAt = k;
+			else if(atAt<0 && onAt<0 && stringList.get(k).equalsIgnoreCase("at")) atAt = k;
+			else if(atAt<0 && onAt<0 && stringList.get(k).equalsIgnoreCase("on")) onAt = k;
+		}
+		String usage = "Use spawn emitter3D [name] from preset <preset> [at x,y,z | on <node>]";
+		int placeAt = atAt>=0 ? atAt : onAt;
+		int nameEnd = fromAt>=0 ? fromAt-1 : placeAt>=0 ? placeAt-1 : last;
+		String name = 2<=nameEnd ? Evalution(stringList, typeAry, 2, nameEnd, memData, object, target) : "";
+		String preset = "";
+		if(fromAt>=0){
+			int a = fromAt+1, end = placeAt>fromAt ? placeAt-1 : last;
+			if(a<=end && typeAry[a]!=wordType.STRING && stringList.get(a).equalsIgnoreCase("preset")) a++;
+			if(a>end) throw new xTalkException(usage);
+			preset = Evalution(stringList, typeAry, a, end, memData, object, target);
+		}
+		String at = atAt>=0 ? evalPointList(stringList, typeAry, atAt+1, "in", new int[1], memData, object, target) : null;
+		ONode3D on = null;
+		if(onAt>=0){
+			OObject o = getObject(stringList, typeAry, onAt+1, last, memData, object, target);
+			if(!(o instanceof ONode3D on3)) throw new xTalkException(usage);
+			on = on3;
+		}
+		OStack st = HZ.stack();
+		OCard cd = st==null ? null : st.curCard;
+		if(cd==null) throw new xTalkException("Cannot create an emitter3D here");
+		SpriteLayer.follow(cd);
+		SpriteLayer.checkLimit();
+		OShape world = on!=null ? on.scene() : Scene3DWorld.of(cd, true).shape;
+		ONode3D node = world.scene3d.addNode(ONode3D.EMITTER, name);
+		node.spawned = true; //(before its settings: they do not change the stack)
+		try{
+			if(!preset.isBlank()) node.emitter.applyPreset(preset);
+			if(on!=null){ node.setParentNode(on); node.position = new float[]{0,0,0}; node.rotation = Math3D.quatIdentity(); node.changed(); } //(at its place, turned as it is)
+			if(at!=null) node.setProperty("position", at); //(on a node: in its space)
+		}catch(xTalkException e){ world.scene3d.removeNode(node); throw e; }
+		SpriteLayer.noteSpawned(node);
+		UiHost.get().world3DChanged(cd);
+		setVariable(memData, "it", node.getIdName());
+		ReceiveMessage("spawned", new String[0], node, node, memData);
+	}
+
+	private void shakeCommand(ArrayList<String> stringList, wordType[] typeAry, MemoryData memData, OObject object, OObject target) throws xTalkException {
+		int n = stringList.size();
+		if(n<2 || typeAry[1]==wordType.STRING || !(stringList.get(1).equalsIgnoreCase("camera") || isCardWord(stringList.get(1))))
+			throw new xTalkException("Use shake camera|card [strength] [for <time> seconds] [with frequency <f>] [and rotation <degrees>]");
+		boolean wholeCard = !stringList.get(1).equalsIgnoreCase("camera");
+		// where the parts start: for, with frequency/rotation, and rotation (outside quoted words)
+		int forAt=-1, freqAt=-1, rotAt=-1;
+		for(int i=2;i<n;i++){
+			if(typeAry[i]==wordType.STRING) continue;
+			String w = stringList.get(i);
+			String next = i+1<n && typeAry[i+1]!=wordType.STRING ? stringList.get(i+1) : "";
+			if(w.equalsIgnoreCase("for") && forAt<0) forAt=i;
+			else if((w.equalsIgnoreCase("with") || w.equalsIgnoreCase("and")) && next.equalsIgnoreCase("frequency") && freqAt<0) freqAt=i;
+			else if((w.equalsIgnoreCase("with") || w.equalsIgnoreCase("and")) && next.equalsIgnoreCase("rotation") && rotAt<0) rotAt=i;
+		}
+		final int[] parts = {forAt, freqAt, rotAt};
+		java.util.function.IntUnaryOperator endOf = from -> { int e = n; for(int k : parts) if(k>from && k<e) e = k; return e-1; };
+		double strength = 8, seconds = 0.3, frequency = 25, rotation = 0;
+		int firstPart = n; for(int k : new int[]{forAt, freqAt, rotAt}) if(k>=0) firstPart = Math.min(firstPart, k);
+		if(firstPart>2) strength = shakeNumber(stringList, typeAry, 2, firstPart-1, memData, object, target, "strength");
+		if(forAt>=0){
+			int e = endOf.applyAsInt(forAt);
+			double div = 1;
+			if(e>forAt+1 && typeAry[e]!=wordType.STRING){
+				String unit = stringList.get(e).toLowerCase(java.util.Locale.ROOT);
+				if(java.util.Set.of("seconds","second","secs","sec").contains(unit)) e--;
+				else if(java.util.Set.of("ticks","tick").contains(unit)){ e--; div = 60; }
+				else if(java.util.Set.of("milliseconds","millisecond","ms").contains(unit)){ e--; div = 1000; }
+			}
+			seconds = shakeNumber(stringList, typeAry, forAt+1, e, memData, object, target, "time") / div;
+		}
+		if(freqAt>=0) frequency = shakeNumber(stringList, typeAry, freqAt+2, endOf.applyAsInt(freqAt+1), memData, object, target, "frequency");
+		if(rotAt>=0) rotation = shakeNumber(stringList, typeAry, rotAt+2, endOf.applyAsInt(rotAt+1), memData, object, target, "rotation");
+		OStack st = HZ.stack();
+		if(st!=null && st.curCard!=null) CameraShake.start(st.curCard, wholeCard, strength, seconds, frequency, rotation);
+	}
+	private double shakeNumber(ArrayList<String> stringList, wordType[] typeAry, int from, int to, MemoryData memData, OObject object, OObject target, String what) throws xTalkException {
+		if(to<from) throw new xTalkException("shake needs a number for its {0}", what);
+		String v = Evalution(stringList, typeAry, from, to, memData, object, target);
+		try { double d = Double.parseDouble(v.trim()); if(Double.isNaN(d) || Double.isInfinite(d)) throw new NumberFormatException(); return d; }
+		catch(NumberFormatException e){ throw new xTalkException("shake needs a number for its {0}", what); }
+	}
+
+	/** The words after tileset2D (at next) of create|spawn tileset2D ["name"] [from picture|icon <picture>] [with size w,h]:
+	 *  {name, picture, tile width, tile height} */
+	private Object[] tilesetWords(ArrayList<String> stringList, wordType[] typeAry, int next, MemoryData memData, OObject object, OObject target) throws xTalkException {
+		int last = stringList.size()-1, fromAt = -1, withAt = -1;
+		for(int k=next+1; k<=last; k++){
+			if(typeAry[k]==wordType.STRING) continue;
+			if(fromAt<0 && withAt<0 && stringList.get(k).equalsIgnoreCase("from")) fromAt = k;
+			else if(withAt<0 && stringList.get(k).equalsIgnoreCase("with") && k+1<=last && stringList.get(k+1).equalsIgnoreCase("size")) withAt = k;
+		}
+		int nameEnd = fromAt>=0 ? fromAt-1 : withAt>=0 ? withAt-1 : last;
+		String name = next+1<=nameEnd ? Evalution(stringList, typeAry, next+1, nameEnd, memData, object, target) : "";
+		String picture = "";
+		if(fromAt>=0){
+			int from = fromAt+1, end = withAt>=0 ? withAt-1 : last;
+			if(from<=end && typeAry[from]!=wordType.STRING && (stringList.get(from).equalsIgnoreCase("picture") || stringList.get(from).equalsIgnoreCase("icon") || stringList.get(from).equalsIgnoreCase("pict"))) from++;
+			if(from>end) throw new xTalkException("Use create tileset2D [name] from picture <picture> with size w,h");
+			picture = Evalution(stringList, typeAry, from, end, memData, object, target);
+		}
+		int tw = 16, th = 16;
+		if(withAt>=0){
+			if(withAt+2>last) throw new xTalkException("Use create tileset2D [name] from picture <picture> with size w,h");
+			String[] it = commaValue(stringList, typeAry, withAt+2, last, memData, object, target).split(",");
+			if(it.length!=2) throw new xTalkException("{0} requires {1} numbers", "size", "2");
+			tw = OTileset.integer(it[0], "size"); th = OTileset.integer(it[1], "size");
+		}
+		return new Object[]{name, picture, tw, th};
+	}
+	/** The words after tileLayer2D (at next) of create|spawn tileLayer2D ["name"] [with tileset2D <tileset>] [size cols,rows]:
+	 *  {name, tileset (else the stack's first, a spawned one too when spawnedToo), cols, rows} */
+	private Object[] tileLayerWords(ArrayList<String> stringList, wordType[] typeAry, int next, boolean spawnedToo, MemoryData memData, OObject object, OObject target) throws xTalkException {
+		int last = stringList.size()-1, withAt = -1, sizeAt = -1;
+		for(int k=next+1; k<=last; k++){
+			if(typeAry[k]==wordType.STRING) continue;
+			if(withAt<0 && stringList.get(k).equalsIgnoreCase("with") && k+1<=last && stringList.get(k+1).equalsIgnoreCase("tileset2d")) withAt = k;
+			else if(stringList.get(k).equalsIgnoreCase("size")) sizeAt = k;
+		}
+		int nameEnd = withAt>=0 ? withAt-1 : sizeAt>=0 ? sizeAt-1 : last;
+		String name = next+1<=nameEnd ? Evalution(stringList, typeAry, next+1, nameEnd, memData, object, target) : "";
+		OTileset ts = null;
+		if(withAt>=0){
+			int end = sizeAt>withAt ? sizeAt-1 : last;
+			OObject o = getObject(stringList, typeAry, withAt+1, end, memData, object, target);
+			if(!(o instanceof OTileset t)) throw new xTalkException("No such tileset2D");
+			ts = t;
+		}
+		else for(OTileset t0 : HZ.stack().tilesets2d) if(spawnedToo || !t0.spawned){ ts = t0; break; } //(create: the first kept one)
+		int cols = 0, rows = 0;
+		if(sizeAt>=0){
+			String[] it = commaValue(stringList, typeAry, sizeAt+1, last, memData, object, target).split(",");
+			if(it.length!=2) throw new xTalkException("{0} requires {1} numbers", "size", "2");
+			cols = OTileset.integer(it[0], "size"); rows = OTileset.integer(it[1], "size");
+		}
+		return new Object[]{name, ts, cols, rows};
+	}
+	/** spawn tileset2D ["name"] [from picture|icon <picture>] [with size w,h]: a tileset for this visit of the card, not saved
+	 *  (GODOT-NODES-SPEC-ja.md §9.6) */
+	private void spawnTileset(ArrayList<String> stringList, wordType[] typeAry, MemoryData memData, OObject object, OObject target) throws xTalkException {
+		Object[] words = tilesetWords(stringList, typeAry, 1, memData, object, target);
+		OStack st = HZ.stack();
+		OCard cd = st==null ? null : st.curCard;
+		if(cd==null) throw new xTalkException("Cannot create a tileset2D here");
+		OTileset ts = TileLayers.spawnTileset(cd, (String)words[0], (String)words[1], (Integer)words[2], (Integer)words[3]);
+		setVariable(memData, "it", "tileset2D id "+ts.id);
+	}
+	/** spawn [card|bkgnd] tileLayer2D ["name"] [with tileset2D <tileset>] [size cols,rows]: a tile layer for this visit of the
+	 *  card, not saved (GODOT-NODES-SPEC-ja.md §9.6); at: the index of tileLayer2D */
+	private void spawnTileLayer(ArrayList<String> stringList, wordType[] typeAry, int at, boolean inBg, MemoryData memData, OObject object, OObject target) throws xTalkException {
+		Object[] words = tileLayerWords(stringList, typeAry, at, true, memData, object, target);
+		OStack st = HZ.stack();
+		OCard cd = st==null ? null : st.curCard;
+		if(cd==null) throw new xTalkException("Cannot create a tileLayer2D here");
+		OCardBase owner = inBg && cd.bg!=null ? cd.bg : cd;
+		OTileLayer l = TileLayers.spawn(owner, cd, (String)words[0], (OTileset)words[1], (Integer)words[2], (Integer)words[3]);
+		setVariable(memData, "it", (owner==cd ? "card" : "bkgnd")+" tileLayer2D id "+l.id);
+	}
+	private void spawnCommand(ArrayList<String> stringList, wordType[] typeAry, MemoryData memData, OObject object, OObject target) throws xTalkException {
+		int n = stringList.size();
+		if(n<2 || typeAry[1]==wordType.STRING) throw new xTalkException("Use spawn sprite [name] from template2D <template> [at x,y]");
+		String kind = stringList.get(1).toLowerCase(Locale.ROOT);
+		if(kind.equals("emitter2d")){ spawnEmitter(stringList, typeAry, memData, object, target); return; }
+		if(kind.equals("emitter3d")){ Scene3DPart.spawning++; try{ spawnEmitter3D(stringList, typeAry, memData, object, target); } finally { Scene3DPart.spawning--; } return; }
+		if(kind.equals("model3d") || kind.equals("camera3d") || kind.equals("light3d")){ spawnNode3D(kind, stringList, typeAry, memData, object, target); return; }
+		if(kind.equals("tileset2d")){ spawnTileset(stringList, typeAry, memData, object, target); return; }
+		if(kind.equals("tilelayer2d")){ spawnTileLayer(stringList, typeAry, 1, false, memData, object, target); return; }
+		if((isCardWord(kind) || isBackgroundWord(kind)) && n>2 && typeAry[2]!=wordType.STRING && stringList.get(2).equalsIgnoreCase("tilelayer2d")){
+			spawnTileLayer(stringList, typeAry, 2, isBackgroundWord(kind), memData, object, target); return;
+		}
+		boolean sprite = kind.equals("sprite");
+		boolean part = kind.equals("button") || kind.equals("btn") || kind.equals("field") || kind.equals("fld") || kind.equals("shape") || kind.equals("graphic");
+		if(!sprite && !part) throw new xTalkException("Use spawn sprite [name] from template2D <template> [at x,y]");
+		int last = n-1;
+		boolean inBg = false;
+		if(sprite && last>=3 && typeAry[last-1]!=wordType.STRING && stringList.get(last-1).equalsIgnoreCase("in") && isBackgroundWord(stringList.get(last))){ inBg = true; last -= 2; }
+		int fromAt = -1, atAt = -1;
+		for(int k=2; k<=last; k++){
+			if(typeAry[k]==wordType.STRING) continue;
+			if(fromAt<0 && stringList.get(k).equalsIgnoreCase("from")) fromAt = k;
+			else if(stringList.get(k).equalsIgnoreCase("at")) atAt = k;
+		}
+		int nameEnd = fromAt>=0 ? fromAt-1 : atAt>=0 ? atAt-1 : last;
+		String name = 2<=nameEnd ? Evalution(stringList, typeAry, 2, nameEnd, memData, object, target) : "";
+		String at = atAt>=0 ? evalPointList(stringList, typeAry, atAt+1, "in", new int[1], memData, object, target) : null;
+		int fromEnd = atAt>fromAt ? atAt-1 : last;
+		OStack st = HZ.stack();
+		OCard cd = st==null ? null : st.curCard;
+		if(cd==null) throw new xTalkException("Cannot create a sprite here");
+		if(part){
+			//spawn button|field|shape [name] [from <part>] [at x,y]: a copy on this card (else a new one), not kept (§4.4)
+			OObject made;
+			if(fromAt<0) made = SpriteLayer.spawnNewPart(kind, cd, name);
+			else {
+				if(fromAt+1>fromEnd) throw new xTalkException("Use spawn button|field|shape [name] [from <part>] [at x,y]");
+				OObject src = getObject(stringList, typeAry, fromAt+1, fromEnd, memData, object, target);
+				boolean fits = kind.startsWith("b") ? src instanceof OButton : kind.startsWith("f") ? src instanceof OField : src instanceof OShape;
+				if(!fits) throw new xTalkException("Use spawn button|field|shape [name] [from <part>] [at x,y]");
+				made = SpriteLayer.spawnPart(src, cd, name);
+			}
+			if(at!=null){
+				String[] xy = at.split(",");
+				int x = (int)Math.round(Double.parseDouble(xy[0].trim())), y = (int)Math.round(Double.parseDouble(xy[1].trim()));
+				TUtil.SetProperty(made, "loc", x+","+y);
+			}
+			setVariable(memData, "it", made.getIdName());
+			ReceiveMessage("spawned", new String[0], made, made, memData);
+			return;
+		}
+		OBehavior t = null;
+		String fromKind = null, fromWhat = null;
+		if(fromAt>=0){
+			if(fromAt+2>fromEnd || typeAry[fromAt+1]==wordType.STRING) throw new xTalkException("Use spawn sprite [name] from template2D <template> [at x,y]");
+			fromKind = stringList.get(fromAt+1).toLowerCase(Locale.ROOT);
+			if(fromKind.equals("template2d")){
+				fromWhat = templateRef(stringList, typeAry, fromAt+2, fromEnd, memData, object, target);
+				t = SpriteLayer.template(st, fromWhat);
+				if(t==null) throw new xTalkException("No such template2D: {0}", fromWhat);
+			}
+			else if(fromKind.equals("icon") || fromKind.equals("animation")) fromWhat = Evalution(stringList, typeAry, fromAt+2, fromEnd, memData, object, target);
+			else throw new xTalkException("Use spawn sprite [name] from template2D <template> [at x,y]");
+		}
+		OCardBase owner = inBg && cd.bg!=null ? cd.bg : cd;
+		OSprite sp = SpriteLayer.spawn(owner, cd, name, t);
+		if(fromKind!=null && t==null) sp.setProperty(fromKind, fromWhat);
+		if(at!=null) sp.setProperty("loc", at);
+		setVariable(memData, "it", "sprite id "+sp.id);
+		ReceiveMessage("spawned", new String[0], sp, sp, memData);
 	}
 
 	private boolean deletePartCommand(ArrayList<String> stringList, wordType[] typeAry,
@@ -23216,15 +26243,46 @@ public class TTalk extends Thread {
 		if(isRelativeChunkSpecifier(w) || ordinalChunkNumber(w)>0){
 			if(q+1>=stringList.size()) return false;
 			String w2 = stringList.get(++q);
-			if(isChunkWord(w2)) return false; //delete last char of x
+			if(isChunkWord(w2) || tableChunkWord(w2) && typeAry[q]==wordType.CHUNK) return false; //delete last char of x
 			w = w2;
 		}
+		if(w.equalsIgnoreCase("shader3d") && q==p){
+			//delete shader3D "pulse": the stack's own shader given up (what chose it draws as if it chose none: SHADER-SPEC-ja.md §5.3)
+			if(q+1>=stringList.size()) throw new xTalkException("Use delete shader3D <name>");
+			StackShaders3D.delete(HZ.stack(), Evalution(stringList, typeAry, q+1, stringList.size()-1, memData, object, target));
+			return true;
+		}
+		//delete me in a 3D node's script: the node (it has no text to delete, as a button's or a field's me would)
+		if(w.equalsIgnoreCase("me") && q==stringList.size()-1 && object instanceof ONode3D me3d && me3d.part()!=null){ me3d.part().removeNode(me3d); return true; }
+		if(w.equalsIgnoreCase("me") && q==stringList.size()-1 && object instanceof OSprite meSprite){ deleteSprite(meSprite, memData); return true; }
+		if(spritesOn() && w.equalsIgnoreCase("spawned") && q==stringList.size()-1){
+			//delete spawned: everything spawn made on this card (SPRITE-GAMELOOP-SPEC-ja.md §4.2)
+			java.util.List<OObject> all = SpriteLayer.spawnedNow();
+			for(OObject o : all){
+				if(o instanceof OSprite sp && SpriteLayer.alive(sp)) deleteSprite(sp, memData);
+				else if(o instanceof ONode3D n && n.part()!=null){ n.part().removeNode(n); SpriteLayer.forgetSpawned(n); }
+				else if(o instanceof OEmitter em) Emitters.delete(em); //(spawned emitters: TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §4.2)
+			}
+			for(OObject o : all) if(o instanceof OTileLayer tl) TileLayers.delete(tl); //(spawned tiles: GODOT-NODES-SPEC-ja.md §9.6)
+			for(OObject o : all) if(o instanceof OTileset ts) TileLayers.deleteTileset(ts);
+			SpriteLayer.removeParts(all); //(buttons, fields and shapes spawned)
+			return true;
+		}
+		if(spritesOn() && w.equalsIgnoreCase("sprites") && q+3<=stringList.size()-1 && stringList.get(q+1).equalsIgnoreCase("of") && (stringList.get(q+2).equalsIgnoreCase("group") || stringList.get(q+2).equalsIgnoreCase("panel"))){ //(group reads as panel, OpenXTalk's word)
+			//delete sprites of group "bullet": the spawned sprites of that group (the kept ones stay, §4.2)
+			String g = Evalution(stringList, typeAry, q+3, stringList.size()-1, memData, object, target);
+			OStack st = HZ.stack();
+			for(OSprite sp : SpriteLayer.shown(st==null ? null : st.curCard)) if(sp.spawned && sp.inGroup(g) && !g.isBlank() && SpriteLayer.alive(sp)) deleteSprite(sp, memData);
+			return true;
+		}
+		//(control: OpenXTalk's word for any button, field or graphic; Easing Demo empties its card with delete control 1 of card 1 of me)
 		boolean partWord = w.equalsIgnoreCase("button") || w.equalsIgnoreCase("btn") ||
-			w.equalsIgnoreCase("field") || w.equalsIgnoreCase("fld") || w.equalsIgnoreCase("part") || w.equalsIgnoreCase("shape");
+			w.equalsIgnoreCase("field") || w.equalsIgnoreCase("fld") || w.equalsIgnoreCase("part") || w.equalsIgnoreCase("shape") || is3DWord(w) ||
+			w.equalsIgnoreCase("control"); //(delete last control too)
 		if(!partWord && (isCardWord(w) || isBackgroundWord(w)) && q+1<stringList.size()){
 			String w2 = stringList.get(q+1);
 			partWord = w2.equalsIgnoreCase("button") || w2.equalsIgnoreCase("btn") ||
-				w2.equalsIgnoreCase("field") || w2.equalsIgnoreCase("fld") || w2.equalsIgnoreCase("part") || w2.equalsIgnoreCase("shape");
+				w2.equalsIgnoreCase("field") || w2.equalsIgnoreCase("fld") || w2.equalsIgnoreCase("part") || w2.equalsIgnoreCase("shape") || is3DWord(w2); //(delete card model3D "Key" too)
 		}
 		if(!partWord) return false;
 		if(!Host.get().hasCardWindow() || HZ.stack()==null) return false;
@@ -23236,16 +26294,32 @@ public class TTalk extends Thread {
 			throw new xTalkException("Cannot identify the part to delete: {0}", e.getMessage());
 		}
 		if(part==null) throw new xTalkException("Cannot identify the part to delete");
+		if(part instanceof ONode3D node3d){ node3d.part().removeNode(node3d); if(node3d.spawned) SpriteLayer.forgetSpawned(node3d); return true; } //delete model3D "Key"
+		if(part instanceof OSprite sprite){ deleteSprite(sprite, memData); return true; } //delete sprite "Cloud"
+		if(part instanceof OTileLayer tl){ TileLayers.delete(tl); return true; } //delete tileLayer2D "Ground"
+		if(part instanceof OPictureLayer pl){ PictureLayers.delete(pl); return true; } //delete pictureLayer2D "Sky"
+		if(part instanceof OEmitter em){ Emitters.delete(em); return true; } //delete emitter2D "Fire"
+		if(part instanceof OTileset ts){ TileLayers.deleteTileset(ts); return true; } //delete tileset2D "Forest" (not while a layer uses it)
+		if(part instanceof OBehavior tmpl2 && tmpl2.isTemplate2D()){ tmpl2.delete(); return true; } //delete template2D "Enemy" (not while kept sprites use it)
+		if(part instanceof OBehavior tmpl && tmpl.isTemplate3D()){ tmpl.delete(); return true; } //delete template3D "Enemy" (not while models use it)
+		deletePart(part, stringList, typeAry, memData, object, target);
+		return true;
+	}
+
+	/** Deletes a shape, button or field (a button or field gets deleteButton / deleteField first) and takes it off the card shown */
+	private void deletePart(OObject part, ArrayList<String> stringList, wordType[] typeAry,
+			MemoryData memData, OObject object, OObject target) throws xTalkException
+	{
 		if(part instanceof OShape){
 			//OpenXTalk: delete shape|graphic X
 			OShape shape=(OShape)part;
 			OCardBase shapeOwner=(OCardBase)shape.parent;
 			if(shapeOwner!=null){
 				shapeOwner.shapeList.remove(shape);
-				shapeOwner.changed=true;
+				if(shape.spawned) SpriteLayer.forgetSpawned(shape); else shapeOwner.changed=true;
 				UiHost.get().temporaryShapeView(shape, false); //its view goes (the desktop's; the player draws from the model)
 			}
-			return true;
+			return;
 		}
 		if(!(part instanceof OButton) && !(part instanceof OField)) throw new xTalkException("delete supports only buttons and fields");
 		OCardBase owner = (OCardBase)part.parent;
@@ -23256,18 +26330,18 @@ public class TTalk extends Thread {
 		try{
 			ReceiveMessage(part instanceof OButton ? "deleteButton" : "deleteField", new String[0], part, part, memData);
 		}catch(xTalkException e){}
+		if(part.spawned) SpriteLayer.forgetSpawned(part); //(a spawned part: SPRITE-GAMELOOP-SPEC-ja.md §4.4)
 		owner.partsList.removeIf(o -> o.id==partId && o.getClass()==partClass);
 		if(part instanceof OButton) owner.btnList.removeIf(o -> o.id==partId);
 		else owner.fldList.removeIf(o -> o.id==partId);
 		UiHost.get().gMenuBrowseRemoveCardDataForBgPart(part);
-		owner.changed = true;
+		if(!part.spawned) owner.changed = true; //(a spawned part was never kept)
 		//表示中のカードにある部品なら画面からも外す
 		OCard cur = HZ.stack().curCard;
 		if(cur!=null && (owner==cur || owner==cur.bg || (owner instanceof OBackground && cur.bgid==owner.id))){
 			javax.swing.JComponent comp = part instanceof OButton ? ((OButton)part).getComponent() : ((OField)part).getComponent();
 			UiHost.get().removeFromCardPane(this, stringList, typeAry, memData, object, target, comp);
 		}
-		return true;
 	}
 
 	private boolean deleteChunkCommand(ArrayList<String> stringList, wordType[] typeAry,
@@ -23316,11 +26390,14 @@ public class TTalk extends Thread {
 		for(int i=n-1; i>=1; i--){
 			ChunkSpec outer = specs.get(i);
 			resolveRelativeChunk(outer, texts[i+1]);
+			if(!chunkFromEnd(outer, texts[i+1])) return true;
 			texts[i] = getChunk(outer.mode, Integer.toString(outer.start), Integer.toString(outer.end), texts[i+1]);
 		}
 		ChunkSpec inner = specs.get(0);
 		resolveRelativeChunk(inner, texts[1]);
+		if(!chunkFromEnd(inner, texts[1])) return true;
 		String newText = deleteChunk(inner.mode, inner.start, inner.end, texts[1]);
+		if(TalkWarnings.enabled && newText.equals(texts[1])) TalkWarnings.deleteNothing(inner.mode, inner.start, texts[1]);
 		for(int i=1; i<n; i++){
 			ChunkSpec outer = specs.get(i);
 			newText = replaceChunk(outer.mode, outer.start, outer.end, newText, texts[i+1]);
@@ -23458,6 +26535,26 @@ public class TTalk extends Thread {
 		int next=start;
 		
 		if(next>=stringList.size()) return null;
+		if(typeAry[start]!=wordType.STRING && end<stringList.size() && (is3DWord(stringList.get(start)) ||
+				start<end && typeAry[start+1]!=wordType.STRING && (isCardWord(stringList.get(start)) || isBackgroundWord(stringList.get(start))) && is3DWord(stringList.get(start+1)))){
+			//a 3D scene part or node (scene3DObject), the whole of the range
+			ObjResult in3d = scene3DObject(new ArrayList<String>(stringList.subList(0, end+1)), typeAry, start, object, target);
+			if(in3d!=null && in3d.cnt==end-start+1){
+				//a node that is not there: say so (it went on to "Cannot interpret position" before; a button says No button named …)
+				if(in3d.obj==null) throw new xTalkException("No such object for {0}", serializeWords(stringList, typeAry, start, end));
+				return in3d.obj;
+			}
+			//a bracketed name or id worked out already (model3D ("Enemy" & i), model3D id (k)): its value among NOP words
+			boolean nops = false;
+			for(int k=start; k<=end; k++) if(typeAry[k]==wordType.NOP){ nops = true; break; }
+			if(nops){
+				ArrayList<String> w2 = new ArrayList<String>(); ArrayList<wordType> t2 = new ArrayList<wordType>();
+				for(int k=start; k<=end; k++) if(typeAry[k]!=wordType.NOP){ w2.add(stringList.get(k)); t2.add(typeAry[k]); }
+				ObjResult c3d = scene3DObject(w2, t2.toArray(new wordType[0]), 0, object, target);
+				if(c3d!=null && c3d.cnt==w2.size()) return c3d.obj;
+			}
+
+		}
 		if(end>start+1 && typeAry[start]!=wordType.STRING && typeAry[start+1]!=wordType.STRING && stringList.get(start).equalsIgnoreCase("the") &&
 				isRelativeChunkSpecifier(stringList.get(start+1))){
 			//set the name of the last card field to … (HCI'95 Postits): "the" before an ordinal object, as in an expression
@@ -23538,6 +26635,10 @@ public class TTalk extends Thread {
 			}
 			return getObject(named, namedTypes.toArray(new wordType[0]), 0, named.size()-1, memData, object, target);
 		}
+		//OpenXTalk delete last control / the short name of last group: control N, panel N
+		if(typeAry[next]!=wordType.STRING && next+1<=end && typeAry[next+1]!=wordType.STRING && isRelativeChunkSpecifier(stringList.get(next)) &&
+				(stringList.get(next+1).equalsIgnoreCase("control") || stringList.get(next+1).equalsIgnoreCase("panel")))
+			rewriteOrdinalObject(stringList, typeAry, next, object, target);
 		//"card field X in card Y": 参照の中のinはofと同じ
 		if(typeAry[next]!=wordType.STRING){
 			OObject shapeOrPanel=getShapeOrPanel(stringList, typeAry, next, end, memData, object, target);
@@ -24395,8 +27496,14 @@ public class TTalk extends Thread {
 		//shape alone is no shape: a variable named shape (AOL QuickLog: put rect of target into shape)
 		if(sp>=0 && sp+1>end) return NOT_SHAPE_OR_PANEL;
 		if(sp>=0){
-			int scope=-1;for(int i=sp+2;i<=end;i++)if(typeAry[i]!=wordType.STRING&&
-				(stringList.get(i).equalsIgnoreCase("of")||stringList.get(i).equalsIgnoreCase("in"))){scope=i;break;}
+			//(an of or in inside brackets is the id's or name's own: card shape id (word 2 of p))
+			int scope=-1,depth=0;for(int i=sp+2;i<=end;i++){
+				if(typeAry[i]==wordType.STRING)continue;
+				String w=stringList.get(i);
+				if(w.equals("(")||w.equals("["))depth++;
+				else if(w.equals(")")||w.equals("]"))depth--;
+				else if(depth==0&&(w.equalsIgnoreCase("of")||w.equalsIgnoreCase("in"))){scope=i;break;}
+			}
 			boolean byId=typeAry[sp+1]!=wordType.STRING&&stringList.get(sp+1).equalsIgnoreCase("id");
 			String ref=Evalution(stringList,typeAry,sp+(byId?2:1),scope<0?end:scope-1,memData,object,target);
 			OCardBase owner=HZ.stack().curCard;
@@ -24556,7 +27663,11 @@ class xTalkException extends Exception {
 		sourceMessage = cause instanceof xTalkException ? ((xTalkException)cause).sourceMessage : cause.getMessage();
 		messageTemplate = cause instanceof xTalkException ? ((xTalkException)cause).messageTemplate : cause.getMessage();
 		templateArgs = cause instanceof xTalkException ? ((xTalkException)cause).templateArgs : new Object[0];
+		repeated = cause instanceof xTalkException && ((xTalkException)cause).repeated;
 	}
+	/** The error came again from a repeated message after its dialog was cancelled (TTalk.repeatedError): no dialog for it,
+	 *  nor in the handlers it goes back through */
+	boolean repeated;
 	/** The English text with {0}… and its arguments (the Script Editor's Lint reports it as the error says it) */
 	String template(){ return messageTemplate; }
 	Object[] templateArgs(){ return templateArgs==null ? new Object[0] : templateArgs; }
@@ -24628,6 +27739,7 @@ class xTalkException extends Exception {
 		"Stack does not exist: {0}",
 		"Missing closing bracket in collection",
 		"Missing Panel Data key",
+		"Missing shaderParam name",
 		"Missing value to the left of {0}",
 		"Missing value to the left of is not",
 		"Missing value after -",

@@ -11,21 +11,28 @@ final class StandardMenuTable {
 		"\tI Save a Copy…\td\n" +
 		"\tI Export HyperCard Stack…\n" +
 		"\tI Import SVG…\n" +
+		"\tI Import Game Assets…\n" +
 		"\tI Export Card Image…\n" +
 		"\tI Export MP4…\n" +
 		"\tI Export GIF…\n" +
+		"\tI Export 3D as USDZ…\n" +
 		"\tI Record Stack…\n" +
 		"\tI Open Recording…\n" +
 		"\tI Export for Web…\n" +
+		"\tI Export for Apple Devices…\n" +
+		"\tI Export for Godot…\n" +
 		"\tS\n" +
 		"\tI Individual Stack Settings…\n" +
+		"\tI Save Data…\n" +
+		"\tI Game Controls…\n" +
+		"\tI Extensions…\n" +
 		"\tI Translation Settings…\n" +
 		"\tS\n" +
 		"\tI Compact Stack\td\n" +
 		"\tI Protect Stack…\n" +
 		"\tI Delete Stack…\td\n" +
 		"\tS\n" +
-		"\tI Print…\td\n" +
+		"\tI Print Card\tk80\n" +
 		"M Edit\n" +
 		"\tI Undo\tdk90\n" +
 		"\tI Redo\tdk90\n" +
@@ -39,6 +46,7 @@ final class StandardMenuTable {
 		"\tI Delete Card\n" +
 		"\tI Copy Card\n" +
 		"\tS\n" +
+		"\tI Text Style…\tk84\n" +
 		"\tC Background\tdk66\n" +
 		"\tS\n" +
 		"\tI Icon…\tk73\n" +
@@ -47,8 +55,8 @@ final class StandardMenuTable {
 		"M Go\n" +
 		"\tI Back\tk131\n" +
 		"\tI Home\tk72\n" +
-		"\tI Help\n" +
-		"\tI Recent\n" +
+		"\tI Help\tk47\n" +
+		"\tI Recent\tk82\n" +
 		"\tS\n" +
 		"\tI First\tk49\n" +
 		"\tI Prev\tk50\n" +
@@ -57,10 +65,12 @@ final class StandardMenuTable {
 		"\tS\n" +
 		"\tI Find…\tk70\n" +
 		"\tI Message\tk77\n" +
-		"\tI Next Window\tdk76\n" +
+		"\tI Next Window\tk76\n" +
+		"\tI Game Monitor…\n" +
+		"\tI Play in the IDE\n" +
 		"M Tool\n" +
 		"\tI Show ToolBar\tk84\n" +
-		"\tI Return to Editing\n" +
+		"\tI Edit Mode\n" +
 		"\tS\n" +
 		"\tI Browse\n" +
 		"\tI Button\n" +
@@ -102,6 +112,19 @@ final class StandardMenuTable {
 		"\tI New Button\n" +
 		"\tI New Field\n" +
 		"\tI New Shape\n" +
+		"\tI New Sprite\n" +
+		"\tI Sprites…\n" +
+		"\tI Make Sprite\n" +
+		"\tI Make Part\n" +
+		"\tI Actions…\n" +
+		"\tI New Model 3D\n" +
+		"\tI New Camera 3D\n" +
+		"\tI New Light 3D\n" +
+		"\tI 3D Presets…\n" +
+		"\tI 3D Look…\n" +
+		"\tI 3D Shaders…\n" +
+		"\tI Edit 3D Space\n" +
+		"\tI New 3D Scene\n" +
 		"\tI New Panel\n" +
 		"\tI New Background\n" +
 		"\tS\n" +
@@ -122,6 +145,7 @@ final class StandardMenuTable {
 		"\tS\n" +
 		"\tI New Card\tk78\n" +
 		"\tS\n" +
+		"\tI Text Style…\tk84\n" +
 		"\tC Background\tk66\n" +
 		"\tI Icon…\tk73\n" +
 		"\tI Sound…\n" +
@@ -129,8 +153,8 @@ final class StandardMenuTable {
 		"M Go\n" +
 		"\tI Back\tk131\n" +
 		"\tI Home\tk72\n" +
-		"\tI Help\n" +
-		"\tI Recent\n" +
+		"\tI Help\tk47\n" +
+		"\tI Recent\tk82\n" +
 		"\tS\n" +
 		"\tI First\tk49\n" +
 		"\tI Prev\tk50\n" +
@@ -140,9 +164,11 @@ final class StandardMenuTable {
 		"\tI Find…\n" +
 		"\tI Message\tk77\n" +
 		"\tI Next Window\tdk76\n" +
+		"\tI Game Monitor…\n" +
+		"\tI Play in the IDE\n" +
 		"M Tool\n" +
 		"\tI Show ToolBar\tk84\n" +
-		"\tI Return to Editing\n" +
+		"\tI Edit Mode\n" +
 		"\tS\n" +
 		"\tI Browse\n" +
 		"\tI Button\n" +
@@ -214,7 +240,7 @@ final class StandardMenuTable {
 		"\tI Opaque\n" +
 		"\tI Transparent\n" +
 		"\tS\n" +
-		"\tI Keep\n" +
+		"\tI Keep\tk75\n" +
 		"\tI Revert\n" +
 		"\tS\n" +
 		"\tI Rotate\n" +

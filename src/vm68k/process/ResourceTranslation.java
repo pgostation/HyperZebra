@@ -28,6 +28,8 @@ import java.util.zip.CRC32;
  * the translation of what the program shows (VMTranslation) still handles those as they are drawn.
  */
 class ResourceTranslation {
+	// a translated resource the program changes: its file is backed up before it is written (the file formats call back)
+	static { ResourceFile68k.translatedWrite = ResourceTranslation::backUp; }
 	private ResourceTranslation(){}
 
 	/** Languages the System's own scripts can show: Japanese (a KanjiTalk System), and those Mac OS Roman holds. */
@@ -69,7 +71,7 @@ class ResourceTranslation {
 	/** The System's script the translated resources are written in: Japanese for Japanese, else the program's own. */
 	static StackTextEncoding encodingFor(String to,StackTextEncoding program){return to.startsWith("ja")?StackTextEncoding.JAPANESE:program;}
 
-	static File directory(){return new File(VMTranslation.cacheDirectory(),"Resources");}
+	static File directory(){return new File(Translation.cacheDirectory(),"Resources");}
 
 	// ---------------------------------------------------------------------------------------------------------------
 	// Which file belongs to a program
@@ -113,12 +115,12 @@ class ResourceTranslation {
 
 	/** The program runs with its translated resources from its next launch: they are on, and so is its translation. */
 	static void use(File program){
-		if(!LauncherStore.enabled)return;
-		LauncherStore.AppSettings s=LauncherStore.get().settingsFor(program);
-		if(s==null)s=new LauncherStore.AppSettings();
+		if(!AppSettings.kept())return;
+		AppSettings s=AppSettings.of(program);
+		if(s==null)s=new AppSettings();
 		s.translatedResources=null;
 		if(!VMTranslation.settingsFor(program).on)s.translate=Boolean.TRUE;
-		LauncherStore.get().putSettings(program,s);
+		AppSettings.put(program,s);
 	}
 
 	/** Deletes the program's translated resources (all languages); the program runs with its own from its next launch. */
@@ -149,7 +151,7 @@ class ResourceTranslation {
 	 * Writes the program's resources translated with what {@code t} (its translating ahead) has in the cache, replacing
 	 * any made before for the language. Texts without a translation yet stay original.
 	 */
-	static Built build(File program,ResourceFile68k rf,VMTranslation.Translator t,StackTextEncoding programEncoding) throws IOException {
+	static Built build(File program,ResourceFile68k rf,Translation.Translator t,StackTextEncoding programEncoding) throws IOException {
 		Built built=new Built();
 		String to=t.config.to;
 		if(!supports(to)){built.unsupported=to;return built;}
@@ -160,10 +162,10 @@ class ResourceTranslation {
 		File[] old=dir.listFiles((d,n)->n.endsWith(suffix(fp,to)));
 		if(old!=null)for(File f:old)f.delete();
 		if(out.isEmpty())return built;
-		File target=new File(dir,safeName(LauncherStore.displayName(program))+suffix(fp,to)),tmp=new File(dir,target.getName()+".tmp");
+		File target=new File(dir,safeName(StackFiles.displayName(program))+suffix(fp,to)),tmp=new File(dir,target.getName()+".tmp");
 		ResourceFile68k file=new ResourceFile68k(tmp);file.storage=ResourceFile68k.Storage.DATA;
 		StringBuilder meta=new StringBuilder("HyperZebra translated resources 1\n");
-		meta.append("program=").append(LauncherStore.displayName(program)).append('\n');
+		meta.append("program=").append(StackFiles.displayName(program)).append('\n');
 		meta.append("from=").append(t.from()).append("\nto=").append(to).append("\nengine=").append(t.config.engine).append('\n');
 		meta.append("encoding=").append(b.encoding.name()).append("\nprogramEncoding=").append(programEncoding.name()).append('\n');
 		meta.append("made=").append(LocalTime68k.isoNow()).append('\n');
@@ -176,7 +178,7 @@ class ResourceTranslation {
 		file.write();
 		Files68k.move(tmp,target,true);
 		built.file=target;built.resources=out.size();
-		LauncherStore.AppSettings s=LauncherStore.enabled?LauncherStore.get().settingsFor(program):null;
+		AppSettings s=AppSettings.of(program);
 		String need=systemLanguage(b.encoding);
 		if(s!=null&&s.language!=null&&!s.language.equals(need))built.needsLanguage=need;
 		return built;
@@ -193,16 +195,16 @@ class ResourceTranslation {
 
 	/** One program's translation into resources. */
 	private static final class Builder {
-		final File program;final ResourceFile68k rf;final VMTranslation.Translator t;final StackTextEncoding programEncoding,encoding;final Built built;
+		final File program;final ResourceFile68k rf;final Translation.Translator t;final StackTextEncoding programEncoding,encoding;final Built built;
 		/** Names of the files beside the program (lower case): a string naming one is a name it looks the file up by. */
 		final Set<String> nearby=new HashSet<String>();
 		/** What the program checks itself ({@link #selfChecked}). */
 		final Map<String,BitSet> checked;
 		final Font font;final int lineHeight;
 		/** The program's texts, which misread lines in its pictures are snapped to (PictTranslation; made when a PICT is first met). */
-		PictureTranslation.Vocabulary pictureVocabulary;
+		Translation.Vocabulary pictureVocabulary;
 
-		Builder(File program,ResourceFile68k rf,VMTranslation.Translator t,StackTextEncoding programEncoding,StackTextEncoding encoding,Built built){
+		Builder(File program,ResourceFile68k rf,Translation.Translator t,StackTextEncoding programEncoding,StackTextEncoding encoding,Built built){
 			this.program=program;this.rf=rf;this.t=t;this.programEncoding=programEncoding;this.encoding=encoding;this.built=built;
 			File folder=program.getAbsoluteFile().getParentFile();
 			if(folder!=null)collectNames(folder,2);
@@ -216,8 +218,8 @@ class ResourceTranslation {
 			for(File f:children){
 				String n=f.getName();
 				if(n.startsWith("."))continue;
-				nearby.add(LauncherStore.composed(n).toLowerCase(Locale.ROOT));
-				int dot=n.lastIndexOf('.');if(dot>0)nearby.add(LauncherStore.composed(n.substring(0,dot)).toLowerCase(Locale.ROOT));
+				nearby.add(StackFiles.composed(n).toLowerCase(Locale.ROOT));
+				int dot=n.lastIndexOf('.');if(dot>0)nearby.add(StackFiles.composed(n.substring(0,dot)).toLowerCase(Locale.ROOT));
 				if(depth>0&&f.isDirectory())collectNames(f,depth-1);
 			}
 		}
@@ -231,7 +233,7 @@ class ResourceTranslation {
 					if(!UiHost.get().pictureTranslationEnabledFor(program))continue;
 					try{
 						if(pictureVocabulary==null)pictureVocabulary=PictTranslation.vocabulary(rf,programEncoding);
-						Object[] p=PictTranslation.translated(r.originalData(),t,programEncoding,pictureVocabulary,text->translate(VMTranslation.Kind.TEXT,text,false));
+						Object[] p=PictTranslation.translated(r.originalData(),t,programEncoding,pictureVocabulary,text->translate(Translation.Kind.TEXT,text,false));
 						if(p!=null){out.put(r.key(),copy(r,(byte[])p[0]));built.texts+=(Integer)p[1];}
 					}catch(RuntimeException e){/* left as it is */}
 					continue;
@@ -247,10 +249,10 @@ class ResourceTranslation {
 						case "MENU":tr=menu(d,4);break;
 						case "cmnu":tr=menu(d,8);break;
 						case "STR#":tr=stringList(d,entries==null?new BitSet():entries);break;
-						case "STR ":tr=titleAt(d,0,VMTranslation.Kind.TEXT,true);break;
-						case "WIND":tr=titleAt(d,18,VMTranslation.Kind.UI,false);break;
-						case "DLOG":tr=titleAt(d,20,VMTranslation.Kind.UI,false);break;
-						case "CNTL":tr=titleAt(d,22,VMTranslation.Kind.UI,false);break;
+						case "STR ":tr=titleAt(d,0,Translation.Kind.TEXT,true);break;
+						case "WIND":tr=titleAt(d,18,Translation.Kind.UI,false);break;
+						case "DLOG":tr=titleAt(d,20,Translation.Kind.UI,false);break;
+						case "CNTL":tr=titleAt(d,22,Translation.Kind.UI,false);break;
 						default:tr=null;
 					}
 				}catch(RuntimeException e){tr=null;} // a resource that does not have the shape of its type stays as it is
@@ -267,8 +269,8 @@ class ResourceTranslation {
 		}
 
 		/** The translation of a text in the System's script, or null when it stays original. */
-		byte[] translate(VMTranslation.Kind kind,String text,boolean programString){
-			if(VMTranslation.Piece.of(text)==null)return null;
+		byte[] translate(Translation.Kind kind,String text,boolean programString){
+			if(Translation.Piece.of(text)==null)return null;
 			if(programString&&looksLikeName(text)){keep("a name",text,null);return null;}
 			String tr=t.cached(kind,text);
 			if(tr==null){keep("not translated",text,null);return null;}
@@ -299,7 +301,7 @@ class ResourceTranslation {
 		}
 
 		/** A pascal string at {@code at} written to {@code out}, translated when it can be; returns where the next field starts. */
-		private int pascal(byte[] d,int at,VMTranslation.Kind kind,boolean programString,ByteArrayOutputStream out){
+		private int pascal(byte[] d,int at,Translation.Kind kind,boolean programString,ByteArrayOutputStream out){
 			int n=d[at]&255;
 			if(at+1+n>d.length)throw new IndexOutOfBoundsException("string past the end");
 			byte[] tr=n==0?null:translate(kind,programEncoding.decode(d,at+1,n),programString);
@@ -325,9 +327,9 @@ class ResourceTranslation {
 		byte[] menu(byte[] d,int extra){
 			ByteArrayOutputStream out=new ByteArrayOutputStream();
 			out.write(d,0,14);
-			int at=pascal(d,14,VMTranslation.Kind.MENU,false,out);
+			int at=pascal(d,14,Translation.Kind.MENU,false,out);
 			while(at<d.length&&d[at]!=0){
-				at=pascal(d,at,VMTranslation.Kind.MENU,false,out);
+				at=pascal(d,at,Translation.Kind.MENU,false,out);
 				if(at+extra>d.length)throw new IndexOutOfBoundsException("item past the end");
 				out.write(d,at,extra);at+=extra;
 			}
@@ -341,7 +343,7 @@ class ResourceTranslation {
 			// a list that is mostly codes and names ("pict", "tiff", "PICT.PICT"...) is a table the program looks things up in: kept whole
 			int names=0,codes=0,texts=0;
 			for(int i=0,p=2;i<n&&p<d.length;i++){int len=d[p]&255;String e=programEncoding.decode(d,p+1,Math.min(len,d.length-p-1));p+=1+len;
-				if(VMTranslation.Piece.of(e)==null)continue;texts++;if(looksLikeName(e))names++;if(e.length()==4&&!e.contains(" "))codes++;}
+				if(Translation.Piece.of(e)==null)continue;texts++;if(looksLikeName(e))names++;if(e.length()==4&&!e.contains(" "))codes++;}
 			if(texts>=4&&(names*4>=texts*3||codes*4>=texts*3)){keep("a list of names",texts+" entries",null);return null;} // "pict", "tiff", "moov"...: four-letter codes
 			Map<Integer,String> wrapped=wrappedLines(d);
 			ByteArrayOutputStream out=new ByteArrayOutputStream();
@@ -353,7 +355,7 @@ class ResourceTranslation {
 					out.write(d,at,1+len);at+=1+len;continue;
 				}
 				String share=wrapped.get(i);
-				if(share==null){at=pascal(d,at,VMTranslation.Kind.TEXT,true,out);continue;}
+				if(share==null){at=pascal(d,at,Translation.Kind.TEXT,true,out);continue;}
 				int len=d[at]&255;
 				byte[] tr=encode(share,encoding);
 				if(tr==null||tr.length>255){keep(tr==null?"not in the script":"too long",programEncoding.decode(d,at+1,len),share);tr=kept(Arrays.copyOfRange(d,at+1,at+1+len));}
@@ -365,7 +367,7 @@ class ResourceTranslation {
 		}
 
 		/**
-		 * Lines of a string list the author wrapped by hand (a story's paragraphs, see VMTranslation.Translator.runEnd):
+		 * Lines of a string list the author wrapped by hand (a story's paragraphs, see Translation.Translator.runEnd):
 		 * index -> its share of the paragraph's translation, laid out again over the same lines at the width they take, so
 		 * a longer language fills them evenly instead of running past the longest one. Paragraphs not translated whole are
 		 * left out (their lines go one by one). A page with empty lines at its end lends them to the paragraphs that need
@@ -373,14 +375,14 @@ class ResourceTranslation {
 		 */
 		private Map<Integer,String> wrappedLines(byte[] d){
 			Map<Integer,String> out=new HashMap<Integer,String>();
-			if(!VMTranslation.Translator.cjk(t.from()))return out;
+			if(!Translation.Translator.cjk(t.from()))return out;
 			List<String> lines=strings(d,programEncoding);
-			double widest=VMTranslation.Translator.widest(lines);
+			double widest=Translation.Translator.widest(lines);
 			int end=lines.size();while(end>0&&lines.get(end-1).isBlank())end--;
 			List<Block> blocks=new ArrayList<Block>();
 			boolean reflow=widest>=40&&end<lines.size()&&end>0;
 			for(int i=0;i<end;i++){
-				int j=VMTranslation.Translator.runEnd(lines,i,widest);
+				int j=Translation.Translator.runEnd(lines,i,widest);
 				Block block=block(lines,i,j);
 				if(block.text==null&&(j-i>1||!lines.get(i).isBlank()))reflow=false; // a line kept as it is: the page stays as it is laid out
 				blocks.add(block);
@@ -407,7 +409,7 @@ class ResourceTranslation {
 			Block block=new Block(i,j,lines.subList(i,j));
 			StringBuilder joined=new StringBuilder();
 			for(int k=i;k<j;k++){
-				VMTranslation.Piece p=VMTranslation.Piece.of(lines.get(k));
+				Translation.Piece p=Translation.Piece.of(lines.get(k));
 				if(p==null)return block;
 				if(k==i)block.lead=p.lead;else if(k==i+1)block.next=p.lead;
 				if(k==j-1)block.trail=p.trail;
@@ -416,9 +418,9 @@ class ResourceTranslation {
 			String first=lines.get(i);
 			if(j-i==1)block.next=first.strip().matches("([0-9]{1,3})?[「『].*")?"\u3000":""; // a speech goes on under its first character
 			if(j-i==1&&looksLikeName(first))return block;
-			String tr=t.cached(VMTranslation.Kind.TEXT,joined.toString());
+			String tr=t.cached(Translation.Kind.TEXT,joined.toString());
 			if(tr==null||tr.equals(joined.toString()))return block;
-			if(j-i==1){VMTranslation.Piece p=VMTranslation.Piece.of(first);tr=tr.strip();if(!keepsPlaceholders(p.core,tr))return block;}
+			if(j-i==1){Translation.Piece p=Translation.Piece.of(first);tr=tr.strip();if(!keepsPlaceholders(p.core,tr))return block;}
 			// a speaker's number the program reads off the line's start (a face to show) must stay in front
 			String code=first.matches("[0-9]{1,3}\\D.*")?first.replaceAll("^([0-9]+).*","$1"):null;
 			if(code!=null&&!tr.startsWith(code))return block;
@@ -431,24 +433,24 @@ class ResourceTranslation {
 			String text,lead="",next="",trail="";
 			Block(int start,int end,List<String> original){this.start=start;this.end=end;this.original=original;lines=end-start;}
 			/** The lines its translation takes at the page's width. */
-			int needs(double width){return VMTranslation.Translator.lineCount(text,width-indent());}
+			int needs(double width){return Translation.Translator.lineCount(text,width-indent());}
 			/** Columns its lines start further in (a paragraph's first-line space, a speech's hanging indent). */
-			double indent(){return Math.max(VMTranslation.Translator.columns(lead),VMTranslation.Translator.columns(next));}
+			double indent(){return Math.max(Translation.Translator.columns(lead),Translation.Translator.columns(next));}
 			void layOut(double width,int slot,Map<Integer,String> out){
 				if(text==null){for(int k=0;k<original.size();k++)out.put(slot+k,original.get(k));return;} // an empty line
-				List<String> shares=VMTranslation.Translator.share(text,lines,width-indent());
+				List<String> shares=Translation.Translator.share(text,lines,width-indent());
 				for(int k=0;k<lines;k++)out.put(slot+k,(k==0?lead:next)+shares.get(k)+(k==lines-1?trail:""));
 			}
 		}
 
 		/** A resource with one title (a pascal string at {@code at}) and whatever follows it (a position word). */
-		byte[] titleAt(byte[] d,int at,VMTranslation.Kind kind,boolean programString){
+		byte[] titleAt(byte[] d,int at,Translation.Kind kind,boolean programString){
 			if(d.length<=at)return null;
 			ByteArrayOutputStream out=new ByteArrayOutputStream();
 			out.write(d,0,at);
 			int end=pascal(d,at,kind,programString,out);
 			// a window's or dialog's positioning word after the title is word-aligned: the old pad byte goes, a new one comes
-			boolean align=kind==VMTranslation.Kind.UI;
+			boolean align=kind==Translation.Kind.UI;
 			int rest=end;
 			if(align&&(end&1)!=0&&(d.length-end)%2==1)rest=end+1;
 			if(align&&rest<d.length&&(out.size()&1)!=0)out.write(0);
@@ -468,7 +470,7 @@ class ResourceTranslation {
 				if(kind==16&&item.data.length>0){byte[] k=kept(item.data);if(k!=item.data){item.data=k;any=true;}continue;} // edit text: never translated, only in the System's script
 				if(kind!=4&&kind!=5&&kind!=6&&kind!=8||item.data.length==0)continue;
 				String text=programEncoding.decode(item.data);
-				byte[] tr=translate(VMTranslation.Kind.UI,text,false);
+				byte[] tr=translate(Translation.Kind.UI,text,false);
 				if(tr==null){byte[] k=kept(item.data);if(k!=item.data){item.data=k;any=true;}continue;}
 				item.original=text;item.translated=encoding.decode(tr);item.data=tr;any=true;
 				item.pad=kind==4?16:kind==8?0:22;
@@ -827,10 +829,10 @@ class ResourceTranslation {
 		/** The longest original line of the page a drawn translated line comes from, or null. */
 		String lineBox(String drawn){return drawn==null||lineBoxes.isEmpty()?null:lineBoxes.get(drawn);}
 		void addPage(List<String> original,List<String> translated){
-			double widest=VMTranslation.Translator.widest(original);
+			double widest=Translation.Translator.widest(original);
 			if(widest<40||original.size()!=translated.size())return; // names, labels: not lines of a page
 			String box=""; // a speaker's number before a line is not drawn (the program shows a face instead)
-			for(String o:original){o=o.replaceFirst("^[0-9]{1,3}(?=\\D)","");if(VMTranslation.Translator.columns(o)>VMTranslation.Translator.columns(box))box=o;}
+			for(String o:original){o=o.replaceFirst("^[0-9]{1,3}(?=\\D)","");if(Translation.Translator.columns(o)>Translation.Translator.columns(box))box=o;}
 			for(int i=0;i<translated.size();i++){
 				String tr=translated.get(i);
 				if(tr.equals(original.get(i)))continue;
@@ -846,10 +848,10 @@ class ResourceTranslation {
 	 * translated into and its settings use them; null otherwise (nothing changed). The program's System must be in their
 	 * script: a System language chosen for the program that differs keeps them off.
 	 */
-	static Overlay forLaunch(File program,ResourceFile68k rf,LauncherStore.AppSettings settings){
+	static Overlay forLaunch(File program,ResourceFile68k rf,AppSettings settings){
 		if("off".equals(System.getProperty("hz68k.resourcetranslation"))||program==null||rf==null)return null;
 		if(settings!=null&&Boolean.FALSE.equals(settings.translatedResources))return null;
-		VMTranslation.Config c=VMTranslation.settingsFor(program);
+		Translation.Config c=VMTranslation.settingsFor(program);
 		if(!c.on)return null;
 		File file;try{file=fileFor(program,rf,c.to);}catch(RuntimeException e){return null;}
 		if(file==null)return null;

@@ -128,6 +128,17 @@ final class HCExport {
 			warnings.add(stack.behaviors.size()+" shared behavior(s) were not exported (HyperCard has none): "
 				+behaviorUsers+" object(s) lose the handlers of their behavior.");
 		}
+		//nor rubies (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.5): the base text alone goes out; nor the typewriter's settings
+		int rubyFields = 0;
+		for(OCard c : cards) {
+			for(OField f : c.fldList) if(Ruby.any(f.rubyList)) rubyFields++;
+			if(c.bgfldList!=null) for(OBgFieldData d : c.bgfldList) if(Ruby.any(d.rubyList)) rubyFields++;
+		}
+		for(OBackground bg : backgrounds) for(OField f : bg.fldList) if(Ruby.any(f.rubyList)) rubyFields++;
+		if(rubyFields>0) warnings.add(rubyFields+" field text(s) lost their rubies (HyperCard has none): the base text alone was exported.");
+		//nor 3D particles (PARTICLE-3D-SPEC-ja.md §9): the emitters are left behind
+		int emitters3D = StackFormat.emitters3D(stack);
+		if(emitters3D>0) warnings.add(emitters3D+" 3D particle emitter(s) were not exported (HyperCard has none).");
 		//nor panel templates: the panels already inserted go out as their parts, the templates not at all
 		if(!stack.panelTemplates.isEmpty()) {
 			StringBuilder names = new StringBuilder();

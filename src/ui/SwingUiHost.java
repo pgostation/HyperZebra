@@ -1,6 +1,12 @@
 /** The desktop's {@link UiHost}: each method runs the desktop code that moved out of the core (see moves.txt). */
 final class SwingUiHost extends UiHost {
 	@Override ButtonVideo openButtonVideo(OStack stack,ButtonMedia media) throws java.io.IOException { return new DesktopButtonVideo(stack,media); }
+	@Override long[] videoInfo(OStack stack,int resource) {
+		String path=stack==null||stack.rsrc==null?null:stack.rsrc.getFilePathAll(resource,"VIDE");
+		if(path==null)return null;
+		try{ ButtonVideoTools.Info i=ButtonVideoTools.probe(new java.io.File(path)); return new long[]{i.width(),i.height(),i.durationMs(),i.audio()?1:0}; }
+		catch(java.io.IOException e){ return super.videoInfo(stack,resource); }
+	}
 	@Override TimelineAudio openTimelineAudio(OStack stack,Timeline.Audio audio) throws java.io.IOException { return new DesktopTimelineAudio(stack,audio); }
 	@Override TimelineAudio openTimelineWave(OStack stack,TimelineAudio.Wave wave) throws java.io.IOException { return new DesktopTimelineAudio(stack,wave); }
 	@Override byte[] linkedAnimation(OStack stack,String uri) throws java.io.IOException {
@@ -8,8 +14,11 @@ final class SwingUiHost extends UiHost {
 		catch(java.net.URISyntaxException e){throw new java.io.IOException(e);}
 	}
 	@Override void animationChanged(OStack stack) { AnimationDesktop.changed(stack); }
+	@Override void world3DChanged(OCard cd) { PartViews.worldView(cd); }
+	@Override void part3DSpaceChanged(OObject part) { PartViews.part3DSpaceChanged(part); }
+	@Override void boards3DPictures(Scene3DPart world) { PartViews.boards3DPictures(world); }
 	//the web player's loop modules (pixel loops: TalkWasmLoops) as JVM code here too
-	static { TalkWasmJvm.install(); WasmVm.install(); BuiltInExtensions.installAll(); }
+	static { TalkWasmJvm.install(); WasmVm.install(); BuiltInExtensions.installAll(); ExtensionStore.install(ExtensionsWindow::approve); }
 	// ---- dialogs: the GDialog the commands showed (it waits for the click) ----
 	@Override String answer(OStack stack, String text, String b1, String b2, String b3) {
 		new GDialog(PCARD.pc, new StackTranslation.Dialog(stack), text, null, b1, b2, b3);
@@ -54,17 +63,17 @@ final class SwingUiHost extends UiHost {
 	@Override FieldView fieldView(OField f) { return f.fld; }
 	@Override Runnable beginBusy() { StackProgress.Busy busy = StackProgress.busy(); return busy::close; }
 	@Override byte[] unsealStack(byte[] data, String xmlfile, OStack inStack) {
-		if(!StackProtection.isSealed(data)) return data;
+		if(!StackSeal.isSealed(data)) return data;
 		try {
-			if(!StackProtection.needsPassword(data)) return StackProtection.unseal(data, null);
+			if(!StackSeal.needsPassword(data)) return StackSeal.unseal(data, null);
 			if(inStack.unlockedPassword!=null){
-				try { return StackProtection.unseal(data, inStack.unlockedPassword); }
+				try { return StackSeal.unseal(data, inStack.unlockedPassword); }
 				catch(java.security.GeneralSecurityException wrong){ inStack.unlockedPassword = null; }
 			}
 			final byte[][] plain = new byte[1][];
 			String name = new java.io.File(xmlfile).getAbsoluteFile().getParentFile().getName().replaceFirst("(?i)\\.hzb$", "");
 			String pw = StackProtection.askUntilRight(name, typed -> {
-				try { plain[0] = StackProtection.unseal(data, typed); return true; }
+				try { plain[0] = StackSeal.unseal(data, typed); return true; }
 				catch(java.security.GeneralSecurityException wrong){ return false; }
 			});
 			if(pw==null){ XMLRead.lockedOut = true; return null; }
@@ -77,7 +86,7 @@ final class SwingUiHost extends UiHost {
 		}
 	}
 	@Override void registerStackContentKey(OStack inStack, String xmlfile) {
-		if(inStack.contentKey!=null && StackProtection.sealsXml(inStack)){
+		if(inStack.contentKey!=null && StackSeal.sealsXml(inStack)){
 			StackProtection.registerContentKey(new java.io.File(xmlfile).getAbsoluteFile().getParentFile(), inStack.contentKey);
 		}
 	}
@@ -135,14 +144,7 @@ final class SwingUiHost extends UiHost {
 		return Math.max(1, OField.naturalLineHeight(font, size, 1, fm));
 	}
 	@Override boolean hasSystemIcon(int id) { return OButton.systemIcon(id) != null; }
-	@Override String talkImage(String function, String[] params) throws xTalkException {
-		switch (function) {
-			case "imageFilter": return TalkImage.imageFilter(params);
-			case "imageCombine": return TalkImage.imageCombine(params);
-			case "imageCreate": return TalkImage.imageCreate(params);
-			default: return TalkImage.imageSize(params[0]);
-		}
-	}
+	@Override String talkImage(String function, String[] params) throws xTalkException { return TalkImage.function(function, params); }
 
 	// ---- shapes (S10) ----
 	@Override float svgFilterPadding(SvgFilter f) { return f == null ? 0 : f.padding(); }
@@ -153,10 +155,6 @@ final class SwingUiHost extends UiHost {
 	@Override SvgFilter svgFilterFromText(String text) throws xTalkException { return SvgFilter.fromSvgText(text); }
 	@Override SvgFilter readSvgFilter(XmlIn r) throws XmlException { return SvgFilter.readXML(r); }
 	@Override boolean readableImage(byte[] data) throws java.io.IOException { return javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(data))!=null; }
-	@Override java.awt.Dimension shapeTextSize(OShape s) {
-		java.awt.geom.Rectangle2D natural = s.naturalTextBounds();
-		return new java.awt.Dimension(Math.max(1,(int)Math.ceil(natural.getWidth())), Math.max(1,(int)Math.ceil(natural.getHeight())));
-	}
 	@Override java.awt.Rectangle shapeFrameBounds(OShape s) { return s.frame().getBounds(); }
 
 	// ---- beeps, the JIT, sound, the 68K externals' animation (S10) ----
@@ -182,6 +180,13 @@ final class SwingUiHost extends UiHost {
 	// ---- files (S10) ----
 	@Override boolean allowScriptFile(java.io.File f, String access) {
 		return ("READ".equals(access)||!DiskImages.isMountedReadOnly(f))&&Sandbox.allowFile(f, Sandbox.Access.valueOf(access), Sandbox.scriptRequester());
+	}
+	/** delete file / folder: asked for as a delete, and a file the stack did not make itself is kept in Deleted Files */
+	@Override boolean deleteScriptFile(java.io.File f) {
+		if(!f.exists() || DiskImages.isMountedReadOnly(f)) return false;
+		String requester = Sandbox.scriptRequester();
+		if(!Sandbox.allowFile(f, Sandbox.Access.DELETE, requester)) return false;
+		return DeletedFiles.delete(f, requester);
 	}
 	@Override boolean scriptFileWriteAllowedWithoutAsking(java.io.File f) {
 		return !DiskImages.isMountedReadOnly(f)&&Sandbox.allowedWithoutAsking(f, Sandbox.Level.WRITE, Sandbox.scriptRequester());
@@ -249,10 +254,15 @@ final class SwingUiHost extends UiHost {
 	}
 
 	// ---- the rest of the desktop's pieces (S10 part 3) ----
-	@Override TSound newSound() { return new TSound(); }
-	@Override void playStop() { TTalk.sound().PlayStop(); }
-	@Override boolean playNotes(OStack s, String sound, String[] notes, int tempo, int volume) throws xTalkException { return TTalk.sound().Play(s, sound, notes, tempo, volume); }
-	@Override String soundLastError() { return TTalk.sound().lastError; }
+	@Override void playStop() { SoundsUI.sound().PlayStop(); }
+	@Override Object sound3DStart(OStack s, String name, boolean looping) { return SoundsUI.sound().start3D(s, name, looping); }
+	@Override void sound3DGains(Object voice, float left, float right) { if (voice instanceof TSound.Voice3D v) v.gains(left, right); }
+	@Override void sound3DStop(Object voice) { if (voice instanceof TSound.Voice3D v) v.stop(); }
+	@Override boolean sound3DPlaying(Object voice) { return voice instanceof TSound.Voice3D v && v.playing(); }
+	@Override boolean playNotes(OStack s, String sound, String[] notes, int tempo, int volume) throws xTalkException { return SoundsUI.sound().Play(s, sound, notes, tempo, volume); }
+	@Override boolean playLooping(OStack s, String sound) { return SoundsUI.sound().playLooping(s, sound); }
+	@Override void playStopLooping() { SoundsUI.sound().stopLooping(); }
+	@Override String soundLastError() { return SoundsUI.sound().lastError; }
 	@Override void focusCardPane() { if(PCARD.pc.mainPane!=null) PCARD.pc.mainPane.requestFocusInWindow(); }
 	@Override void repaintCardPane() { if(PCARD.pc!=null && PCARD.pc.mainPane!=null) PCARD.pc.mainPane.repaint(); }
 	@Override void presentPixels(PixelOverlay frame) { TalkImage.presentPixels(frame); }
@@ -297,6 +307,7 @@ final class SwingUiHost extends UiHost {
 		}
 	}
 	@Override boolean fieldHasView(OField f) { return f.fld!=null; }
+	@Override void fieldTextShown(OField f) { if(f.fld!=null) f.fld.repaint(); if(f.scrollPane!=null) f.scrollPane.repaint(); }
 	@Override void keepFieldScroll(OField f, Runnable r) { f.fld.keepScrollWhile(r); }
 	@Override String browseUrl(java.net.URI uri) {
 		try{
@@ -314,7 +325,7 @@ final class SwingUiHost extends UiHost {
 	@Override String paintTextFontSetting() { return PCARD.pc.textFont; }
 	@Override boolean focusOwner(javax.swing.JComponent c) { return c!=null && c.isFocusOwner(); }
 	@Override java.awt.Point cardScroll() { return PCARD.pc.cardScroll(); }
-	@Override String pictureScroll(GPictWindow gpw) { return gpw.getScrollX()+","+gpw.getScrollY(); }
+	@Override String pictureScroll(Object w) { GPictWindow gpw = (GPictWindow) w; return gpw.getScrollX()+","+gpw.getScrollY(); }
 	@Override java.awt.Rectangle toolPaletteBounds() { return PCARD.pc!=null && PCARD.pc.toolbar!=null && PCARD.pc.toolbar.tb!=null ? PCARD.pc.toolbar.tb.getBounds() : null; }
 	@Override boolean isCardWindow(OWindow w) { return w.frame!=null && w.frame==PCARD.pc; }
 	@Override java.awt.Point cardWindowPlace() { return PCARD.pc!=null ? PCARD.pc.getLocation() : null; }
@@ -322,14 +333,11 @@ final class SwingUiHost extends UiHost {
 		if(lockChange) XMLwrite.writeOnce(other);
 		else XMLwrite.withoutAutosave(other).saveStackNow();
 	}
-	@Override boolean pictureUndecorated(GPictWindow w) { return w.isUndecorated(); }
-	@Override boolean mp3Playing(TMP3 m) { return m.isPlaying(); }
-	@Override void mp3Volume(TMP3 m, int v) { m.setVolume(v); }
-	@Override void mp3Time(TMP3 m, int v) { m.setTime(v); }
-	@Override void pictureSetScroll(GPictWindow w, int x, int y) { w.setScroll(x, y); }
-	@Override void pictureDithering(GPictWindow w, boolean on) { w.dithering = on; }
-	@Override void pictureScale(GPictWindow w, float vv) { w.label.scale=vv; w.repaint(); }
-	@Override boolean pictureIsPalette(GPictWindow w) { return w.isPaletteWindow(); }
+	@Override boolean pictureUndecorated(Object w) { return ((GPictWindow) w).isUndecorated(); }
+	@Override void pictureSetScroll(Object w, int x, int y) { ((GPictWindow) w).setScroll(x, y); }
+	@Override void pictureDithering(Object w, boolean on) { ((GPictWindow) w).dithering = on; }
+	@Override void pictureScale(Object o, float vv) { GPictWindow w = (GPictWindow) o; w.label.scale=vv; w.repaint(); }
+	@Override boolean pictureIsPalette(Object w) { return ((GPictWindow) w).isPaletteWindow(); }
 	@Override String osaLanguage(OsaScript s) { return s.languageName(); }
 	@Override String osaSubtype(OsaScript s) { return s.subtype(); }
 	@Override java.io.File mountedDiskFolder(String name) {
@@ -340,29 +348,89 @@ final class SwingUiHost extends UiHost {
 	@Override String cardWindowLanguage() { return PCARD.pc!=null && PCARD.pc.lang!=null ? PCARD.pc.lang : PCARD.language; }
 	@Override boolean japaneseCardWindow() { return PCARD.pc!=null && International.sameLanguage(PCARD.pc.lang, "ja"); }
 	@Override AuthoringUndo newAuthoringUndo() { return new AuthoringUndo(); }
+	@Override AppSettings appSettingsOf(java.io.File file) { return LauncherStore.enabled ? LauncherStore.get().settingsFor(file) : null; }
+	@Override void appSettingsPut(java.io.File file, AppSettings settings) { if (LauncherStore.enabled) LauncherStore.get().putSettings(file, settings); }
+	@Override boolean appSettingsKept() { return LauncherStore.enabled; }
+	@Override void pictureCacheInvalidate(java.io.File file) { PictureCache.invalidate(file); }
+	@Override void stackWindowsDisposeAll() { GStackWindow.disposeAll(); }
+	@Override void sandboxStackOpened(java.io.File file) { Sandbox.stackOpened(file); }
+	@Override void externalsApplicationOpened(OStack stack) { TXcmd.applicationOpened(stack); }
+	@Override void stackOpenSucceeded() { PCARD.pc.successOpenFile(); }
+	@Override Object cardWindowFrame() { return PCARD.pc; }
+	@Override void quitApplication() { PCARD.exit(); }
+	@Override void openFiles(java.util.List<java.io.File> files, boolean askStacks) { PCARD.openFiles(files, askStacks); }
+	@Override void stackSettingsApplied(boolean zoomChanged) { GUI.clearModifierKeys(); if(zoomChanged) PCARD.applyZoomLive(); }
+	@Override java.io.File expandZipArchive(java.io.File zip) { return StacksUI.expandZipArchive(zip); }
+	@Override boolean openResourceForkInEditor(String path) { return GLauncher.openResourceForkInEditor(path); }
+	@Override void stackWindowDiscard(String key) { GStackWindow.discard(key); }
+	@Override void stackWindowNotBroughtBack(String key) { GStackWindow.notBroughtBack(key); }
+	@Override String translationTarget() { return TranslationSettings.translateTo68k; }
+	@Override String translationEngine() { return TranslationSettings.translateEngine68k; }
+	@Override java.util.List<Translation.ProgramText> pictureTranslationAheadTexts(OStack stack, java.io.File file, String from, Translation.PictureProgress progress) { return PictureTranslation.aheadTexts(stack, file, from, progress); }
+	@Override java.awt.image.BufferedImage pictureCacheRead(java.io.File file, String kind, ImageLoader loader) throws java.io.IOException { return PictureCache.read(file, kind, loader::load); }
+	@Override void repaintStackLater(OStack stack, java.util.function.BooleanSupplier skip) {
+		javax.swing.SwingUtilities.invokeLater(()->{
+			if(skip!=null&&skip.getAsBoolean())return;
+			javax.swing.JComponent pane=PCARD.pc!=null&&HZ.stack()==stack?PCARD.pc.mainPane:stack.pcard!=null?stack.pcard.mainPane:null;
+			if(pane!=null)pane.repaint();
+		});
+	}
+	/** StackProtection.askPassword: a password field in a dialog over the card window (none when headless) */
+	@Override String askStackPassword(String message) {
+		if(java.awt.GraphicsEnvironment.isHeadless()) return null;
+		final String[] answer = new String[1];
+		Runnable ask = () -> {
+			javax.swing.JPasswordField field = new javax.swing.JPasswordField(24);
+			field.addAncestorListener(new javax.swing.event.AncestorListener(){
+				public void ancestorAdded(javax.swing.event.AncestorEvent e){ javax.swing.SwingUtilities.invokeLater(field::requestFocusInWindow); }
+				public void ancestorRemoved(javax.swing.event.AncestorEvent e){}
+				public void ancestorMoved(javax.swing.event.AncestorEvent e){}
+			});
+			Object[] content = {message, field};
+			int r = javax.swing.JOptionPane.showConfirmDialog(PCARD.pc!=null && PCARD.pc.isShowing() ? PCARD.pc : null, content,
+				HZ.AppName, javax.swing.JOptionPane.OK_CANCEL_OPTION, javax.swing.JOptionPane.PLAIN_MESSAGE);
+			if(r==javax.swing.JOptionPane.OK_OPTION) answer[0] = new String(field.getPassword());
+		};
+		if(javax.swing.SwingUtilities.isEventDispatchThread()) ask.run();
+		else {
+			try { javax.swing.SwingUtilities.invokeAndWait(ask); }
+			catch(Exception e){ return null; }
+		}
+		return answer[0];
+	}
+
+	@Override void alert(String text) { new GDialog(PCARDFrame.pc, text, null, "OK", null, null); }
+	@Override void stackProgressOpen(OStack stack, String fileName, String step, long totalBytes) { StackProgress.open(stack, fileName, step, totalBytes); }
+	@Override void stackProgressClose(OStack stack) { StackProgress.close(stack); }
+	@Override void homeGuardInstalled() { HomeGuard.installed(); }
+	@Override void sandboxForgetBuiltInFolders() { Sandbox.forgetBuiltInFolders(); }
+	@Override void scriptDebuggerEnded() { ScriptEditor.clearDebugLine(); VariableWatcher.refresh(); }
+	@Override void edtTraceFileCheck(long nanos) { EdtTrace.fileCheck(nanos); }
+	@Override void launcherRecordDocument(java.io.File program, java.io.File document) { if (LauncherStore.enabled) LauncherStore.get().recordDocument(program, document); }
+	@Override OObject authoringUndoSelection() { return AuthoringUndoView.selection(); }
+	@Override void authoringUndoUpdateMenus() { AuthoringUndoView.updateMenus(); }
 	@Override boolean stackHasPane(OStack s) { return s.pcard!=null && s.pcard.mainPane!=null; }
-	@Override PatButton patternButton() { return PCARD.pc==null ? null : PCARD.pc.pat; }
 	@Override void repaintStackFrame(OStack s) { s.pcard.repaint(); }
 	@Override boolean powerKeys() { return PaintTool.powerKeys; }
 	@Override boolean onEventThread() { return javax.swing.SwingUtilities.isEventDispatchThread(); }
 	@Override OsaScript readOsaScript(XmlIn r) throws XmlException { return OsaScript.readXML(r); }
 
 	// ---- windows (S10 part 4) ----
-	@Override OXWindow newXWindow(Xcmd68k.ExternalWindow w) { return new OXWindow(w); }
 	@Override boolean windowShowing(OWindow w) {
 		if(w.frame!=null) return w.frame.isVisible();
 		if(w.dlog!=null) return w.dlog.isVisible();
-		return w.gpw.isVisible();
+		return ((GPictWindow)w.gpw).isVisible();
 	}
 	@Override boolean toolPaletteVisible() {
 		PCARD pc = PCARD.pc;
 		return pc!=null && pc.toolbar!=null && pc.toolbar.tb!=null && pc.toolbar.tb.isVisible();
 	}
-	@Override String pictureWindowName(GPictWindow w) { return w.name; }
+	@Override String pictureWindowName(Object w) { return ((GPictWindow) w).name; }
 
 	// ---- S10 part 5 ----
-	@Override int popupSelectedIndex(MyPopup p) { return p.getSelectedIndex(); }
-	@Override void selectPopupLine(MyPopup p, int line) {
+	@Override int popupSelectedIndex(Object p) { return ((MyPopup) p).getSelectedIndex(); }
+	@Override void selectPopupLine(Object o, int line) {
+		MyPopup p = (MyPopup) o;
 		if(line<=p.getItemCount()){
 			boolean was = p.settingSelection;
 			p.settingSelection = true;
@@ -377,17 +445,17 @@ final class SwingUiHost extends UiHost {
 
 	// ---- S10: the views plain TeaVM still met ----
 	@Override void showFieldSelection(OField f) {
-		FieldTable table = f.table();
+		FieldTable table = PartViews.table(f);
 		if(table!=null) Host.get().runOnEDT(table::showSelection);
-		FieldOutline outline = f.outline();
+		FieldOutline outline = PartViews.outline(f);
 		if(outline!=null) Host.get().runOnEDT(outline::showSelection);
 	}
 	@Override void showOutlineSelection(OField f) {
-		FieldOutline outline = f.outline();
+		FieldOutline outline = PartViews.outline(f);
 		if(outline!=null) Host.get().runOnEDT(outline::showSelection);
 	}
 	@Override void expandOutline(OField f) {
-		FieldOutline outline = f.outline();
+		FieldOutline outline = PartViews.outline(f);
 		if(outline!=null) Host.get().runOnEDT(outline::expandToLevel);
 	}
 	@Override void shapeViewVisible(OShape s) { s.view.setVisible(s.isShown()); }
@@ -410,16 +478,30 @@ final class SwingUiHost extends UiHost {
 	@Override boolean xcmd68kHasSessions() { return Xcmd68k.hasSessions(); }
 	@Override boolean xcmd68kHasSessionsHint() { return Xcmd68k.hasSessionsHint(); }
 	@Override boolean xcmd68kHasWindowSessions() { return Xcmd68k.hasWindowSessions(); }
+	@Override void xcmd68kPump() { Xcmd68k.pump(); }
 	@Override void xcmd68kPumpIfDue() { Xcmd68k.pumpIfDue(); }
 	@Override void xcmd68kPumpWhileWaiting() { Xcmd68k.pumpWhileWaiting(); }
 	@Override boolean xcmd68kRedrawHookedCards(OStack a0) { return Xcmd68k.redrawHookedCards(a0); }
 	@Override boolean xcmd68kRedrawHookedCards(OStack a0, int a1, int a2, int a3, int a4) { return Xcmd68k.redrawHookedCards(a0, a1, a2, a3, a4); }
 	@Override boolean xcmd68kCardDrawingHooked(OStack a0) { return Xcmd68k.cardDrawingHooked(a0); }
-	@Override Xcmd68k.ExternalWindow xcmd68kFindWindow(java.lang.String a0) { return Xcmd68k.findWindow(a0); }
-	@Override Xcmd68k.ExternalWindow xcmd68kFindWindowById(int a0) { return Xcmd68k.findWindowById(a0); }
+	@Override OXWindow.External xcmd68kFindWindow(java.lang.String a0) { return Xcmd68k.findWindow(a0); }
+	@Override OXWindow.External xcmd68kFindWindowById(int a0) { return Xcmd68k.findWindowById(a0); }
 	@Override boolean macApp68kIsApplication(java.io.File a0) { return MacApp68k.isApplication(a0); }
 	@Override java.lang.String fileManager68kProgramName(StackTextEncoding a0, java.lang.String a1) { return FileManager68k.programName(a0, a1); }
 	@Override java.util.List<java.lang.String> fileManager68kOtherReadings(java.lang.String a0) { return FileManager68k.otherReadings(a0); }
+	@Override java.io.File[] fileManager68kCatalogEntries(java.io.File a0) { return FileManager68k.catalogEntries(a0); }
+	@Override java.lang.String fileManager68kDisplayName(java.lang.String a0) { return FileManager68k.displayName(a0); }
+	@Override boolean diskImagesOpenFromUser(java.io.File file) { return DiskImagesUI.openFromUser(file); }
+	@Override void homeGuardBeforeSave(java.io.File file) { HomeGuard.beforeSave(file); }
+	@Override void homeGuardSaved(java.io.File file) { HomeGuard.saved(file); }
+	@Override void pictureSaverFlush() { PictureSaver.flush(); }
+	@Override void stackFileIconApply(java.io.File folder, java.io.File file) { StackFileIcon.apply(folder, file); }
+	@Override boolean stackFileIconApplyIfMissing(java.io.File folder, java.io.File file) { return StackFileIcon.applyIfMissing(folder, file); }
+	@Override java.awt.image.BufferedImage pictureCacheReadShared(java.io.File file, String kind, ImageLoader loader) throws java.io.IOException { return PictureCache.readShared(file, kind, loader::load); }
+	@Override String fonts68kFamilyFor(int id) { return Fonts68k.familyFor(id); }
+	@Override Object fonts68kTextAntialiasHint() { return Fonts68k.textAntialiasHint(); }
+	@Override void stackSavingAutosaveFailed(OStack stack) { StackSaving.autosaveFailed(stack); }
+	@Override void stackSavingRecovered(OStack stack) { StackSaving.recovered(stack); }
 	@Override java.io.File fileManager68kExistingOrUnarchived(java.io.File a0, java.lang.String a1) { return FileManager68k.existingOrUnarchived(a0, a1); }
 	@Override java.io.File fileSystem68kHostVolumeNamed(java.lang.String a0) { return FileSystem68k.hostVolumeNamed(a0); }
 	@Override java.io.File fileSystem68kExternalsVolume(OStack a0) { return FileSystem68k.externalsVolume(a0); }
@@ -439,6 +521,7 @@ final class SwingUiHost extends UiHost {
 	@Override boolean speechIsGenderWord(java.lang.String a0) { return Speech.isGenderWord(a0); }
 	@Override java.lang.String speechVoiceForGender(java.lang.String a0) { return Speech.voiceForGender(a0); }
 	@Override void scriptEditorShowRuntimeError(OObject a0) { ScriptEditor.showRuntimeError(a0); }
+	@Override void scriptEditorShowWarnings(OObject a0) { ScriptEditor.showRuntimeWarnings(a0); }
 	@Override OStack stackGuardEnter(OObject a0) { return StackGuard.enter(a0); }
 	@Override void stackGuardLeave(OStack a0) { StackGuard.leave(a0); }
 	@Override OStack stackGuardRunningStack() { return StackGuard.runningStack(); }
@@ -539,6 +622,7 @@ final class SwingUiHost extends UiHost {
 	@Override boolean launch68kApplication(String path) { return ProgramsUI.launch68kApplication(path); }
 	@Override String openApplication(TTalk self, String app, String document) { return ProgramsUI.openApplication(self, app, document); }
 	@Override void commandKeyShortcut(String ch) { ProgramsUI.commandKeyShortcut(ch); }
+	@Override void commandKeyLeftThePath(String ch) { HcKeys.keyLeftThePath(ch); }
 	@Override boolean toolFunction(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException { return ToolsUI.toolFunction(message, params, target, memData, isFunc, result); }
 	@Override boolean selectionFunctions(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException { return FieldsUI.selectionFunctions(message, params, target, memData, isFunc, result); }
 	@Override boolean programsFunction(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException { return ProgramsUI.programsFunction(message, params, target, memData, isFunc, result); }
@@ -605,7 +689,7 @@ final class SwingUiHost extends UiHost {
 	@Override boolean saveCommand(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { return FilesUI.saveCommand(self, stringList, typeAry, object, target, memData, result, str); }
 	@Override boolean chooseCommand(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { return ToolsUI.chooseCommand(self, stringList, typeAry, object, target, memData, result, str); }
 	@Override String printCommand(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, MemoryData memData, OObject object, OObject target) throws xTalkException { return ProgramsUI.printCommand(self, stringList, typeAry, memData, object, target); }
-	@Override String getPictureWindowProperty(GPictWindow gpw, String prpty) { return WindowUI.getPictureWindowProperty(gpw, prpty); }
+	@Override String getPictureWindowProperty(Object gpw, String prpty) { return WindowUI.getPictureWindowProperty((GPictWindow) gpw, prpty); }
 	@Override void browseCursorNow() { ToolsUI.browseCursorNow(); }
 	@Override boolean paintLayerFunctions(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException { return ToolsUI.paintLayerFunctions(message, params, target, memData, isFunc, result); }
 	@Override boolean watcherFunctions(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException { return EditorsUI.watcherFunctions(message, params, target, memData, isFunc, result); }
@@ -636,7 +720,7 @@ final class SwingUiHost extends UiHost {
 	@Override void openStackWindow(OStack self, boolean isUsingOnly) { StacksUI.openStackWindow(self, isUsingOnly); }
 	@Override java.awt.image.BufferedImage makeRecentThumbnail(OCard card) { return CardUI.makeRecentThumbnail(card); }
 	@Override void setNewBounds(OStack self) { WindowUI.setNewBounds(self); }
-	@Override void stackViews(OStack self, PCARDFrame pc) { PartViews.stackViews(self, pc); }
+	@Override void stackViews(OStack self, Object pc) { self.pcard = (PCARDFrame) pc; PartViews.stackViews(self, self.pcard); }
 	@Override void externalsAtStackClose(OStack self) { ProgramsUI.externalsAtStackClose(self); }
 	@Override void editorsAtStackClose(OStack self) { EditorsUI.editorsAtStackClose(self); }
 	@Override void cardWindowToCardSize(OStack self, int v1, int v2, int v3, int v4) { WindowUI.cardWindowToCardSize(self, v1, v2, v3, v4); }
@@ -660,7 +744,7 @@ final class SwingUiHost extends UiHost {
 	@Override java.awt.image.BufferedImage loadPictureFile(String path) { return WindowUI.loadPictureFile(path); }
 	@Override java.awt.image.BufferedImage loadImage(String path, String type) { return CardUI.loadImage(path, type); }
 	@Override void writeOsaScript(OsaScript s, XmlOut w, String indentAfter) throws XmlException { s.writeXML(w, indentAfter); }
-	@Override boolean writesContentKey(OStack s) { return StackProtection.sealsXml(s); }
+	@Override boolean writesContentKey(OStack s) { return StackSeal.sealsXml(s); }
 	@Override java.awt.image.BufferedImage shapeTexture(byte[] png) { try { return javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(png)); } catch (java.io.IOException e) { return null; } }
 	@Override void convertTextToBezier(OShape self) { ShapesUI.convertTextToBezier(self); }
 	@Override void fitText(OShape self) { ShapesUI.fitText(self); }
@@ -680,6 +764,49 @@ final class SwingUiHost extends UiHost {
 		if (javax.swing.SwingUtilities.isEventDispatchThread()) r.run(); else javax.swing.SwingUtilities.invokeLater(r);
 	}
 	@Override String heldKeys(String keys) { return TXcmd.kStealKeyX(keys); }
+	@Override boolean mouseHeldNow() { return GUI.mouseDown; }
+	@Override String playerActions(OStack st) { return StackSettings.playerActions(st); }
+	@Override void savePlayerActions(OStack st, String text) { StackSettings.savePlayerActions(st, text); }
+	/** The desktop has no touch: the mouse while it is held is finger 1, at its place on the card (INPUT-TOUCH-PWA-SPEC-ja.md §4.1) */
+	@Override int[] touchesNow() {
+		if (!GUI.mouseDown) return new int[0];
+		try {
+			String loc = GameInput.mouseLocNow();
+			if (loc == null || loc.isEmpty()) return new int[0];
+			String[] xy = loc.split(",");
+			return new int[]{1, Integer.parseInt(xy[0].trim()), Integer.parseInt(xy[1].trim())};
+		} catch (RuntimeException e) { return new int[0]; }
+	}
+	@Override long padButtonsNow() {
+		GamepadHost h = GamepadHost.get();
+		if (h == null) return 0;
+		long b = h.engine.rawButtons;
+		int hat = h.engine.rawHat;
+		if (hat >= 0) {
+			if (hat == 7 || hat == 0 || hat == 1) b |= 1L << 32;
+			if (hat >= 1 && hat <= 3) b |= 1L << 33;
+			if (hat >= 3 && hat <= 5) b |= 1L << 34;
+			if (hat >= 5 && hat <= 7) b |= 1L << 35;
+		}
+		return b;
+	}
+	@Override float[] padAxesNow() { GamepadHost h = GamepadHost.get(); return h == null ? new float[8] : h.engine.rawAxes.clone(); }
+	@Override void spriteLayerBuilt(OCard cd) { SpriteView.install(cd); }
+	@Override void cardShaken(OCard cd) {
+		// shake card: the card window's layout moves the card's pane by the offset now (CardViewLayout)
+		javax.swing.SwingUtilities.invokeLater(() -> {
+			PCARD pc = PCARD.pc;
+			if (pc == null || pc.mainPane == null || pc.mainPane.getParent() == null) return;
+			java.awt.Container view = pc.mainPane.getParent();
+			view.doLayout();
+			view.repaint();
+		});
+	}
+	@Override void partAdded(OObject part) { PartViews.partAdded(part); }
+	@Override void spritesChanged(OCard cd, int left, int top, int width, int height) {
+		if (!SpriteView.installed(cd)) SpriteView.install(cd); // (its first sprite)
+		Host.get().repaintLogicalRect(left, top, width, height);
+	}
 	@Override byte[] animatedPicture(byte[] bytes) throws java.io.IOException {
 		if (bytes != null && bytes.length >= 4 && bytes[0] == 'H' && bytes[1] == 'Z' && bytes[2] == 'A' && bytes[3] == '1') return bytes;
 		java.io.File f = java.io.File.createTempFile("hz-sprite", ".gif");
@@ -701,9 +828,8 @@ final class SwingUiHost extends UiHost {
 	@Override void applyVisibleView375(OField self) { PartViews.applyVisibleView375(self); }
 	@Override void setRectView213(OField self, int v1, int v2, int v3, int v4, int oldLeft, int oldTop, int oldWidth, int oldHeight) { PartViews.setRectView213(self, v1, v2, v3, v4, oldLeft, oldTop, oldWidth, oldHeight); }
 	@Override void setTopLeftView181(OField self, int h, int v, int oldLeft, int oldTop) { PartViews.setTopLeftView181(self, h, v, oldLeft, oldTop); }
-	@Override TSound sound() { return SoundsUI.sound(); }
 	@Override void stopAllSounds() { SoundsUI.stopAllSounds(); }
-	@Override int showScriptErrorDialog(String errorMessage, String statement, int line, OObject object, boolean hasScript, boolean canDebug) { return DialogsUI.showScriptErrorDialog(errorMessage, statement, line, object, hasScript, canDebug); }
+	@Override int showScriptErrorDialog(String errorMessage, ErrorHelp.Help help, String statement, int line, OObject object, boolean hasScript, boolean canDebug) { return DialogsUI.showScriptErrorDialog(errorMessage, help, statement, line, object, hasScript, canDebug); }
 	@Override void runOnEventThread(Runnable r) { WindowUI.runOnEventThread(r); }
 	@Override java.io.File expandShortHfsNames(java.io.File path) { return FilesUI.expandShortHfsNames(path); }
 	@Override String printText(TTalk self, String text, java.awt.Font font) throws xTalkException { return ProgramsUI.printText(self, text, font); }
@@ -761,8 +887,6 @@ final class SwingUiHost extends UiHost {
 	@Override String availableFamily(String... candidates) { return FieldsUI.availableFamily(candidates); }
 	@Override String containedFamily(String name) { return FieldsUI.containedFamily(name); }
 	@Override void removeFromCardPane(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, MemoryData memData, OObject object, OObject target, javax.swing.JComponent comp) throws xTalkException { PartViews.removeFromCardPane(self, stringList, typeAry, memData, object, target, comp); }
-	@Override FieldTable table(OField self) { return PartViews.table(self); }
-	@Override FieldOutline outline(OField self) { return PartViews.outline(self); }
 	@Override void refreshTable(OField self) { PartViews.refreshTable(self); }
 	@Override void applyShown(OShape self) { PartViews.applyShown(self); }
 	@Override void moveView(OShape self) { PartViews.moveView(self); }

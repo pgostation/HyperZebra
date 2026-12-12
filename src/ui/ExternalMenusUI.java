@@ -123,7 +123,8 @@ final class ExternalMenusUI {
 		6, new String[]{"Button Info…","Field Info…","Card Info…","Bkgnd Info…","Stack Info…","-","Bring Closer","Send Farther","-","New Button","New Field","New Background"});
 	/** HyperCard's names of items HyperZebra names otherwise. */
 	static final java.util.Map<String,String> HYPERCARD_ITEM_ALIASES = java.util.Map.of("Bkgnd Info…","Background Info…", "Quit HyperCard","Quit", "Clear","Delete");
-	/** The items of those menus HyperZebra never has (a script that deleted one of the others took it out of HyperCard's menu too). */
+	/** The items of those menus HyperZebra may lack (a script that deleted one of the others took it out of HyperCard's menu too):
+	 *  a stand-in keeps HyperCard's numbering where the bar has none (Print Card and Text Style… are only in the browse menus). */
 	static final java.util.Set<String> HYPERCARD_ONLY_ITEMS = java.util.Set.of("Page Setup…","Print Field…","Print Card","Print Stack…","Print Report…","Quit HyperCard","Cut Card","Text Style…","Scroll");
 	static String looseItemName(String t){ return t==null ? "" : t.trim().replace("...", "…"); }
 	/** A component of a HyperCard menu as the external's view has it: the item a hierarchical stand-in replaced (see externalHierarchicalHyperCardItem). */

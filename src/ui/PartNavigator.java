@@ -44,13 +44,55 @@ final class PartNavigator {
 			rows.add(new Row(layer, true));
 			ArrayList<OObject> order = layer.stacking();
 			for (int i = order.size() - 1; i >= 0; i--) rows.add(new Row(order.get(i), false));
+			// its sprites (SPRITE-GAMELOOP-SPEC-ja.md §6), front to back: a row opens the Sprites window on it
+			for (int i = layer.sprites.size() - 1; i >= 0; i--) rows.add(new Row(layer.sprites.get(i), false));
+			// its particle emitters (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §4.4): a row opens the particle window on it
+			for (int i = layer.emitters.size() - 1; i >= 0; i--) rows.add(new Row(layer.emitters.get(i), false));
+			// its 3D space (3D-BASIC-SPEC-ja.md §10, 0.5): a heading, then its models, cameras and lights as a tree
+			Scene3DPart world = Scene3DWorld.of(layer, false);
+			if (world != null && !world.nodes.isEmpty()) {
+				rows.add(new Row(world.shape, true));
+				for (ONode3D n : world.nodes) if (n.parentNode() == null) addTree(rows, n, 0);
+			}
 		}
 		return rows;
+	}
+	private static void addTree(ArrayList<Row> rows, ONode3D n, int depth) {
+		if (depth > 32) return;
+		rows.add(new Row(n, false));
+		for (ONode3D c : n.children()) addTree(rows, c, depth + 1);
+	}
+	/** How deep a node is in its tree (its parent nodes) */
+	private static int depth(OObject o) {
+		int d = 0;
+		if (o instanceof ONode3D n) for (ONode3D p = n.parentNode(); p != null && d < 32; p = p.parentNode()) d++;
+		return d;
 	}
 
 	/** A part's line: its kind, name (or id) and, for a hidden one, that it is hidden. */
 	static String label(Row row) {
 		OObject o = row.object();
+		if (row.heading() && o instanceof OShape) return International.t("3D space"); // (a card's or background's 3D space)
+		if (o instanceof OSprite sp) {
+			String name = sp.name == null ? "" : sp.name.trim();
+			String text = International.t("Sprite") + (name.isEmpty() ? "  id " + sp.id : "  “" + name + "”");
+			if (sp.spawned) text += "  (" + International.t("spawned") + ")";
+			if (!sp.getVisible()) text += "  " + International.t("(hidden)");
+			return text;
+		}
+		if (o instanceof OEmitter em) {
+			String name = em.name == null ? "" : em.name.trim();
+			String text = International.t("Emitter") + (name.isEmpty() ? "  id " + em.id : "  “" + name + "”");
+			if (em.spawned) text += "  (" + International.t("spawned") + ")";
+			if (!em.getVisible()) text += "  " + International.t("(hidden)");
+			return text;
+		}
+		if (o instanceof ONode3D n) {
+			String name = n.name == null ? "" : n.name.trim();
+			String text = ONode3D.KIND_WORDS[n.kind] + (name.isEmpty() ? "  id " + n.id : "  “" + name + "”");
+			if (!n.isShown()) text += "  " + International.t("(hidden)");
+			return text;
+		}
 		if (row.heading()) {
 			String scope = o instanceof OCard ? International.tc("shape", "Card") : International.tc("shape", "Background");
 			String name = o.name == null ? "" : o.name.trim();
@@ -60,6 +102,7 @@ final class PartNavigator {
 			: PCARD.pc.intl.getText(o instanceof OField ? "Field" : "Button");
 		String name = o.name == null ? "" : o.name.replace('\r', ' ').replace('\n', ' ').trim();
 		String text = name.isEmpty() ? kind + "  id " + o.id : kind + "  “" + name + "”";
+		if (o.place3d != null) text += "  " + International.t("(in 3D)");
 		if (!o.isShown()) text += "  " + International.t("(hidden)");
 		return text;
 	}
@@ -106,7 +149,7 @@ final class PartNavigator {
 				Row row = (Row) value;
 				super.getListCellRendererComponent(l, label(row), index, isSelected, focus);
 				setFont(l.getFont().deriveFont(row.heading() ? Font.BOLD : Font.PLAIN));
-				setBorder(BorderFactory.createEmptyBorder(row.heading() && index > 0 ? 6 : 1, row.heading() ? 2 : 14, 1, 2));
+				setBorder(BorderFactory.createEmptyBorder(row.heading() && index > 0 ? 6 : 1, row.heading() ? 2 : 14 + 12 * depth(row.object()), 1, 2));
 				if (!isSelected && !row.heading() && !row.object().isShown()) setForeground(Color.GRAY);
 				setToolTipText(row.heading() ? null : label(row));
 				return this;
@@ -117,6 +160,11 @@ final class PartNavigator {
 			if (e.getValueIsAdjusting()) return;
 			Row row = list.getSelectedValue();
 			if (row == null || row.object() == AuthDialog.object) return;
+			// a node or the 3D space: its own info (3D Space Info) in place of the part's
+			if (row.object() instanceof ONode3D n) { AuthDialog.openNode3D(n.scene(), n); return; }
+			if (row.object() instanceof OSprite sp) { SpriteWindow.openWindow(PCARD.pc); SpriteWindow.select(sp); return; }
+			if (row.object() instanceof OEmitter em) { ParticleWindow.open(em); return; }
+			if (row.object() instanceof OShape ws && Scene3DWorld.is(ws)) { AuthDialog.openNode3D(ws, null); return; }
 			AuthDialog.showFromList(row.object()); // the window is built anew round a new list
 		});
 		JScrollPane scroll = new JScrollPane(list);

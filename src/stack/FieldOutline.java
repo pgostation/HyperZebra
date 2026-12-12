@@ -101,7 +101,7 @@ final class FieldOutline extends MyScrollPane {
 				super.processKeyEvent(e);
 			}
 			@Override public void paint(Graphics g){
-				if(HZ.lockedScreen && !HZ.capturingEffect) return;
+				if(HZ.partsHeld()) return;
 				super.paint(g);
 			}
 		};

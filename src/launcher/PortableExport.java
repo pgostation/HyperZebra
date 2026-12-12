@@ -105,6 +105,7 @@ final class PortableExport {
 			File app = made.appDir();
 			if(progress!=null) progress.update(p.name());
 			PortableProgram.copyTree(p.folder, new File(app, "Portable"), true); // sidecars everywhere: codesign refuses forks and Finder info in a bundle
+			AssetCredits.addTo(new File(app, "Portable")); // the assets' credits and licence documents (ENGINE-ASSETS-SPEC-ja.md §7.4)
 			switch(runtime.kind){
 				case MAC: finishMac(part, p, name); break;
 				case WINDOWS: rename(made, name, new File(part, "HyperZebra.exe"), new File(part, name+".exe")); break;
@@ -140,6 +141,7 @@ final class PortableExport {
 			copyJarRuntime(jar, input);
 			if(progress!=null) progress.update(p.name());
 			PortableProgram.copyTree(p.folder, new File(input, "Portable"), true);
+			AssetCredits.addTo(new File(input, "Portable"));
 			if(progress!=null) progress.update("Java (jlink)");
 			String modules = "java.base,java.desktop,java.prefs,java.logging,java.management,java.naming,java.net.http,java.scripting,java.sql,java.xml,jdk.charsets,jdk.crypto.ec,jdk.localedata,jdk.unsupported,jdk.zipfs,jdk.xml.dom,jdk.httpserver";
 			StringBuilder present = new StringBuilder();

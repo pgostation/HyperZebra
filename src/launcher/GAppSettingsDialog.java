@@ -63,9 +63,9 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 	private JComboBox<String> jitCombo;
 	/** Files outside HyperZebra HD: standard (its folder to read, other changes asked for) or read-only (Sandbox); null for a stack. */
 	private JComboBox<String> filesCombo;
-	/** The folders the program was allowed to use ("level\tpath", LauncherStore.AppSettings.grants); Remove takes one out. */
+	/** The folders the program was allowed to use ("level\tpath", AppSettings.grants); Remove takes one out. */
 	private final javax.swing.DefaultListModel<String> grantModel = new javax.swing.DefaultListModel<String>();
-	/** The font substitutions being edited ("original\treplacement", LauncherStore.AppSettings.fontSubstitutions); empty for a stack. */
+	/** The font substitutions being edited ("original\treplacement", AppSettings.fontSubstitutions); empty for a stack. */
 	private final javax.swing.DefaultListModel<String> fontModel = new javax.swing.DefaultListModel<String>();
 	/** The Fonts tab (-1: a stack has none) and its list's label, bold while the program has substitutions. */
 	private int fontTab = -1;
@@ -92,8 +92,8 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 	static final int SPEED_FOLLOW = 0, SPEED_UNLIMITED = 1, SPEED_PRESET = 2;
 
 	/** The speed pop-up entry for stored settings. */
-	static int speedChoice(LauncherStore.AppSettings s){ return speedChoice(s, false); }
-	static int speedChoice(LauncherStore.AppSettings s, boolean ppc){
+	static int speedChoice(AppSettings s){ return speedChoice(s, false); }
+	static int speedChoice(AppSettings s, boolean ppc){
 		double[] mips = presets(ppc);
 		if(s.mips!=null){ for(int k=0; k<mips.length; k++) if(Math.abs(mips[k]-s.mips)<0.05) return SPEED_PRESET+k; return SPEED_PRESET+mips.length; }
 		if(s.realSpeed==null) return SPEED_FOLLOW;
@@ -102,8 +102,8 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 		return SPEED_FOLLOW;
 	}
 	/** Stores a speed pop-up entry (with the MIPS field's value for "Custom speed") into {@code s}. */
-	static void applySpeed(int choice, double typed, LauncherStore.AppSettings s){ applySpeed(choice, typed, s, false); }
-	static void applySpeed(int choice, double typed, LauncherStore.AppSettings s, boolean ppc){
+	static void applySpeed(int choice, double typed, AppSettings s){ applySpeed(choice, typed, s, false); }
+	static void applySpeed(int choice, double typed, AppSettings s, boolean ppc){
 		double[] mips = presets(ppc);
 		s.realSpeed = null; s.mips = null;
 		if(choice==SPEED_UNLIMITED) s.realSpeed = Boolean.FALSE;
@@ -139,7 +139,7 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 	/** Refills the speed pop-up for the other processor, keeping "follow", "unlimited" and "real machine". */
 	private void switchSpeedKind(boolean ppc){
 		if(ppc==speedPpc) return;
-		LauncherStore.AppSettings probe = new LauncherStore.AppSettings();
+		AppSettings probe = new AppSettings();
 		applySpeed(speedCombo.getSelectedIndex(), ((Number)mipsSpinner.getValue()).doubleValue(), probe, speedPpc);
 		boolean real = Boolean.TRUE.equals(probe.realSpeed);if(probe.mips!=null){ probe.mips = null; } // another processor's rate means nothing here
 		speedPpc = ppc;
@@ -157,6 +157,10 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 
 	/** The program's own bindings being edited (null = follow the preference). */
 	private GamepadHost.Mapping gamepadMapping;
+	private JComboBox<String> gamepadKeysCombo;
+	private JComboBox<String> noShakeCombo;
+	private JComboBox<String> instantTextCombo;
+	private JComboBox<String> calmCombo;
 	/** The program's own keys for Command, Option and Control being edited, their pop-ups and key fields. */
 	private final ModifierKeys modifierKeys = new ModifierKeys();
 	private final JComboBox<?>[] modifierCombos = new JComboBox<?>[3];
@@ -232,8 +236,8 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 		}
 	}
 
-	private GAppSettingsDialog(Frame owner, File app, LauncherStore.AppSettings current) {
-		super(owner, GPreferencesDialog.dialogText(isStack(app) ? "Individual Stack Settings" : "Application Settings")+" - "+LauncherStore.displayName(app), true);
+	private GAppSettingsDialog(Frame owner, File app, AppSettings current) {
+		super(owner, GPreferencesDialog.dialogText(isStack(app) ? "Individual Stack Settings" : "Application Settings")+" - "+StackFiles.displayName(app), true);
 		stack = isStack(app);
 		getContentPane().setLayout(new BorderLayout());
 		GridBagConstraints c = new GridBagConstraints();
@@ -351,10 +355,38 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 		final JButton editBindings = new JButton(GPreferencesDialog.dialogText("Edit…"));
 		editBindings.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){
 			GamepadHost.Mapping initial = gamepadMapping!=null ? gamepadMapping : GamepadHost.preferenceMapping();
-			GamepadHost.Mapping m = GGamepadDialog.show(GAppSettingsDialog.this, GPreferencesDialog.dialogText("Game Controller")+" - "+LauncherStore.displayName(app), initial);
+			GamepadHost.Mapping m = GGamepadDialog.show(GAppSettingsDialog.this, GPreferencesDialog.dialogText("Game Controller")+" - "+StackFiles.displayName(app), initial);
 			if(m!=null){ gamepadMapping = m; gamepadCombo.setSelectedIndex(1); }
 		}});
 		int after = c.gridy; c.gridx = 2; c.gridy = gamepadRow; grid.add(editBindings, c); c.gridx = 1; c.gridy = after;
+		//遊ぶ人の操作の割り当て(INPUT-TOUCH-PWA-SPEC-ja.md §3.5): 開いているスタックの操作名に、自分のキーやボタンを
+		//セーブデータ(SAVE-INSPECT-SPEC-ja.md §3.3): スタックとは別に残る、開いているスタックのスロット
+		if(stack && StackSettings.isOpen(app)){
+			JButton saves = new JButton(GPreferencesDialog.dialogText("Save Data…"));
+			saves.addActionListener(e -> SaveDataWindow.openWindow(GAppSettingsDialog.this));
+			addRow(grid, c, GPreferencesDialog.dialogText("Save data:"), saves, "(kept apart from the stack)");
+		}
+		if(stack && StackSettings.isOpen(app)){
+			JButton controls = new JButton(GPreferencesDialog.dialogText("Game Controls…"));
+			controls.addActionListener(e -> ActionWindow.openForPlayer(GAppSettingsDialog.this));
+			addRow(grid, c, GPreferencesDialog.dialogText("Game controls:"), controls, "(at once; kept for this stack, not in it)");
+		}
+		//操作名でコントローラーを読むスタック: コントローラーをキーとマウスにもするか(標準: しない。INPUT-TOUCH-PWA-SPEC-ja.md §3.4)
+		if(stack)
+			gamepadKeysCombo = combo(grid, c, "Controller as keys in a game:", STANDARD, new String[]{GPreferencesDialog.dialogText("Always")},
+				GPreferencesDialog.dialogText("not while the stack reads it by action names"), Boolean.TRUE.equals(current.gamepadKeys) ? 0 : -1, "(at once)");
+		//画面を揺らさない(TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §5.2: 酔いやすい人のため。標準: 揺らす)
+		if(stack)
+			noShakeCombo = combo(grid, c, "Screen shakes:", STANDARD, new String[]{GPreferencesDialog.dialogText("Don't Shake the Screen")},
+				GPreferencesDialog.dialogText("as the stack shakes it"), Boolean.TRUE.equals(current.noShake) ? 0 : -1, "(at once)");
+		//文字をすぐに出す(TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.4: 読む速さの違う人のため。標準: スタックのとおり)
+		if(stack)
+			instantTextCombo = combo(grid, c, "Text reveal:", STANDARD, new String[]{GPreferencesDialog.dialogText("Show Text at Once")},
+				GPreferencesDialog.dialogText("as the stack reveals it"), Boolean.TRUE.equals(current.instantText) ? 0 : -1, "(at once)");
+		//派手な効果を弱める(PARTICLE-3D-SPEC-ja.md §7.3: 強い点滅が苦手な人のため。3D の粒を半分の数・光る粒を半分の明るさに。標準: スタックのとおり)
+		if(stack)
+			calmCombo = combo(grid, c, "Flashy effects:", STANDARD, new String[]{GPreferencesDialog.dialogText("Tone Down Flashy Effects")},
+				GPreferencesDialog.dialogText("as the stack shows them"), Boolean.TRUE.equals(current.calmEffects) ? 0 : -1, "(at once)");
 		//Command/Option/Controlキーに使うキー: 既定(WindowsではCtrlがCommandとControlを兼ねる)か、このアプリ専用のキー(クリックしてキーを押す)
 		ModifierKeys ownKeys = current.modifierKeys==null ? new ModifierKeys() : ModifierKeys.parse(current.modifierKeys);
 		String[] labels = {"Command key:", "Option key:", "Control key:"};
@@ -501,7 +533,7 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 
 	/** The speed row: the pop-up (follow / unlimited / the machines / custom) and the MIPS field beside it. A stack's pop-up
 	 *  has no "Unlimited" entry: its standard (the first entry) is unlimited, as stacks follow no shared speed. */
-	private void speedRow(JPanel grid, GridBagConstraints c, boolean ppc, LauncherStore.AppSettings current, String note) {
+	private void speedRow(JPanel grid, GridBagConstraints c, boolean ppc, AppSettings current, String note) {
 		speedPpc = ppc;
 		int speedRow = c.gridy;
 		String[] items = speedItems(speedPpc);
@@ -589,7 +621,7 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 	}
 	/** Whether the settings are a HyperZebra stack's (a stack folder or its _stack.xml / toc.xml) rather than a program's. */
 	static boolean isStack(File f){ return StackTranslation.isStackFile(f); }
-	/** The System language choices as LauncherStore.AppSettings.language keeps them, in the order of the row. */
+	/** The System language choices as AppSettings.language keeps them, in the order of the row. */
 	static final java.util.List<String> LANGUAGES = java.util.List.of("English", "Japanese");
 	private static int indexOf(int[] values, int value) { for(int i=0; i<values.length; i++) if(values[i]==value) return i; return -1; }
 	/** A saved font substitution as shown: "Lucida Grande → Osaka", "Lucida Grande → Automatic". */
@@ -617,12 +649,12 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 	/** Shows the dialog for {@code app}; OK stores the settings and applies the live ones to a running instance. */
 	static void show(Frame owner, File app) {
 		LauncherStore store = LauncherStore.get();
-		LauncherStore.AppSettings current = store.settingsFor(app);
-		if(current==null) current = new LauncherStore.AppSettings();
+		AppSettings current = store.settingsFor(app);
+		if(current==null) current = new AppSettings();
 		GAppSettingsDialog dialog = new GAppSettingsDialog(owner, app, current);
 		if(!clicked.equals("OK")) return;
-		LauncherStore.AppSettings latest = store.settingsFor(app); // Translation Settings… may have stored its part meanwhile
-		LauncherStore.AppSettings s = latest!=null ? latest.copy() : new LauncherStore.AppSettings(); // the translation settings are kept
+		AppSettings latest = store.settingsFor(app); // Translation Settings… may have stored its part meanwhile
+		AppSettings s = latest!=null ? latest.copy() : new AppSettings(); // the translation settings are kept
 		s.grants.clear();
 		int i = dialog.scaleCombo.getSelectedIndex(); s.screenScale = i==0 ? null : DisplayZoom.CHOICES[i-1];
 		if(!dialog.stack){
@@ -645,6 +677,10 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 		if(dialog.controlKeysCombo!=null){ i = dialog.controlKeysCombo.getSelectedIndex(); s.controlKeys = i==0 ? null : i==1; }
 		else s.controlKeys = current.controlKeys; // set on a Mac: kept
 		i = dialog.accessCombo.getSelectedIndex(); s.accessPolicy = i==0 ? null : new String[]{null, "ask", "allow", "deny"}[i];
+		s.gamepadKeys = dialog.gamepadKeysCombo==null ? current.gamepadKeys : dialog.gamepadKeysCombo.getSelectedIndex()==1 ? Boolean.TRUE : null;
+		s.noShake = dialog.noShakeCombo==null ? current.noShake : dialog.noShakeCombo.getSelectedIndex()==1 ? Boolean.TRUE : null;
+		s.instantText = dialog.instantTextCombo==null ? current.instantText : dialog.instantTextCombo.getSelectedIndex()==1 ? Boolean.TRUE : null;
+		s.calmEffects = dialog.calmCombo==null ? current.calmEffects : dialog.calmCombo.getSelectedIndex()==1 ? Boolean.TRUE : null;
 		i = dialog.gamepadCombo.getSelectedIndex(); s.gamepadMapping = i==0 || dialog.gamepadMapping==null ? null : dialog.gamepadMapping.format();
 		ModifierKeys keys = new ModifierKeys();
 		for(int k=0; k<3; k++) if(dialog.modifierCombos[k].getSelectedIndex()!=0) keys.set(k, dialog.modifierKeys.vk[k], dialog.modifierKeys.location[k]);
@@ -657,7 +693,7 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 		if(dialog.stack){ StackSettings.changed(app); return; } //開いているスタックには拡大表示・キーもすぐ反映
 		//the speed, the dialog layout, the zoom and the smooth zoom reach a running instance; the screen size is fixed at launch
 		MacApp68k running = MacApp68k.runningFrom(app);
-		if(running!=null){ running.realSpeedOverride = s.realSpeed; running.mipsOverride = s.mips; running.ppcJitOverride = s.ppcJit; running.wideDialogsOverride = s.wideDialogs; running.controlKeysOverride = s.controlKeys; running.modifierKeysOverride = MacApp68k.modifierKeys(s); running.zoomChanged(s.screenScale); running.screenPlaceChanged(s.screenTopLeft); running.smoothChanged(s.smoothZoom); running.translationChanged();
+		if(running!=null){ running.realSpeedOverride = s.realSpeed; running.mipsOverride = s.mips; running.ppcJitOverride = s.ppcJit; running.wideDialogsOverride = s.wideDialogs; running.controlKeysOverride = s.controlKeys; running.modifierKeysOverride = s.modifierKeys; running.zoomChanged(s.screenScale); running.screenPlaceChanged(s.screenTopLeft); running.smoothChanged(s.smoothZoom); running.translationChanged();
 			if(!s.fontSubstitutions.equals(current.fontSubstitutions)) running.fontSubstitutionsChanged(s.fontSubstitutions); }
 	}
 }

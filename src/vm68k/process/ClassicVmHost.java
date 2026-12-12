@@ -330,7 +330,9 @@ final class ClassicVmHost extends NoWindowsVmHost {
 			if (openMenu >= 0) {
 				// a quick click on a title leaves its menu open (Mac OS 8's sticky menus): the next click chooses or closes it
 				if (overItem == 0 && y < MENU_BAR && titleAt(x) == openMenu && player.host.nanoTime() - menuOpenedAt < STICKY_NANOS && !stickyMenu) { stickyMenu = true; return; }
-				int m = openMenu, item = overItem; openMenu = -1; overItem = 0; stickyMenu = false; changed = true; choose(m, item); return;
+				// the item under the pointer where the button is let go: a click with no move before it (a tap, a synthetic
+				// click) has no hover to set overItem - Glider PRO's New Game did nothing that way
+				int m = openMenu, item = y >= MENU_BAR ? itemAt(m, x, y) : 0; openMenu = -1; overItem = 0; stickyMenu = false; changed = true; choose(m, item); return;
 			}
 			if (dragged != null) { Shown w = dragged; dragged = null; listener.postWindowMoved(w.record, w.contentLeft, w.contentTop); return; }
 			if (closing != null) { Shown w = closing; closing = null; if (in(closeBox(w), x, y)) listener.postGoAway(w.record); return; }

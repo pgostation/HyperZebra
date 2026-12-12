@@ -78,7 +78,7 @@ public class VEffect {
 	public static void freezeScreen() {
 		if(PCARDFrame.pc==null || PCARDFrame.pc.mainPane==null){ HZ.lockedScreen = true; return; }
 		oldoff = null;
-		PCARD.runOnEDT(() -> { lazyLock = false; HZ.lockedScreen = true; });
+		PCARD.runOnEDT(EdtTrace.FREEZE, () -> { lazyLock = false; HZ.lockedScreen = true; });
 	}
 
 	//Swingの共有ダブルバッファを経由してmainPaneを別画像へpaintすると、その直後の
@@ -367,6 +367,7 @@ public class VEffect {
 		HZ.lockedScreen = false;
 		oldoff = null;
 		PCARDFrame.pc.mainPane.revalidate();
+		PCARDFrame.pc.mainPane.refreshCursor(); //the parts were added without a cursor update each (CardPaneLayout)
 		if(effect==0){
 			//効果なし(カード移動・unlock screen): 部品はこの時点で完成しているので、次の描画(1フレーム以内)で
 			//まとめて出す。go を繰り返すループでカードごとに全体を同期描画しない。
@@ -906,8 +907,9 @@ public class VEffect {
 
 	//---- HyperZebra の追加効果(HyperCard にはない。After Effects / Premiere でよく使われるトランジション) ----
 	//番号は TUtil.getVisualMode が返す効果の番号(HyperCard の 0-27 の後ろ)
-	static final int FADE=28, MOSAIC=29, BLUR=30, BLOCK_DISSOLVE=31, RADIAL_WIPE=32, CIRCLE_OPEN=33, CIRCLE_CLOSE=34,
-		CROSS_ZOOM=35, PAGE_TURN_LEFT=36, PAGE_TURN_RIGHT=37;
+	static final int FADE=HzModernEffects.FADE, MOSAIC=HzModernEffects.MOSAIC, BLUR=HzModernEffects.BLUR, BLOCK_DISSOLVE=HzModernEffects.BLOCK_DISSOLVE,
+		RADIAL_WIPE=HzModernEffects.RADIAL_WIPE, CIRCLE_OPEN=HzModernEffects.CIRCLE_OPEN, CIRCLE_CLOSE=HzModernEffects.CIRCLE_CLOSE,
+		CROSS_ZOOM=HzModernEffects.CROSS_ZOOM, PAGE_TURN_LEFT=HzModernEffects.PAGE_TURN_LEFT, PAGE_TURN_RIGHT=HzModernEffects.PAGE_TURN_RIGHT;
 
 	private interface EffectFrame { void draw(double t); }
 

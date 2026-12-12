@@ -80,7 +80,7 @@ class ImageCodecs68k {
 		out.write(0xe1);out.write(0);out.write(0);out.write(0); // flags, chunk size (below)
 		// the colour-set rings of the decoder: the set each entry holds, to point at it again
 		String[][] rings={new String[256],new String[256],new String[256]};int[] next=new int[3];
-		Map<String,Integer>[] where=new Map[]{new HashMap<String,Integer>(),new HashMap<String,Integer>(),new HashMap<String,Integer>()};
+		@SuppressWarnings("unchecked") Map<String,Integer>[] where=new Map[]{new HashMap<String,Integer>(),new HashMap<String,Integer>(),new HashMap<String,Integer>()};
 		int i=0;
 		while(i<total){
 			if(i>0&&java.util.Arrays.equals(blocks[i],blocks[i-1])){ // the block before, again

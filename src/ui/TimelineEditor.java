@@ -44,7 +44,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
 	@Override public boolean dockable(){ return true; }
 
     private static TimelineEditor openEditor;
-    private static final int LABEL_W=150, ROW_H=30, RULER_H=24, PAD=10, PREVIEW_W=320;
+    private static final int LABEL_W=150, ROW_H=30, SECONDS_H=24, BEATS_H=16, PAD=10, PREVIEW_W=320;
 
     // ------------------------------------------------------------------------------------------------- the draft
     private static final class DraftMotion {
@@ -52,10 +52,22 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         Timeline.Target target;
         Timeline.Property property;
         Timeline.PathBinding path;
+        /** An EXPRESSION3D motion's expression (null for every other) */
+        String channel;
         final List<Timeline.Key> keys=new ArrayList<>();
         DraftMotion(int card,Timeline.Target target,Timeline.Property property,Timeline.PathBinding path) {
-            this.card=card;this.target=target;this.property=property;this.path=path;
+            this(card,target,property,path,null);
         }
+        DraftMotion(int card,Timeline.Target target,Timeline.Property property,Timeline.PathBinding path,String channel) {
+            this.card=card;this.target=target;this.property=property;this.path=path;this.channel=channel;
+        }
+        /** Whether it moves the same thing as another motion would (a path and a position are one; expressions by name) */
+        boolean same(int card,Timeline.Target target,Timeline.Property property,String channel) {
+            Timeline.Property a=this.property==Timeline.Property.PATH?Timeline.Property.POSITION:this.property;
+            Timeline.Property b=property==Timeline.Property.PATH?Timeline.Property.POSITION:property;
+            return this.card==card && this.target.equals(target) && a==b && java.util.Objects.equals(this.channel,channel);
+        }
+        Timeline.Track track(List<Timeline.Key> keys) { return new Timeline.Track(target,property,keys,path,channel); }
     }
     private static final class Draft {
         String name;
@@ -69,23 +81,26 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         final List<DraftMotion> motions=new ArrayList<>();
         final List<Show.Cut> cuts=new ArrayList<>();
         final List<Timeline.Marker> markers=new ArrayList<>();
+        final List<Show.Tempo> tempo=new ArrayList<>();
     }
     /** A draft as plain values: compared to tell changes and kept for the editor's own undo. */
-    private record MotionState(int card,Timeline.Target target,Timeline.Property property,Timeline.PathBinding path,List<Timeline.Key> keys) {}
+    private record MotionState(int card,Timeline.Target target,Timeline.Property property,Timeline.PathBinding path,String channel,List<Timeline.Key> keys) {}
     private record DraftState(String name,boolean stack,Show.Start start,Timeline.Target source,boolean loop,int end,Show.Sound bgm,
-            List<Show.Sound> sounds,List<MotionState> motions,List<Show.Cut> cuts,List<Timeline.Marker> markers) {
+            List<Show.Sound> sounds,List<MotionState> motions,List<Show.Cut> cuts,List<Timeline.Marker> markers,List<Show.Tempo> tempo) {
         static DraftState of(Draft d) {
             List<MotionState> motions=new ArrayList<>();
-            for (DraftMotion m:d.motions) motions.add(new MotionState(m.card,m.target,m.property,m.path,List.copyOf(m.keys)));
-            return new DraftState(d.name,d.stack,d.start,d.source,d.loop,d.end,d.bgm,List.copyOf(d.sounds),motions,List.copyOf(d.cuts),List.copyOf(d.markers));
+            for (DraftMotion m:d.motions) motions.add(new MotionState(m.card,m.target,m.property,m.path,m.channel,List.copyOf(m.keys)));
+            return new DraftState(d.name,d.stack,d.start,d.source,d.loop,d.end,d.bgm,List.copyOf(d.sounds),motions,List.copyOf(d.cuts),
+                List.copyOf(d.markers),List.copyOf(d.tempo));
         }
         void into(Draft d) {
             d.name=name;d.stack=stack;d.start=start;d.source=source;d.loop=loop;d.end=end;d.bgm=bgm;
             d.sounds.clear();d.sounds.addAll(sounds);
             d.motions.clear();
-            for (MotionState m:motions) { DraftMotion motion=new DraftMotion(m.card,m.target,m.property,m.path); motion.keys.addAll(m.keys); d.motions.add(motion); }
+            for (MotionState m:motions) { DraftMotion motion=new DraftMotion(m.card,m.target,m.property,m.path,m.channel); motion.keys.addAll(m.keys); d.motions.add(motion); }
             d.cuts.clear();d.cuts.addAll(cuts);
             d.markers.clear();d.markers.addAll(markers);
+            d.tempo.clear();d.tempo.addAll(tempo);
         }
     }
     private enum Lane { BGM, SOUND, PART, MOTION, CUT, MARKER }
@@ -344,20 +359,21 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         d.sounds.addAll(def.sounds());
         for (Show.Motion motion:def.motions()) {
             Timeline.Track track=motion.track();
-            DraftMotion m=new DraftMotion(motion.card(),track.target(),track.property(),track.path());
+            DraftMotion m=new DraftMotion(motion.card(),track.target(),track.property(),track.path(),track.channel());
             m.keys.addAll(track.keys());
             d.motions.add(m);
         }
         d.cuts.addAll(def.cuts());
         d.markers.addAll(def.markers());
+        d.tempo.addAll(def.tempo());
         return d;
     }
     /** The draft as a definition; motions without keyframes are left out. */
     private Show.Def toDef(Draft d) {
         List<Show.Motion> motions=new ArrayList<>();
         for (DraftMotion m:d.motions) if (!m.keys.isEmpty())
-            motions.add(new Show.Motion(m.card,new Timeline.Track(m.target,m.property,m.keys,m.path)));
-        return new Show.Def(d.name,d.stack,d.start,d.source,d.loop,d.end,d.bgm,d.sounds,motions,d.cuts,d.markers);
+            motions.add(new Show.Motion(m.card,m.track(m.keys)));
+        return new Show.Def(d.name,d.stack,d.start,d.source,d.loop,d.end,d.bgm,d.sounds,motions,d.cuts,d.markers,d.tempo);
     }
     private Show.Def currentDef() {
         if (draft==null) return null;
@@ -516,6 +532,20 @@ final class TimelineEditor extends JDialog implements IdeHostable {
 
     // ------------------------------------------------------------------------------------------------- rows
 
+    /** The ruler: seconds, and bars and beats under them when the timeline has a tempo. */
+    private int rulerH() { return draft!=null && !draft.tempo.isEmpty()?SECONDS_H+BEATS_H:SECONDS_H; }
+    /** The draft's tempo as a timeline to ask for its beats (null without one). */
+    private Show.Def tempoDef() {
+        if (draft==null || draft.tempo.isEmpty()) return null;
+        try { return new Show.Def("tempo",true).withTempo(draft.tempo); }
+        catch (IllegalArgumentException e) { return null; }
+    }
+    /** Beats a beat is divided into for snapping and ticks at this zoom: 1, 2 or 4 (4 when a quarter is still 12 px). */
+    private int beatSteps() {
+        if (draft==null || draft.tempo.isEmpty()) return 1;
+        double beatPx=pixelsPerMs*draft.tempo.get(0).beatMs();
+        return beatPx>=48?4:beatPx>=24?2:1;
+    }
     private void rebuildRows() {
         rows.clear();
         groups.clear();
@@ -570,13 +600,14 @@ final class TimelineEditor extends JDialog implements IdeHostable {
     }
     private String rowLabel(Row row) {
         return switch (row.lane) {
-            case BGM -> t("BGM")+" · "+soundName(draft.bgm);
-            case SOUND -> t("Sound effect")+" · "+soundName(draft.sounds.get(row.index));
+            case BGM -> t("BGM")+" · "+(draft.bgm.name().isEmpty()?soundName(draft.bgm):draft.bgm.name());
+            case SOUND -> draft.sounds.get(row.index).name().isEmpty()?t("Sound effect")+" · "+soundName(draft.sounds.get(row.index))
+                :"♪ "+draft.sounds.get(row.index).name();
             case PART -> {
                 PartGroup g=groups.get(row.index);
                 yield (folded.contains(List.of(g.card(),g.target()))?"▸ ":"▾ ")+partName(g.card(),g.target());
             }
-            case MOTION -> "      "+propertyName(draft.motions.get(row.index).property);
+            case MOTION -> "      "+motionName(draft.motions.get(row.index));
             case CUT -> t("Card switch");
             case MARKER -> t("Marker");
         };
@@ -588,12 +619,24 @@ final class TimelineEditor extends JDialog implements IdeHostable {
     }
     private OCard cardOf(int id) { return id==0?card:stack.GetCardbyId(id); }
     private String partName(int cardId,Timeline.Target target) {
+        if (target.type().equals(Timeline.NODE3D)) {
+            OCard owner=cardOf(cardId);
+            ONode3D node=owner==null?null:Node3DTrack.find(owner,target);
+            String label=node==null?t("Missing 3D node")+" "+target.id()
+                :node.kind==ONode3D.CAMERA?t("3D camera")+" "+Camera3DTrack.name(node):"3D · "+Node3DTrack.name(node);
+            return stackMode?cardName(cardId)+" · "+label:label;
+        }
+        if (target.type().equals(Timeline.CARD)) {
+            String label=t("The card itself");
+            return stackMode?cardName(cardId)+" · "+label:label;
+        }
         OCard owner=cardOf(cardId);
         OObject part=owner==null?null:target.find(owner);
         String type=switch (target.type()) {
             case "button" -> International.tc("reference","Button");
             case "field" -> International.tc("reference","Field");
             case "panel" -> International.tc("reference","Panel");
+            case "sprite" -> International.t("Sprite");
             default -> International.tc("reference","Shape");
         };
         String label=part!=null&&part.name!=null&&!part.name.isEmpty()?part.name:type+" "+target.id();
@@ -612,13 +655,16 @@ final class TimelineEditor extends JDialog implements IdeHostable {
     private void fillAddMenu(JPopupMenu menu) {
         menu.removeAll();
         if (draft==null) return;
-        menu.add(item(draft.bgm==null?"BGM…":"Replace BGM…",()->chooseSound(true,cursor)));
-        menu.add(item("Sound effect…",()->chooseSound(false,cursor)));
+        menu.add(item(draft.bgm==null?"BGM…":"Replace BGM…",()->chooseSound(TO_BGM,cursor)));
+        menu.add(item("Music line…",()->chooseSound(TO_MUSIC,cursor)));
+        menu.add(item("Sound effect…",()->chooseSound(TO_EFFECT,cursor)));
         menu.add(item("Motion…",this::addMotion));
+        menu.add(item("3D camera motion",this::addCameraMotion));
         JMenu presets=new JMenu(t("Motion Preset"));
         presets.setName("showPresets");
         for (Preset preset:Preset.values()) presets.add(item(preset.label,()->addPreset(preset)));
         menu.add(presets);
+        menu.add(item("Match the Beat…",this::matchBeat));
         if (!card.timelines.isEmpty()) menu.add(item("Motion from an animation…",this::importAnimation));
         if (stackMode) menu.add(item("Card switch",this::addCut));
         menu.add(item("Marker",this::addMarker));
@@ -629,54 +675,73 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         return item;
     }
 
-    private record Asset(String type,int id,String name) {
-        @Override public String toString() { return (type.equals(Show.SND)?"snd · ":"WAV · ")+name; }
+    /** Where a chosen sound goes: the BGM, a music line (a sound named as a track), a sound effect. */
+    private static final int TO_BGM=0, TO_MUSIC=1, TO_EFFECT=2;
+    private record Asset(String type,int id,String name,boolean ogg) {
+        @Override public String toString() { return (ogg?"OGG · ":type.equals(Show.SND)?"snd · ":"WAV · ")+name; }
     }
     private List<Asset> assets() {
         List<Asset> list=new ArrayList<>();
         for (Rsrc.rsrcClass r:stack.rsrc.rsrcIdMap.values()) {
             if (r.type.equals(TimelineAudio.TYPE) || r.type.equals("SND"))
-                list.add(new Asset(r.type.equals("SND")?Show.SND:Show.WAV,r.id,r.name==null||r.name.isEmpty()?"#"+r.id:r.name));
+                list.add(new Asset(r.type.equals("SND")?Show.SND:Show.WAV,r.id,r.name==null||r.name.isEmpty()?"#"+r.id:r.name,
+                    r.filename!=null && r.filename.toLowerCase(java.util.Locale.ROOT).endsWith(".ogg")));
         }
         list.sort((a,b)->a.type.equals(b.type)?a.name.compareToIgnoreCase(b.name):a.type.equals(Show.WAV)?-1:1);
         return list;
     }
-    /** Choose one of the stack's sounds (or import a WAV) and place it at this time, as the BGM or a sound effect. */
-    private void chooseSound(boolean bgm,int at) {
+    /**
+     * Choose one of the stack's sounds (or import a WAV or Ogg Vorbis file) and place it at this time, as the BGM, a music
+     * line or a sound effect.
+     */
+    private void chooseSound(int kind,int at) {
         if (draft==null) return;
+        boolean bgm=kind==TO_BGM;
         JComboBox<Asset> list=new JComboBox<>(assets().toArray(new Asset[0]));
         list.setName("showSoundChoice");
-        JButton importWav=new JButton(t("Import WAV…"));
+        JButton importWav=new JButton(t("Import Sound…"));
         final File[] chosenFile={null};
         importWav.addActionListener(e->{
             JFileChooser chooser=new JFileChooser();
-            chooser.setFileFilter(new FileNameExtensionFilter("WAV","wav"));
+            chooser.setFileFilter(new FileNameExtensionFilter("WAV, Ogg Vorbis","wav","ogg","oga"));
             if (chooser.showOpenDialog(this)==JFileChooser.APPROVE_OPTION) {
                 chosenFile[0]=chooser.getSelectedFile();
                 SwingUtilities.getWindowAncestor(importWav).dispose();
             }
         });
         JPanel panel=new JPanel(new BorderLayout(6,6));
-        panel.add(new JLabel(t(bgm?"Choose the BGM: music or speech":"Choose a sound effect")),BorderLayout.NORTH);
+        panel.add(new JLabel(t(bgm?"Choose the BGM: music or speech":kind==TO_MUSIC?"Choose a music line: backing, vocal, harmony…":"Choose a sound effect")),BorderLayout.NORTH);
         panel.add(list,BorderLayout.CENTER);
         panel.add(importWav,BorderLayout.SOUTH);
-        int answer=JOptionPane.showConfirmDialog(this,panel,t(bgm?"BGM…":"Sound effect…"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE);
-        if (chosenFile[0]!=null) { importAndPlace(chosenFile[0],bgm,at); return; }
+        int answer=JOptionPane.showConfirmDialog(this,panel,t(bgm?"BGM…":kind==TO_MUSIC?"Music line…":"Sound effect…"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE);
+        if (chosenFile[0]!=null) { importAndPlace(chosenFile[0],kind,at); return; }
         if (answer!=JOptionPane.OK_OPTION || list.getSelectedItem()==null) return;
         Asset asset=(Asset)list.getSelectedItem();
-        place(asset.type,asset.id,bgm,at);
+        place(asset.type,asset.id,kind,at,asset.name);
     }
-    private void importAndPlace(File file,boolean bgm,int at) {
+    /** A WAV kept for timelines, or an Ogg Vorbis file kept as a sound of the stack (smaller: HzSound reads it). */
+    private void importAndPlace(File file,int kind,int at) {
         if (!current()) return;
         try {
+            String name=file.getName(), stem=name.replaceFirst("\\.[^.]+$","");
+            if (name.toLowerCase(java.util.Locale.ROOT).matches(".*\\.og[ga]$")) {
+                if (file.length()>TimelineAudio.MAX_BYTES) throw new IOException("This sound cannot be read as a waveform.");
+                HzSound decoded=HzSound.decode(Files.readAllBytes(file.toPath()));
+                if (decoded==null || decoded.frames()==0) throw new IOException("This sound cannot be read as a waveform.");
+                int id=MediaImport.addFile(stack.rsrc,file,"SND",stem,16000);
+                OStack.userEdit();
+                place(Show.SND,id,kind,at,stem);
+                return;
+            }
             if (file.length()>TimelineAudio.MAX_BYTES) throw new IOException("Use a 16-bit PCM WAV file (mono or stereo, 8–48 kHz, up to 64 MiB).");
             TimelineAudio.Wave wave=TimelineAudio.parse(Files.readAllBytes(file.toPath()));
             int id=MediaImport.addTimelineAudio(stack.rsrc,file.getName(),wave);
             OStack.userEdit();
-            place(Show.WAV,id,bgm,at);
+            place(Show.WAV,id,kind,at,stem);
         } catch (IOException | RuntimeException e) { error(t(e.getMessage()==null?"Cannot read the sound.":e.getMessage())); }
     }
-    private void place(String type,int id,boolean bgm,int at) {
+    private void place(String type,int id,int kind,int at,String name) {
+        boolean bgm=kind==TO_BGM;
         int length;
         try {
             setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
@@ -687,6 +752,14 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         finally { setCursor(null); }
         stopPlayback();
         Show.Sound sound=new Show.Sound(type,id,Math.max(0,at),Math.min(Timeline.MAX_MS,length));
+        if (kind==TO_MUSIC) {
+            // a track named after the sound (one that is not taken yet)
+            String track=name.length()>Show.MAX_TRACK_NAME?name.substring(0,Show.MAX_TRACK_NAME).strip():name.strip();
+            if (track.isEmpty()) track=t("Track");
+            String base=track;
+            for (int n=2;currentDef()!=null && currentDef().hasTrack(track);n++) track=base+" "+n;
+            sound=sound.mixed(track,100,0,0,0);
+        }
         if (bgm) {
             draft.bgm=sound;
             rebuildRows();
@@ -709,12 +782,44 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         List<PartChoice> list=new ArrayList<>();
         OCard owner=cardOf(cardId);
         if (owner==null) return list;
+        list.add(new PartChoice(cardId,Timeline.CARD_TARGET,partName(cardId,Timeline.CARD_TARGET)));
         for (OCardBase layer:new OCardBase[]{owner,owner.bg}) {
             if (layer==null) continue;
             for (OObject part:layer.stacking()) if (Timeline.Target.supports(part)) list.add(new PartChoice(cardId,Timeline.Target.of(part),partName(cardId,Timeline.Target.of(part))));
             for (OPanel panel:layer.panelList) list.add(new PartChoice(cardId,Timeline.Target.of(panel),partName(cardId,Timeline.Target.of(panel))));
+            for (OSprite sprite:layer.sprites) if (!sprite.spawned) list.add(new PartChoice(cardId,Timeline.Target.of(sprite),partName(cardId,Timeline.Target.of(sprite))));
         }
+        // the nodes of the card's 3D space (a camera's motions are also made by 3D Camera Motion)
+        for (ONode3D node:Node3DTrack.nodes(owner)) if (node.kind!=ONode3D.EMITTER)
+            list.add(new PartChoice(cardId,Node3DTrack.target(node),partName(cardId,Node3DTrack.target(node))));
         return list;
+    }
+    /** The properties a timeline can move of this target (Timeline.Track's rules) */
+    private List<Timeline.Property> movable(int cardId,Timeline.Target target) {
+        List<Timeline.Property> out=new ArrayList<>();
+        String type=target.type();
+        if (type.equals(Timeline.CARD)) {
+            for (Timeline.Property p:Timeline.Property.values()) if (p.effect() || p.look()) out.add(p);
+            return out;
+        }
+        if (type.equals(Timeline.NODE3D)) {
+            OCard owner=cardOf(cardId);
+            ONode3D node=owner==null?null:Node3DTrack.find(owner,target);
+            out.add(Timeline.Property.POSITION3D); out.add(Timeline.Property.TURN3D);
+            if (node==null || node.kind!=ONode3D.CAMERA) out.add(Timeline.Property.SCALE3D);
+            if (node==null || node.kind==ONode3D.LIGHT) { out.add(Timeline.Property.LIGHT3D); out.add(Timeline.Property.LIGHT_COLOR3D); }
+            if (node!=null && Expressions3D.names(node)!=null) out.add(Timeline.Property.EXPRESSION3D);
+            return out;
+        }
+        for (Timeline.Property p:Timeline.Property.values()) {
+            if (p.in3D() || p.look()) continue;
+            if ((p==Timeline.Property.FILL || p==Timeline.Property.STROKE) && !type.equals("shape")) continue;
+            if (p==Timeline.Property.TEXT_COLOR && !type.equals("field")) continue;
+            if (p==Timeline.Property.ICON && !type.equals("button")) continue;
+            if (p.effect() && type.equals("sprite")) continue;
+            out.add(p);
+        }
+        return out;
     }
     private List<CardChoice> cards() {
         List<CardChoice> list=new ArrayList<>();
@@ -725,7 +830,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         if (draft==null) return;
         JComboBox<CardChoice> cardBox=new JComboBox<>(cards().toArray(new CardChoice[0]));
         JComboBox<PartChoice> partBox=new JComboBox<>();
-        JComboBox<Timeline.Property> propertyBox=new JComboBox<>(Timeline.Property.values());
+        JComboBox<Timeline.Property> propertyBox=new JComboBox<>();
         propertyBox.setRenderer(new DefaultListCellRenderer() {
             @Override public Component getListCellRendererComponent(JList<?> l,Object v,int i,boolean s,boolean f) {
                 return super.getListCellRendererComponent(l,v==null?"":propertyName((Timeline.Property)v),i,s,f);
@@ -739,35 +844,54 @@ final class TimelineEditor extends JDialog implements IdeHostable {
                 if (p.target.equals(initialTarget) && (id==0 || id==card.id)) partBox.setSelectedItem(p);
             }
         };
-        // fill and stroke colours only for shapes
+        // what each kind of target can have moved (fill and stroke only for shapes, text colour for fields …)
         Runnable properties=()->{
             Object chosen=propertyBox.getSelectedItem();
             PartChoice part=(PartChoice)partBox.getSelectedItem();
-            boolean shape=part!=null && part.target.type().equals("shape");
             propertyBox.removeAllItems();
-            for (Timeline.Property p:Timeline.Property.values()) if (shape || !p.colour()) propertyBox.addItem(p);
+            if (part!=null) for (Timeline.Property p:movable(part.card,part.target)) propertyBox.addItem(p);
             if (chosen!=null) propertyBox.setSelectedItem(chosen);
         };
-        partBox.addActionListener(e->properties.run());
+        // an expression: which one (a 3D model's names: open, blink, aa …)
+        JComboBox<String> channelBox=new JComboBox<>();
+        channelBox.setEditable(true);
+        JLabel channelLabel=new JLabel(t("Expression"));
+        Runnable channels=()->{
+            PartChoice part=(PartChoice)partBox.getSelectedItem();
+            boolean expression=propertyBox.getSelectedItem()==Timeline.Property.EXPRESSION3D;
+            channelBox.removeAllItems();
+            OCard owner=part==null?null:cardOf(part.card);
+            ONode3D node=owner==null||!expression?null:Node3DTrack.find(owner,part.target);
+            List<String> names=node==null?null:Expressions3D.names(node);
+            if (names!=null) for (String n:names) channelBox.addItem(n);
+            channelBox.setEnabled(expression); channelLabel.setEnabled(expression);
+        };
+        partBox.addActionListener(e->{properties.run();channels.run();});
+        propertyBox.addActionListener(e->channels.run());
         if (stackMode) {
             for (int i=0;i<cardBox.getItemCount();i++) if (cardBox.getItemAt(i).id==stack.curCard.id) cardBox.setSelectedIndex(i);
             cardBox.addActionListener(e->fill.run());
         }
         fill.run();
         properties.run();
+        channels.run();
         JPanel panel=new JPanel(new GridLayout(0,2,6,6));
         if (stackMode) { panel.add(new JLabel(t("Card"))); panel.add(cardBox); }
         panel.add(new JLabel(t("Part")));panel.add(partBox);
         panel.add(new JLabel(t("Property")));panel.add(propertyBox);
+        panel.add(channelLabel);panel.add(channelBox);
         if (JOptionPane.showConfirmDialog(this,panel,t("Motion…"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=JOptionPane.OK_OPTION) return;
         PartChoice part=(PartChoice)partBox.getSelectedItem();
         Timeline.Property property=(Timeline.Property)propertyBox.getSelectedItem();
         if (part==null || property==null) return;
-        Timeline.Property affected=property==Timeline.Property.PATH?Timeline.Property.POSITION:property;
+        String channel=null;
+        if (property==Timeline.Property.EXPRESSION3D) {
+            Object chosen=channelBox.getEditor().getItem();
+            channel=chosen==null?"":chosen.toString().strip();
+            if (channel.isEmpty() || channel.length()>Timeline.MAX_CHANNEL) return;
+        }
         for (int i=0;i<draft.motions.size();i++) {
-            DraftMotion m=draft.motions.get(i);
-            Timeline.Property other=m.property==Timeline.Property.PATH?Timeline.Property.POSITION:m.property;
-            if (m.card==part.card && m.target.equals(part.target) && other==affected) {
+            if (draft.motions.get(i).same(part.card,part.target,property,channel)) {
                 select(new Selection(new Row(Lane.MOTION,i),-1));
                 return;
             }
@@ -778,7 +902,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
             path=choosePath(part.card,part.target,null);
             if (path==null) return;
         }
-        draft.motions.add(new DraftMotion(part.card,part.target,property,path));
+        draft.motions.add(new DraftMotion(part.card,part.target,property,path,channel));
         rebuildRows();
         select(new Selection(new Row(Lane.MOTION,draft.motions.size()-1),-1));
         status.setText(t("Move the playhead and press Add keyframe."));
@@ -865,7 +989,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
             double x, y;
             if (motion>=0 && !draft.motions.get(motion).keys.isEmpty()) {
                 DraftMotion m=draft.motions.get(motion);
-                Timeline.Key at=new Timeline.Track(m.target,m.property,m.keys,m.path).at(to*1000L);
+                Timeline.Key at=m.track(m.keys).at(to*1000L);
                 x=at.x(); y=at.y();
             } else {
                 x=part.getLeft()+part.getWidth()/2.0;
@@ -913,6 +1037,148 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         return null;
     }
 
+    // ------------------------------------------------------------------------------------------------- beat presets
+    private static String patternName(BeatPreset.Pattern p) {
+        return switch (p) {
+            case EVERY_BEAT -> t("Every beat"); case ODD_BEATS -> t("Beats 1 and 3"); case EVEN_BEATS -> t("Beats 2 and 4 (backbeat)");
+            case OFF_BEATS -> t("Between the beats (off-beats)"); case BAR_HEADS -> t("First beat of each bar");
+        };
+    }
+    private static String shapeName(BeatPreset.Shape s) {
+        return switch (s) { case PULSE -> t("Pulse (swells and comes back)"); case FLASH -> t("Flash (lights up and fades)"); };
+    }
+    private static <T> JComboBox<T> named(T[] values,java.util.function.Function<T,String> name) {
+        JComboBox<T> box=new JComboBox<>(values);
+        box.setRenderer(new DefaultListCellRenderer() {
+            @SuppressWarnings("unchecked")
+            @Override public Component getListCellRendererComponent(JList<?> l,Object v,int i,boolean s,boolean f) {
+                return super.getListCellRendererComponent(l,v==null?"":name.apply((T)v),i,s,f);
+            }
+        });
+        return box;
+    }
+    /**
+     * 「拍に合わせる」(MUSIC-VIDEO-SAMPLE-SPEC-ja.md §4.2): a part's value, or the card's effect or 3D look, keyed on the beats
+     * of the tempo between two bars: which beats, a pulse or a flash, the value at rest and at the peak.
+     */
+    private void matchBeat() {
+        if (draft==null || away) return;
+        Show.Def def=currentDef();
+        if (def==null) return;
+        if (def.tempo().isEmpty()) {
+            JOptionPane.showMessageDialog(this,t("Set the tempo first (Settings…: Tempo and bars)."),t("Match the Beat…"),JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        JComboBox<CardChoice> cardBox=new JComboBox<>(cards().toArray(new CardChoice[0]));
+        JComboBox<PartChoice> partBox=new JComboBox<>();
+        partBox.setName("showBeatPart");
+        JComboBox<Timeline.Property> propertyBox=named(new Timeline.Property[0],TimelineEditor::propertyName);
+        propertyBox.setName("showBeatProperty");
+        JComboBox<BeatPreset.Pattern> pattern=named(BeatPreset.Pattern.values(),TimelineEditor::patternName);
+        pattern.setName("showBeatPattern");
+        JComboBox<BeatPreset.Shape> shape=named(BeatPreset.Shape.values(),TimelineEditor::shapeName);
+        shape.setName("showBeatShape");
+        JSpinner rest=new JSpinner(new SpinnerNumberModel(100.0,-1_000_000.0,1_000_000.0,1.0)), peak=new JSpinner(new SpinnerNumberModel(110.0,-1_000_000.0,1_000_000.0,1.0));
+        rest.setName("showBeatRest"); peak.setName("showBeatPeak");
+        int bars=Math.max(1,def.beat(def.duration()).bar());
+        JSpinner firstBar=new JSpinner(new SpinnerNumberModel(Math.max(1,Math.min(bars,def.beat(cursor).bar())),1,bars,1)), lastBar=new JSpinner(new SpinnerNumberModel(bars,1,bars,1));
+        firstBar.setName("showBeatFrom"); lastBar.setName("showBeatTo");
+        Timeline.Target chosen=selection!=null && selection.row.lane==Lane.MOTION?draft.motions.get(selection.row.index).target:Timeline.CARD_TARGET;
+        Runnable values=()->{
+            Timeline.Property p=(Timeline.Property)propertyBox.getSelectedItem();
+            if (p==null) return;
+            double[] d=BeatPreset.defaults(p);
+            PartChoice part=(PartChoice)partBox.getSelectedItem();
+            if (p==Timeline.Property.LIGHT3D && part!=null) {
+                OCard owner=cardOf(part.card);
+                ONode3D light=owner==null?null:Node3DTrack.find(owner,part.target);
+                if (light!=null) d=new double[]{light.intensity,light.intensity*2};
+            }
+            double step=Math.abs(d[1]-d[0])<5?0.05:1;
+            ((SpinnerNumberModel)rest.getModel()).setStepSize(step);
+            ((SpinnerNumberModel)peak.getModel()).setStepSize(step);
+            rest.setValue(d[0]); peak.setValue(d[1]);
+        };
+        Runnable properties=()->{
+            Object was=propertyBox.getSelectedItem();
+            PartChoice part=(PartChoice)partBox.getSelectedItem();
+            propertyBox.removeAllItems();
+            if (part!=null) for (Timeline.Property p:movable(part.card,part.target)) if (BeatPreset.beatable(p)) propertyBox.addItem(p);
+            if (was!=null) propertyBox.setSelectedItem(was);
+            values.run();
+        };
+        Runnable fill=()->{
+            partBox.removeAllItems();
+            int id=stackMode?((CardChoice)cardBox.getSelectedItem()).id:0;
+            for (PartChoice p:parts(id)) {
+                partBox.addItem(p);
+                if (p.target.equals(chosen)) partBox.setSelectedItem(p);
+            }
+            properties.run();
+        };
+        if (stackMode) {
+            int at=cardAt(def,cursor);
+            for (int i=0;i<cardBox.getItemCount();i++) if (cardBox.getItemAt(i).id==(at>0?at:stack.curCard.id)) cardBox.setSelectedIndex(i);
+            cardBox.addActionListener(e->fill.run());
+        }
+        fill.run();
+        partBox.addActionListener(e->properties.run());
+        propertyBox.addActionListener(e->values.run());
+        JPanel panel=new JPanel(new GridLayout(0,2,6,6));
+        if (stackMode) { panel.add(new JLabel(t("Card"))); panel.add(cardBox); }
+        panel.add(new JLabel(t("Part")));panel.add(partBox);
+        panel.add(new JLabel(t("Property")));panel.add(propertyBox);
+        panel.add(new JLabel(t("Beats")));panel.add(pattern);
+        panel.add(new JLabel(t("Shape")));panel.add(shape);
+        panel.add(new JLabel(t("At rest")));panel.add(rest);
+        panel.add(new JLabel(t("At the peak")));panel.add(peak);
+        panel.add(new JLabel(t("From bar")));panel.add(firstBar);
+        panel.add(new JLabel(t("To bar")));panel.add(lastBar);
+        if (JOptionPane.showConfirmDialog(this,panel,t("Match the Beat…"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=JOptionPane.OK_OPTION) return;
+        for (JSpinner sp:new JSpinner[]{rest,peak,firstBar,lastBar}) try { sp.commitEdit(); } catch (java.text.ParseException ignored) {}
+        PartChoice part=(PartChoice)partBox.getSelectedItem();
+        Timeline.Property property=(Timeline.Property)propertyBox.getSelectedItem();
+        if (part==null || property==null) return;
+        String problem=applyBeat(part.card,part.target,property,(BeatPreset.Pattern)pattern.getSelectedItem(),(BeatPreset.Shape)shape.getSelectedItem(),
+            ((Number)rest.getValue()).doubleValue(),((Number)peak.getValue()).doubleValue(),((Number)firstBar.getValue()).intValue(),((Number)lastBar.getValue()).intValue());
+        status.setText(problem!=null?t(problem):" ");
+    }
+    /** Puts the beat keys into the motion of that value (made when missing): null, or why not */
+    String applyBeat(int motionCard,Timeline.Target target,Timeline.Property property,BeatPreset.Pattern pattern,BeatPreset.Shape shape,
+            double rest,double peak,int firstBar,int lastBar) {
+        Show.Def def=currentDef();
+        if (def==null || def.tempo().isEmpty()) return "Set the tempo first (Settings…: Tempo and bars).";
+        BeatPreset.Times times=BeatPreset.times(def,pattern,Math.min(firstBar,lastBar),Math.max(firstBar,lastBar));
+        if (times.at().length==0) return "There are no such beats in those bars.";
+        List<Timeline.Key> keys=BeatPreset.keys(times,shape,property,rest,peak);
+        int motion=-1;
+        for (int i=0;i<draft.motions.size();i++) {
+            DraftMotion m=draft.motions.get(i);
+            if (m.card==motionCard && m.target.equals(target) && m.property==property) motion=i;
+        }
+        List<Timeline.Key> merged=BeatPreset.merged(motion<0?List.of():draft.motions.get(motion).keys,keys);
+        if (merged.size()>Timeline.MAX_KEYS) return "The timeline has too many items.";
+        try { new Timeline.Track(target,property,merged); }
+        catch (IllegalArgumentException e) { return "The values are out of range for this property."; }
+        if (motion<0) {
+            if (draft.motions.size()>=Show.MAX_MOTIONS) return "The timeline has too many items.";
+            draft.motions.add(new DraftMotion(motionCard,target,property,null));
+            motion=draft.motions.size()-1;
+        }
+        DraftMotion m=draft.motions.get(motion);
+        m.keys.clear();
+        m.keys.addAll(merged);
+        rebuildRows();
+        selection=new Selection(new Row(Lane.MOTION,motion),m.keys.indexOf(keys.get(0)));
+        picked.clear();
+        picked.add(selection);
+        updateDetails();
+        lanes.revalidate();
+        lanes.repaint();
+        renderPreview();
+        return null;
+    }
+
     private Timeline.PathBinding choosePath(int cardId,Timeline.Target moved,Timeline.PathBinding existing) {
         JComboBox<PartChoice> guides=new JComboBox<>();
         OCard owner=cardOf(cardId);
@@ -942,10 +1208,9 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         int owner=stackMode?card.id:0, skipped=0;
         for (Timeline.Track track:clip.tracks()) {
             Timeline.Property affected=track.property()==Timeline.Property.PATH?Timeline.Property.POSITION:track.property();
-            boolean taken=draft.motions.stream().anyMatch(m->m.card==owner && m.target.equals(track.target())
-                && (m.property==Timeline.Property.PATH?Timeline.Property.POSITION:m.property)==affected);
+            boolean taken=draft.motions.stream().anyMatch(m->m.same(owner,track.target(),track.property(),track.channel()));
             if (taken || draft.motions.size()>=Show.MAX_MOTIONS) { skipped++; continue; }
-            DraftMotion m=new DraftMotion(owner,track.target(),track.property(),track.path());
+            DraftMotion m=new DraftMotion(owner,track.target(),track.property(),track.path(),track.channel());
             for (Timeline.Key key:track.keys())
                 m.keys.add(new Timeline.Key((int)Math.min(Timeline.MAX_MS,(long)key.ms()+clip.delay()),key.x(),key.y(),key.curve()));
             draft.motions.add(m);
@@ -975,10 +1240,69 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         select(new Selection(new Row(Lane.MARKER,0),draft.markers.size()-1));
     }
 
+    /** The 3D camera of the card a motion is on (its own card in a card timeline, the chosen one in a stack timeline). */
+    private ONode3D cameraOn(int cardId) {
+        OCard owner=cardOf(cardId);
+        return owner==null?null:Camera3DTrack.camera(owner);
+    }
+    /** Motions of the 3D camera the card looks through (place and direction), with a keyframe of where it is now. */
+    private void addCameraMotion() {
+        if (draft==null) return;
+        int cardId=stackMode?stack.curCard.id:0;
+        ONode3D camera=cameraOn(cardId);
+        if (camera==null) { status.setText(t("This card has no 3D camera. Add a camera3D to its 3D space first.")); return; }
+        recordCamera(cardId,Camera3DTrack.target(camera),-1);
+    }
+    /**
+     * A keyframe of the camera's place and direction now, at the playhead, in both of its motions (made when missing):
+     * move the camera (Edit 3D Space, or a script), move the playhead, press Add keyframe.
+     */
+    private void recordCamera(int cardId,Timeline.Target target,int selected) {
+        OCard owner=cardOf(cardId);
+        ONode3D camera=owner==null?null:Camera3DTrack.find(owner,target);
+        if (camera==null) { status.setText(t("The 3D camera is not on the card shown.")); return; }
+        double[] pose=Camera3DTrack.pose(camera);
+        int row=-1;
+        for (Timeline.Property property:new Timeline.Property[]{Timeline.Property.POSITION3D,Timeline.Property.TURN3D}) {
+            int index=-1;
+            for (int i=0;i<draft.motions.size();i++) {
+                DraftMotion m=draft.motions.get(i);
+                if (m.card==cardId && m.target.equals(target) && m.property==property) index=i;
+            }
+            if (index<0) {
+                if (draft.motions.size()>=Show.MAX_MOTIONS) return;
+                draft.motions.add(new DraftMotion(cardId,target,property,null));
+                index=draft.motions.size()-1;
+            }
+            DraftMotion m=draft.motions.get(index);
+            Timeline.Key key=property==Timeline.Property.POSITION3D
+                ?new Timeline.Key(cursor,pose[0],pose[1],pose[2],Timeline.Curve.EASE)
+                :new Timeline.Key(cursor,pose[3],pose[4],Timeline.Curve.EASE);
+            int at=0;
+            while (at<m.keys.size() && m.keys.get(at).ms()<cursor) at++;
+            if (at<m.keys.size() && m.keys.get(at).ms()==cursor) m.keys.set(at,new Timeline.Key(cursor,key.x(),key.y(),key.z(),m.keys.get(at).curve()));
+            else if (m.keys.size()<Timeline.MAX_KEYS) m.keys.add(at,key);
+            if (selected<0 ? property==Timeline.Property.POSITION3D : index==selected) row=index;
+        }
+        rebuildRows();
+        DraftMotion shown=draft.motions.get(row);
+        int item=0;
+        while (item<shown.keys.size() && shown.keys.get(item).ms()!=cursor) item++;
+        select(new Selection(new Row(Lane.MOTION,row),item));
+        status.setText(t("Move the 3D camera, move the playhead and press Add keyframe."));
+    }
+
     /** A keyframe at the playhead: the value there (or the part's own value for the first one). */
     private void addKey() {
         if (selection==null || selection.row.lane!=Lane.MOTION || !commitDetails()) return;
         DraftMotion m=draft.motions.get(selection.row.index);
+        if (m.property.in3D()) {
+            OCard owner=cardOf(m.card);
+            ONode3D node=owner==null?null:Node3DTrack.find(owner,m.target);
+            if (node==null || node.kind==ONode3D.CAMERA) { recordCamera(m.card,m.target,selection.row.index); return; }
+            recordNode(m,node);
+            return;
+        }
         if (m.keys.size()>=Timeline.MAX_KEYS) return;
         int ms=cursor, index=0;
         while (index<m.keys.size() && m.keys.get(index).ms()<ms) index++;
@@ -996,17 +1320,71 @@ final class TimelineEditor extends JDialog implements IdeHostable {
                 case PATH -> x=0;
                 case FILL -> x=Timeline.argb(part instanceof OShape shape?(shape.fillColor!=null?shape.fillColor:shape.gradientStart):java.awt.Color.WHITE);
                 case STROKE -> x=Timeline.argb(part instanceof OShape shape&&shape.strokeColor!=null?shape.strokeColor:java.awt.Color.BLACK);
-                default -> {}
+                case TEXT_COLOR -> x=Timeline.argb(part instanceof OField field&&field.color!=null?field.color:java.awt.Color.BLACK);
+                case ICON -> x=part instanceof OButton button?button.icon:0;
+                case EXPRESSION3D -> {
+                    ONode3D node=owner==null?null:Node3DTrack.find(owner,m.target);
+                    java.util.List<String> names=node==null?null:Expressions3D.names(node);
+                    java.util.List<String> real=names==null?null:Expressions3D.resolve(names,m.channel);
+                    java.util.Map<String,Float> now=names==null?null:Expressions3D.parse(names,node.expression,null);
+                    x=real==null||now==null?0:Math.round(now.getOrDefault(real.get(0),0f)*100);
+                }
+                default -> {
+                    if (m.property.effect()) x=effectAmount(owner,m.target,m.property);
+                    else if (m.property.look()) x=lookValue(m.property);
+                }
             }
             key=new Timeline.Key(ms,x,y,Timeline.Curve.LINEAR);
         } else {
-            Timeline.Key at=new Timeline.Track(m.target,m.property,m.keys,m.path).at(ms*1000L);
+            Timeline.Key at=m.track(m.keys).at(ms*1000L);
             double x=at.x();
             if (m.property==Timeline.Property.PATH) x=Math.min(100,Math.max(0,index==m.keys.size()?100:x));
-            key=new Timeline.Key(ms,x,at.y(),at.curve());
+            key=new Timeline.Key(ms,x,at.y(),at.z(),at.curve());
         }
         m.keys.add(index,key);
         select(new Selection(selection.row,index));
+    }
+    /**
+     * A keyframe at the playhead of where a 3D node (not a camera) is now, its turn, size or light: move it (Edit 3D Space,
+     * or a script), move the playhead, press Add keyframe.
+     */
+    private void recordNode(DraftMotion m,ONode3D node) {
+        double[] own=Node3DTrack.own(node,m.property);
+        int at=0;
+        while (at<m.keys.size() && m.keys.get(at).ms()<cursor) at++;
+        Timeline.Curve curve=at<m.keys.size() && m.keys.get(at).ms()==cursor?m.keys.get(at).curve():Timeline.Curve.EASE;
+        List<Timeline.Key> revised=new ArrayList<>(m.keys);
+        Timeline.Key key=new Timeline.Key(cursor,own[0],m.property==Timeline.Property.LIGHT3D||m.property.colour()?0:own[1],
+            m.property==Timeline.Property.LIGHT3D||m.property.colour()?0:own[2],curve);
+        if (at<revised.size() && revised.get(at).ms()==cursor) revised.set(at,key);
+        else if (revised.size()<Timeline.MAX_KEYS) revised.add(at,key);
+        else return;
+        try { m.track(revised); }
+        catch (IllegalArgumentException e) { status.setText(t("Invalid or duplicate keyframe")); return; }
+        m.keys.clear();
+        m.keys.addAll(revised);
+        select(new Selection(selection.row,at));
+        status.setText(t("Move the 3D node, move the playhead and press Add keyframe."));
+    }
+    /** The amount of an effect a part or the card has of its own (its neutral amount when it has none) */
+    private static double effectAmount(OCard owner,Timeline.Target target,Timeline.Property property) {
+        OObject o=owner==null?null:target.find(owner);
+        double neutral=property.neutral();
+        if (o==null || o.effects==null) return neutral;
+        for (String step:o.effects.text.split("[;\\n]+")) {
+            String[] words=step.trim().split("\\s+");
+            if (words.length==2 && words[0].equalsIgnoreCase(property.effectName())) {
+                try { double v=Double.parseDouble(words[1]); double[] r=property.range(); return Math.max(r[0],Math.min(r[1],v)); }
+                catch (NumberFormatException e) { return neutral; }
+            }
+        }
+        return neutral;
+    }
+    /** The stack's 3D look value now (look3D) */
+    private double lookValue(Timeline.Property property) {
+        String v=Scene3DLook.get(stack,property.lookKey());
+        if (v==null || v.isEmpty()) return property==Timeline.Property.CONTRAST3D||property==Timeline.Property.SATURATION3D?1:0;
+        try { return Double.parseDouble(v.split(",")[0].trim()); } catch (NumberFormatException e) { return 0; }
     }
 
     private void deleteSelection() {
@@ -1066,7 +1444,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
 
     /** A copied item with what it needs to be pasted into this or another timeline. */
     private record Copied(Lane lane,int card,Timeline.Target target,Timeline.Property property,Timeline.PathBinding path,
-            Timeline.Key key,Show.Cut cut,Timeline.Marker marker,Show.Sound sound) {
+            Timeline.Key key,Show.Cut cut,Timeline.Marker marker,Show.Sound sound,String channel) {
         int ms() { return key!=null?key.ms():cut!=null?cut.ms():marker!=null?marker.ms():sound.at(); }
     }
     private static List<Copied> copied=List.of();
@@ -1080,14 +1458,14 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         if (draft==null || !commitDetails()) return;
         List<Copied> list=new ArrayList<>();
         for (Selection it:chosenItems()) switch (it.row.lane) {
-            case BGM -> list.add(new Copied(Lane.BGM,0,null,null,null,null,null,null,draft.bgm));
-            case SOUND -> list.add(new Copied(Lane.SOUND,0,null,null,null,null,null,null,draft.sounds.get(it.row.index)));
+            case BGM -> list.add(new Copied(Lane.BGM,0,null,null,null,null,null,null,draft.bgm,null));
+            case SOUND -> list.add(new Copied(Lane.SOUND,0,null,null,null,null,null,null,draft.sounds.get(it.row.index),null));
             case MOTION -> {
                 DraftMotion m=draft.motions.get(it.row.index);
-                list.add(new Copied(Lane.MOTION,m.card,m.target,m.property,m.path,m.keys.get(it.item),null,null,null));
+                list.add(new Copied(Lane.MOTION,m.card,m.target,m.property,m.path,m.keys.get(it.item),null,null,null,m.channel));
             }
-            case CUT -> list.add(new Copied(Lane.CUT,0,null,null,null,null,draft.cuts.get(it.item),null,null));
-            case MARKER -> list.add(new Copied(Lane.MARKER,0,null,null,null,null,null,draft.markers.get(it.item),null));
+            case CUT -> list.add(new Copied(Lane.CUT,0,null,null,null,null,draft.cuts.get(it.item),null,null,null));
+            case MARKER -> list.add(new Copied(Lane.MARKER,0,null,null,null,null,null,draft.markers.get(it.item),null,null));
             case PART -> {}
         }
         if (list.isEmpty()) return;
@@ -1121,7 +1499,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
                     m.keys.removeIf(k->k.ms()==ms);
                     int index=0;
                     while (index<m.keys.size() && m.keys.get(index).ms()<ms) index++;
-                    m.keys.add(index,new Timeline.Key(ms,c.key.x(),c.key.y(),c.key.curve()));
+                    m.keys.add(index,new Timeline.Key(ms,c.key.x(),c.key.y(),c.key.z(),c.key.curve()));
                     placed.add(new Object[]{Lane.MOTION,m,ms});
                 }
                 case CUT -> {
@@ -1172,13 +1550,9 @@ final class TimelineEditor extends JDialog implements IdeHostable {
     }
     /** The motion of this timeline for a copied key's part and property, made when the part has none (and can have it here). */
     private DraftMotion motionFor(Copied c) {
-        Timeline.Property affected=c.property==Timeline.Property.PATH?Timeline.Property.POSITION:c.property;
-        for (DraftMotion m:draft.motions) {
-            Timeline.Property other=m.property==Timeline.Property.PATH?Timeline.Property.POSITION:m.property;
-            if (m.card==c.card && m.target.equals(c.target) && other==affected) return m.property==c.property?m:null;
-        }
+        for (DraftMotion m:draft.motions) if (m.same(c.card,c.target,c.property,c.channel)) return m.property==c.property?m:null;
         if ((c.card==0)==stackMode || draft.motions.size()>=Show.MAX_MOTIONS) return null; // a card timeline's part in a stack timeline, or the other way
-        DraftMotion m=new DraftMotion(c.card,c.target,c.property,c.path);
+        DraftMotion m=new DraftMotion(c.card,c.target,c.property,c.path,c.channel);
         draft.motions.add(m);
         return m;
     }
@@ -1225,6 +1599,31 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         JLabel script=new JLabel();
         script.setFont(new Font(Font.MONOSPACED,Font.PLAIN,script.getFont().getSize()));
         script.setText(t("Script:")+" animation play \""+draft.name.replace("\"","")+"\" of this "+(stackMode?"stack":"card"));
+        // the tempo: from a time, beats a minute and beats a bar (MUSIC-VIDEO-SAMPLE-SPEC-ja.md §4.2)
+        JCheckBox useTempo=new JCheckBox(t("Tempo (bars and beats on the ruler)"),!draft.tempo.isEmpty());
+        useTempo.setName("showTempo");
+        javax.swing.table.DefaultTableModel tempoModel=new javax.swing.table.DefaultTableModel(new Object[]{t("From (ms)"),t("BPM"),t("Beats a bar")},0) {
+            @Override public Class<?> getColumnClass(int column) { return column==1?Double.class:Integer.class; }
+        };
+        for (Show.Tempo tempo:draft.tempo) tempoModel.addRow(new Object[]{tempo.ms(),tempo.bpm(),tempo.beats()});
+        if (draft.tempo.isEmpty()) tempoModel.addRow(new Object[]{0,120.0,4});
+        JTable tempoTable=new JTable(tempoModel);
+        tempoTable.setName("showTempoTable");
+        tempoTable.setPreferredScrollableViewportSize(new Dimension(320,4*tempoTable.getRowHeight()));
+        JButton addTempo=new JButton(t("Add Tempo Change at Playhead")), removeTempo=new JButton(t("Remove"));
+        addTempo.addActionListener(e->{
+            int last=tempoModel.getRowCount()-1;
+            tempoModel.addRow(new Object[]{cursor,tempoModel.getValueAt(last,1),tempoModel.getValueAt(last,2)});
+        });
+        removeTempo.addActionListener(e->{
+            int row=tempoTable.getSelectedRow();
+            if (row>=0 && tempoModel.getRowCount()>1) tempoModel.removeRow(row);
+        });
+        Runnable tempoEnabled=()->{ tempoTable.setEnabled(useTempo.isSelected()); addTempo.setEnabled(useTempo.isSelected()); removeTempo.setEnabled(useTempo.isSelected()); };
+        useTempo.addActionListener(e->tempoEnabled.run());
+        tempoEnabled.run();
+        JScrollPane tempoScroll=new JScrollPane(tempoTable);
+        JLabel tempoHint=new JLabel(t("Bar 1 starts at the first time. Scripts read the beat of this {0} and get animationBeat on each beat.",stackMode?"stack":"card"));
         JButton remove=new JButton(t("Delete this timeline"));
         final boolean[] deleted={false};
         remove.addActionListener(e->{
@@ -1239,12 +1638,38 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         panel.add(row(new JLabel(t("Starts:")),start,source));
         panel.add(row(loop));
         panel.add(row(fixedEnd,end));
+        panel.add(row(useTempo));
+        panel.add(row(tempoScroll));
+        panel.add(row(addTempo,removeTempo));
+        panel.add(row(tempoHint));
         panel.add(row(script));
+        Show.Def asIs=currentDef();
+        if (asIs!=null && !asIs.trackNames().isEmpty()) {
+            JLabel trackScript=new JLabel("set the volume of track \""+asIs.trackNames().get(0).replace("\"","")+"\" of animation \""
+                +draft.name.replace("\"","")+"\" of this "+(stackMode?"stack":"card")+" to 0");
+            trackScript.setFont(script.getFont());
+            panel.add(row(trackScript));
+        }
         panel.add(row(remove));
         int answer=JOptionPane.showConfirmDialog(this,panel,t("Settings…"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE);
         if (deleted[0]) { delete(); return; }
         if (answer!=JOptionPane.OK_OPTION) return;
         try { end.commitEdit(); } catch (java.text.ParseException ignored) {}
+        if (tempoTable.isEditing()) tempoTable.getCellEditor().stopCellEditing();
+        List<Show.Tempo> tempi=new ArrayList<>();
+        if (useTempo.isSelected()) {
+            try {
+                for (int i=0;i<tempoModel.getRowCount();i++) {
+                    Object ms=tempoModel.getValueAt(i,0), bpm=tempoModel.getValueAt(i,1), beats=tempoModel.getValueAt(i,2);
+                    if (!(ms instanceof Number m) || !(bpm instanceof Number b) || !(beats instanceof Number n)) throw new IllegalArgumentException();
+                    tempi.add(new Show.Tempo(m.intValue(),b.doubleValue(),n.intValue()));
+                }
+                new Show.Def("tempo",true).withTempo(tempi);
+            } catch (IllegalArgumentException e) {
+                error(t("Invalid tempo: give each change its own time, 20 to 400 BPM and 1 to 16 beats a bar."));
+                return;
+            }
+        }
         String newName=name.getText().strip();
         if (newName.isEmpty()) { error(t("Give the timeline a name.")); return; }
         Show.Def other=Show.find(definitions(),newName);
@@ -1257,6 +1682,8 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         draft.source=chosen==Show.Start.CLICK?clicked.target:null;
         draft.loop=loop.isSelected();
         draft.end=fixedEnd.isSelected()?((Number)end.getValue()).intValue():-1;
+        draft.tempo.clear();
+        draft.tempo.addAll(tempi);
         refreshNames();
         lanes.revalidate();
         lanes.repaint();
@@ -1269,11 +1696,27 @@ final class TimelineEditor extends JDialog implements IdeHostable {
             case OPEN_STACK -> t("When the stack opens");
         };
     }
+    /** A motion's property, and its expression's name for an expression */
+    private static String motionName(DraftMotion m) {
+        return m.channel==null?propertyName(m.property):propertyName(m.property)+" · "+m.channel;
+    }
     static String propertyName(Timeline.Property p) {
         return switch (p) {
             case POSITION -> International.tc("shape","Position"); case ROTATION -> t("Rotation (degrees)"); case SCALE -> t("Scale (%)");
             case OPACITY -> t("Opacity (%)"); case VISIBLE -> t("Visible (0 / 1)"); case PATH -> t("Path progress (%)");
             case FILL -> t("Fill color"); case STROKE -> t("Stroke color");
+            case POSITION3D -> t("3D position (m)"); case TURN3D -> t("3D direction (degrees)");
+            case TEXT_COLOR -> t("Text color");
+            case BLUR -> t("Blur (px)"); case BRIGHTNESS -> t("Brightness (%)"); case CONTRAST -> t("Contrast (%)");
+            case SATURATE -> t("Saturation (%)"); case HUE -> t("Hue shift (degrees)"); case GRAYSCALE -> t("Grayscale (%)");
+            case SEPIA -> t("Sepia (%)"); case INVERT -> t("Invert (%)");
+            case SCALE3D -> t("3D size (%)"); case LIGHT3D -> t("Light intensity"); case LIGHT_COLOR3D -> t("Light color");
+            case EXPOSURE3D -> t("3D exposure (stops)"); case CONTRAST3D -> t("3D contrast"); case SATURATION3D -> t("3D saturation");
+            case WARMTH3D -> t("3D warmth"); case VIGNETTE3D -> t("3D vignette"); case BLOOM3D -> t("3D bloom");
+            case RGBSHIFT -> t("RGB shift (px)"); case GLITCH -> t("Glitch (%)"); case SCANLINES -> t("Scan lines (%)");
+            case VIGNETTE -> t("Vignette (%)"); case GRAIN -> t("Film grain (%)"); case GLOW -> t("Glow (%)");
+            case ZOOMBLUR -> t("Zoom blur (%)"); case PIXELATE -> t("Pixelate (px)");
+            case EXPRESSION3D -> t("Expression (%)"); case ICON -> t("Icon (ID)");
         };
     }
 
@@ -1327,10 +1770,11 @@ final class TimelineEditor extends JDialog implements IdeHostable {
                     at.setName("showSoundAt");
                     details.add(row(new JLabel(soundName(sound)),new JLabel(t("Start (ms)")),at,
                         new JLabel(t("Length: {0} ms",sound.duration())),button("Remove","showRemove",this::deleteSelection)));
+                    details.add(soundSettings(row,sound));
                 }
                 case MOTION -> {
                     DraftMotion m=draft.motions.get(row.index);
-                    JPanel line=row(new JLabel(partName(m.card,m.target)+" · "+propertyName(m.property)),
+                    JPanel line=row(new JLabel(partName(m.card,m.target)+" · "+motionName(m)),
                         button("Add keyframe","showAddKey",this::addKey));
                     if (m.property==Timeline.Property.PATH) line.add(button("Path settings…","showPath",()->{
                         Timeline.PathBinding path=choosePath(m.card,m.target,m.path);
@@ -1429,12 +1873,17 @@ final class TimelineEditor extends JDialog implements IdeHostable {
     }
     private JPanel keyEditor(DraftMotion m,int index) {
         Timeline.Key key=m.keys.get(index);
-        JSpinner at=msSpinner(key.ms(),value->changeKey(m,new Timeline.Key(value,m.keys.get(selection.item).x(),m.keys.get(selection.item).y(),m.keys.get(selection.item).curve())));
+        JSpinner at=msSpinner(key.ms(),value->changeKey(m,new Timeline.Key(value,m.keys.get(selection.item).x(),m.keys.get(selection.item).y(),m.keys.get(selection.item).z(),m.keys.get(selection.item).curve())));
         at.setName("showKeyTime");
         boolean colour=m.property.colour();
-        JTextField x=new JTextField(colour?colourText(key.x()):OShape.num(key.x()),colour?9:7), y=new JTextField(OShape.num(key.y()),7);
-        x.setName("showKeyX");y.setName("showKeyY");
-        boolean twoValues=m.property==Timeline.Property.POSITION || m.property==Timeline.Property.SCALE;
+        JTextField x=new JTextField(colour?colourText(key.x()):OShape.num(key.x()),colour?9:7), y=new JTextField(OShape.num(key.y()),7),
+            z=new JTextField(OShape.num(key.z()),7);
+        x.setName("showKeyX");y.setName("showKeyY");z.setName("showKeyZ");
+        boolean camera=m.property==Timeline.Property.TURN3D && isCamera(m);
+        boolean twoValues=m.property==Timeline.Property.POSITION || m.property==Timeline.Property.SCALE
+            || m.property==Timeline.Property.POSITION3D || m.property==Timeline.Property.TURN3D || m.property==Timeline.Property.SCALE3D;
+        boolean threeValues=m.property==Timeline.Property.POSITION3D || m.property==Timeline.Property.SCALE3D
+            || m.property==Timeline.Property.TURN3D && !camera;
         y.setVisible(twoValues);
         JComboBox<Timeline.Curve> curve=new JComboBox<>(Timeline.Curve.values());
         curve.setRenderer(new DefaultListCellRenderer() {
@@ -1449,10 +1898,11 @@ final class TimelineEditor extends JDialog implements IdeHostable {
             try {
                 Timeline.Key now=m.keys.get(selection.item);
                 double vx=colour?colourValue(x.getText()):Double.parseDouble(x.getText().trim()), vy=twoValues?Double.parseDouble(y.getText().trim()):now.y();
-                changeKey(m,new Timeline.Key(now.ms(),vx,vy,(Timeline.Curve)curve.getSelectedItem()));
+                double vz=threeValues?Double.parseDouble(z.getText().trim()):now.z();
+                changeKey(m,new Timeline.Key(now.ms(),vx,vy,vz,(Timeline.Curve)curve.getSelectedItem()));
             } catch (RuntimeException e) { status.setText(t("Invalid or duplicate keyframe")); }
         };
-        for (JTextField field:new JTextField[]{x,y}) {
+        for (JTextField field:new JTextField[]{x,y,z}) {
             field.addActionListener(e->values.run());
             field.addFocusListener(new FocusAdapter() { @Override public void focusLost(FocusEvent e) { if (selection!=null && selection.row.lane==Lane.MOTION) values.run(); } });
         }
@@ -1472,8 +1922,22 @@ final class TimelineEditor extends JDialog implements IdeHostable {
             });
             return row(new JLabel(t("Time (ms)")),at,new JLabel(International.tc("shape","Color")),x,swatch,curve,button("Remove keyframe","showRemoveKey",this::deleteSelection));
         }
+        if (m.property==Timeline.Property.TURN3D && !camera)
+            return row(new JLabel(t("Time (ms)")),at,new JLabel(t("Heading (degrees)")),x,new JLabel(t("Tilt (degrees)")),y,
+                new JLabel(t("Roll (degrees)")),z,curve,button("Remove keyframe","showRemoveKey",this::deleteSelection));
+        if (threeValues)
+            return row(new JLabel(t("Time (ms)")),at,new JLabel("X"),x,new JLabel("Y"),y,new JLabel("Z"),z,curve,
+                button("Remove keyframe","showRemoveKey",this::deleteSelection));
+        if (m.property==Timeline.Property.TURN3D)
+            return row(new JLabel(t("Time (ms)")),at,new JLabel(t("Heading (degrees)")),x,new JLabel(t("Tilt (degrees)")),y,curve,
+                button("Remove keyframe","showRemoveKey",this::deleteSelection));
         return row(new JLabel(t("Time (ms)")),at,new JLabel(m.property==Timeline.Property.POSITION?"X":t("Value")),x,
             new JLabel(twoValues?"Y":""),y,curve,button("Remove keyframe","showRemoveKey",this::deleteSelection));
+    }
+    /** Whether a motion's target is the 3D camera (its turn has no roll) */
+    private boolean isCamera(DraftMotion m) {
+        OCard owner=cardOf(m.card);
+        return owner!=null && Camera3DTrack.find(owner,m.target)!=null;
     }
     /** A colour key value as #AARRGGBB (#RRGGBB when opaque). */
     static String colourText(double value) {
@@ -1502,7 +1966,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         List<Timeline.Key> revised=new ArrayList<>(m.keys);
         revised.set(selection.item,key);
         try {
-            List<Timeline.Key> sorted=new Timeline.Track(m.target,m.property,revised,m.path).keys();
+            List<Timeline.Key> sorted=m.track(revised).keys();
             m.keys.clear();
             m.keys.addAll(sorted);
             selection=new Selection(selection.row,m.keys.indexOf(key));
@@ -1511,10 +1975,52 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         lanes.repaint();
         renderPreview();
     }
-    /** Commits a text field still being edited (a marker's name). False when its value is not valid. */
+    /** A sound's track, volume, pan and fades (MUSIC-VIDEO-SAMPLE-SPEC-ja.md §4.2). */
+    private JPanel soundSettings(Row row,Show.Sound sound) {
+        JTextField track=new JTextField(sound.name(),8);
+        track.setName("showSoundTrack");
+        track.setToolTipText(t("Sounds with the same track name are one track: a script can set its volume and pan"));
+        track.addActionListener(e->commitTrack(row,track));
+        track.addFocusListener(new java.awt.event.FocusAdapter() {
+            @Override public void focusLost(java.awt.event.FocusEvent e) { commitTrack(row,track); }
+        });
+        JSpinner volume=levelSpinner(sound.volume(),0,100,5,"showSoundVolume",v->changeSound(row,s->s.mixed(s.name(),v,s.pan(),s.fadeIn(),s.fadeOut())));
+        JSpinner pan=levelSpinner(sound.pan(),-100,100,10,"showSoundPan",v->changeSound(row,s->s.mixed(s.name(),s.volume(),v,s.fadeIn(),s.fadeOut())));
+        pan.setToolTipText(t("-100 is left, 100 is right"));
+        JSpinner fadeIn=levelSpinner(sound.fadeIn(),0,sound.duration(),100,"showSoundFadeIn",v->changeSound(row,s->s.mixed(s.name(),s.volume(),s.pan(),v,s.fadeOut())));
+        JSpinner fadeOut=levelSpinner(sound.fadeOut(),0,sound.duration(),100,"showSoundFadeOut",v->changeSound(row,s->s.mixed(s.name(),s.volume(),s.pan(),s.fadeIn(),v)));
+        return row(new JLabel(t("Track:")),track,new JLabel(t("Volume (%)")),volume,new JLabel(t("Pan:")),pan,
+            new JLabel(t("Fade in (ms)")),fadeIn,new JLabel(t("Fade out (ms)")),fadeOut);
+    }
+    private JSpinner levelSpinner(int value,int min,int max,int step,String id,java.util.function.IntConsumer changed) {
+        JSpinner spinner=new JSpinner(new SpinnerNumberModel(Math.max(min,Math.min(max,value)),min,max,step));
+        spinner.setName(id);
+        ((JSpinner.DefaultEditor)spinner.getEditor()).getTextField().setColumns(Math.max(3,Integer.toString(max).length()+1));
+        spinner.addChangeListener(e->changed.accept(((Number)spinner.getValue()).intValue()));
+        return spinner;
+    }
+    /** The selected BGM or sound replaced by what change makes of it. */
+    private void changeSound(Row row,java.util.function.UnaryOperator<Show.Sound> change) {
+        if (draft==null) return;
+        try {
+            if (row.lane==Lane.BGM) { if (draft.bgm!=null) draft.bgm=change.apply(draft.bgm); }
+            else if (row.lane==Lane.SOUND && row.index<draft.sounds.size()) draft.sounds.set(row.index,change.apply(draft.sounds.get(row.index)));
+        } catch (IllegalArgumentException e) { error(t("Invalid timeline sound settings")); return; }
+        stopPlayback();
+        lanes.repaint();
+    }
+    private void commitTrack(Row row,JTextField field) {
+        Show.Sound now=row.lane==Lane.BGM?draft==null?null:draft.bgm:draft!=null && row.index<draft.sounds.size()?draft.sounds.get(row.index):null;
+        if (now==null || now.name().equals(field.getText().strip())) return;
+        if (field.getText().strip().length()>Show.MAX_TRACK_NAME) { error(t("A track name is up to {0} characters.",Show.MAX_TRACK_NAME)); return; }
+        changeSound(row,s->s.mixed(field.getText(),s.volume(),s.pan(),s.fadeIn(),s.fadeOut()));
+    }
+    /** Commits a text field still being edited (a marker's name, a track's). False when its value is not valid. */
     private boolean commitDetails() {
         Component focus=getFocusOwner();
         if (draft==null || selection==null) return true;
+        if ((selection.row.lane==Lane.BGM || selection.row.lane==Lane.SOUND) && focus instanceof JTextField field && "showSoundTrack".equals(field.getName()))
+            commitTrack(selection.row,field);
         if (selection.row.lane==Lane.MARKER && selection.item>=0 && selection.item<draft.markers.size()) {
             for (Component c:allComponents(details)) if (c instanceof JTextField field && "showMarkerName".equals(field.getName())) {
                 try {
@@ -1652,7 +2158,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         if (motion>=0) {
             DraftMotion m=draft.motions.get(motion);
             if (!m.keys.isEmpty() && cursor>=m.keys.get(0).ms()) {
-                Timeline.Key at=new Timeline.Track(m.target,m.property,m.keys,m.path).at(cursor*1000L);
+                Timeline.Key at=m.track(m.keys).at(cursor*1000L);
                 return new double[]{at.x(),at.y()};
             }
         }
@@ -1748,7 +2254,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
             m.keys.set(index,new Timeline.Key(ms,x,y,m.keys.get(index).curve()));
         } else {
             if (m.keys.size()>=Timeline.MAX_KEYS) { status.setText(t("The timeline has too many items.")); return; }
-            Timeline.Curve curve=m.keys.isEmpty()?Timeline.Curve.LINEAR:new Timeline.Track(m.target,m.property,m.keys,m.path).at(ms*1000L).curve();
+            Timeline.Curve curve=m.keys.isEmpty()?Timeline.Curve.LINEAR:m.track(m.keys).at(ms*1000L).curve();
             m.keys.add(index,new Timeline.Key(ms,x,y,curve));
         }
         selection=new Selection(new Row(Lane.MOTION,motion),index);
@@ -2058,7 +2564,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
                 pixelsPerMs=Math.max(0.005,(visible-LABEL_W-20)/(double)span());
                 fitted=true;
             }
-            return new Dimension(Math.max(visible,x(span())+20),RULER_H+Math.max(1,rows.size())*ROW_H+8);
+            return new Dimension(Math.max(visible,x(span())+20),rulerH()+Math.max(1,rows.size())*ROW_H+8);
         }
         private boolean fitted;
         void scrollToCursor() {
@@ -2067,8 +2573,8 @@ final class TimelineEditor extends JDialog implements IdeHostable {
             if (px<visible.x+LABEL_W || px>visible.x+visible.width-20) scrollRectToVisible(new Rectangle(Math.max(0,px-LABEL_W-40),0,visible.width,1));
         }
         private Row rowAt(int y) {
-            int index=(y-RULER_H)/ROW_H;
-            return y<RULER_H||index<0||index>=rows.size()?null:rows.get(index);
+            int index=(y-rulerH())/ROW_H;
+            return y<rulerH()||index<0||index>=rows.size()?null:rows.get(index);
         }
 
         // ---------------------------------------------------------------- items in a row
@@ -2113,7 +2619,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
             List<Selection> list=new ArrayList<>();
             int from=ms(r.x), to=ms(r.x+r.width);
             for (int i=0;i<rows.size();i++) {
-                int top=RULER_H+i*ROW_H;
+                int top=rulerH()+i*ROW_H;
                 if (top+ROW_H<=r.y || top>=r.y+r.height) continue;
                 Row row=rows.get(i);
                 switch (row.lane) {
@@ -2149,8 +2655,8 @@ final class TimelineEditor extends JDialog implements IdeHostable {
             requestFocusInWindow();
             if (draft==null || away || !isEnabled()) return;
             moved=false;
-            if (e.getY()<RULER_H && e.isShiftDown()) { rangeAnchor=ms(e.getX()); return; }
-            if (e.getY()<RULER_H) { scrubbing=true; scrub(e.getX()); return; }
+            if (e.getY()<rulerH() && e.isShiftDown()) { rangeAnchor=ms(e.getX()); return; }
+            if (e.getY()<rulerH()) { scrubbing=true; scrub(e.getX()); return; }
             Row row=rowAt(e.getY());
             boolean extend=e.isShiftDown() || (e.getModifiersEx()&Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx())!=0;
             if (row!=null && e.getX()<LABEL_W) {
@@ -2209,6 +2715,9 @@ final class TimelineEditor extends JDialog implements IdeHostable {
             }
             for (int m=0;m<draft.motions.size();m++) for (int k=0;k<draft.motions.get(m).keys.size();k++)
                 if (!held.contains(new Selection(new Row(Lane.MOTION,m),k))) points.add(draft.motions.get(m).keys.get(k).ms());
+            // the beats (halves and quarters when they are far enough apart to pick), as the ruler shows them
+            Show.Def tempo=tempoDef();
+            if (tempo!=null) for (double[] beat:tempo.beats(0,Math.min(Timeline.MAX_MS,span()),beatSteps())) points.add((int)Math.round(beat[0]));
             return points.stream().mapToInt(Integer::intValue).toArray();
         }
         private void drag(MouseEvent e) {
@@ -2275,7 +2784,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
                     case SOUND -> draft.sounds.set(row.index,draft.sounds.get(row.index).at(draft.sounds.get(row.index).at()+delta));
                     case MOTION -> {
                         Timeline.Key k=draft.motions.get(row.index).keys.get(it.item);
-                        draft.motions.get(row.index).keys.set(it.item,new Timeline.Key(k.ms()+delta,k.x(),k.y(),k.curve()));
+                        draft.motions.get(row.index).keys.set(it.item,new Timeline.Key(k.ms()+delta,k.x(),k.y(),k.z(),k.curve()));
                     }
                     case CUT -> draft.cuts.set(it.item,draft.cuts.get(it.item).at(draft.cuts.get(it.item).ms()+delta));
                     case MARKER -> { Timeline.Marker mk=draft.markers.get(it.item); draft.markers.set(it.item,new Timeline.Marker(mk.ms()+delta,mk.name())); }
@@ -2368,29 +2877,34 @@ final class TimelineEditor extends JDialog implements IdeHostable {
                 if (draft==null) {
                     g.setColor(IdeTheme.adapt(this, UIManager.getColor("Label.disabledForeground")));
                     String message=t("Choose New… in the list to make a timeline.");
-                    g.drawString(message,Math.max(8,(getVisibleRect().width-g.getFontMetrics().stringWidth(message))/2),RULER_H+20);
+                    g.drawString(message,Math.max(8,(getVisibleRect().width-g.getFontMetrics().stringWidth(message))/2),rulerH()+20);
                     return;
                 }
                 int end=duration(), right=Math.max(getWidth(),x(span()));
                 // ruler: seconds with a label, tenths as short ticks
                 g.setColor(IdeTheme.adapt(this, line));
-                g.drawLine(LABEL_W,RULER_H-1,right,RULER_H-1);
+                g.drawLine(LABEL_W,SECONDS_H-1,right,SECONDS_H-1);
                 int step=pixelsPerMs*1000<40?5000:pixelsPerMs*1000<90?2000:1000;
                 for (int ms=0;x(ms)<=right;ms+=step/ (step==1000&&pixelsPerMs*100>=8?10:1)) {
                     boolean major=ms%step==0;
                     g.setColor(IdeTheme.adapt(this, line));
-                    g.drawLine(x(ms),major?RULER_H-9:RULER_H-4,x(ms),RULER_H-1);
+                    g.drawLine(x(ms),major?SECONDS_H-9:SECONDS_H-4,x(ms),SECONDS_H-1);
                     if (major) {
                         g.setColor(IdeTheme.adapt(this, text));
-                        g.drawString(t("{0} s",ms/1000),x(ms)+2,RULER_H-11);
+                        g.drawString(t("{0} s",ms/1000),x(ms)+2,SECONDS_H-11);
                     }
                 }
+                if (!draft.tempo.isEmpty()) paintBeats(g,right,text,line);
                 // the end of the timeline
                 g.setColor(IdeTheme.adapt(this, new Color(150,150,150,60)));
-                g.fillRect(x(end),RULER_H,Math.max(0,right-x(end)),getHeight()-RULER_H);
-                for (int i=0;i<rows.size();i++) {
+                g.fillRect(x(end),rulerH(),Math.max(0,right-x(end)),getHeight()-rulerH());
+                // only the rows in the area being painted (a timeline can have thousands)
+                Rectangle area=g.getClipBounds();
+                int firstRow=area==null?0:Math.max(0,(area.y-rulerH())/ROW_H);
+                int lastRow=area==null?rows.size()-1:Math.min(rows.size()-1,(area.y+area.height-rulerH())/ROW_H);
+                for (int i=firstRow;i<=lastRow;i++) {
                     Row row=rows.get(i);
-                    int top=RULER_H+i*ROW_H, mid=top+ROW_H/2;
+                    int top=rulerH()+i*ROW_H, mid=top+ROW_H/2;
                     boolean rowSelected=selection!=null && selection.row.equals(row) && picked.size()<=1;
                     if (rowSelected) {
                         g.setColor(IdeTheme.adapt(this, selectionColor(40)));
@@ -2415,7 +2929,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
                     // the time a dragged item snapped to
                     g.setColor(IdeTheme.adapt(this, new Color(40,120,220)));
                     g.setStroke(new BasicStroke(1,BasicStroke.CAP_BUTT,BasicStroke.JOIN_MITER,1,new float[]{3,3},0));
-                    g.drawLine(x(snapMs),RULER_H,x(snapMs),getHeight());
+                    g.drawLine(x(snapMs),rulerH(),x(snapMs),getHeight());
                     g.setStroke(new BasicStroke());
                 }
                 if (hasRange()) {
@@ -2423,12 +2937,12 @@ final class TimelineEditor extends JDialog implements IdeHostable {
                     int from=x(rangeStart()), to=x(rangeEnd());
                     Color tint=new Color(40,150,90);
                     g.setColor(IdeTheme.adapt(this, new Color(tint.getRed(),tint.getGreen(),tint.getBlue(),26)));
-                    g.fillRect(from,RULER_H,to-from,getHeight()-RULER_H);
+                    g.fillRect(from,rulerH(),to-from,getHeight()-rulerH());
                     g.setColor(IdeTheme.adapt(this, new Color(tint.getRed(),tint.getGreen(),tint.getBlue(),110)));
-                    g.fillRect(from,RULER_H-7,to-from,6);
+                    g.fillRect(from,rulerH()-7,to-from,6);
                     g.setColor(IdeTheme.adapt(this, tint));
-                    g.fillRect(from,RULER_H-12,2,12);
-                    g.fillRect(to-2,RULER_H-12,2,12);
+                    g.fillRect(from,rulerH()-12,2,12);
+                    g.fillRect(to-2,rulerH()-12,2,12);
                 }
                 if (box!=null) {
                     g.setColor(IdeTheme.adapt(this, selectionColor(40)));
@@ -2439,14 +2953,46 @@ final class TimelineEditor extends JDialog implements IdeHostable {
                 // playhead
                 int px=x(cursor);
                 g.setColor(IdeTheme.adapt(this, new Color(214,61,57)));
-                g.drawLine(px,RULER_H-2,px,getHeight());
-                g.fillPolygon(new int[]{px-5,px+5,px},new int[]{RULER_H-10,RULER_H-10,RULER_H-2},3);
+                g.drawLine(px,rulerH()-2,px,getHeight());
+                g.fillPolygon(new int[]{px-5,px+5,px},new int[]{rulerH()-10,rulerH()-10,rulerH()-2},3);
             } finally { g.dispose(); }
         }
         private Color selectionColor(int alpha) {
             Color c=UIManager.getColor("List.selectionBackground");
             if (c==null) c=new Color(60,120,220);
             return new Color(c.getRed(),c.getGreen(),c.getBlue(),alpha);
+        }
+        /** Bars (numbered) and beats under the seconds, from the tempo; a faint line down the lanes at each bar. */
+        private void paintBeats(Graphics2D g,int right,Color text,Color line) {
+            Show.Def tempo=tempoDef();
+            if (tempo==null) return;
+            int base=rulerH();
+            Rectangle area=g.getClipBounds();
+            int fromX=area==null?LABEL_W:Math.max(LABEL_W,area.x), toX=area==null?right:Math.min(right,area.x+area.width);
+            double barPx=pixelsPerMs*tempo.tempo().get(0).beatMs()*tempo.tempo().get(0).beats();
+            int every=barPx>=28?1:barPx>=14?2:barPx>=7?4:barPx>=3?8:16;
+            int steps=beatSteps();
+            boolean beats=barPx/tempo.tempo().get(0).beats()>=4;
+            g.setColor(IdeTheme.adapt(this, text));
+            g.drawString(t("Bar"),6,base-4);
+            g.setColor(IdeTheme.adapt(this, line));
+            g.drawLine(LABEL_W,base-1,right,base-1);
+            for (double[] b:tempo.beats(Math.max(0,ms(fromX)-1),ms(toX)+1,steps)) {
+                int x=x(Math.round(b[0]));
+                boolean onBeat=b[3]==0, bar=onBeat && b[2]==1;
+                int barNumber=(int)b[1];
+                if (bar && Math.floorMod(barNumber-1,every)==0) {
+                    g.setColor(IdeTheme.adapt(this, line));
+                    g.drawLine(x,base-BEATS_H+1,x,base-1);
+                    g.setColor(IdeTheme.adapt(this, new Color(128,128,128,40)));
+                    g.drawLine(x,base,x,getHeight());
+                    g.setColor(IdeTheme.adapt(this, text));
+                    g.drawString(Integer.toString(barNumber),x+2,base-4);
+                } else if (beats && !bar) {
+                    g.setColor(IdeTheme.adapt(this, line));
+                    g.drawLine(x,onBeat?base-6:base-3,x,base-1);
+                }
+            }
         }
         private void paintRow(Graphics2D g,Row row,int top,int mid,boolean rowSelected) {
             switch (row.lane) {
@@ -2470,10 +3016,19 @@ final class TimelineEditor extends JDialog implements IdeHostable {
                             g.drawLine(x,mid-Math.round(p.max[n]*half),x,mid-Math.round(p.min[n]*half));
                         }
                     }
+                    if (s.fadeIn()>0 || s.fadeOut()>0 || s.volume()<100) {
+                        // the level over the clip: up over the fade-in, down over the fade-out, as high as the volume
+                        int high=top+4+(int)Math.round((ROW_H-9)*(1-s.volume()/100.0)), low=top+ROW_H-5;
+                        g.setColor(IdeTheme.adapt(this, new Color(230,150,30)));
+                        g.setStroke(new BasicStroke(1.5f));
+                        int in=x(s.at()+s.fadeIn()), out=x(s.endMs()-s.fadeOut());
+                        g.drawPolyline(new int[]{x0,in,Math.max(in,out),x1},new int[]{s.fadeIn()>0?low:high,high,high,s.fadeOut()>0?low:high},4);
+                        g.setStroke(new BasicStroke());
+                    }
                     g.setColor(IdeTheme.adapt(this, UIManager.getColor("Label.foreground")));
                     Shape clip=g.getClip();
                     g.clipRect(x0,top,x1-x0,ROW_H);
-                    g.drawString(soundName(s),x0+5,top+14);
+                    g.drawString(soundName(s)+(s.pan()==0?"":s.pan()<0?"  L"+(-s.pan()):"  R"+s.pan()),x0+5,top+14);
                     g.setClip(clip);
                 }
                 case PART -> {
@@ -2541,13 +3096,13 @@ final class TimelineEditor extends JDialog implements IdeHostable {
                 int ms=at.x<LABEL_W?cursor:lanes.ms(at.x);
                 boolean placed=false;
                 for (File file:files) {
-                    if (!file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".wav")) continue;
+                    if (!file.getName().toLowerCase(java.util.Locale.ROOT).matches(".*\\.(wav|ogg|oga)$")) continue;
                     boolean bgm=row!=null?row.lane==Lane.BGM:draft.bgm==null;
-                    importAndPlace(file,bgm,ms);
+                    importAndPlace(file,bgm?TO_BGM:TO_EFFECT,ms);
                     placed=true;
                     row=null; // the next files are sound effects
                 }
-                if (!placed) status.setText(t("Drop a WAV file."));
+                if (!placed) status.setText(t("Drop a WAV or Ogg Vorbis file."));
                 return placed;
             } catch (Exception e) { return false; }
         }

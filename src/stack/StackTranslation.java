@@ -4,7 +4,7 @@ import java.util.*;
 
 /**
  * Translation of what a HyperZebra stack shows: button names, pop-up choices and the text of fields, with the same
- * translators and cache as programs in the VM (VMTranslation). Only the drawing changes: the stack's data - what
+ * translators and cache as programs in the VM (Translation). Only the drawing changes: the stack's data - what
  * scripts read and write, what is saved - stays as it is, and a field being edited shows its own text.
  *
  * Off unless turned on for the stack (its LauncherStore settings): "Resource Translation…" of a stack (the launcher's menus,
@@ -26,17 +26,17 @@ final class StackTranslation {
 	private static final Map<String,Boolean> switched=new HashMap<String,Boolean>();
 
 	/** The settings of a stack (its folder or _stack.xml): off unless turned on for it; the target and engine of the Mac application settings. */
-	static VMTranslation.Config configFor(File stack){
+	static Translation.Config configFor(File stack){
 		String id=stack==null?null:UiHost.get().launcherStoreIdentity(stack);
-		LauncherStore.AppSettings s=id==null||!LauncherStore.enabled?null:LauncherStore.get().settingsFor(stack);
+		AppSettings s=id==null?null:AppSettings.of(stack);
 		Boolean sw;synchronized(switched){sw=id==null?null:switched.get(id);}
 		boolean on=sw!=null?sw:s!=null&&Boolean.TRUE.equals(s.translate);
-		String to=s!=null&&s.translateTo!=null?s.translateTo:PCARD.translateTo68k;
-		String from=s!=null&&s.translateFrom!=null?s.translateFrom:VMTranslation.AUTO;
-		String engine=s!=null&&s.translateEngine!=null?s.translateEngine:PCARD.translateEngine68k;
+		String to=s!=null&&s.translateTo!=null?s.translateTo:UiHost.get().translationTarget();
+		String from=s!=null&&s.translateFrom!=null?s.translateFrom:Translation.AUTO;
+		String engine=s!=null&&s.translateEngine!=null?s.translateEngine:UiHost.get().translationEngine();
 		String forced=System.getProperty("hz.translate.stack"); // -Dhz.translate.stack=ja (every stack, to Japanese) or =off
 		if(forced!=null){if(forced.equals("off"))on=false;else{on=true;to=forced;}}
-		return new VMTranslation.Config(on,from,to,engine); // on also without a translator here: what an AI chat translated (LlmTranslation) is shown
+		return new Translation.Config(on,from,to,engine); // on also without a translator here: what an AI chat translated (LlmTranslation) is shown
 	}
 
 	/** Turns the stack's translation on or off (kept in its launcher settings) and redraws it when it is open. */
@@ -44,11 +44,11 @@ final class StackTranslation {
 		String id=UiHost.get().launcherStoreIdentity(stack);
 		if(id==null)return;
 		synchronized(switched){switched.put(id,on);}
-		if(LauncherStore.enabled){
-			LauncherStore.AppSettings s=LauncherStore.get().settingsFor(stack);
-			if(s==null)s=new LauncherStore.AppSettings();
+		if(AppSettings.kept()){
+			AppSettings s=AppSettings.of(stack);
+			if(s==null)s=new AppSettings();
 			s.translate=on?Boolean.TRUE:null;
-			LauncherStore.get().putSettings(stack,s);
+			AppSettings.put(stack,s);
 		}
 		settingsChanged();
 	}
@@ -65,7 +65,7 @@ final class StackTranslation {
 	static boolean isStackFile(File f){
 		if(f==null)return false;
 		if(UiHost.get().stackBundleIsPacked(f))return true;
-		if(f.isDirectory())return new File(f,"_stack.xml").isFile()||new File(f,"toc.xml").isFile();
+		if(f.isDirectory())return new File(f,"_stack.xml").isFile()||new File(f,"toc.xml").isFile()||new File(f,StackText.MARKER).isFile();
 		return f.isFile()&&(f.getName().equals("_stack.xml")||f.getName().equals("toc.xml"));
 	}
 
@@ -78,26 +78,26 @@ final class StackTranslation {
 	static final class State {
 		final OStack stack;final File file;
 		/** Null when the stack's translation is off. */
-		final VMTranslation.Translator translator;
+		final Translation.Translator translator;
 		/** Counts the arrivals of translations: what was worked out for a field before is worked out again. */
 		volatile int generation;
 		/** Whether the text in its pictures is translated too (PictureTranslation; its settings, read once). */
 		final boolean pictures;
-		private PictureTranslation.Vocabulary vocabulary;
+		private Translation.Vocabulary vocabulary;
 		/** The stack's texts, which a misread line in a picture is snapped to (made when first wanted). */
-		synchronized PictureTranslation.Vocabulary vocabulary(){
-			if(vocabulary==null)vocabulary=PictureTranslation.Vocabulary.of(stackTexts(stack));
+		synchronized Translation.Vocabulary vocabulary(){
+			if(vocabulary==null)vocabulary=Translation.Vocabulary.of(stackTexts(stack));
 			return vocabulary;
 		}
 		State(OStack stack){
 			this.stack=stack;file=fileOf(stack);
 			pictures=file!=null&&UiHost.get().pictureTranslationEnabledFor(file);
-			VMTranslation.Config c=file==null?null:configFor(file);
+			Translation.Config c=file==null?null:configFor(file);
 			if(c==null||!c.on){translator=null;return;}
 			String id=UiHost.get().launcherStoreIdentity(file),from;
 			synchronized(detected){from=detected.get(id);}
-			translator=new VMTranslation.Translator(c,from,this::arrived);
-			translator.offline=VMTranslation.unavailableReason()!=null; // the cache only
+			translator=new Translation.Translator(c,from,this::arrived);
+			translator.offline=Translation.unavailableReason()!=null; // the cache only
 			if(translator.from()==null){
 				Thread t=new Thread(()->{
 					String lang=language(stack,stackTexts(stack));
@@ -111,11 +111,7 @@ final class StackTranslation {
 		/** Translations came (or the language was found): the stack is drawn again. */
 		void arrived(){
 			generation++;
-			javax.swing.SwingUtilities.invokeLater(()->{
-				if(translator!=null&&translator.closed)return;
-				javax.swing.JComponent pane=PCARD.pc!=null&&HZ.stack()==stack?PCARD.pc.mainPane:stack.pcard!=null?stack.pcard.mainPane:null;
-				if(pane!=null)pane.repaint();
-			});
+			UiHost.get().repaintStackLater(stack,()->translator!=null&&translator.closed);
 		}
 	}
 
@@ -137,10 +133,7 @@ final class StackTranslation {
 		for(State s:old){
 			if(s.translator!=null)s.translator.closed=true;
 			OStack st=s.stack;
-			javax.swing.SwingUtilities.invokeLater(()->{
-				javax.swing.JComponent pane=PCARD.pc!=null&&HZ.stack()==st?PCARD.pc.mainPane:st.pcard!=null?st.pcard.mainPane:null;
-				if(pane!=null)pane.repaint();
-			});
+			UiHost.get().repaintStackLater(st,null);
 		}
 	}
 
@@ -168,7 +161,7 @@ final class StackTranslation {
 	}
 
 	/** The translator for a part of a stack, or null: translation off, the language still being found, or an authoring tool chosen (the originals are edited). */
-	private static VMTranslation.Translator translatorFor(OCardBase base){
+	private static Translation.Translator translatorFor(OCardBase base){
 		if(Host.get().authToolActive())return null;
 		OStack st=base!=null&&base.stack!=null?base.stack:Host.get().hasCardWindow()?HZ.stack():null;
 		State s=state(st);
@@ -186,8 +179,8 @@ final class StackTranslation {
 		Map<String,String> own=ownFor(b.card);
 		String s=own==null?null:StackLanguages.lookup(own,name);
 		if(s==null){
-			VMTranslation.Translator t=translatorFor(b.card);
-			s=t==null?null:t.lookup(VMTranslation.Kind.UI,name);
+			Translation.Translator t=translatorFor(b.card);
+			s=t==null?null:t.lookup(Translation.Kind.UI,name);
 		}
 		return ClassicGlyphs.map(b.textFont,s==null?name:s);
 	}
@@ -198,8 +191,8 @@ final class StackTranslation {
 		Map<String,String> own=ownFor(b.card);
 		String s=own==null?null:StackLanguages.lookup(own,item);
 		if(s==null){
-			VMTranslation.Translator t=translatorFor(b.card);
-			s=t==null?null:t.lookup(VMTranslation.Kind.MENU,item);
+			Translation.Translator t=translatorFor(b.card);
+			s=t==null?null:t.lookup(Translation.Kind.MENU,item);
 		}
 		return s==null?item:s;
 	}
@@ -230,19 +223,19 @@ final class StackTranslation {
 		if(f==null||text==null||text.isEmpty()||f.tableStyle||f.outlineStyle)return null;
 		OCardBase base=baseOf(f);
 		Map<String,String> own=ownFor(base);
-		VMTranslation.Translator t=translatorFor(base);
+		Translation.Translator t=translatorFor(base);
 		if(t==null&&own==null)return null;
 		State s=state(base!=null&&base.stack!=null?base.stack:HZ.stack());
 		int generation=s.generation;
 		Object[] m=memo.get(f);
 		if(m!=null&&m[0].equals(text)&&m[1]==f.styleList&&(Integer)m[2]==generation&&m[4]==own&&m[5]==t)return m[3]==NOTHING?null:(Shown)m[3];
-		Shown shown=Shown.of(lookup(own,t,VMTranslation.Kind.TEXT),text,f.styleList);
+		Shown shown=Shown.of(lookup(own,t,Translation.Kind.TEXT),text,f.styleList);
 		memo.put(f,new Object[]{text,f.styleList,generation,shown==null?NOTHING:shown,own,t});
 		return shown;
 	}
 
 	/** A line's translation: the stack's own first, then the machine translator's (either may be null). */
-	private static java.util.function.UnaryOperator<String> lookup(Map<String,String> own,VMTranslation.Translator t,VMTranslation.Kind kind){
+	private static java.util.function.UnaryOperator<String> lookup(Map<String,String> own,Translation.Translator t,Translation.Kind kind){
 		return line->{
 			String s=own==null?null:StackLanguages.lookup(own,line);
 			return s!=null||t==null?s:t.lookup(kind,line);
@@ -250,7 +243,7 @@ final class StackTranslation {
 	}
 
 	/** Translates a field's text line by line (returns kept as they are); null when no line has a translation. */
-	static Shown translate(VMTranslation.Translator t,String text,ArrayList<styleClass> styles){return Shown.of(lookup(null,t,VMTranslation.Kind.TEXT),text,styles);}
+	static Shown translate(Translation.Translator t,String text,ArrayList<styleClass> styles){return Shown.of(lookup(null,t,Translation.Kind.TEXT),text,styles);}
 
 	// ---------------------------------------------------------------------------------------------------------------
 	// Dialogs a stack's scripts open (answer, ask, UxAnswer)
@@ -274,23 +267,23 @@ final class StackTranslation {
 			own=e.isEmpty()?null:e;
 			seen=state==null?0:state.generation;
 		}
-		private VMTranslation.Translator translator(){
+		private Translation.Translator translator(){
 			return state==null||state.translator==null||!state.translator.active()?null:state.translator;
 		}
 		/** The prompt as shown now. */
 		String prompt(String text){
 			StackLanguages.record(text);
-			VMTranslation.Translator t=translator();
+			Translation.Translator t=translator();
 			if(t==null&&own==null||text==null||text.isEmpty())return text;
-			Shown shown=Shown.of(lookup(own,t,VMTranslation.Kind.UI),text,null);
+			Shown shown=Shown.of(lookup(own,t,Translation.Kind.UI),text,null);
 			return shown==null?text:shown.text;
 		}
 		/** A button's name as shown now. */
 		String button(String name){
 			StackLanguages.record(name);
-			VMTranslation.Translator t=translator();
+			Translation.Translator t=translator();
 			if(t==null&&own==null||name==null||name.isEmpty())return name;
-			String s=lookup(own,t,VMTranslation.Kind.UI).apply(name);
+			String s=lookup(own,t,Translation.Kind.UI).apply(name);
 			return s==null?name:s;
 		}
 		/** Runs {@code update} on the event thread each time translations arrived (or the stack's language was found) while
@@ -317,10 +310,10 @@ final class StackTranslation {
 	 * and pop-up choices (dialog words), then the lines of its fields - shared and card fields, and each card's text of
 	 * its background fields. Each text once.
 	 */
-	static List<VMTranslation.ProgramText> stackTexts(OStack st){return stackTexts(st,null);}
+	static List<Translation.ProgramText> stackTexts(OStack st){return stackTexts(st,null);}
 	/** @param templates gets the dialog lines put together at run time, as templates ("{1}位です！", addDialogTexts); they
 	 *  are among the dialog texts too (translated ahead as templates) */
-	private static List<VMTranslation.ProgramText> stackTexts(OStack st,Set<String> templates){
+	private static List<Translation.ProgramText> stackTexts(OStack st,Set<String> templates){
 		if(templates==null)templates=new LinkedHashSet<String>();
 		LinkedHashSet<String> names=new LinkedHashSet<String>(),choices=new LinkedHashSet<String>(),lines=new LinkedHashSet<String>(),
 			dialogs=new LinkedHashSet<String>();
@@ -351,11 +344,11 @@ final class StackTranslation {
 			}catch(RuntimeException ignored){} // a script changing the stack meanwhile: what was read is enough
 		}
 		dialogs.addAll(templates);
-		List<VMTranslation.ProgramText> out=new ArrayList<VMTranslation.ProgramText>();
-		if(!names.isEmpty())out.add(new VMTranslation.ProgramText(VMTranslation.Kind.UI,new ArrayList<String>(names)));
-		if(!choices.isEmpty())out.add(new VMTranslation.ProgramText(VMTranslation.Kind.MENU,new ArrayList<String>(choices)));
-		if(!lines.isEmpty())out.add(new VMTranslation.ProgramText(VMTranslation.Kind.TEXT,new ArrayList<String>(lines),false));
-		if(!dialogs.isEmpty())out.add(new VMTranslation.ProgramText(VMTranslation.Kind.UI,new ArrayList<String>(dialogs),false));
+		List<Translation.ProgramText> out=new ArrayList<Translation.ProgramText>();
+		if(!names.isEmpty())out.add(new Translation.ProgramText(Translation.Kind.UI,new ArrayList<String>(names)));
+		if(!choices.isEmpty())out.add(new Translation.ProgramText(Translation.Kind.MENU,new ArrayList<String>(choices)));
+		if(!lines.isEmpty())out.add(new Translation.ProgramText(Translation.Kind.TEXT,new ArrayList<String>(lines),false));
+		if(!dialogs.isEmpty())out.add(new Translation.ProgramText(Translation.Kind.UI,new ArrayList<String>(dialogs),false));
 		return out;
 	}
 
@@ -368,17 +361,17 @@ final class StackTranslation {
 		Map<String,Map<String,String>> out=new LinkedHashMap<String,Map<String,String>>();
 		File file=fileOf(st);
 		if(file==null)return out;
-		VMTranslation.Config c=configFor(file);
+		Translation.Config c=configFor(file);
 		if(!c.on)return out;
-		String from=VMTranslation.AUTO.equals(c.from)?languageGuess(st):c.from;
-		List<VMTranslation.ProgramText> texts=null;
+		String from=Translation.AUTO.equals(c.from)?languageGuess(st):c.from;
+		List<Translation.ProgramText> texts=null;
 		Set<String> templates=new LinkedHashSet<String>();
-		for(String to:VMTranslation.TARGETS){
-			if(VMTranslation.sameLanguage(from,to)||!VMTranslation.hasCache(from,to))continue;
+		for(String to:Translation.TARGETS){
+			if(Translation.sameLanguage(from,to)||!Translation.hasCache(from,to))continue;
 			if(texts==null)texts=stackTexts(st,templates);
-			VMTranslation.Translator t=new VMTranslation.Translator(new VMTranslation.Config(true,from,to,c.engine),from,null);
+			Translation.Translator t=new Translation.Translator(new Translation.Config(true,from,to,c.engine),from,null);
 			Map<String,String> m=new LinkedHashMap<String,String>();
-			for(VMTranslation.ProgramText g:texts)for(String line:g.lines){
+			for(Translation.ProgramText g:texts)for(String line:g.lines){
 				if(line==null||line.trim().isEmpty()||m.containsKey(line))continue;
 				String s=t.cached(g.kind,line);
 				if(s!=null&&!s.equals(line)&&(!templates.contains(line)||StackLanguages.Template.keepsValues(line,s)))m.put(line,s);
@@ -397,14 +390,14 @@ final class StackTranslation {
 		if(templates.isEmpty())return;
 		List<StackLanguages.Template> patterns=new ArrayList<StackLanguages.Template>();
 		for(String t:templates){StackLanguages.Template p=StackLanguages.Template.of(t,t);if(p!=null)patterns.add(p);}
-		for(String engine:VMTranslation.ENGINES)for(Map.Entry<String,String> e:VMTranslation.cache(from,to,engine).entrySet()){
+		for(String engine:Translation.ENGINES)for(Map.Entry<String,String> e:Translation.cache(from,to,engine).entrySet()){
 			String key=e.getKey();
 			if(!key.startsWith("U\t"))continue; // dialog words
 			String text=key.substring(2);
 			if(m.containsKey(text)||templates.contains(text))continue; // (a template's own translation went through keepsValues)
 			for(StackLanguages.Template p:patterns){
 				if(p.values(text)==null)continue;
-				String s=VMTranslation.cleanup(text,e.getValue());
+				String s=Translation.cleanup(text,e.getValue());
 				if(s!=null&&!s.equals(text))m.put(text,s);
 				break;
 			}
@@ -514,7 +507,7 @@ final class StackTranslation {
 				}
 				else if(v.equals("&&")||v.equals("space"))tpl.append(' ');
 			}
-			if(ok&&written.toString().trim().length()>=2&&VMTranslation.Piece.of(written.toString())!=null)templates.add(tpl.toString().trim());
+			if(ok&&written.toString().trim().length()>=2&&Translation.Piece.of(written.toString())!=null)templates.add(tpl.toString().trim());
 		}
 	}
 	/** Quoted strings (with their quotes), words, && and single characters. */
@@ -549,7 +542,7 @@ final class StackTranslation {
 		return any?b.toString():null;
 	}
 	private static void add(Set<String> out,String text){
-		if(text!=null&&VMTranslation.Piece.of(text)!=null)out.add(text);
+		if(text!=null&&Translation.Piece.of(text)!=null)out.add(text);
 	}
 	private static void addLines(Set<String> out,String text){
 		if(text==null||text.isEmpty())return;
@@ -557,10 +550,10 @@ final class StackTranslation {
 	}
 
 	/** The language of a stack's texts (kana make it Japanese; otherwise macOS decides). Waits for the helper. */
-	static String language(OStack st,List<VMTranslation.ProgramText> texts){
+	static String language(OStack st,List<Translation.ProgramText> texts){
 		List<String> sample=new ArrayList<String>();
-		for(VMTranslation.ProgramText g:texts)for(String line:g.lines){if(sample.size()>=300)break;sample.add(line);}
-		return VMTranslation.programLanguage(sample,st.legacyTextEncoding);
+		for(Translation.ProgramText g:texts)for(String line:g.lines){if(sample.size()>=300)break;sample.add(line);}
+		return Translation.programLanguage(sample,st.legacyTextEncoding);
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------
@@ -571,31 +564,31 @@ final class StackTranslation {
 	 * the engine of its settings: the open stack itself when it is this one (with its changes), else the stack read from
 	 * its folder. Finds the language first (waits for the helper), then reads the text in its pictures (PictureTranslation).
 	 */
-	static VMTranslation.Ahead ahead(File file) throws IOException{return ahead(file,false,false,null);}
-	static VMTranslation.Ahead ahead(File file,PictureTranslation.Progress pictures) throws IOException{return ahead(file,false,false,pictures);}
+	static Translation.Ahead ahead(File file) throws IOException{return ahead(file,false,false,null);}
+	static Translation.Ahead ahead(File file,Translation.PictureProgress pictures) throws IOException{return ahead(file,false,false,pictures);}
 	/**
 	 * @param collect the texts are not sent but collected (Translator.collecting) for an AI chat (LlmTranslation)
 	 * @param again texts translated already go again too
 	 * @param pictures told how far reading the text in the stack's pictures is (PictureTranslation), or null
 	 */
-	static VMTranslation.Ahead ahead(File file,boolean collect,boolean again,PictureTranslation.Progress pictures) throws IOException{
+	static Translation.Ahead ahead(File file,boolean collect,boolean again,Translation.PictureProgress pictures) throws IOException{
 		OStack st=openStack(file);
 		if(st==null)st=read(file);
 		if(st==null)throw new IOException("The stack cannot be read.");
-		VMTranslation.Config c=configFor(file);
-		List<VMTranslation.ProgramText> texts=stackTexts(st);
-		String from=VMTranslation.AUTO.equals(c.from)?language(st,texts):c.from;
-		texts.addAll(PictureTranslation.aheadTexts(st,file,from,pictures)); // the text in its pictures (when tesseract is here)
+		Translation.Config c=configFor(file);
+		List<Translation.ProgramText> texts=stackTexts(st);
+		String from=Translation.AUTO.equals(c.from)?language(st,texts):c.from;
+		texts.addAll(UiHost.get().pictureTranslationAheadTexts(st,file,from,pictures)); // the text in its pictures (when tesseract is here)
 		String id=UiHost.get().launcherStoreIdentity(file);
 		synchronized(detected){detected.put(id,from);}
-		VMTranslation.Translator t=new VMTranslation.Translator(new VMTranslation.Config(true,from,c.to,c.engine),from,null);
-		t.maxInFlight=Integer.getInteger("hz.translate.ahead.batches",VMTranslation.Ahead.AHEAD_BATCHES);
+		Translation.Translator t=new Translation.Translator(new Translation.Config(true,from,c.to,c.engine),from,null);
+		t.maxInFlight=Integer.getInteger("hz.translate.ahead.batches",Translation.Ahead.AHEAD_BATCHES);
 		t.splitOnFailure=true;
 		if(collect)t.collecting=new ArrayList<Object[]>();
 		t.again=again;
-		int count=0;for(VMTranslation.ProgramText g:texts)count+=g.lines.size();
+		int count=0;for(Translation.ProgramText g:texts)count+=g.lines.size();
 		int sent=t.prefetchProgram(texts,Integer.MAX_VALUE);
-		return new VMTranslation.Ahead(t,from,c.to,c.engine,count,sent);
+		return new Translation.Ahead(t,from,c.to,c.engine,count,sent);
 	}
 
 	/** The open stack when it is the one in {@code file}, else null. */
@@ -607,11 +600,11 @@ final class StackTranslation {
 
 	/** A folder stack read on the side (nothing is shown, run or written); null when it cannot be read. */
 	static OStack read(File file){
-		if(UiHost.get().stackBundleIsPacked(file))try{file=StackBundle.open(file);}catch(java.io.IOException e){return null;} // a stack file: its working folder
+		if(UiHost.get().stackBundleIsPacked(file)||StackBundle.isTextForm(file))try{file=StackBundle.open(file);}catch(java.io.IOException e){return null;} // a stack file: its working folder
 		File xml=file;
 		if(file.isDirectory()){xml=new File(file,"_stack.xml");if(!xml.isFile())xml=new File(file,"toc.xml");}
 		if(!isStackFile(xml))return null;
-		OStack s=new OStack(null);
+		OStack s=new OStack();
 		s.scriptList=new ArrayList<String>();
 		s.file=xml;s.path=xml.getPath();
 		try{

@@ -94,11 +94,46 @@ final class TalkBinary {
 
 	// ---- binaryEncode / binaryDecode (LiveCode; Perl's pack) ----
 
+	/** The values after the format with each array's elements in its place: an array's in order, a dictionary's whose keys are
+	 *  all whole numbers by key (the arrays the Godot import makes, 0-based, are such) */
+	private static String[] spread(String[] params) throws xTalkException {
+		boolean any = false;
+		for(int i=1; i<params.length && !any; i++) any = TalkCollection.isCollection(params[i]);
+		if(!any) return params;
+		ArrayList<String> out = new ArrayList<>();
+		out.add(params[0]);
+		for(int i=1; i<params.length; i++) {
+			if(!TalkCollection.isCollection(params[i])) { out.add(params[i]); continue; }
+			TalkCollection c = TalkCollection.decode(params[i]);
+			if(c.isArray()) { out.addAll(c.arrayItems()); continue; }
+			//(keys 0 to n or 1 to n, a sound's samples: put in their places at once; else sorted)
+			java.util.Map<String,String> entries = c.dictionaryEntries();
+			String[] at = new String[entries.size() + 1];
+			java.util.TreeMap<Long,String> byKey = null;
+			for(java.util.Map.Entry<String,String> e : entries.entrySet()) {
+				long k;
+				try { k = Long.parseLong(e.getKey().trim()); }
+				catch(NumberFormatException x) { throw new xTalkException("binaryEncode: an array whose keys are numbers is needed here"); }
+				if(byKey == null && k >= 0 && k < at.length && at[(int)k] == null) { at[(int)k] = e.getValue(); continue; }
+				if(byKey == null) {
+					byKey = new java.util.TreeMap<>();
+					for(int j=0; j<at.length; j++) if(at[j] != null) byKey.put((long)j, at[j]);
+				}
+				byKey.put(k, e.getValue());
+			}
+			if(byKey != null) out.addAll(byKey.values());
+			else for(String v : at) if(v != null) out.add(v);
+		}
+		return out.toArray(new String[0]);
+	}
+
 	private static final String TYPES = "aAbBhHcCsSiInNmMfdx";
 
-	/** binaryEncode(formats, value1, value2, …) */
+	/** binaryEncode(formats, value1, value2, …); a value that is an array gives its elements, one value each (HyperZebra:
+	 *  binaryEncode("s*", tSamples) makes 16-bit sound data of a whole array at once) */
 	static String binaryEncode(String[] params) throws xTalkException {
 		if(params.length < 1) throw new xTalkException("Wrong number of arguments for {0}: {1}", "binaryEncode", "binaryEncode(format, value1, …)");
+		params = spread(params);
 		String format = params[0];
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		int arg = 1;
@@ -154,7 +189,7 @@ final class TalkBinary {
 			for(int k=0; k<count; k++) {
 				String v = params[arg++].trim();
 				double d;
-				try { d = Double.parseDouble(v); }
+				try { d = v.isEmpty() ? 0 : Double.parseDouble(v); } //(empty is 0, as in arithmetic: an element never set)
 				catch(NumberFormatException e){ throw new xTalkException("binaryEncode: a number is required here: {0}", v); }
 				long l = (long)d;
 				switch(type) {

@@ -177,12 +177,16 @@ final class ProgramsUI {
 		if(painting) for(int i=0; i<PCARD.pc.paintMenu.mb.getComponentCount(); i++) if(PCARD.pc.paintMenu.mb.getComponent(i) instanceof JMenu) menus.add((JMenu)PCARD.pc.paintMenu.mb.getComponent(i));
 		int paintMenus = menus.size();
 		menus.addAll(SwingMenus.unwrapAll(TTalk.menuList()));
+		//the item whose key has the Shift held now first (Command-Shift-Z Redo, Command-Shift-T Show ToolBar), then any of that key
+		boolean shift = GUI.key[11]>0;
+		for(int pass=0; pass<2; pass++)
 		for(int k=0; k<menus.size(); k++){
 			JMenu m = menus.get(k);
 			for(int j=0; j<m.getPopupMenu().getComponentCount(); j++){
 				Component c = m.getPopupMenu().getComponent(j);
 				if(!(c instanceof JMenuItem)) continue;
 				javax.swing.KeyStroke ks = ((JMenuItem)c).getAccelerator();
+				if(pass==0 && ks!=null && ((ks.getModifiers()&java.awt.event.InputEvent.SHIFT_DOWN_MASK)!=0)!=shift) continue;
 				if(ks!=null && ks.getKeyCode()==code && ((JMenuItem)c).isEnabled()){
 					if(Thread.currentThread()==TTalk.talk){
 						//from a script (type "B" with commandKey): the menu ignores clicks while a script runs, so the
@@ -199,6 +203,8 @@ final class ProgramsUI {
 				}
 			}
 		}
+		//HyperCard's keys that no item holds: Command-~ Back, Command-= Bring Closer, the Command-arrows, Command-Delete …
+		HcKeys.commandKey(ch);
 	}
 
 	// from TUtil

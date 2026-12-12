@@ -653,7 +653,7 @@ class ButtonGUI implements MouseListener, MouseMotionListener
 	}
 	
 	public void keyDown(){
-		if (!AuthoringUndo.editKeyDown()) return;
+		if (!AuthoringUndoView.editKeyDown()) return;
 		AuthoringUndo.Snapshot before = AuthoringUndo.capture();
 		try {
 
@@ -1401,7 +1401,7 @@ class FieldGUI implements MouseListener, MouseMotionListener
 	}
 	
 	public void keyDown(){
-		if (!AuthoringUndo.editKeyDown()) return;
+		if (!AuthoringUndoView.editKeyDown()) return;
 		AuthoringUndo.Snapshot before = AuthoringUndo.capture();
 		try {
 

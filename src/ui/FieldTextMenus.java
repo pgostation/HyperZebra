@@ -215,6 +215,23 @@ class FieldTextMenus {
 			t.area.requestFocusInWindow();
 		});
 		menu.add(color);
+		//a ruby over the selected characters (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.3): its reading, empty to take it off
+		JMenuItem ruby = new JMenuItem(International.t("Ruby…"));
+		ruby.addActionListener(e -> {
+			Target t = target();
+			if(t==null){ Toolkit.getDefaultToolkit().beep(); return; }
+			String now = Ruby.over(t.field.rubiesNow(), t.start, t.end);
+			Object answer = JOptionPane.showInputDialog(PCARD.pc, International.t("Reading (empty: no ruby):"), International.t("Ruby"),
+				JOptionPane.PLAIN_MESSAGE, null, null, "mixed".equals(now) ? "" : now);
+			if(answer==null) return;
+			try{ t.field.setRuby(t.start, t.end, answer.toString().replace("\r", "").replace("\n", "").trim()); }
+			catch(IllegalArgumentException ex){
+				JOptionPane.showMessageDialog(PCARD.pc, International.t("A ruby cannot go over a line break"), International.t("Ruby"), JOptionPane.WARNING_MESSAGE);
+			}
+			t.area.repaint();
+			t.area.requestFocusInWindow();
+		});
+		menu.add(ruby);
 		menu.addMenuListener(new MenuListener(){
 			public void menuSelected(MenuEvent e){
 				Target t = target();
@@ -239,6 +256,8 @@ class FieldTextMenus {
 				other.setText(size>0 && !listed ? text("Other…").replace("…", "")+" ("+size+")…" : text("Other…"));
 				other.setEnabled(t!=null);
 				color.setEnabled(t!=null);
+				ruby.setEnabled(t!=null);
+				ruby.setVisible(TTalk.spritesOn()); //(HyperZebra's stacks only: a HyperCard stack has no rubies)
 			}
 			public void menuDeselected(MenuEvent e){}
 			public void menuCanceled(MenuEvent e){}

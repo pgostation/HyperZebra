@@ -125,7 +125,8 @@ final class OsaScript {
 			if(o.osaScript!=null) return o;
 			o = TTalk.nextInPath(o);
 		}
-		OObject card = PCARD.pc==null || PCARD.pc.stack==null ? null : PCARD.pc.stack.curCard;
+		OStack stack = HZ.stack();
+		OObject card = stack==null ? null : stack.curCard;
 		for(int guard=0; card!=null && guard<16; guard++){
 			if(card.osaScript!=null) return card;
 			card = TTalk.nextInPath(card);

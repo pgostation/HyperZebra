@@ -50,16 +50,25 @@ final class AnimationSession {
         final int dx,dy;final float alpha;
         final PartTransform transform;
         final boolean visible;
-        /** A shape's fill and stroke colours from a timeline (ARGB bits), or -1 for its own. */
-        final long fill,stroke;
+        /** A shape's fill and stroke colours from a timeline (ARGB bits), or -1 for its own; a field's text colour likewise. */
+        final long fill,stroke,text;
+        /** The part's display effects with the amounts a timeline gives them, or null for its own. */
+        final VisualEffects effects;
+        /** The icon a timeline shows on a button (ICON), or NO_ICON for its own */
+        final int icon;
+        static final int NO_ICON=Integer.MIN_VALUE;
         Pose(int dx,int dy,float alpha) {
             this(dx,dy,alpha,PartTransform.of(0,0,dx,dy,0,1,1),true);
         }
         Pose(int dx,int dy,float alpha,PartTransform transform,boolean visible) {
-            this(dx,dy,alpha,transform,visible,-1,-1);
+            this(dx,dy,alpha,transform,visible,-1,-1,-1,null);
         }
-        Pose(int dx,int dy,float alpha,PartTransform transform,boolean visible,long fill,long stroke) {
+        Pose(int dx,int dy,float alpha,PartTransform transform,boolean visible,long fill,long stroke,long text,VisualEffects effects) {
+            this(dx,dy,alpha,transform,visible,fill,stroke,text,effects,NO_ICON);
+        }
+        Pose(int dx,int dy,float alpha,PartTransform transform,boolean visible,long fill,long stroke,long text,VisualEffects effects,int icon) {
             this.dx=dx;this.dy=dy;this.alpha=alpha;this.transform=transform;this.visible=visible;this.fill=fill;this.stroke=stroke;
+            this.text=text;this.effects=effects;this.icon=icon;
         }
         boolean active(){return transform!=PartTransform.IDENTITY||alpha!=1||!visible;}
         boolean coloured(){return fill>=0||stroke>=0;}
@@ -74,7 +83,7 @@ final class AnimationSession {
     /** The Box2D extension's world (Physics2D): bodies of the card shown move its parts as a timeline does */
     private final Physics2D physics;
     Physics2D physics(){return physics;}
-    /** A b2k… word changed the world (bodies added, moved, removed): the poses are asked for again */
+    /** The 2D physics changed the world (bodies added, moved, removed): the poses are asked for again */
     void physicsChanged(){posesChanged();}
     synchronized void clear(){physics.cardLeft();posesChanged();if(showPlayer!=null){showPlayer.clear();showPlayer=null;}for(Card c:cards.values()){c.timeline.close();for(State s:c.parts.values())if(s.video!=null)s.video.close();}cards.clear();assets.clear();pixelEffectErrors.clear();activeId=Integer.MIN_VALUE;transitionSource=null;forgetInterruptedFrame();}
     synchronized void forgetLink(String uri){assets.remove("link:"+uri);}
@@ -209,12 +218,14 @@ final class AnimationSession {
             System.err.println(def.name()+": "+failure.getMessage());
         }
     }
+    /** Whether an effect of the layer or its parts changes with time (a pixel program that reads it; glitch, grain): the card
+     *  is drawn again as its clock goes on. The effects a timeline gives them count. */
     private boolean timedPixelLayer(OCardBase layer,OCard card) {
         if (layer==null) return false;
-        if (layer.effects.timed(card) || layer.pictureEffects.timed(card)) return true;
+        if (effects(layer).timed(card) || layer.pictureEffects.timed(card)) return true;
         for (OObject part:layer.stacking()) {
             OPanel panel=part.panel();
-            if ((part.effects.timed(card) || panel!=null && panel.effects.timed(card)) && pose(part,card).visible) return true;
+            if ((effects(part).timed(card) || panel!=null && effects(panel).timed(card)) && pose(part,card).visible) return true;
         }
         return false;
     }
@@ -353,6 +364,12 @@ final class AnimationSession {
         try { return pose(p,cd); }
         finally { evaluatingTransition=was; }
     }
+    /** Whether a timeline of the card or of the stack plays or is previewed now (the sprites ask for their poses only then) */
+    synchronized boolean timelinesActive(OCard cd) {
+        if (cd == null) return false;
+        Card card = cards.get(cd.id);
+        return card != null && card.timeline.active() || shows().active();
+    }
     synchronized Pose pose(OObject p,OCard cd) {
         if (cd == null) return new Pose(0,0,1);
         Card card = card(cd);
@@ -364,7 +381,7 @@ final class AnimationSession {
         PartTransform transform = own.transform.then(group.transform);
         double cx = p.left+p.width/2, cy = p.top+p.height/2;
         return new Pose((int)Math.round(transform.px(cx,cy)-cx),(int)Math.round(transform.py(cx,cy)-cy),
-            own.alpha*group.alpha,transform,own.visible&&group.visible,own.fill,own.stroke);
+            own.alpha*group.alpha,transform,own.visible&&group.visible,own.fill,own.stroke,own.text,own.effects,own.icon);
     }
     /**
      * The parts' own poses in the frame being painted (paintFrame): a part's pose is asked for several times while it is
@@ -415,9 +432,113 @@ final class AnimationSession {
         double angle = (rotation==null?0:rotation.x())+(direction==null?0:direction.x());
         PartTransform transform = PartTransform.of(cx,cy,dx,dy,angle,
             scale==null?1:scale.x()/100,scale==null?1:scale.y()/100);
+        Timeline.Key text = values.get(Timeline.Property.TEXT_COLOR), icon = values.get(Timeline.Property.ICON);
         return new Pose((int)Math.round(dx),(int)Math.round(dy),opacity==null?legacy.alpha:(float)(opacity.x()/100),
             transform,visible==null?p.getVisible():visible.x()!=0,
-            fill==null?-1:(long)fill.x(),stroke==null?-1:(long)stroke.x());
+            fill==null?-1:(long)fill.x(),stroke==null?-1:(long)stroke.x(),text==null?-1:(long)text.x(),animatedEffects(p.effects,values),
+            icon==null?Pose.NO_ICON:(int)icon.x());
+    }
+    /**
+     * The display effects of a part or of a card as they are drawn now: its own, with the amounts a timeline playing gives
+     * it (MUSIC-VIDEO-SAMPLE-SPEC-ja.md §4.2). What draws them asks here rather than reading the effects property.
+     */
+    static VisualEffects effects(OObject o) {
+        VisualEffects own = o.effects;
+        boolean card = o instanceof OCard;
+        if (!card && !Timeline.Target.supports(o)) return own;
+        OCard cd = card ? (OCard)o : displayedCard(o);
+        if (cd == null || cd.stack == null || cd.stack.animations == null) return own;
+        return cd.stack.animations.effectsOf(o,cd,own);
+    }
+    private synchronized VisualEffects effectsOf(OObject o,OCard cd,VisualEffects own) {
+        if (o instanceof OCard) {
+            if (!shows().active()) return own;
+            var values = shows().values(cd,Timeline.CARD_TARGET);
+            return values == null ? own : animatedEffects(own,values);
+        }
+        // (a card animation's effect amounts too, as its places: not only a timeline's)
+        if (!timelinesActive(cd)) return own;
+        Pose pose = ownPose(o,cd,card(cd));
+        return pose.effects == null ? own : pose.effects;
+    }
+    /** The icon a button shows now: its own, or what a timeline playing gives it (ICON: frame-by-frame pictures). */
+    static int icon(OButton button) {
+        OCard cd = displayedCard(button);
+        if (cd == null || cd.stack == null || cd.stack.animations == null) return button.icon;
+        int shown = cd.stack.animations.iconOf(button,cd);
+        return shown == Pose.NO_ICON ? button.icon : shown;
+    }
+    private synchronized int iconOf(OButton button,OCard cd) {
+        if (!shows().active() && !card(cd).timeline.active()) return Pose.NO_ICON;
+        return ownPose(button,cd,card(cd)).icon;
+    }
+    /** A field's text colour as it is drawn now: its own, or what a timeline playing gives it. */
+    static java.awt.Color textColour(OObject field,java.awt.Color own) {
+        OCard cd = displayedCard(field);
+        if (cd == null || cd.stack == null || cd.stack.animations == null) return own;
+        return cd.stack.animations.textColourOf(field,cd,own);
+    }
+    private synchronized java.awt.Color textColourOf(OObject field,OCard cd,java.awt.Color own) {
+        if (!shows().active() && !card(cd).timeline.active()) return own;
+        Pose pose = ownPose(field,cd,card(cd));
+        return pose.text < 0 ? own : Timeline.colour(pose.text);
+    }
+    /** Effects made from a timeline's values, kept while they are drawn again (the same amounts give the same effects). */
+    private static final java.util.LinkedHashMap<String,VisualEffects> ANIMATED_EFFECTS = new java.util.LinkedHashMap<>(64,0.75f,true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String,VisualEffects> eldest) { return size() > 64; }
+    };
+    /**
+     * own with the effect amounts in values: each animated effect takes the place of the same effect in own's steps, or is
+     * added after them; one at its neutral amount (blur 0, brightness 100 …) is left out. SVG markup and pixel filters are
+     * left as they are. null when values has no effect amount.
+     */
+    static VisualEffects animatedEffects(VisualEffects own,java.util.Map<Timeline.Property,Timeline.Key> values) {
+        java.util.EnumMap<Timeline.Property,Double> amounts = null;
+        for (var e : values.entrySet()) if (e.getKey().effect()) {
+            if (amounts == null) amounts = new java.util.EnumMap<>(Timeline.Property.class);
+            amounts.put(e.getKey(), e.getValue().x());
+        }
+        if (amounts == null) return null;
+        String text = own.text;
+        if (text.startsWith("<") || text.regionMatches(true,0,"pixel ",0,6)) return null;
+        StringBuilder steps = new StringBuilder();
+        for (String step : text.split("[;\\n]+")) {
+            if (step.isBlank()) continue;
+            String kind = step.trim().split("\\s+")[0].toLowerCase(java.util.Locale.ROOT);
+            Timeline.Property p = effectProperty(kind);
+            if (p != null && amounts.containsKey(p)) {
+                double amount = amounts.remove(p);
+                if (!neutral(p,amount)) step(steps,kind,amount);
+            } else {
+                if (steps.length() > 0) steps.append("; ");
+                steps.append(step.trim());
+            }
+        }
+        for (var e : amounts.entrySet()) if (!neutral(e.getKey(),e.getValue())) step(steps,e.getKey().effectName(),e.getValue());
+        String key = own.strength + "|" + steps;
+        synchronized (ANIMATED_EFFECTS) {
+            VisualEffects made = ANIMATED_EFFECTS.get(key);
+            if (made != null) return made;
+        }
+        VisualEffects made;
+        try { made = VisualEffects.parse(steps.toString(),own.strength); }
+        catch (xTalkException e) { return null; }
+        synchronized (ANIMATED_EFFECTS) { ANIMATED_EFFECTS.put(key,made); }
+        return made;
+    }
+    private static Timeline.Property effectProperty(String kind) {
+        for (Timeline.Property p : Timeline.Property.values()) if (p.effect() && p.effectName().equals(kind)) return p;
+        return null;
+    }
+    /** The amount at which an effect changes nothing */
+    private static boolean neutral(Timeline.Property p,double amount) {
+        double rounded = Math.round(amount*100)/100.0;
+        return p == Timeline.Property.PIXELATE ? rounded <= 1 : rounded == p.neutral();
+    }
+    private static void step(StringBuilder steps,String kind,double amount) {
+        if (steps.length() > 0) steps.append("; ");
+        double rounded = Math.round(amount*100)/100.0;
+        steps.append(kind).append(' ').append(rounded == Math.rint(rounded) ? Long.toString((long)rounded) : Double.toString(rounded));
     }
     synchronized float localOpacity(OObject part,OCard cd) {
         return ownPose(part,cd,card(cd)).alpha;
@@ -453,6 +574,18 @@ final class AnimationSession {
         return cd != null && (card(cd).timeline.active() || shows().moves(cd) || physics.active(cd));
     }
     synchronized boolean showsActive() { return shows().active(); }
+    /** What the timelines playing give a part, or a 3D camera (Camera3DTrack), on this card now; null when none moves it. */
+    synchronized java.util.EnumMap<Timeline.Property,Timeline.Key> showValues(OCard cd,Timeline.Target target) {
+        return cd!=null && shows().active() ? shows().values(cd,target) : null;
+    }
+    /** What the timelines playing give every target of this type (node3d) on this card now; null when none moves one. */
+    synchronized java.util.Map<Timeline.Target,java.util.EnumMap<Timeline.Property,Timeline.Key>> showValuesOfType(OCard cd,String type) {
+        return cd!=null && shows().active() ? shows().valuesOfType(cd,type) : null;
+    }
+    /** The expression weights (name: %) the timelines playing give a 3D node of the card (EXPRESSION3D tracks), or null */
+    synchronized java.util.Map<String,Double> showExpressions(OCard cd,Timeline.Target target) {
+        return cd!=null && shows().active() ? shows().expressions(cd,target) : null;
+    }
     /** Whether a timeline is playing (its clock runs, so frames keep coming). */
     synchronized boolean showsRunning() { return shows().running(); }
     /**
@@ -465,6 +598,25 @@ final class AnimationSession {
         if (def==null) throw new xTalkException("No timeline named {0}",name);
         visit(stack.curCard,Platform.get().nanoTime());
         return shows().control(def,ofStack?0:cd.id,action,ms*1000,silent);
+    }
+    /**
+     * A track's level of a timeline of this card (stack false) or of the stack: get (value null) or set its "volume" or
+     * "pan". The level stays while the stack is open; the sound playing is mixed again from where it is.
+     */
+    synchronized String showTrack(OCard cd,String name,boolean ofStack,String track,String property,Integer value) throws xTalkException {
+        Show.Def def=Show.find(ofStack?stack.shows:cd.shows,name);
+        if (def==null) throw new xTalkException("No timeline named {0}",name);
+        if (!def.hasTrack(track)) throw new xTalkException("No track named {0} in the timeline {1}",track,def.name());
+        if (value!=null) posesChanged();
+        return shows().track(def,ofStack?0:cd.id,track,property,value);
+    }
+    /** the beat of this stack (ofStack) or of this card: "bar,beat,fraction" of the timeline playing, empty without one or a tempo */
+    synchronized String showBeat(OCard cd,boolean ofStack) { return shows().beat(ofStack?0:cd.id); }
+    /** audioLevel, audioOnset (kind level, onset) or audioBands (bands, n of them) of the timeline playing or of its track */
+    synchronized String audio(String kind,String track,int n) throws xTalkException {
+        String value=shows().audio(kind,track,n);
+        if (value==null) throw new xTalkException("No track named {0} in the timeline playing",track);
+        return value;
     }
     /** A still frame of a timeline in place of the playing ones (the Timeline editor's preview), or none. */
     synchronized void previewShow(Show.Def def,OCard cd,long us) { posesChanged(); shows().preview(def,cd==null?0:cd.id,us); }
@@ -667,6 +819,8 @@ final class AnimationSession {
         boolean moving=physics.advance(cd,current.us);
         boolean running=current.timeline.tick(cd,current.us,true)|shows().tick()|moving,found=current.timeline.active()||shows().moves(cd);long visual=cd.id;
         if (physics.active(cd)) { found=true; visual=visual*31+physics.hashCode(); }
+        if (found) visual=visual*31+Camera3DTrack.liveKey(cd);
+        if (found && shows().active()) { var effects=shows().values(cd,Timeline.CARD_TARGET); if (effects!=null) visual=visual*31+effects.hashCode(); }
         if (found) for (OObject part : cd.stacking()) visual=timelineVisual(cd,part,visual);
         if (found && cd.bg!=null) for (OObject part : cd.bg.stacking()) visual=timelineVisual(cd,part,visual);
         java.util.Set<String> live=new java.util.HashSet<>();
@@ -690,8 +844,7 @@ final class AnimationSession {
             }
         }
         if(!current.parts.isEmpty())current.parts.entrySet().removeIf(e->{if(live.contains(e.getKey()))return false;if(e.getValue().video!=null)e.getValue().video.close();return true;});
-        if (stack.pixelEffects!=PixelEffects.EMPTY &&
-                (stack.effects.timed(cd) || timedPixelLayer(cd,cd) || timedPixelLayer(cd.bg,cd))) {
+        if (stack.effects.timed(cd) || timedPixelLayer(cd,cd) || timedPixelLayer(cd.bg,cd)) {
             found=true;
             visual=visual*31+pixelEffectTime(cd);
         }
@@ -703,7 +856,8 @@ final class AnimationSession {
     }
     private long timelineVisual(OCard cd,OObject part,long visual) {
         Pose pose = pose(part,cd);
-        return visual*31+pose.transform.hashCode()*31L+Float.floatToIntBits(pose.alpha)+(pose.visible?1:0);
+        visual = visual*31+pose.transform.hashCode()*31L+Float.floatToIntBits(pose.alpha)+(pose.visible?1:0);
+        return visual*31+pose.fill*7+pose.stroke*3+pose.text+(pose.effects==null?0:pose.effects.text.hashCode())+pose.icon*13L;
     }
     static OCard displayedCard(OObject p){
         if(p instanceof OButton&&((OButton)p).cardView!=null)return ((OButton)p).cardView;

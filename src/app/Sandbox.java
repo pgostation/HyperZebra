@@ -69,7 +69,7 @@ final class Sandbox {
 	enum Answer{DENY,ALLOW_ONCE,ALLOW_FOLDER}
 	static final String NET_CONNECT="wants to open a TCP connection to:",NET_LISTEN="wants to accept TCP connections on:",NET_UDP="wants to send and receive UDP packets on:",NET_LOOKUP="wants to look up the host name:",NET_APPLETALK="wants to join the AppleTalk network (LocalTalk over UDP) at:";
 	static final String CHANGE_SCRIPTS="wants to change the scripts of the stack:",CHANGE_PROTECTION="wants to change the protection of the stack:",PASTE_INTO="wants to paste into the stack:";
-	static final String RUN_PROGRAM="wants to run a program of this computer:",RUN_APPLESCRIPT="wants to run an AppleScript:",USE_MICROPHONE="wants to record from the microphone.",OPEN_URL="wants to open in the web browser:";
+	static final String RUN_PROGRAM=UiHost.SANDBOX_RUN_PROGRAM,RUN_APPLESCRIPT="wants to run an AppleScript:",USE_MICROPHONE="wants to record from the microphone.",OPEN_URL=UiHost.SANDBOX_OPEN_URL;
 
 	/** Replaces the dialog when set (tests); a null result means "show the dialog". */
 	static volatile java.util.function.Function<Request,Answer> decider;
@@ -119,6 +119,7 @@ final class Sandbox {
 			own.add(canonical(new File(AppPaths.stateDirectory(),"launcher.properties.damaged")));
 			own.add(canonical(HomeGuard.folder()));
 			own.add(canonical(ExtensionGuard.folder()));
+			own.add(canonical(ExtensionStore.folder())); // the third-party stack extensions installed, their approvals and keys
 			hostOnly=own;
 			roots.add(canonical(AppPaths.stateDirectory()));
 			roots.add(canonical(AppPaths.bootVolumeDirectory())); // the VM's startup disk: the same folder unless hz.state.dir moved the state
@@ -148,7 +149,7 @@ final class Sandbox {
 		apps.put(name,file);
 		if(!LauncherStore.enabled)return;
 		try{
-			LauncherStore.AppSettings s=LauncherStore.get().settingsFor(file);
+			AppSettings s=LauncherStore.get().settingsFor(file);
 			if(s!=null)for(String g:s.grants){Grant grant=parseSaved(name,g);if(grant!=null)addGrant(grant);}
 		}catch(RuntimeException e){e.printStackTrace();}
 	}
@@ -206,7 +207,7 @@ final class Sandbox {
 	static void readOnlyNextLaunch(File program){if(program!=null)readOnlyLaunches.add(LauncherStore.identity(program));}
 	private static boolean readOnlySetting(File program){
 		if(!LauncherStore.enabled)return false;
-		try{LauncherStore.AppSettings s=LauncherStore.get().settingsFor(program);return s!=null&&Boolean.TRUE.equals(s.readOnly);}catch(RuntimeException e){return false;}
+		try{AppSettings s=LauncherStore.get().settingsFor(program);return s!=null&&Boolean.TRUE.equals(s.readOnly);}catch(RuntimeException e){return false;}
 	}
 	/** Whether the requester runs read-only. */
 	static boolean isReadOnly(String requester){return requester!=null&&readOnly.contains(requester);}
@@ -278,7 +279,7 @@ final class Sandbox {
 		else{grant(requester,f,false,Level.DELETE);File around=f.getAbsoluteFile().getParentFile();if(around!=null)grant(requester,around,true,Level.READ);}
 	}
 	private static boolean isStackBundle(File f){return f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".hzb");}
-	private static boolean isStackFolder(File f){return isStackBundle(f)||new File(f,"_stack.xml").isFile()||new File(f,"toc.xml").isFile();}
+	private static boolean isStackFolder(File f){return isStackBundle(f)||new File(f,"_stack.xml").isFile()||new File(f,"toc.xml").isFile()||StackBundle.isTextForm(f);}
 
 	/** The requester made this file or folder: its own to change and delete for the rest of the session. */
 	static void created(String requester,File path){
@@ -358,6 +359,8 @@ final class Sandbox {
 	/** Asks for {@code access} to {@code path} unless it is already allowed; false when the user (or the policy) says no. */
 	static boolean allowFile(File path,Access access,String requester){
 		if(path==null)return false;
+		Boolean capped=extensionCap(access==Access.EXECUTE?"programs":access.level()==Level.READ?"files.read":"files.write",null);
+		if(capped!=null){if(!capped)return false;requester=StackExtensions.runningRequester();}
 		if(ALLOW_ALL)return true;
 		String p=canonical(path);
 		File subject=new File(p);
@@ -396,6 +399,8 @@ final class Sandbox {
 	 * {@code target} names that stack, {@code detail} what changes): the {@link StackGuard}'s question, asked once a session.
 	 */
 	static boolean allowStackChange(String requester,String verb,String target,String detail){
+		Boolean capped=extensionCap("stacks",null);
+		if(capped!=null){if(!capped)return false;requester=StackExtensions.runningRequester();}
 		if(ALLOW_ALL)return true;
 		if(isReadOnly(requester))return false;
 		Boolean settled=settled(requester);
@@ -415,6 +420,7 @@ final class Sandbox {
 	 * is how it would reach them. Asked once a session per requester and file.
 	 */
 	static boolean allowProgramChange(File target,String requester){
+		if(StackExtensions.running()!=null){System.err.println("[sandbox] refused (an extension changes program code): "+StackExtensions.runningRequester()+" "+target);return false;}
 		if(ALLOW_ALL)return true;
 		if(target==null)return false;
 		String p=canonical(target);
@@ -488,6 +494,8 @@ final class Sandbox {
 	}
 	/** A network use, {@code verb} saying which (one of the NET_ texts); a host once allowed stays allowed, port or not. */
 	static boolean allowNetwork(String requester,String verb,String host,int port){
+		Boolean capped=extensionCap("network",host);
+		if(capped!=null){if(!capped)return false;requester=StackExtensions.runningRequester();}
 		Boolean settled=settled(requester);
 		if(settled!=null)return settled;
 		String key=host==null?"":host.toLowerCase(java.util.Locale.ROOT);
@@ -506,6 +514,8 @@ final class Sandbox {
 	/** Something other than a file or the network: a program of this computer, an AppleScript, the microphone. */
 	static boolean allowOther(String requester,String verb,String detail){
 		if(NO_BROWSER&&verb.equals(OPEN_URL)){System.err.println("[sandbox] not opened (-Dhz.nobrowser): "+detail);return false;}
+		Boolean capped=extensionCap(verb.equals(OPEN_URL)?"browser":verb.equals(USE_MICROPHONE)?"microphone":verb.equals(RUN_PROGRAM)||verb.equals(RUN_APPLESCRIPT)?"programs":"other",null);
+		if(capped!=null){if(!capped)return false;requester=StackExtensions.runningRequester();}
 		Boolean settled=settled(requester);
 		if(settled!=null)return settled;
 		String key=requester+"\0"+verb+"\0"+detail;
@@ -516,9 +526,19 @@ final class Sandbox {
 		allowedOther.add(key);return true;
 	}
 
-	/** The stack whose handler is running - a handler that went to Home is not Home - else the current stack, for requests made by HyperTalk. */
+	/**
+	 * A third-party extension's handler is running (StackExtensions): whether its manifest declares this permission and the user
+	 * approved it - a hard limit, whatever -Dhz.sandbox or the preference say; what it may ask for is then asked in its name.
+	 * null when no extension runs.
+	 */
+	private static Boolean extensionCap(String permission,String host){
+		try{return StackExtensions.permits(permission,host);}catch(RuntimeException|LinkageError e){return null;}
+	}
+	/** The stack whose handler is running - a handler that went to Home is not Home - else the current stack, for requests made by HyperTalk; a third-party extension's handler: the extension. */
 	static String scriptRequester(){
 		try{
+			String extension=StackExtensions.runningRequester();
+			if(extension!=null)return extension;
 			OStack running=StackGuard.runningStack();
 			if(running!=null&&running.file!=null)return stackRequester(running.file);
 			OStack stack=PCARD.pc==null?null:PCARD.pc.stack;

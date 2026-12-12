@@ -90,10 +90,10 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 		boolean macOS = System.getProperty("os.name").toLowerCase().startsWith("mac os x");
 		syncModifier(11, (m&InputEvent.SHIFT_DOWN_MASK)!=0);
 		//スタック個別設定で別のキーにしたCommand/Option/Controlは、そのキーの押下/解放(ownModifierKey)で追う
-		if(!StackSettings.hasOwnKey(12)) syncModifier(12, (m&InputEvent.ALT_DOWN_MASK)!=0);
-		if(!StackSettings.hasOwnKey(13)) syncModifier(13, (m&InputEvent.CTRL_DOWN_MASK)!=0);
+		if(!ModifierKeys.hasOwnKey(12)) syncModifier(12, (m&InputEvent.ALT_DOWN_MASK)!=0);
+		if(!ModifierKeys.hasOwnKey(13)) syncModifier(13, (m&InputEvent.CTRL_DOWN_MASK)!=0);
 		//OSX以外ではctrlキーもcmdキーとして扱う(keyPressed参照)
-		if(!StackSettings.hasOwnKey(14)) syncModifier(14, (m&InputEvent.META_DOWN_MASK)!=0 || (!macOS && (m&InputEvent.CTRL_DOWN_MASK)!=0));
+		if(!ModifierKeys.hasOwnKey(14)) syncModifier(14, (m&InputEvent.META_DOWN_MASK)!=0 || (!macOS && (m&InputEvent.CTRL_DOWN_MASK)!=0));
 	}
 
 	/**
@@ -102,7 +102,7 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 	 * characters typed are shortcuts, not text (ownModifierHeld).
 	 */
 	static boolean ownModifierKey(KeyEvent e){
-		int index = StackSettings.ownModifierIndex(e.getKeyCode(), e.getKeyLocation());
+		int index = ModifierKeys.ownModifierIndex(e.getKeyCode(), e.getKeyLocation());
 		if(index<0) return false;
 		if(e.getID()==KeyEvent.KEY_PRESSED){ if(key[index]==0) key[index]=3; }
 		else if(e.getID()==KeyEvent.KEY_RELEASED){ if(key[index]==2) key[index]=0; if(key[index]==3) key[index]=1; }
@@ -110,21 +110,21 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 	}
 	/** Whether the open stack's own key for Command or Control is held (characters typed then are not text). */
 	static boolean ownModifierHeld(){
-		return StackSettings.hasOwnKey(14) && key[14]>=2 || StackSettings.hasOwnKey(13) && key[13]>=2;
+		return ModifierKeys.hasOwnKey(14) && key[14]>=2 || ModifierKeys.hasOwnKey(13) && key[13]>=2;
 	}
 	/** Command held for this key event: the stack's own Command key, else Command (Ctrl too off macOS). */
 	static boolean commandDown(KeyEvent e){
-		if(StackSettings.hasOwnKey(14)) return key[14]>=2;
+		if(ModifierKeys.hasOwnKey(14)) return key[14]>=2;
 		return e.isMetaDown() || (!GMenu.isMacOSX() && e.isControlDown());
 	}
 	/** Control held for this key event: the stack's own Control key, else Ctrl. */
 	static boolean controlDown(KeyEvent e){
-		if(StackSettings.hasOwnKey(13)) return key[13]>=2;
+		if(ModifierKeys.hasOwnKey(13)) return key[13]>=2;
 		return e.isControlDown();
 	}
 	/** The host modifier key's Mac modifier (key[] index 12, 13 or 14) has gone to another key in the open stack: it no longer stands for it. */
 	private static int givenAway(int c){
-		return (c==12 || c==13 || c==14) && StackSettings.hasOwnKey(c) ? -1 : c;
+		return (c==12 || c==13 || c==14) && ModifierKeys.hasOwnKey(c) ? -1 : c;
 	}
 	private static void syncModifier(int index, boolean down){
 		if(down){ if(key[index]==0) key[index]=2; }
@@ -210,10 +210,15 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 			//キーの解放はどのウインドウで起きても key[] に反映する(カードウインドウ自身の分と重なっても結果は同じ)
 			//修飾キーの押下/解放はダイアログ表示中などに取りこぼすので、どのキーイベントでも実際の状態に合わせる
 			if(e.getID()==KeyEvent.KEY_RELEASED || e.getID()==KeyEvent.KEY_PRESSED) syncModifiers(e);
+			if(e.getID()==KeyEvent.KEY_PRESSED && inCardWindow(e) && ideScriptKey(e)){ e.consume(); return true; }
+			if(e.getID()==KeyEvent.KEY_PRESSED && inCardWindow(e) && idePartKey(e)){ e.consume(); return true; }
+			//Command-< > and the others of HyperCard's text keys (before Command-Period's abort, which they leave to a running script)
+			if(e.getID()==KeyEvent.KEY_PRESSED && inCardWindow(e) && HcKeys.textKey(e)){ e.consume(); return true; }
 			if(inCardWindow(e) && stackKeys(e)) return true;
 			if(inCardWindow(e) && fieldKey(e)) return true;
 			//フォーカス移動(Shift-Tab、Ctrl-Tab)に取られる前に
 			if(e.getID()==KeyEvent.KEY_PRESSED && inCardWindow(e) && tabShortcut(e)){ e.consume(); return true; }
+			if(e.getID()==KeyEvent.KEY_PRESSED && cardPaneKey(e)){ e.consume(); return true; }
 			if(isSystemMenuKeyWhileScriptOwnsKeys(e)){
 				//消費したキーイベントは部品のリスナーにもOS(Windows のシステムメニュー)にも渡らないので、カードウインドウの
 				//リスナー(key[]、keyDown)へはここで渡す
@@ -243,9 +248,10 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 			int id = e.getID();
 			if(id==MouseEvent.MOUSE_PRESSED || id==MouseEvent.MOUSE_RELEASED) syncModifiers((MouseEvent)e);
 			if(id==MouseEvent.MOUSE_PRESSED){
-				mouseDown = true; mousePresses++; if(!TTalk.idle) handlerPress = mousePresses; noteClickLoc((MouseEvent)e);
+				mouseDown = true; mousePresses++; if(!TTalk.idleForClicks()) handlerPress = mousePresses; noteClickLoc((MouseEvent)e);
 				Component on = ((MouseEvent)e).getComponent();
 				if(PCARD.pc!=null && (on==PCARD.pc || SwingUtilities.getWindowAncestor(on)==PCARD.pc)) dropSelectedRange();
+				ideCardPress((MouseEvent)e);
 			}
 			else if(id==MouseEvent.MOUSE_RELEASED){ mouseDown = false; releaseOfRebuiltPart((MouseEvent)e); }
 		}, AWTEvent.MOUSE_EVENT_MASK);
@@ -268,6 +274,94 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 	}
 
 	/** The key event is for the card window (its fields and buttons too). */
+	/**
+	 * Command-Option-1/2/3 (C/B/S) in the IDE: the card, background or stack script. The card window's listener (key[],
+	 * keyEventCheck) only hears keys while the frame itself has the focus, but in the IDE the focus is mostly on the parts
+	 * tree, the card list, the inspector or the card pane - the "1" never reached key[] and nothing opened.
+	 */
+	static boolean ideScriptKey(KeyEvent e){
+		if(!GIde.cardTabShown()) return false;
+		int m = e.getModifiersEx();
+		boolean command = (m&InputEvent.META_DOWN_MASK)!=0 || (!GMenu.isMacOSX() && (m&InputEvent.CTRL_DOWN_MASK)!=0);
+		if(!command || (m&InputEvent.ALT_DOWN_MASK)==0) return false;
+		PCARD pc = PCARD.pc;
+		if(pc==null || pc.stack==null || pc.stack.curCard==null) return false;
+		OObject target;
+		switch(e.getKeyCode()){
+			case KeyEvent.VK_1: case KeyEvent.VK_C: case KeyEvent.VK_NUMPAD1: target = pc.stack.curCard; break;
+			case KeyEvent.VK_2: case KeyEvent.VK_B: case KeyEvent.VK_NUMPAD2: target = pc.stack.curCard.bg; break;
+			case KeyEvent.VK_3: case KeyEvent.VK_S: case KeyEvent.VK_NUMPAD3: target = pc.stack; break;
+			default: return false;
+		}
+		if(!StackProtection.canOpenScripts()) return false;
+		//consumed here, so the card window's listener never puts it in key[] (keyEventCheck does not open it again)
+		ScriptEditor.openScriptEditor(pc, target);
+		endPeek();
+		return true;
+	}
+	/** A key the button, field and shape tools leave to the card while no part is chosen: the arrows, Esc, Tilde and Command keys */
+	private static boolean generalToolKey(KeyEvent e){
+		int code = e.getKeyCode();
+		if(code==KeyEvent.VK_SHIFT || code==KeyEvent.VK_ALT || code==KeyEvent.VK_CONTROL || code==KeyEvent.VK_META) return false;
+		if(commandDown(e)) return true;
+		if(e.isShiftDown() || e.isAltDown()) return false;
+		char ch = e.getKeyChar();
+		return code==KeyEvent.VK_LEFT || code==KeyEvent.VK_RIGHT || code==KeyEvent.VK_UP || code==KeyEvent.VK_DOWN ||
+			code==KeyEvent.VK_ESCAPE || code==KeyEvent.VK_BACK_QUOTE || ch=='`' || ch=='~';
+	}
+	/** The button, field or shape tool is chosen (not a paint tool, the 3D or the tile editing). */
+	private static boolean partToolChosen(){
+		return AuthTool.tool instanceof ButtonTool || AuthTool.tool instanceof FieldTool || AuthTool.tool instanceof ShapeTool;
+	}
+	/** That tool has a part chosen on the card. */
+	private static boolean partChosen(){
+		if(AuthTool.tool instanceof ButtonTool) return ButtonGUI.gui!=null && ButtonGUI.gui.tgtOBtn!=null;
+		if(AuthTool.tool instanceof FieldTool) return FieldGUI.gui!=null && FieldGUI.gui.tgtOFld!=null;
+		if(AuthTool.tool instanceof ShapeTool) return ShapeEditor.active(ShapeEditor.selected);
+		return false;
+	}
+	/**
+	 * Delete (Backspace, Forward Delete) in the IDE for the part the button, field or shape tool has chosen, while the part
+	 * tree or the card tab has the focus and not the card window itself: the tool's keyDown as the card window's listener
+	 * calls it. The window's listener hears keys only while the frame is the focus owner, and in the IDE the part tree takes
+	 * the focus first: a part chosen there or on the card stayed when Delete was pressed. The arrows stay the tree's.
+	 */
+	static boolean idePartKey(KeyEvent e){
+		int code = e.getKeyCode();
+		if(code!=KeyEvent.VK_DELETE && code!=KeyEvent.VK_BACK_SPACE) return false;
+		if((e.getModifiersEx()&(InputEvent.META_DOWN_MASK|InputEvent.CTRL_DOWN_MASK|InputEvent.ALT_DOWN_MASK))!=0) return false;
+		PCARD pc = PCARD.pc;
+		Component c = e.getComponent();
+		if(pc==null || c==pc || pc.tool!=null || !partToolChosen() || !GIde.partKeysFrom(c) || !partChosen()) return false;
+		gui.keyPressed(e);
+		return true;
+	}
+	/**
+	 * A press on the card in the IDE with the button, field or shape tool or a paint tool gives the card window the keyboard,
+	 * as the classic window has it: Delete, the arrows, the Power Keys and the other keys reach its listener, not the part
+	 * tree, the card list or the inspector that had the focus before. Paint text keeps its own (its text box takes the focus).
+	 */
+	private static void ideCardPress(MouseEvent e){
+		PCARD pc = PCARD.pc;
+		Component on = e.getComponent();
+		if(pc==null || pc.mainPane==null || on==null || !GIde.cardTabShown()) return;
+		boolean painting = pc.tool!=null && AuthTool.tool==null && !(pc.tool instanceof TypeTool);
+		if(!painting && (pc.tool!=null || !partToolChosen())) return;
+		if(on!=pc.mainPane && !SwingUtilities.isDescendingFrom(on, pc.mainPane)) return;
+		if(KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()!=pc) pc.requestFocusInWindow();
+	}
+	/**
+	 * A key while the IDE's card pane itself has the focus (Back to Card and Browse in the IDE give it the focus): the card
+	 * window's listener, as if the window had it. Nothing else listens there, so the Power Keys, Delete of a paint selection,
+	 * the arrows and the card's keyDown went nowhere. Command and Control keys stay the menus'.
+	 */
+	static boolean cardPaneKey(KeyEvent e){
+		PCARD pc = PCARD.pc;
+		if(pc==null || pc.mainPane==null || e.getComponent()!=pc.mainPane || !GIde.cardTabShown()) return false;
+		if((e.getModifiersEx()&(InputEvent.META_DOWN_MASK|InputEvent.CTRL_DOWN_MASK))!=0) return false;
+		gui.keyPressed(e);
+		return true;
+	}
 	private static boolean inCardWindow(KeyEvent e){
 		PCARD pc = PCARD.pc;
 		Component c = e.getComponent();
@@ -386,15 +480,15 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 	private static int commandTabs;
 	private static long lastCommandTab;
 	/**
-	 * HyperCard's Tab shortcuts in the card window: Option-Tab shows or hides the Tools palette, Shift-Tab with a paint tool
-	 * the Patterns, Command-Tab chooses the browse tool, pressed again while Command is held the button tool, then the field
+	 * HyperCard's Tab shortcuts in the card window: Option-Tab shows or hides the Tools palette, Tab (and Shift-Tab) with a
+	 * paint tool the Patterns (the 1988 manual's table 7-7), Command-Tab chooses the browse tool, pressed again while Command is held the button tool, then the field
 	 * tool (macOS keeps Command-Tab for switching programs; Ctrl-Tab is Command-Tab on Windows/Linux). Returns whether it was one.
 	 */
 	static boolean tabShortcut(KeyEvent e){
 		if(e.getKeyCode()!=KeyEvent.VK_TAB) return false;
 		PCARD pc = PCARD.pc;
 		if(pc==null || pc.stack==null || pc.stack.curCard==null || pc.toolbar==null || pc.toolbar.tb==null) return false;
-		boolean cmd = commandDown(e), opt = StackSettings.hasOwnKey(12) ? key[12]>=2 : e.isAltDown();
+		boolean cmd = commandDown(e), opt = ModifierKeys.hasOwnKey(12) ? key[12]>=2 : e.isAltDown();
 		if(cmd && !opt){
 			long now = System.currentTimeMillis();
 			commandTabs = now-lastCommandTab<1500 ? Math.min(commandTabs+1, 3) : 1;
@@ -411,18 +505,37 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 			try{ TTalk.doScriptforMenu(pc.toolbar.tb.isVisible() ? "hide tool window" : "show tool window"); }catch(xTalkException ex){}
 			return true;
 		}
-		if(e.isShiftDown() && !opt && pc.tool!=null && AuthTool.tool==null && pc.pat!=null){
+		if(!opt && pc.tool!=null && AuthTool.tool==null && pc.pat!=null){
 			if(KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() instanceof javax.swing.text.JTextComponent) return false;
-			PatButton pat = pc.pat;
-			if(GIde.showPaintTab(IdePaintSwatches.PATTERN)) return true; //the IDE's paint pane has the pattern palette as a tab
-			if(pat.popup.isVisible()) pat.popup.setVisible(false);
-			else{
-				if(!pc.toolbar.tb.isVisible()){ try{ TTalk.doScriptforMenu("show tool window"); }catch(xTalkException ex){} }
-				if(pat.isShowing()) pat.popup.show(pat, 0, pat.getHeight());
-			}
+			togglePatterns(pc, false);
 			return true;
 		}
 		return false;
+	}
+
+	/**
+	 * The Patterns shown or hidden (Shift-Tab with a paint tool, a double-click on the paint bucket as in HyperCard): the
+	 * IDE's paint pane shows its pattern tab, else the pattern button's palette opens under it or closes. The card window's
+	 * tool palette is shown first when it is hidden. {@code owner}: the card window or the icon editor (each has its own).
+	 * {@code doubleClick}: the palette closes at any press elsewhere, so one that closed during this double-click stays closed.
+	 */
+	static void togglePatterns(PCARDFrame owner, boolean doubleClick){
+		PCARD pc = PCARD.pc;
+		if(owner==null) owner = pc;
+		if(owner==null) return;
+		if(owner==pc && GIde.showPaintTab(IdePaintSwatches.PATTERN)) return; //the IDE's paint pane has the pattern palette as a tab
+		PatButton pat = owner.pat;
+		if(pat==null) return;
+		if(pat.popup.isVisible()){ pat.popup.setVisible(false); return; }
+		if(doubleClick){
+			Object interval = Toolkit.getDefaultToolkit().getDesktopProperty("awt.multiClickInterval");
+			long within = interval instanceof Integer ? Math.max(300, (Integer)interval) : 500;
+			if(System.currentTimeMillis()-pat.closedAt < within) return;
+		}
+		if(owner==pc && pc.toolbar!=null && pc.toolbar.tb!=null && !pc.toolbar.tb.isVisible()){
+			try{ TTalk.doScriptforMenu("show tool window"); }catch(xTalkException ex){}
+		}
+		if(pat.isShowing()) pat.popup.show(pat, 0, pat.getHeight());
 	}
 
 	static int scriptShortcutFor(int keyCode, int modifiers, boolean macOS) {
@@ -494,7 +607,7 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 		clickTextAtClick = null;
 		if(fld!=null && fld.fld!=null && !fld.outlineStyle && !fld.tableStyle){
 			try{
-				int[] r = TUtil.clickedTextRange(fld);
+				int[] r = PointerUI.clickedTextRange(fld);
 				clickTextAtClick = r!=null && r.length==2 ? fld.fld.getText().substring(r[0], r[1]) : "";
 			}catch(Exception e){ /* read when asked, as before */ }
 		}
@@ -515,7 +628,7 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
     public static void mouseDowned() {
 		if(!mouseDown){
 			mousePresses++;
-			if(!TTalk.idle) handlerPress = mousePresses;
+			if(!TTalk.idleForClicks()) handlerPress = mousePresses;
 		}
 		mouseDown = true;
 	}
@@ -732,7 +845,7 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
     	if(PCARD.pc.stack==null || PCARD.pc.stack.curCard==null) return;
     	reclaimFocusFromField();
 		
-    	cardMouseDownSent = TTalk.idle;
+    	cardMouseDownSent = TTalk.idleForClicks();
     	if(cardMouseDownSent) TTalk.closeOpenFieldByUser(); //a click on the card closes the open field (HC J-2.3)
     	cardClickCounted = false;
     	cardReleaseHandled = false;
@@ -795,6 +908,7 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
     public void mouseExited(MouseEvent e) {
     	synchronized(GUI.class){ hoverKey = null; }
     }
+	static { MouseMoveDesktop.install(); } //MetaCard's mouseMove over the card window (converted stacks)
 	public void mouseDragged(MouseEvent e) {
     	mouseH = e.getX();
     	mouseV = e.getY();
@@ -814,6 +928,11 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 		if(handleScriptShortcut(e)) return;
 		//Power Keys(ペイントツール中の1文字コマンド)。実行したらkeyDown等は送らない
 		if(PaintTool.handlePowerKey(e)){
+			e.consume();
+			return;
+		}
+		//Option-F FatBits, Option-1 to 8 the Draw Multiple spacing (HyperCard's, also without the Power Keys)
+		if(PaintTool.handleOptionKey(e)){
 			e.consume();
 			return;
 		}
@@ -859,11 +978,11 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 		if(c>=11 && c<=14){
 			int side = c;
 			c = givenAway(c); //スタック個別設定で別のキーにした修飾キーは、元のキーでは押されない
-			if(c<0 && side==13 && !GMenu.isMacOSX() && !StackSettings.hasOwnKey(14)){ if(key[14]==0) key[14]=3; } //Ctrlは引き続きCommand
+			if(c<0 && side==13 && !GMenu.isMacOSX() && !ModifierKeys.hasOwnKey(14)){ if(key[14]==0) key[14]=3; } //Ctrlは引き続きCommand
 		}
 		if(c>=0){
 			if(key[c]==0) key[c]=3;
-			if(c==13 && !System.getProperty("os.name").toLowerCase().startsWith("mac os x") && !StackSettings.hasOwnKey(14)){
+			if(c==13 && !System.getProperty("os.name").toLowerCase().startsWith("mac os x") && !ModifierKeys.hasOwnKey(14)){
 				c=14; //OSX以外ではctrlキーをcmdキーとしても認識
 				if(key[c]==0) key[c]=3;
 			}
@@ -876,8 +995,11 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 				if(key[c]==0) key[c]=3;
 			}
 		}
+		GameInput.noteKeys(); //(a tap that ends before the next game step still counts: SPRITE-GAMELOOP-SPEC-ja.md §5.4)
 		
-		if(AuthTool.tool != null){
+		//the button, field or shape tool with no part chosen: the general tools' keys (the arrows, Tilde and Esc go back, the
+		//Command keys: Command-Delete deletes the card, …), as HyperCard's table 7-3 and 7-7 have them for any tool
+		if(AuthTool.tool != null && (partChosen() || !generalToolKey(e))){
 			if(AuthTool.tool.getClass() == ButtonTool.class){
 				ButtonGUI.gui.keyDown();
 			}
@@ -908,6 +1030,15 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 				char typed = e.getKeyChar();
 				if(typed!=KeyEvent.CHAR_UNDEFINED && typed>=32 && !e.isControlDown() && !e.isMetaDown() && !ownModifierHeld()) keyStr = Character.toString(typed);
 			}
+			//a key whose key code is no character (` on a US keyboard, @ : ^ on a JIS one): the character it types, also with
+			//Command (Command-~ is Back). It sent no keyDown at all
+			else if(c==-1 && keyStr==null){
+				char typed = e.getKeyChar();
+				if(typed!=KeyEvent.CHAR_UNDEFINED && typed>=32 && typed!=127 && !ownModifierHeld()) keyStr = Character.toString(typed);
+			}
+			//Tilde (the ` ~ key) is Back as Esc is; with a paint tool both undo the painting (the 1988 manual's table 7-7, p. 132)
+			boolean tilde = "`".equals(keyStr) || "~".equals(keyStr);
+			boolean painting = PCARD.pc.tool!=null && AuthTool.tool==null;
 			sendRawKey("rawKeyDown", e);
 			//挿入ポイントのあるフィールド(HyperCardの keyboard command の最初の受信者)
 			OObject keyTarget = PCARD.pc.stack.curCard;
@@ -934,7 +1065,13 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 				//key[14]ではなくこのキーイベントの修飾キーで決める(key[]は離したのが別のウインドウだと残ることがある)
 				if(commandDown(e)) message = "commandKeyDown";
 				if(c>=0 && c<=3 && !commandDown(e)) TTalk.callKeyDown(keyStr, ARROW_NAMES[c], keyTarget);
-				else if(c==22 && !commandDown(e)) TTalk.callKeyDown(keyStr, "back", keyTarget);
+				else if((c==22 || tilde) && !commandDown(e) && painting && !e.isAltDown()){
+					PaintTool.owner = PCARD.pc;
+					GMenuPaint.doMenu("Undo Paint");
+				}
+				else if((c==22 || tilde && !inField) && !commandDown(e)) TTalk.callKeyDown(keyStr, "back", keyTarget);
+				//a Command key of HyperCard's no menu item holds: its action when the card passes commandKeyDown (HcKeys)
+				else if(commandDown(e) && HcKeys.isCommandKey(keyStr)) TTalk.callCommandKeyDown(keyStr, keyTarget);
 				else TTalk.CallMessage(message,keyStr,keyTarget,false,false);
 			}
 
@@ -1016,12 +1153,12 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 		if(c>=11 && c<=14){
 			int side = c;
 			c = givenAway(c);
-			if(c<0 && side==13 && !GMenu.isMacOSX() && !StackSettings.hasOwnKey(14)){ if(key[14]==2) key[14]=0; if(key[14]==3) key[14]=1; }
+			if(c<0 && side==13 && !GMenu.isMacOSX() && !ModifierKeys.hasOwnKey(14)){ if(key[14]==2) key[14]=0; if(key[14]==3) key[14]=1; }
 		}
 		if(c>=0){
 			if(key[c]==2) key[c]=0;
 			if(key[c]==3) key[c]=1;
-			if(c==13 && !System.getProperty("os.name").toLowerCase().startsWith("mac os x") && !StackSettings.hasOwnKey(14)){
+			if(c==13 && !System.getProperty("os.name").toLowerCase().startsWith("mac os x") && !ModifierKeys.hasOwnKey(14)){
 				c=14; //OSX以外ではctrlキーをcmdキーとしても認識
 				if(key[c]==2) key[c]=0;
 				if(key[c]==3) key[c]=1;
@@ -1177,20 +1314,20 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 		PCARDFrame.pc.mainPane.addMouseListener(gui);
 		for(int i=0; i<PCARDFrame.pc.stack.curCard.btnList.size(); i++){
 			PCARDFrame.pc.stack.curCard.btnList.get(i).removeListener(GUI.btnOutlineListen);
-			PCARDFrame.pc.stack.curCard.btnList.get(i).addListener();
+			PartViews.addListener(PCARDFrame.pc.stack.curCard.btnList.get(i));
 		}
 		for(int i=0; i<PCARDFrame.pc.stack.curCard.fldList.size(); i++){
 			PCARDFrame.pc.stack.curCard.fldList.get(i).removeListener(GUI.fldOutlineListen);
-			PCARDFrame.pc.stack.curCard.fldList.get(i).addListener();
+			PartViews.addListener(PCARDFrame.pc.stack.curCard.fldList.get(i));
 		}
 		if(PCARDFrame.pc.stack.curCard.bg!=null){
 			for(int i=0; i<GUI.bgButtons(PCARDFrame.pc.stack.curCard).size(); i++){
 				GUI.bgButtons(PCARDFrame.pc.stack.curCard).get(i).removeListener(GUI.btnOutlineListen);
-				GUI.bgButtons(PCARDFrame.pc.stack.curCard).get(i).addListener();
+				PartViews.addListener(GUI.bgButtons(PCARDFrame.pc.stack.curCard).get(i));
 			}
 			for(int i=0; i<GUI.bgFields(PCARDFrame.pc.stack.curCard).size(); i++){
 				GUI.bgFields(PCARDFrame.pc.stack.curCard).get(i).removeListener(GUI.fldOutlineListen);
-				GUI.bgFields(PCARDFrame.pc.stack.curCard).get(i).addListener();
+				PartViews.addListener(GUI.bgFields(PCARDFrame.pc.stack.curCard).get(i));
 			}
 		}
 		OField.updateAllTextEditable();
@@ -1220,16 +1357,16 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 		PCARDFrame.pc.stack.pcard.removeMouseListener(gui);
 		PCARDFrame.pc.mainPane.removeMouseListener(gui);
 		for(int i=0; i<PCARDFrame.pc.stack.curCard.btnList.size(); i++){
-			PCARDFrame.pc.stack.curCard.btnList.get(i).removeListener();
+			PartViews.removeListener(PCARDFrame.pc.stack.curCard.btnList.get(i));
 		}
 		for(int i=0; i<GUI.bgButtons(PCARDFrame.pc.stack.curCard).size(); i++){
-			GUI.bgButtons(PCARDFrame.pc.stack.curCard).get(i).removeListener();
+			PartViews.removeListener(GUI.bgButtons(PCARDFrame.pc.stack.curCard).get(i));
 		}
 		for(int i=0; i<PCARDFrame.pc.stack.curCard.fldList.size(); i++){
-			PCARDFrame.pc.stack.curCard.fldList.get(i).removeListener();
+			PartViews.removeListener(PCARDFrame.pc.stack.curCard.fldList.get(i));
 		}
 		for(int i=0; i<GUI.bgFields(PCARDFrame.pc.stack.curCard).size(); i++){
-			GUI.bgFields(PCARDFrame.pc.stack.curCard).get(i).removeListener();
+			PartViews.removeListener(GUI.bgFields(PCARDFrame.pc.stack.curCard).get(i));
 		}
 	}
 	
@@ -1371,6 +1508,7 @@ class GButton implements ActionListener, MouseListener, MouseMotionListener {
 	private MyButton doublePressed;
 
 	static boolean onCurrentCard(OObject b){
+		if(b instanceof ONode3D n) b = n.scene(); //a node of a 3D space: its scene's card (a mouseEnter kept back while busy)
 		if(b==null || b.parent==null || PCARD.pc.stack==null || PCARD.pc.stack.curCard==null) return false;
 		OObject parent = b.parent;
 		return parent==PCARD.pc.stack.curCard || parent instanceof OBackground && ((OBackground)parent).viewCard==PCARD.pc.stack.curCard;
@@ -1382,7 +1520,7 @@ class GButton implements ActionListener, MouseListener, MouseMotionListener {
 		//MyButton btn = (MyButton)e.getSource();
 		//OCardBase parent = (OCardBase)btn.btnData.parent;
 		if(e.getSource() instanceof MyButton) actionSent = (MyButton)e.getSource();
-		if(TTalk.idle==true/*&&parent==PCARD.pc.stack.curCard||parent.objectType.equals("background")&&
+		if(TTalk.idleForClicks()/*&&parent==PCARD.pc.stack.curCard||parent.objectType.equals("background")&&
 				((OBackground)parent).viewCard==PCARD.pc.stack.curCard*/){
 			TTalk.CallMessage(e.getSource()==doublePressed ? "mouseDoubleClick" : "mouseUp", ((MyButton)e.getSource()).btnData);
 			actionSentMouseUp = true;
@@ -1416,7 +1554,7 @@ class GButton implements ActionListener, MouseListener, MouseMotionListener {
 		doublePressed = null;
 		if(parent==PCARD.pc.stack.curCard||parent.objectType.equals("background")&&
 				((OBackground)parent).viewCard==PCARD.pc.stack.curCard){
-			if(TTalk.idle==true && ((MyButton)e.getSource()).btnData!=null && ((MyButton)e.getSource()).btnData.enabled==true){
+			if(TTalk.idleForClicks() && ((MyButton)e.getSource()).btnData!=null && ((MyButton)e.getSource()).btnData.enabled==true){
 				if(btn.btnData.getAutoHilite()) TTalk.closeOpenFieldByUser(); //a click on a button with autoHilite closes the open field (HC J-2.3)
 				if(GUI.doublePress(e, btn.btnData)) doublePressed = btn; //no mouseDown: mouseDoubleClick at the release
 				else{
@@ -1441,7 +1579,7 @@ class GButton implements ActionListener, MouseListener, MouseMotionListener {
 		mouseDownSent = null;
 		doublePressed = null;
 		//Swingがactionを出さなかったクリック(押してから動いた等)だけをここで送る
-		if(!reported && TTalk.idle==true && source.btnData!=null && source.btnData.enabled==true
+		if(!reported && TTalk.idleForClicks() && source.btnData!=null && source.btnData.enabled==true
 				&& releasedInside(e)){
 			TTalk.CallMessage(secondClick ? "mouseDoubleClick" : "mouseUp", source.btnData);
 			sentMouseUp = true;
@@ -1502,7 +1640,7 @@ class GCheckBox implements ActionListener, MouseListener, MouseMotionListener {
 	//ハイライトの反映はmouseUpを積む前に済ませる(スクリプトスレッドとの競合を避ける)。
 	static void clicked(OButton btn, AbstractButton source, boolean secondClick){
 		if(btn==null) return; //its mouseDown rebuilt the card (set the style of a field): the new button is on the screen
-		if(TTalk.idle==true){
+		if(TTalk.idleForClicks()){
 			if(btn.getAutoHilite()){
 				btn.setHilite(source.isSelected());
 			}else{
@@ -1528,7 +1666,7 @@ class GCheckBox implements ActionListener, MouseListener, MouseMotionListener {
     }
     public void mousePressed(MouseEvent e) {
 		doublePressed = null;
-		if(TTalk.idle==true){
+		if(TTalk.idleForClicks()){
 			if(((MyCheck)e.getSource()).btnData.getAutoHilite()) TTalk.closeOpenFieldByUser();
 			if(GUI.doublePress(e, ((MyCheck)e.getSource()).btnData)) doublePressed = e.getSource();
 			else{ TTalk.CallMessage("mouseDown", ((MyCheck)e.getSource()).btnData); GUI.notePressedPart(((MyCheck)e.getSource()).btnData, (Component)e.getSource()); }
@@ -1567,7 +1705,7 @@ class GPopup implements ActionListener, PopupMenuListener {
 		//JComboBox fires an action for setSelectedIndex too: a script's "select line 2 of bg btn id 19" (poker.hzb) is no pick
 		//(no mouseUp, no click for the mouseClick)
 		if(((MyPopup)e.getSource()).settingSelection) return;
-		if(TTalk.idle==true){
+		if(TTalk.idleForClicks()){
 			TTalk.CallMessage("mouseUp", ((MyPopup)e.getSource()).btnData);
 		}
 		else{
@@ -1824,7 +1962,7 @@ class GField implements MouseListener, MouseMotionListener {
  * The browse tool's mouse messages for a shape (OShape.ShapeView). A shape is a part like a button: it takes the clicks on what it
  * paints (OShape.hits) and gets mouseDown, mouseStillDown, mouseUp, mouseDoubleClick, mouseEnter and mouseLeave, which go on to the
  * card, the background and the stack when its script does not handle them; mouseWithin comes from the idle check
- * (OStack.mouseWithinCheck). As on the card, a click while a handler runs is only recorded for the mouseClick, and the mouseUp of a
+ * (PointerUI.mouseWithinCheck). As on the card, a click while a handler runs is only recorded for the mouseClick, and the mouseUp of a
  * mouseDown that was sent follows even while that handler still runs; releasing outside the shape sends no mouseUp. While
  * Command-Option shows the button outlines, clicking a shape opens its script.
  */
@@ -1838,6 +1976,21 @@ final class GShape implements MouseListener, MouseMotionListener {
 		return PCARD.pc!=null && PCARD.pc.tool==null && AuthTool.tool==null && (HZ.editMode==0 || GUI.stroke_frag==1);
 	}
 	private static OShape.ShapeView view(MouseEvent e){ return (OShape.ShapeView)e.getSource(); }
+	/** Where the event is on the card */
+	private static int[] cardPoint(MouseEvent e){
+		OShape.ShapeView v = view(e);
+		double scale = Host.get().scale(); int pad = v.shape.padding();
+		return new int[]{(int)Math.floor(e.getX()/scale-pad+v.shape.left), (int)Math.floor(e.getY()/scale-pad+v.shape.top)};
+	}
+	/** What a mouse message goes to: the shape, or in a 3D scene the node under the pointer (the scene where there is none) */
+	private static OObject target(MouseEvent e, boolean click){
+		OShape shape = view(e).shape;
+		if(shape.scene3d==null) return shape;
+		int[] p = cardPoint(e);
+		return click ? Scene3DPart.clickTarget(shape, p[0], p[1]) : Scene3DPart.pointTarget(shape, p[0], p[1]);
+	}
+	/** The object the press went to (its mouseUp goes there too) and the one the pointer is over in a scene */
+	private OObject pressed, over;
 
 	@Override
 	public void mousePressed(MouseEvent e) {
@@ -1846,18 +1999,26 @@ final class GShape implements MouseListener, MouseMotionListener {
 		if(HZ.editMode!=0 || PCARD.pc.stack==null) return;
 		GUI.reclaimFocusFromField();
 		OShape.ShapeView v = view(e);
+		if(Scene3DWorld.is(v.shape)){
+			//a part put in the card's 3D space: its own view takes the press, at the point of it the ray hit (Board3DInput)
+			int[] cp = cardPoint(e);
+			OObject t = Scene3DWorld.targetAt(PCARD.pc.stack.curCard, cp[0], cp[1]);
+			if(Board3DInput.isBoard(t)){ pressed = t; Board3DInput.press(e, t, cp[0], cp[1]); return; }
+		}
 		GUI.noteClickLoc(e);
 		mouseDownSent = TTalk.idle;
 		if(mouseDownSent) TTalk.closeOpenFieldByUser();
 		secondClick = mouseDownSent && GUI.doublePress(e, v.shape); //as a button: mouseDoubleClick at the release, nothing now
+		pressed = target(e, true);
 		if(mouseDownSent && !secondClick){
-			TTalk.CallMessage("mouseDown", v.shape);
-			GUI.startStillDown(v.shape); //mouseStillDown while held, dragged or not
+			TTalk.CallMessage("mouseDown", pressed);
+			GUI.startStillDown(pressed); //mouseStillDown while held, dragged or not
 		}
 	}
 	private boolean secondClick;
 	@Override
 	public void mouseReleased(MouseEvent e) {
+		if(Board3DInput.pressing()){ int[] cp = cardPoint(e); pressed = null; Board3DInput.release(e, cp[0], cp[1]); return; }
 		GUI.mouseUped();
 		OShape.ShapeView v = view(e);
 		boolean inside = v.contains(e.getX(), e.getY());
@@ -1874,8 +2035,11 @@ final class GShape implements MouseListener, MouseMotionListener {
 			return;
 		}
 		if(!inside) return;
+		OObject to = pressed!=null ? pressed : v.shape;
+		//in a 3D scene the release must be over the node that was pressed (as over a button)
+		if(v.shape.scene3d!=null && to!=v.shape && target(e, false)!=to) return;
 		if(sent){
-			TTalk.CallMessage(secondClick ? "mouseDoubleClick" : "mouseUp", v.shape);
+			TTalk.CallMessage(secondClick ? "mouseDoubleClick" : "mouseUp", to);
 			GUI.mouseDown = false; //as for buttons: the click that sends mouseUp is not the mouseClick of its handler
 		}
 		else GUI.mouseClicked();
@@ -1885,18 +2049,48 @@ final class GShape implements MouseListener, MouseMotionListener {
 	}
 	@Override
 	public void mouseEntered(MouseEvent e) {
-		if(TTalk.idle && HZ.editMode==0) TTalk.CallMessage("mouseEnter", view(e).shape);
+		over = target(e, false);
+		if(HZ.editMode!=0) return;
+		if(view(e).shape.scene3d!=null) GUI.pointerEntered(over); //(a 3D space: kept back while busy, as in mouseMoved)
+		else if(TTalk.idle) TTalk.CallMessage("mouseEnter", over);
 	}
 	@Override
 	public void mouseExited(MouseEvent e) {
-		if(TTalk.idle && HZ.editMode==0) TTalk.CallMessage("mouseLeave", view(e).shape);
+		OObject was = over!=null ? over : view(e).shape;
+		over = null;
+		if(HZ.editMode!=0) return;
+		if(view(e).shape.scene3d!=null) GUI.pointerLeft(was);
+		else if(TTalk.idle) TTalk.CallMessage("mouseLeave", was);
 	}
 	@Override
 	public void mouseDragged(MouseEvent e) {
 		//mouseStillDown comes from GUI.startStillDown while held, dragged or not (as for buttons)
+		if(Board3DInput.pressing()){ int[] cp = cardPoint(e); Board3DInput.drag(e, cp[0], cp[1]); }
+	}
+	/** The wheel over a shape: over the card's 3D space, a scrolling field put in it scrolls (Board3DInput); else as if the
+	 *  shape took no wheel (its container's: the card window's) */
+	void wheel(java.awt.event.MouseWheelEvent e) {
+		OShape.ShapeView v = view(e);
+		if(HZ.editMode==0 && PCARD.pc!=null && PCARD.pc.stack!=null && Scene3DWorld.is(v.shape)){
+			int[] cp = cardPoint(e);
+			OObject t = Scene3DWorld.targetAt(PCARD.pc.stack.curCard, cp[0], cp[1]);
+			if(Board3DInput.isBoard(t) && Board3DInput.wheel(e, t)) return;
+		}
+		java.awt.Container up = v.getParent();
+		if(up!=null) up.dispatchEvent(SwingUtilities.convertMouseEvent(v, e, up));
 	}
 	@Override
 	public void mouseMoved(MouseEvent e) {
+		//in a 3D scene: mouseLeave and mouseEnter as the pointer goes from one node to another
+		if(view(e).shape.scene3d==null || HZ.editMode!=0) return;
+		OObject now = target(e, false);
+		if(now==over) return;
+		OObject was = over;
+		over = now;
+		//while a handler runs (a game loop's stepFrame) they are kept back and sent when it ends, as a button's
+		//(GUI.pointerEntered): before, they were dropped and the node never had its mouseEnter (Prism Isles' map)
+		if(was!=null) GUI.pointerLeft(was);
+		GUI.pointerEntered(now);
 	}
 }
 

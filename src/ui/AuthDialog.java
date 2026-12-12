@@ -420,6 +420,11 @@ public class AuthDialog extends JDialog
                 pixels.setEnabled(!stack.cantModify&&StackProtection.effectiveUserLevel()>=4);
                 pixels.addActionListener(e->PixelEffectDialog.open(authDialog,stack));
                 actionPanel.add(pixels);
+                JButton space=new JButton(International.t("Space Display…"));
+                space.setName("spaceDisplay");
+                space.setEnabled(!stack.cantModify&&StackProtection.effectiveUserLevel()>=4);
+                space.addActionListener(e->SpaceStyleDialog.open(authDialog,stack));
+                actionPanel.add(space);
 			}
 			if(!(obj instanceof OStack)){
 				JButton effects=new JButton(International.t("Appearance Effects")+"…");
@@ -617,8 +622,29 @@ public class AuthDialog extends JDialog
 		form.heading(International.tc("shape", "Color"), "colorRows");
 		if(btn!=null || fld!=null){
 			Color text = btn!=null ? btn.color : fld.color, back = btn!=null ? btn.bgColor : fld.bgColor;
-			form.row(International.tc("inspector", "Text"), swatch(new AuthColorButton(text, part, 0)));
-			form.row(International.tc("inspector", "Background"), swatch(new AuthColorButton(back, part, 1)));
+			//text and background on one row: the swatches are small
+			JLabel backLabel = new JLabel(International.tc("inspector", "Background"));
+			backLabel.setBorder(javax.swing.BorderFactory.createEmptyBorder(0, px(8), 0, 0));
+			form.row(International.tc("inspector", "Text"), swatch(new AuthColorButton(text, part, 0)), backLabel, swatch(new AuthColorButton(back, part, 1)));
+		}
+		if(fld!=null){
+			//the outline round the letters (textOutlineWidth, textOutlineColor): its colour, and pixels past the letters (0: none)
+			AuthColorButton outline = swatch(new AuthColorButton(fld.textOutlineColor!=null ? fld.textOutlineColor : Color.BLACK, fld, 3));
+			javax.swing.JSpinner outlineWidth = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel((double)fld.textOutlineWidth, 0.0, 100.0, 0.5));
+			outlineWidth.setName("fieldTextOutlineWidth");
+			outlineWidth.setToolTipText(International.t("Pixels the outline reaches past the letters (0: none)"));
+			((javax.swing.JSpinner.DefaultEditor)outlineWidth.getEditor()).getTextField().setColumns(3);
+			outline.widthSpinner = outlineWidth;
+			outlineWidth.addChangeListener(e -> {
+				float v = ((Number)outlineWidth.getValue()).floatValue();
+				if(v==fld.textOutlineWidth) return;
+				AuthoringUndo.Snapshot before = AuthoringUndo.capture();
+				try{
+					fld.setTextOutline(v, null);
+					((OCardBase)fld.parent).changed = true;
+				}finally{ AuthoringUndo.commit(before); }
+			});
+			form.row(International.tc("inspector", "Text Outline"), outline, outlineWidth);
 		}
 		if(btn!=null){
 			//None: the button is inverted when hilited, as in HyperCard
@@ -669,7 +695,7 @@ public class AuthDialog extends JDialog
 			form.row(International.tc("shape stroke", "Width"), lineWidth);
 		}
 
-		//options: one to a row, lined up with the values
+		//options: two to a row across the width (one to a row would make the pane scroll)
 		if(btn!=null || fld!=null){
 			form.heading(International.tc("inspector", "Options"), "optionRows");
 			java.util.List<JCheckBox> checks = new java.util.ArrayList<>();
@@ -708,10 +734,8 @@ public class AuthDialog extends JDialog
 				//チェックボックスのラベルも翻訳表も"Shared text"("Shared Text"では一致しない)
 				if(fld.parent instanceof OBackground) checks.add(check("Shared text", fld.sharedText));
 			}
-			for(JCheckBox c : checks){
-				c.addActionListener(listener);
-				form.row(null, c);
-			}
+			for(JCheckBox c : checks) c.addActionListener(listener);
+			form.checks(checks);
 		}
 
 		//the panel it is in and its behavior: the button beside each is there only when there is something to open
@@ -877,6 +901,12 @@ public class AuthDialog extends JDialog
 		if(authDialog==null || object==null) return;
 		OObject o = object;
 		openAuthDialog(PCARD.pc, o.objectType, o);
+	}
+
+	/** A node of the card's 3D space chosen in the part list: this window closes, 3D Space Info opens with it chosen */
+	static void openNode3D(OShape world, ONode3D node){
+		closeAuthDialog();
+		SwingUtilities.invokeLater(() -> Scene3DInfoPanel.open(world, node));
 	}
 
 	private static void closeAuthDialog(){
@@ -1530,8 +1560,10 @@ class AuthColorButton extends CPButton
 	/** the swatch's colour before a button has a hiliteColor */
 	static final Color DEFAULT_HILITE = new Color(204, 204, 255);
 
-	int type; //0 text, 1 background, 2 hilite (button)
+	int type; //0 text, 1 background, 2 hilite (button), 3 the outline round a field's letters
 	OObject obj;
+	/** type 3: the outline's width, made 2 when a colour is chosen for no outline */
+	javax.swing.JSpinner widthSpinner;
 	/** type 2: the hilite colour's None box, unticked when a colour is chosen */
 	JCheckBox hiliteNone;
 	
@@ -1544,6 +1576,7 @@ class AuthColorButton extends CPButton
 	@Override
 	String dialogTitle(){
 		if(type==2) return PCARDFrame.pc.intl.getDialogText("Hilite Color");
+		if(type==3) return International.tc("inspector", "Text Outline");
 		return PCARDFrame.pc.intl.getToolText(type==0 ? "Text Color" : "Background Color");
 	}
 
@@ -1565,6 +1598,12 @@ class AuthColorButton extends CPButton
 		else if(obj.getClass()==OField.class){
 			if(type==0) ((OField)obj).setColor(col);
 			if(type==1) ((OField)obj).setBgColor(col);
+			if(type==3){
+				OField f = (OField)obj;
+				f.setTextOutline(f.textOutlineWidth>0 ? f.textOutlineWidth : 2, col);
+				if(widthSpinner!=null) widthSpinner.setValue((double)f.textOutlineWidth);
+				if(f.parent instanceof OCardBase cb) cb.changed = true;
+			}
 		}
 		OCard.reloadCurrentCard();
 

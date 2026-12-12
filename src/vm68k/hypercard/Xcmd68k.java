@@ -23,7 +23,7 @@ class Xcmd68k {
 	 * card window` / `the id of the message window` (HyperCard: the WindowPtr) name them to any external: xDraw draws into
 	 * `port,<the id of window>`. HyperCard 2.4 answers such addresses too (2321078); HyperZebra used to answer 0.
 	 */
-	static final int CARD_WINDOW_RECORD = 0x00100000, MESSAGE_WINDOW_RECORD = CARD_WINDOW_RECORD+0xa0;
+	static final int CARD_WINDOW_RECORD = ClassicMac.CARD_WINDOW_RECORD, MESSAGE_WINDOW_RECORD = ClassicMac.MESSAGE_WINDOW_RECORD;
 	private static final int STACK_TOP = 0x00fff000, STACK_CLEARED = 0x4000;
 	private static final int PARAMETER_CAPACITY = 64 * 1024;
 	private static final int XCMD_BLOCK_SIZE = 128, XCMD_BLOCK_SLACK = 384;
@@ -186,7 +186,7 @@ class Xcmd68k {
 				// Mouse/RawMouse/MTemp ($828-$833), MBState ($172) and KeyMap ($174) as the external starts: Memory Tools' PeekWord("830")
 				// and PeekByte("172") read 0,0 and a button held down for good (MBState 0)
 				if(running==1)macApi.application().publishMouse();
-				memory.writeWord(MBAR_HEIGHT,TTalk.menuBarShown?MacAppHost.MENU_BAR_HEIGHT:0); // hide menuBar: HyperCard's menu bar is 0 high
+				memory.writeWord(MBAR_HEIGHT,TTalk.menuBarShown?VmHost.MENU_BAR_HEIGHT:0); // hide menuBar: HyperCard's menu bar is 0 high
 				if(running==1){EventManager68k ev=macApi.application().events;ev.hostClicksEnabled=xwindows.isEmpty();ev.resyncHostClicks();}
 				// without the parameter Handles, which are gone again when the count is compared (HyperBBS's configureSPort, 5
 				// parameters, made its globals Handle and 4 Ptrs - 5 blocks - and seemed to leave nothing behind: its VM went, and
@@ -623,8 +623,8 @@ class Xcmd68k {
 		}
 	}
 
-	/** An external window a script names (window "X"): the VM it belongs to and its record. */
-	static final class ExternalWindow {
+	/** An external window a script names (window "X", OXWindow): the VM it belongs to and its record. */
+	static final class ExternalWindow implements OXWindow.External {
 		final Session session;final XWindows68k.XWindow window;
 		ExternalWindow(Session session,XWindows68k.XWindow window){this.session=session;this.window=window;}
 		/** Runs {@code work} against the window's VM, as an event delivered from HyperCard's event loop; null once the window is gone. */
@@ -632,6 +632,34 @@ class Xcmd68k {
 			synchronized(session){if(session.isShutDown()||session.xwindows.record(window)==null)return null;return work.run(session.xwindows,window);}
 		}
 		interface Work<T>{T run(XWindows68k xwindows,XWindows68k.XWindow window) throws M68kException;}
+		/** call, the VM's error given to the script's window object */
+		private <T> T event(Work<T> work) throws OXWindow.Failed {
+			try{return call(work);}catch(M68kException e){throw new OXWindow.Failed(e.getMessage(),e);}
+		}
+
+		@Override public int id(){return window.record;}
+		@Override public OXWindow.Frame frame(){
+			WindowManager68k.Window w=session.xwindows.record(window);
+			return w==null?null:new OXWindow.Frame(w.title,w.left,w.top,w.width,w.height,w.visible);
+		}
+		@Override public int[] cardOrigin(){
+			try{Toolbox68k tb=session.macApi.application();java.awt.Rectangle r=tb.host().toGuestRect(TUtil.cardWindowRect());return new int[]{r.x,r.y};}
+			catch(RuntimeException e){return new int[]{0,0};}
+		}
+		@Override public String owner(){
+			Rsrc.xcmdClass x=session.external;
+			if(x!=null&&x.name!=null&&!x.name.isEmpty())return x.name;
+			String n=session.name.replaceFirst("\\.[^.]*$","");
+			java.util.regex.Matcher m=java.util.regex.Pattern.compile("^X(?:CMD|FCN)_[^_]+_-?\\d+_(.+)$",java.util.regex.Pattern.CASE_INSENSITIVE).matcher(n);
+			return m.matches()?m.group(1):n;
+		}
+		@Override public void show(boolean visible) throws OXWindow.Failed {event((x,w)->{x.show(w,visible);return null;});}
+		@Override public void move(int left,int top) throws OXWindow.Failed {event((x,w)->{x.move(w,left,top);return null;});}
+		@Override public void setBounds(int left,int top,int width,int height) throws OXWindow.Failed {event((x,w)->{x.move(w,left,top);x.resize(w,width,height);return null;});}
+		@Override public Boolean setProperty(String property,String value) throws OXWindow.Failed {return event((x,w)->x.setProperty(w,property,value));}
+		@Override public String getProperty(String property) throws OXWindow.Failed {return event((x,w)->x.getProperty(w,property));}
+		@Override public String send(String message) throws OXWindow.Failed {return event((x,w)->x.send(w,message));}
+		@Override public void closeFromScript() throws OXWindow.Failed {event((x,w)->{x.closeFromScript(w);return null;});}
 	}
 
 	/** The external window titled {@code name} (its VM kept alive for it), or null. */

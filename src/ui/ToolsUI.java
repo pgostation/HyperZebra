@@ -303,24 +303,24 @@ final class ToolsUI {
 				//名前の付いたカーソルは HyperCard では CURS の ID(hand 128, ibeam 1, cross 2, plus 3, watch 4)。
 				//スタックに同じ ID の CURS があればそれが出る(VM の HyperCard で確認)
 				if(value.equalsIgnoreCase("hand") || value.equalsIgnoreCase("browse")){
-					cr = TUtil.browseCursor();
+					cr = browseCursor();
 				}else if(value.equalsIgnoreCase("watch")){
-					cr = TUtil.hyperCardCursor(4, Cursor.WAIT_CURSOR);
+					cr = hyperCardCursor(4, Cursor.WAIT_CURSOR);
 				}else if(value.equalsIgnoreCase("busy")){
 					cr = Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR);
 				}else if(value.equalsIgnoreCase("arrow")){
 					cr = Cursor.getPredefinedCursor(Cursor.DEFAULT_CURSOR);
 				}else if(value.equalsIgnoreCase("cross")){
-					cr = TUtil.hyperCardCursor(2, Cursor.CROSSHAIR_CURSOR);
+					cr = hyperCardCursor(2, Cursor.CROSSHAIR_CURSOR);
 				}else if(value.equalsIgnoreCase("plus")){
-					cr = TUtil.hyperCardCursor(3, Cursor.CROSSHAIR_CURSOR);
+					cr = hyperCardCursor(3, Cursor.CROSSHAIR_CURSOR);
 				}else if(value.equalsIgnoreCase("ibeam")){
-					cr = TUtil.hyperCardCursor(1, Cursor.TEXT_CURSOR);
+					cr = hyperCardCursor(1, Cursor.TEXT_CURSOR);
 				}else if(value.equalsIgnoreCase("none")){
 					synchronized(TUtil.class){
-						if(TUtil.noneCursor==null) TUtil.noneCursor = RecordedCursor.create(Toolkit.getDefaultToolkit(),
+						if(noneCursor==null) noneCursor = RecordedCursor.create(Toolkit.getDefaultToolkit(),
 								new BufferedImage(16,16, BufferedImage.TYPE_INT_ARGB), new Point(0, 0), "none-cursor");
-						cr = TUtil.noneCursor;
+						cr = noneCursor;
 					}
 				}else{
 					//CURSは生データ(.data)のまま保存されていることがあるため、
@@ -337,7 +337,7 @@ final class ToolsUI {
 						Point hotSpot = named ? rsrc.getDisplayHotSpot(value) : rsrc.getDisplayHotSpot(rsrcid);
 						//ホットスポットの記録が無いカーソル(Internet Tour の待ちカーソル)は中央。null は createCustomCursor が落ちる
 						if(hotSpot==null) hotSpot = new Point(bi.getWidth()/2, bi.getHeight()/2);
-						cr = TUtil.customCursor(bi, hotSpot);
+						cr = customCursor(bi, hotSpot);
 					}else if(value.matches("[0-9]+") && TUtil.CLASSIC_MAC_CURSOR_IDS.containsKey(Integer.valueOf(value))){
 						//スタックのリソースフォークには入っていない、classic Mac OS標準の
 						//システムカーソル（Toolbox内蔵）。現行OSの近いカーソルで代替する。
@@ -673,7 +673,7 @@ final class ToolsUI {
 	// from TTalk
 	/** Lines of TTalk.resetIdleCursor (the core calls this in their place). */
 	static void browseCursorNow() {
-		Cursor cr = TUtil.browseCursor(); //スタックの CURS 128 があればそれ(HyperCard のブラウズカーソル)
+		Cursor cr = browseCursor(); //スタックの CURS 128 があればそれ(HyperCard のブラウズカーソル)
 		if(PCARD.pc.getCursor()!=cr) PCARD.pc.setCursor(cr);
 	}
 
@@ -837,13 +837,13 @@ final class ToolsUI {
 
 	// from OObject (instance)
 	static java.awt.image.BufferedImage image(OPattern self) {
-		PatButton b=self.button();
+		PatButton b=PCARD.pc==null ? null : PCARD.pc.pat;
 		return (b==null || self.index<0 || self.index>=b.patterns.length) ? null : b.patterns[self.index];
 	}
 
 	// from OObject (instance)
 	static void setImage(OPattern self, java.awt.image.BufferedImage image) {
-		PatButton b=self.button();
+		PatButton b=PCARD.pc==null ? null : PCARD.pc.pat;
 		if(b!=null) b.store(self.index, image);
 	}
 
@@ -864,4 +864,70 @@ final class ToolsUI {
         				FieldGUI.gui.target = ofld.getComponent();
         			}
 	}
+
+	//---- moved from TUtil: set the cursor's host cursors ----
+
+	//set the cursor のカスタムカーソルは、同じ画像(Rsrc の共有キャッシュの java.awt.image.BufferedImage)とホットスポットなら同じ java.awt.Cursor を返す。
+	//毎回 createCustomCursor すると別物の java.awt.Cursor になり、macOS では設定のたびに NSCursor の作成と設定がメインスレッドへ
+	//積まれる。勇者の石は歩くループで毎周 set the cursor to (mouseLoc is within …) (Usha Items の CURS "true"/"false") を
+	//実行し、毎秒1万回積まれてレインボーカーソルになっていた
+	//(java.awt.Cursor が画像を持つので弱参照の表にはできない。java.awt.image.BufferedImage は同一性で比べるので、古いものから捨てる小さな表にする)
+	private static final java.util.LinkedHashMap<java.awt.image.BufferedImage,Object[]> customCursors = new java.util.LinkedHashMap<>(16, 0.75f, true){
+		@Override protected boolean removeEldestEntry(java.util.Map.Entry<java.awt.image.BufferedImage,Object[]> e){ return size()>64; }
+	};
+	static java.awt.Cursor noneCursor;
+
+	static synchronized java.awt.Cursor customCursor(java.awt.image.BufferedImage bi, java.awt.Point hotSpot){
+		Object[] c = customCursors.get(bi);
+		if(c!=null && hotSpot.equals(c[0])) return (java.awt.Cursor)c[1];
+		//a CURS hot spot may lie outside its 16x16 image (JHUG Image of HCPower: set cursor in mouseEnter); the host refuses
+		//one outside the image (IndexOutOfBoundsException "invalid hotSpot"), so it is moved to the nearest pixel
+		java.awt.Point at = new java.awt.Point(Math.max(0, Math.min(bi.getWidth()-1, hotSpot.x)), Math.max(0, Math.min(bi.getHeight()-1, hotSpot.y)));
+		java.awt.image.BufferedImage img = bi;
+		//Windows (and X11) cursors have one fixed size (32x32 at 100%) and the host stretches a 16x16 CURS to it: the cursor was
+		//twice its size. Here it keeps its own size times the screen scale, in the top left of a transparent cursor-sized image
+		//(as MacAppHost's VM cursors); macOS takes any size and gets the image as it is
+		java.awt.Dimension best = java.awt.Toolkit.getDefaultToolkit().getBestCursorSize(bi.getWidth(), bi.getHeight());
+		if(best.width>0 && best.height>0 && (best.width!=bi.getWidth() || best.height!=bi.getHeight())){
+			double s = screenScale();
+			s = Math.min(s, Math.min(best.width/(double)bi.getWidth(), best.height/(double)bi.getHeight()));
+			int w = Math.max(1, (int)Math.round(bi.getWidth()*s)), h = Math.max(1, (int)Math.round(bi.getHeight()*s));
+			img = new java.awt.image.BufferedImage(Math.max(w, best.width), Math.max(h, best.height), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+			java.awt.Graphics2D g = img.createGraphics();
+			g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+			g.drawImage(bi, 0, 0, w, h, null);
+			g.dispose();
+			//the hot spot pixel's middle in the scaled image (the same pixel at 100%)
+			at = new java.awt.Point(Math.min(w-1, (int)((at.x+0.5)*s)), Math.min(h-1, (int)((at.y+0.5)*s)));
+		}
+		java.awt.Cursor cr;
+		try{ cr = RecordedCursor.create(java.awt.Toolkit.getDefaultToolkit(),img, at, "none-cursor"); }
+		catch(IndexOutOfBoundsException e){ cr = RecordedCursor.create(java.awt.Toolkit.getDefaultToolkit(),img, new java.awt.Point(0, 0), "none-cursor"); }
+		customCursors.put(bi, new Object[]{new java.awt.Point(hotSpot), cr});
+		return cr;
+	}
+
+	/** The pixels per point of the screen of the card window (Windows 150% = 1.5), 1 when unknown. */
+	private static double screenScale(){
+		try{
+			java.awt.GraphicsConfiguration gc = PCARD.pc!=null ? PCARD.pc.getGraphicsConfiguration() : null;
+			if(gc==null) gc = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
+			return Math.max(1, gc.getDefaultTransform().getScaleX());
+		}catch(Exception e){ return 1; }
+	}
+
+	/**
+	 * A HyperCard built-in cursor by its CURS ID (hand 128, ibeam 1, cross 2, plus 3, watch 4): the stack's own CURS of that ID
+	 * when it has one (PUGO_GT's arrow-shaped "Hand" 128 and "wait" 4 show in the real HyperCard for the browse tool and
+	 * set cursor to watch), otherwise the host cursor {@code predefined}.
+	 */
+	static java.awt.Cursor hyperCardCursor(int id, int predefined){
+		OStack stack = !Host.get().hasCardWindow() ? null : HZ.stack();
+		Object[] c = stack==null || stack.rsrc==null ? null : stack.rsrc.stackCursor(id);
+		if(c==null) return java.awt.Cursor.getPredefinedCursor(predefined);
+		return customCursor((java.awt.image.BufferedImage)c[0], (java.awt.Point)c[1]);
+	}
+
+	/** The browse tool's cursor (CURS 128 of the stack, else the host hand). */
+	static java.awt.Cursor browseCursor(){ return hyperCardCursor(128, java.awt.Cursor.HAND_CURSOR); }
 }

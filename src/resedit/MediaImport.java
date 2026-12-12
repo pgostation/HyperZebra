@@ -40,9 +40,13 @@ final class MediaImport {
 
 	/** Encoded media storage, independent of its decoder/player. Does not imply playback support. */
 	static int addFile(Rsrc resources, File source, String type, int preferredId) throws IOException {
+		return addFile(resources, source, type, source.getName(), preferredId);
+	}
+	/** … under a name of its own (a sound named as play "name" finds it) */
+	static int addFile(Rsrc resources, File source, String type, String name, int preferredId) throws IOException {
 		int dot = source.getName().lastIndexOf('.');
 		String extension = dot < 0 ? ".data" : source.getName().substring(dot).toLowerCase(Locale.ROOT);
-		return store(resources, type, source.getName(), extension, preferredId,
+		return store(resources, type, name, extension, preferredId,
 			target -> Files.copy(source.toPath(), target.toPath()));
 	}
 

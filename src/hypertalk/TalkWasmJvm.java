@@ -796,7 +796,7 @@ final class TalkWasmJvm {
 				if (f < p.imports.size()) {
 					String name = p.imports.get(f);
 					if (name.equals("math.pow")) { TalkWasmJvm.need(t.params.length == 2 && t.params[0] == D && t.params[1] == D && t.result == D, "pow"); c.invokestatic("java/lang/Math", "pow", "(DD)D"); }
-					else { TalkWasmJvm.need(t.params.length == 0 && t.result == D, "random"); c.invokestatic("java/lang/Math", "random", "()D"); }
+					else { TalkWasmJvm.need(t.params.length == 0 && t.result == D, "random"); c.invokestatic("HzRandom", "next", "()D"); } // (the randomSeed: HzRandom)
 				} else {
 					v(JitClassFile.ALOAD, memSlot);
 					words++; if (words > maxWords) maxWords = words; words--;

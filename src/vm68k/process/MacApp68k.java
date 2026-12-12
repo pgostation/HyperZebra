@@ -38,7 +38,6 @@ class MacApp68k implements Runnable {
 	Toolbox68k toolbox;
 	VmHost host;
 	/** The host as the desktop's MacAppHost (tests and desktop-only code), or null */
-	MacAppHost desktopHost(){return (MacAppHost)host;}
 	Thread thread;
 	int a5,jumpTableOffset,jumpTableSize,belowA5,aboveA5,stackTop,stackBottom,appParms;
 	/** A PowerPC program's stack: the bottom {@code ppcStackSize} bytes of the stack area, from stackBottom (ApplLimit) up. */
@@ -73,7 +72,7 @@ class MacApp68k implements Runnable {
 	String exitMessage;
 	long startedAt=System.currentTimeMillis();
 	/**
-	 * The launcher's per-program settings (LauncherStore.AppSettings): overrides of the VM preferences, null = follow the
+	 * The launcher's per-program settings (AppSettings): overrides of the VM preferences, null = follow the
 	 * preference. The screen depth, size and magnification are read once at launch; wide dialogs from the next dialog;
 	 * the speed at every scheduler poll, so it changes while the program runs.
 	 */
@@ -81,7 +80,8 @@ class MacApp68k implements Runnable {
 	/** The program's own JIT setting for its PowerPC code (null: the shared one, PpcJit.wanted); a change applies at the next poll. */
 	volatile Boolean ppcJitOverride;
 	/** The program's own keys for Command, Option and Control (null: the default keys); changes while the program runs. */
-	volatile ModifierKeys modifierKeysOverride;
+	/** The program's own host keys for Command, Option and Control (AppSettings.modifierKeys, the ModifierKeys text), or null */
+	volatile String modifierKeysOverride;
 	/** The launcher's System version for this program (Toolbox68k.systemVersionFor); null = the standard, Mac OS 9.2.2. */
 	Integer systemVersionOverride;
 	/** The launcher's System language for this program ("English"/"Japanese", Toolbox68k.applicationEncoding); null = HyperZebra's language.
@@ -157,17 +157,17 @@ class MacApp68k implements Runnable {
 	}
 	/** Keeps the program's font substitutions in the launcher's settings ("Fix Garbled Text…" and its undo). */
 	private void keepFontSubstitutions(final List<String> pairs){
-		if(!LauncherStore.enabled)return;
-		SwingUtilities.invokeLater(()->{LauncherStore store=LauncherStore.get();LauncherStore.AppSettings s=store.settingsFor(file);
-			s=s==null?new LauncherStore.AppSettings():s.copy();s.fontSubstitutions.clear();s.fontSubstitutions.addAll(pairs);store.putSettings(file,s);});
+		if(!AppSettings.kept())return;
+		SwingUtilities.invokeLater(()->{AppSettings s=AppSettings.of(file);
+			s=s==null?new AppSettings():s.copy();s.fontSubstitutions.clear();s.fontSubstitutions.addAll(pairs);AppSettings.put(file,s);});
 	}
 
 	/** The translation of what the program shows (VMTranslation), or null when it is off; replaced when the settings change. */
-	volatile VMTranslation.Translator translator;
+	volatile Translation.Translator translator;
 	private long translationRedrawAt;private boolean translationRedrawQueued;
 	/** The translator last in use, also after translation was turned off (its text ports are erased to show the originals again). */
-	private volatile VMTranslation.Translator lastTranslator;
-	VMTranslation.Translator translatorForRedraw(){VMTranslation.Translator t=translator;return t!=null?t:lastTranslator;}
+	private volatile Translation.Translator lastTranslator;
+	Translation.Translator translatorForRedraw(){Translation.Translator t=translator;return t!=null?t:lastTranslator;}
 	/** The settings changed: the next redraw erases every window that showed translatable text, not only those with new translations. */
 	private volatile boolean fullTranslationRedraw;
 	boolean takeFullTranslationRedraw(){boolean b=fullTranslationRedraw;fullTranslationRedraw=false;return b;}
@@ -179,11 +179,11 @@ class MacApp68k implements Runnable {
 	 */
 	void translationChanged(){
 		if(service){translator=null;return;}
-		VMTranslation.Config config=VMTranslation.configFor(file);
+		Translation.Config config=VMTranslation.configFor(file);
 		if(translator!=null)lastTranslator=translator;
 		fullTranslationRedraw=true;
 		if(!config.on||!VMTranslation.live()){boolean was=translator!=null;if(was)translator.closed=true;translator=null;if(was)redrawForTranslation();return;}
-		final VMTranslation.Translator t=new VMTranslation.Translator(config,null,this::redrawForTranslation);
+		final Translation.Translator t=new Translation.Translator(config,null,this::redrawForTranslation);
 		t.shareEditable(translator);
 		if(translator!=null)translator.closed=true;
 		translator=t;
@@ -193,7 +193,7 @@ class MacApp68k implements Runnable {
 			List<String> known=new ArrayList<String>(strings); // the program's own texts (its language is found from these, the originals)
 			if(translatedResources!=null){t.setTranslatedAlready(translatedResources.texts);known.addAll(translatedResources.texts);} // and its translated resources' (never sent again)
 			t.setKnown(known);
-			String from=VMTranslation.AUTO.equals(config.from)?VMTranslation.programLanguage(strings,encoding):config.from;
+			String from=Translation.AUTO.equals(config.from)?Translation.programLanguage(strings,encoding):config.from;
 			if(Mac68kApi.TRACE)System.err.println("[68K "+name+"] translation: "+from+" -> "+config.to+" ("+config.engine+"), "+strings.size()+" resource strings");
 			t.setFrom(from);
 			redrawForTranslation();
@@ -212,7 +212,7 @@ class MacApp68k implements Runnable {
 			translationRedrawQueued=true;
 		}
 		long wait=Math.max(0,translationRedrawAt+300-System.currentTimeMillis());
-		VMTranslation.later(wait,()->{
+		Translation.later(wait,()->{
 			synchronized(this){translationRedrawQueued=false;translationRedrawAt=System.currentTimeMillis();}
 			tb.later(()->{try{tb.translationInPlace();}catch(M68kCpuException e){if(Mac68kApi.TRACE)System.err.println("[68K] translation in place: "+e);}});
 			tb.laterAtEvent(()->{
@@ -248,12 +248,12 @@ class MacApp68k implements Runnable {
 	}
 	/** The launcher's translated resources for {@code file} (MacApp68kDesktopShell: the desktop's launcher settings) */
 	static ResourceTranslation.Overlay launcherTranslatedResources(File file,ResourceFile68k resources){
-		LauncherStore.AppSettings settings=LauncherStore.enabled?LauncherStore.get().settingsFor(file):null;
+		AppSettings settings=AppSettings.of(file);
 		return ResourceTranslation.forLaunch(file,resources,settings);
 	}
 	/** The System language the launcher chose for {@code file}, else the translated resources' (MacApp68kDesktopShell) */
 	static String launcherLanguageOverride(File file,ResourceTranslation.Overlay translated){
-		LauncherStore.AppSettings settings=LauncherStore.enabled?LauncherStore.get().settingsFor(file):null;
+		AppSettings settings=AppSettings.of(file);
 		return settings!=null&&settings.language!=null?settings.language:translated!=null?translated.systemLanguage():null;
 	}
 	/** The next process serial number (the low long of a ProcessSerialNumber): a program's, or one a program runs on a task of its own. */
@@ -482,22 +482,18 @@ class MacApp68k implements Runnable {
 	static boolean runsAsPowerPc(ResourceFile68k rf,File file){
 		if(PpcRuntime.applicationFragment(rf)==null)return false;
 		if(isPowerPcOnly(rf))return true;
-		if(file!=null&&LauncherStore.enabled){LauncherStore.AppSettings s=LauncherStore.get().settingsFor(file);if(s!=null&&s.powerPC!=null)return s.powerPC;}
+		if(file!=null){AppSettings s=AppSettings.of(file);if(s!=null&&s.powerPC!=null)return s.powerPC;}
 		return fatRunsPowerPc();
 	}
 	/** The default for a fat program: its PowerPC code, unless -Dhzppc.fat=false. */
 	static boolean fatRunsPowerPc(){return !"false".equalsIgnoreCase(System.getProperty("hzppc.fat"));}
 	/** Whether {@code file} runs its PowerPC code with the settings {@code s} (the launcher's settings dialog, before they are stored). */
-	static boolean runsAsPowerPc(File file,LauncherStore.AppSettings s){
+	static boolean runsAsPowerPc(File file,AppSettings s){
 		try{ResourceFile68k rf=ResourceFile68k.open(file);
 			if(PpcRuntime.applicationFragment(rf)==null)return false;
 			if(isPowerPcOnly(rf))return true;
 			return s!=null&&s.powerPC!=null?s.powerPC:fatRunsPowerPc();
 		}catch(IOException e){return false;}
-	}
-	/** The program's own modifier keys in its launcher settings, or null for the default keys. */
-	static ModifierKeys modifierKeys(LauncherStore.AppSettings s){
-		if(s==null||s.modifierKeys==null)return null;ModifierKeys m=ModifierKeys.parse(s.modifierKeys);return m.isEmpty()?null:m;
 	}
 	/** Whether a file is a fat program: a PowerPC application fragment and a full set of 68K CODE segments. */
 	static boolean isFatApplication(File file){
@@ -599,10 +595,10 @@ class MacApp68k implements Runnable {
 		Sandbox68k.programLaunched(app.name,file,app.documents); // its folder to read, its own file and its documents to change; anything else it asks for (Sandbox)
 		Sandbox68k.runsUnattended(app.name,app.unattended);
 		app.fontSubstitution.set(null,app.japaneseSystem()); // its System's script also without settings: garbled-looking text is counted on a Japanese System
-		if(LauncherStore.enabled){
-			LauncherStore.AppSettings s=LauncherStore.get().settingsFor(file);
-			if(s!=null){app.fontSubstitution.set(s.fontSubstitutions,app.fontSubstitution.japaneseSystem());app.depthOverride=s.depth;app.screenSizeOverride=s.screenSize;app.screenScaleOverride=s.screenScale;app.screenTopLeftOverride=s.screenTopLeft;app.smoothZoomOverride=s.smoothZoom;app.wideDialogsOverride=s.wideDialogs;app.controlKeysOverride=s.controlKeys;app.realSpeedOverride=s.realSpeed;app.mipsOverride=s.mips;app.ppcJitOverride=s.ppcJit;app.modifierKeysOverride=modifierKeys(s);app.systemVersionOverride=s.systemVersion;}
-			for(File d:app.documents)LauncherStore.get().recordDocument(file,d);
+		if(AppSettings.kept()){
+			AppSettings s=AppSettings.of(file);
+			if(s!=null){app.fontSubstitution.set(s.fontSubstitutions,app.fontSubstitution.japaneseSystem());app.depthOverride=s.depth;app.screenSizeOverride=s.screenSize;app.screenScaleOverride=s.screenScale;app.screenTopLeftOverride=s.screenTopLeft;app.smoothZoomOverride=s.smoothZoom;app.wideDialogsOverride=s.wideDialogs;app.controlKeysOverride=s.controlKeys;app.realSpeedOverride=s.realSpeed;app.mipsOverride=s.mips;app.ppcJitOverride=s.ppcJit;app.modifierKeysOverride=s.modifierKeys;app.systemVersionOverride=s.systemVersion;}
+			for(File d:app.documents)UiHost.get().launcherRecordDocument(file,d);
 		}
 		// one Mac, one System: a program another one launches reports the System version its launcher does (OpenDoc™ runs each
 		// document as a process of its own - set to 7.5.5 for OpenDoc 1.x, the WAV document still said "cannot run under MacOS 8")
@@ -962,7 +958,7 @@ class MacApp68k implements Runnable {
 					System.err.println("[68K debug] dump"+sb);continue;}
 				if(p[0].equals("palette")){int[] c=host.devicePalette(8);StringBuilder sb=new StringBuilder("[68K debug] palette");if(p.length>=2&&p[1].equals("all"))for(int i=0;i<256;i++)sb.append(String.format(" %06x",c[i]));else for(int i:new int[]{0,1,2,3,4,5,6,7,64,128,200,254,255})sb.append(String.format(" [%d]=%06x",i,c[i]));System.err.println(sb);continue;} // palette [all]: main device CLUT sample (all: the 256 entries in order)
 				if(p[0].equals("planes")){SmoothZoom sz=host.smoothZoom();System.err.println("[68K debug] planes"+(sz==null?" (none)":sz.describe(p.length>=2?new File(p[1]):null)));continue;} // planes [dir]: the smooth zoom's planes (images to dir)
-				if(p[0].equals("paintdump")&&p.length>=2){MacAppHost.paintDumpDir=new File(p[1]);host.invalidateDisplays();continue;}
+				if(p[0].equals("paintdump")&&p.length>=2){MacApp68kShell.IMPL.paintDump(new File(p[1]));host.invalidateDisplays();continue;}
 				if(p[0].equals("dumppng")&&p.length>=6){ // dumppng <hexaddr> <rowBytes> <width> <height> <file> [1]: 8-bit pixels through the screen palette (or a 1-bit BitMap)
 					int at=(int)Long.parseLong(p[1],16),rb=Integer.parseInt(p[2]),w=Integer.parseInt(p[3]),h=Integer.parseInt(p[4]);int[] clut=host.devicePalette(8);boolean oneBit=p.length>6&&p[6].equals("1"),direct=p.length>6&&p[6].equals("32"); // [32]: xRGB pixels
 					java.awt.image.BufferedImage img=new java.awt.image.BufferedImage(w,h,java.awt.image.BufferedImage.TYPE_INT_RGB);
@@ -1012,7 +1008,7 @@ class MacApp68k implements Runnable {
 				if(p[0].equals("focusinfo")){System.err.println("[68K debug] "+host.describeFocus());continue;} // focusinfo: the host windows' focus state
 				if(p[0].equals("screenbar")&&p.length>=3){final int dx=Integer.parseInt(p[1]),dy=Integer.parseInt(p[2]);javax.swing.SwingUtilities.invokeAndWait(()->host.dragScreenBar(dx,dy));System.err.println("[68K debug] screenbar "+host.screenBarBounds());continue;} // screenbar <dx> <dy>: drag the game screen's title bar by host pixels
 				if(p[0].equals("quit")){host.listener().postQuit();continue;} // quit: what closing the stand-in window does
-				if(p[0].equals("hostquit")){javax.swing.SwingUtilities.invokeLater(new Runnable(){@Override public void run(){PCARD.exit();}});continue;} // hostquit: quit HyperZebra itself as its Quit menu does (programs get to save their preferences)
+				if(p[0].equals("hostquit")){javax.swing.SwingUtilities.invokeLater(new Runnable(){@Override public void run(){UiHost.get().quitApplication();}});continue;} // hostquit: quit HyperZebra itself as its Quit menu does (programs get to save their preferences)
 				if(p[0].equals("goaway")&&p.length>=2){host.listener().postGoAway(Integer.parseInt(p[1],16));continue;} // goaway <recordHex>: native close box click
 				if(p[0].equals("resize")&&p.length>=4){host.listener().postWindowResized(Integer.parseInt(p[1],16),Integer.parseInt(p[2]),Integer.parseInt(p[3]));continue;} // resize <recordHex> <width> <height>: what dragging the native frame's edge reports
 				if(p[0].equals("keymap")&&p.length>=3){host.setKeyState(Integer.parseInt(p[1],16),p[2].equals("down"));continue;} // keymap <hexKeyCode> down|up: GetKeys state
@@ -1036,7 +1032,7 @@ class MacApp68k implements Runnable {
 					host.listener().postExternalDrag(DragManager68k.EXTERNAL_DROP,x,y,docs,mods);continue;}
 				if(p[0].equals("launch")&&p.length>=2){ // launch <path>: open a program or document as the host Finder would (a second program beside this one)
 					final java.util.List<File> docs=new java.util.ArrayList<File>();docs.add(new File(line.trim().substring(7).trim()));
-					javax.swing.SwingUtilities.invokeLater(new Runnable(){@Override public void run(){PCARD.openFiles(docs,false);}});continue;}
+					javax.swing.SwingUtilities.invokeLater(new Runnable(){@Override public void run(){UiHost.get().openFiles(docs,false);}});continue;}
 				if(p[0].equals("open")&&p.length>=2){ // open <path>: Open Documents event, like a drop on the program's window
 					java.util.List<File> docs=new java.util.ArrayList<File>();docs.add(new File(line.trim().substring(5).trim()));host.listener().postOpenDocuments(docs);continue;}
 				if(p.length<3)continue;int record=Integer.parseInt(p[1],16);
@@ -1145,7 +1141,7 @@ class MacApp68k implements Runnable {
 		System.err.println(why!=null?"[68K "+name+"] asks for 256 colours on a "+startDepth+"-bit screen (\""+why+"\"): restarting it at 8 bits"
 			:"[68K "+name+"] "+reason+": restarting it at 8 bits");
 		indexedThisSession.add(file.getAbsolutePath());
-		if(keep&&LauncherStore.enabled){try{LauncherStore store=LauncherStore.get();LauncherStore.AppSettings s=store.settingsFor(file);if(s==null)s=new LauncherStore.AppSettings();if(s.depth==null){s.depth=8;store.putSettings(file,s);}}catch(Exception e){System.err.println("[68K "+name+"] could not keep the 8-bit setting: "+e);}}
+		if(keep&&AppSettings.kept()){try{AppSettings s=AppSettings.of(file);if(s==null)s=new AppSettings();if(s.depth==null){s.depth=8;AppSettings.put(file,s);}}catch(Exception e){System.err.println("[68K "+name+"] could not keep the 8-bit setting: "+e);}}
 		final List<File> docs=new ArrayList<File>(documents);final File program=file;
 		Thread t=new Thread(new Runnable(){@Override public void run(){
 			kill();
@@ -1424,7 +1420,7 @@ class MacApp68k implements Runnable {
 	private void tearDown(){
 		if(!tornDown.compareAndSet(false,true))return; // once: the emulation thread's own end, or a force quit that gave up waiting for it
 		finished=true;
-		VMTranslation.Translator t=translator;if(t!=null)t.closed=true; // no more texts of a program that is gone
+		Translation.Translator t=translator;if(t!=null)t.closed=true; // no more texts of a program that is gone
 		running.remove(this);
 		if(ppc!=null)try{MacApp68kShell.IMPL.shutDownPowerPc(this);}catch(RuntimeException e){System.err.println("[ppc "+name+"] at shut-down: "+e);}
 		if(toolbox!=null)toolbox.shutDown();
@@ -1478,7 +1474,7 @@ class MacApp68k implements Runnable {
 		panel.add(leftAligned(scroll));
 		JOptionPane.showMessageDialog(null,panel,name,JOptionPane.INFORMATION_MESSAGE); // no warning sign: the details are there for whoever wants them
 	}
-	private static String dialogText(String english){return PCARD.pc!=null&&PCARD.pc.intl!=null?PCARD.pc.intl.getDialogText(english):english;}
+	private static String dialogText(String english){International intl=HZ.intl();return intl!=null?intl.getDialogText(english):english;}
 	private static javax.swing.JComponent leftAligned(javax.swing.JComponent c){c.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);return c;}
 	/** A label that wraps at about 320 pixels. */
 	private static javax.swing.JLabel wrappedLabel(String text){
@@ -1494,9 +1490,9 @@ class MacApp68k implements Runnable {
 	 * but runs on a 1024x768 or 640x480 screen chosen in the program's own settings.
 	 */
 	private String wideScreenHint(){
-		if(!cpuCrash||host==null||((MacAppHost)host).screenRect==null||screenSizeOverride!=null||MacAppHost.virtualScreen!=null)return "";
-		if(((MacAppHost)host).screenWidth<=1280)return "";
-		return String.format(dialogText("The screen (%d pixels wide) is wider than any Mac of the time, which may be the cause. Setting this program's resolution to 640×480 or 1024×768 in its settings in the launcher may make it work."),((MacAppHost)host).screenWidth);
+		int screenWidth=MacApp68kShell.IMPL.realScreenWidth(host); // (0: no real screen, or a virtual one)
+		if(!cpuCrash||screenSizeOverride!=null||screenWidth<=1280)return "";
+		return String.format(dialogText("The screen (%d pixels wide) is wider than any Mac of the time, which may be the cause. Setting this program's resolution to 640×480 or 1024×768 in its settings in the launcher may make it work."),screenWidth);
 	}
 
 	/** Requests termination from another thread (Quit menu of the host, HyperZebra shutdown). */
@@ -1534,25 +1530,6 @@ class MacApp68k implements Runnable {
 		if(w==null)return null;
 		for(MacApp68k app:runningApplications())if(!app.finished&&app.host!=null&&app.host.ownsWindow(w))return app;
 		return null;
-	}
-
-	/**
-	 * Cmd-Q typed while a hosted program's window is in front: as on a Mac it belongs to the frontmost application, not
-	 * to HyperZebra. macOS answers the keystroke with the application menu's "Quit HyperZebra" before the window's key
-	 * listener sees it, so HyperZebra's quit handler passes it here; true when the program took it (the handler then
-	 * cancels the quit). The Command key is still down when the handler runs - on the EDT, queued behind the key-down
-	 * that triggered it and ahead of its release - whereas "Quit HyperZebra" chosen with the mouse, or a logout, has no
-	 * key down and quits HyperZebra together with every program.
-	 */
-	static boolean forwardCommandQ(java.awt.Window active){
-		MacApp68k app=applicationOwning(active);
-		if(Mac68kApi.TRACE)System.err.println("[68K] Cmd-Q quit request: active window "+(active==null?"none":"\""+active.getName()+"\" "+active.getClass().getSimpleName()+" \""+(active instanceof java.awt.Frame?((java.awt.Frame)active).getTitle():active instanceof java.awt.Dialog?((java.awt.Dialog)active).getTitle():"")+"\"")+(app==null?" is not a program's":" belongs to "+app.name+(app.host.isKeyDown(55)?"":" (Command key not down)"))+(MacAppHost.commandQJustDelivered()?", the keystroke already went to a program":""));
-		// A frame without a JMenuBar also passes the keystroke to its canvas: the program already has it (ウルティメイト・スペル
-		// reads Cmd-Q itself and may have quit before this handler runs, leaving no program window in front).
-		if(MacAppHost.commandQJustDelivered())return true;
-		if(app==null||!app.host.isKeyDown(55))return false; // 55: the Command key
-		app.host.postCommandQ();
-		return true;
 	}
 
 	/** Best-effort flush of the resource files running programs have changed when the JVM is terminated from outside
@@ -1617,7 +1594,7 @@ class MacApp68k implements Runnable {
 	/** A document the user opened inside the program (its Open dialog): the launcher lists it under the program. */
 	void recordDocument(File document){if(!service)MacApp68kShell.IMPL.recordDocument(file,document);}
 	/** LauncherStore.recordDocument (MacApp68kDesktopShell) */
-	static void launcherRecordDocument(File program,File document){if(LauncherStore.enabled)LauncherStore.get().recordDocument(program,document);}
+	static void launcherRecordDocument(File program,File document){UiHost.get().launcherRecordDocument(program,document);}
 	/** Raises every window of this program (the launcher's "Bring to front"). */
 	void bringToFront(){if(host!=null&&!finished)host.bringToFront();}
 	/** A program run without the user ({@link #launchUnattended}): unlimited unless it has a speed of its own. Nobody watches

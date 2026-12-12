@@ -172,7 +172,7 @@ final class AppearanceManager68k {
 			case 0x13:{int[] a=pop(cpu,4,4);if(a[1]!=0)memory.writeLong(a[1],0);result(cpu,4,NO_ERR);return true;} // GetWindowFeatures
 			case 0x14:{int[] a=pop(cpu,4,2,4); // GetWindowRegion(window, code, rgn)
 				int code=a[1]&0xffff;int rgn=memory.readLong(a[0]+(code==33?118:114));if(rgn!=0&&a[2]!=0)trap(0xa8dc,rgn,4,a[2],4);result(cpu,4,NO_ERR);return true;}
-			case 0x1a:{int[] a=pop(cpu,4);if(a[0]!=0)memory.writeWord(a[0],MacAppHost.MENU_BAR_HEIGHT);result(cpu,4,NO_ERR);return true;} // GetThemeMenuBarHeight
+			case 0x1a:{int[] a=pop(cpu,4);if(a[0]!=0)memory.writeWord(a[0],VmHost.MENU_BAR_HEIGHT);result(cpu,4,NO_ERR);return true;} // GetThemeMenuBarHeight
 			case 0x1f:{int[] a=pop(cpu,4);if(a[0]!=0)memory.writeWord(a[0],9);result(cpu,4,NO_ERR);return true;} // GetThemeMenuSeparatorHeight
 			case 0x18:{int[] a=pop(cpu,4,2,4);if(a[0]!=0){int[] r=rect(a[0]);paint(r,g->Platinum.menuBar(g,r));}result(cpu,4,NO_ERR);return true;} // DrawThemeMenuBarBackground(rect, state, attributes)
 			case 0x19:{int[] a=pop(cpu,4,4,2,4,4,4); // DrawThemeMenuTitle(menuBarRect, titleRect, state, attributes, titleProc, titleData)

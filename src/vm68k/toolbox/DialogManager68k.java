@@ -275,7 +275,7 @@ class DialogManager68k {
 	private int[] position(int[] bounds,int positioning) throws M68kCpuException {
 		if((positioning&0x80ff)==0x800a&&tb.windows.frontWindow()!=0){int[] p=tb.windows.positionTemplate(bounds,positioning);if(p!=bounds)return p;}
 		int[] screen=tb.api.quickDraw().screenBounds();int w=bounds[3]-bounds[1],h=bounds[2]-bounds[0]; // the screen programs see
-		boolean center=positioning!=0||bounds[0]<screen[0]+MacAppHost.MENU_BAR_HEIGHT+22||bounds[2]>screen[2]||bounds[3]>screen[3]||bounds[1]<screen[1];
+		boolean center=positioning!=0||bounds[0]<screen[0]+VmHost.MENU_BAR_HEIGHT+22||bounds[2]>screen[2]||bounds[3]>screen[3]||bounds[1]<screen[1];
 		if(!center)return bounds;
 		int left=screen[1]+(screen[3]-screen[1]-w)/2,top=screen[0]+(screen[2]-screen[0]-h)/3;
 		return new int[]{top,left,top+h,left+w};
@@ -676,13 +676,13 @@ class DialogManager68k {
 	 */
 	private String translatedStatic(byte[] raw){
 		if(tb.translator()==null)return null;
-		String template=tb.decode(raw),t=tb.translated(VMTranslation.Kind.UI,template);
+		String template=tb.decode(raw),t=tb.translated(Translation.Kind.UI,template);
 		if(t==null&&template.indexOf('^')<0)return null;
 		String base=t==null?template:t;
 		StringBuilder out=new StringBuilder();boolean changed=t!=null;
 		for(int i=0;i<base.length();i++){char c=base.charAt(i);
 			if(c=='^'&&i+1<base.length()&&base.charAt(i+1)>='0'&&base.charAt(i+1)<='3'){
-				String p=paramString(base.charAt(i+1)-'0'),pt=p!=null&&tb.translationKnows(p)?tb.translated(VMTranslation.Kind.UI,p):null;
+				String p=paramString(base.charAt(i+1)-'0'),pt=p!=null&&tb.translationKnows(p)?tb.translated(Translation.Kind.UI,p):null;
 				if(pt!=null)changed=true;
 				out.append(pt!=null?pt:p==null?"":p);i++;}
 			else out.append(c);}

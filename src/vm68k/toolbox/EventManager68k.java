@@ -195,7 +195,7 @@ final class EventManager68k implements VmHostListener {
 		Event e=new Event(what);e.message=(keyCode<<8)|(charCode&0xff);e.modifiers=modifiers;Point p=tb.host().mouseLocation();e.whereH=p.x;e.whereV=p.y;post(e);
 		// what the user types is never translated: the translator watches for the program drawing these characters (VMTranslation)
 		if((what==KEY_DOWN||what==AUTO_KEY)&&(modifiers&0x0100)==0&&(charCode&0xff)>=0x21&&(charCode&0xff)<0x7f){
-			VMTranslation.Translator t=tb.app==null?null:tb.app.translator;if(t!=null)t.typed((char)(charCode&0xff));}
+			Translation.Translator t=tb.app==null?null:tb.app.translator;if(t!=null)t.typed((char)(charCode&0xff));}
 	}
 	/** Host menus being opened while the program updates its menus at pull-down time (MenuManager68k.prepareOpening): served
 	 *  only while it waits in WaitNextEvent, its event loop - {menuId, latch the host waits on}. */
@@ -222,8 +222,8 @@ final class EventManager68k implements VmHostListener {
 	private boolean postMenuProbe(int menuId,java.util.concurrent.CountDownLatch done){
 		if(!tb.menus.hasMenu(menuId))return false;
 		endMenuProbe();
-		Event down=new Event(MOUSE_DOWN);down.menuId=menuId;down.probe=true;down.whereH=MacAppHost.MENU_EVENT_H;down.whereV=MacAppHost.MENU_EVENT_V;down.modifiers=0x80;
-		Event up=new Event(MOUSE_UP);up.whereH=MacAppHost.MENU_EVENT_H;up.whereV=MacAppHost.MENU_EVENT_V;up.modifiers=0x80;
+		Event down=new Event(MOUSE_DOWN);down.menuId=menuId;down.probe=true;down.whereH=VmHost.MENU_EVENT_H;down.whereV=VmHost.MENU_EVENT_V;down.modifiers=0x80;
+		Event up=new Event(MOUSE_UP);up.whereH=VmHost.MENU_EVENT_H;up.whereV=VmHost.MENU_EVENT_V;up.modifiers=0x80;
 		probeDone=done;postTrackedClick(down,up);synchronized(lock){deferredRetries=0;}
 		return true;
 	}
@@ -237,8 +237,8 @@ final class EventManager68k implements VmHostListener {
 	int[] menusAtClick;
 	@Override public void postMenuSelection(int menuId,int item){
 		if(pressAsKeyEquivalent(menuId,item))return;
-		Event e=new Event(MOUSE_DOWN);e.menuId=menuId;e.menuItem=item;e.whereH=MacAppHost.MENU_EVENT_H;e.whereV=MacAppHost.MENU_EVENT_V;e.modifiers=0x80;
-		Event up=new Event(MOUSE_UP);up.whereH=MacAppHost.MENU_EVENT_H;up.whereV=MacAppHost.MENU_EVENT_V;up.modifiers=0x80;postTrackedClick(e,up);
+		Event e=new Event(MOUSE_DOWN);e.menuId=menuId;e.menuItem=item;e.whereH=VmHost.MENU_EVENT_H;e.whereV=VmHost.MENU_EVENT_V;e.modifiers=0x80;
+		Event up=new Event(MOUSE_UP);up.whereH=VmHost.MENU_EVENT_H;up.whereV=VmHost.MENU_EVENT_V;up.modifiers=0x80;postTrackedClick(e,up);
 	}
 	/**
 	 * The mouse-up of a menu or close-box click the host made up is held back until the program tracks the click (MenuSelect,
@@ -374,7 +374,7 @@ final class EventManager68k implements VmHostListener {
 	@Override public void postWindowResized(final int window,final int width,final int height){tb.laterAtEvent(new Runnable(){@Override public void run(){try{tb.windows.hostResized(window,width,height);}catch(M68kException e){throw Toolbox68k.wrap(e);}}});}
 	@Override public void postGoAway(int window){
 		// A native close button click is reported as a mouseDown that FindWindow classifies as inGoAway.
-		Event e=new Event(MOUSE_DOWN);e.window=window;e.menuId=-1;e.whereH=MacAppHost.MENU_EVENT_H+1;e.whereV=MacAppHost.MENU_EVENT_V;e.modifiers=0x80;
+		Event e=new Event(MOUSE_DOWN);e.window=window;e.menuId=-1;e.whereH=VmHost.MENU_EVENT_H+1;e.whereV=VmHost.MENU_EVENT_V;e.modifiers=0x80;
 		Event up=new Event(MOUSE_UP);up.whereH=e.whereH;up.whereV=e.whereV;up.modifiers=0x80;postTrackedClick(e,up);
 	}
 	@Override public void postTearOff(int menuId){
@@ -445,8 +445,8 @@ final class EventManager68k implements VmHostListener {
 	}
 	/** The Quit item chosen for the program, marked so that its taking it is seen ({@link #quitProgress}). */
 	private void postQuitMenuSelection(int menuId,int item){
-		Event e=new Event(MOUSE_DOWN);e.menuId=menuId;e.menuItem=item;e.whereH=MacAppHost.MENU_EVENT_H;e.whereV=MacAppHost.MENU_EVENT_V;e.modifiers=0x80;e.quitRequest=true;
-		Event up=new Event(MOUSE_UP);up.whereH=MacAppHost.MENU_EVENT_H;up.whereV=MacAppHost.MENU_EVENT_V;up.modifiers=0x80;postTrackedClick(e,up);
+		Event e=new Event(MOUSE_DOWN);e.menuId=menuId;e.menuItem=item;e.whereH=VmHost.MENU_EVENT_H;e.whereV=VmHost.MENU_EVENT_V;e.modifiers=0x80;e.quitRequest=true;
+		Event up=new Event(MOUSE_UP);up.whereH=VmHost.MENU_EVENT_H;up.whereV=VmHost.MENU_EVENT_V;up.modifiers=0x80;postTrackedClick(e,up);
 	}
 	/** When a quit asked for before the program had a Quit menu item was requested (System.nanoTime), or 0. */
 	private long quitPendingSince;

@@ -41,7 +41,7 @@ class DiskImages {
 	/** Progress of a long extraction: files done out of all, the name at hand. */
 	interface Progress{void update(int done,int total,String name);}
 
-	private static final List<Mounted> mounted=Collections.synchronizedList(new ArrayList<Mounted>());
+	static final List<Mounted> mounted=Collections.synchronizedList(new ArrayList<Mounted>());
 	/** The extracted files of mounted volumes whose entry carried {@link DiskImage.Entry#attributes}: canonical path -> bits. */
 	private static final java.util.Map<String,Integer> fileAttributes=new java.util.concurrent.ConcurrentHashMap<String,Integer>();
 	/** The ioFlAttrib bits besides the lock and the open forks that {@code file} of a mounted image has on its volume (0 for any other file). */
@@ -85,10 +85,10 @@ class DiskImages {
 			if(mode==Mode.WORKING_COPY&&locked)throw new IOException(International.t("This disk is write-protected. Extract its files to edit them."));
 			boolean readOnly=locked||mode==Mode.READ_ONLY||(mode==Mode.AUTO&&disk.readOnlyContainer);
 			for(Mounted m:mounted())if(m.image.equals(original)&&m.readOnly==readOnly)return m;
-			StackTextEncoding encoding=encodingOf(disk.volume);
-			String name=uniqueVolumeName(volumeName(disk.volume,encoding));
+			StackTextEncoding encoding=HostMacFiles.encodingOf(disk.volume);
+			String name=uniqueVolumeName(HostMacFiles.volumeName(disk.volume,encoding));
 			File slot;root.mkdirs();int n=1;do{slot=new File(root,"disk"+n++);}while(slot.exists());slot.mkdirs();
-			File folder=new File(slot,hostName(name));
+			File folder=new File(slot,HostMacFiles.hostName(name));
 			Mounted m=new Mounted(original,folder,name,disk.container+" / "+disk.volume.kind,disk.volume.root.fileCount(),disk.source.length(),disk.optical,readOnly);
 			try{
 				extract(disk.volume,encoding,folder,progress,readOnly,true);
@@ -114,10 +114,10 @@ class DiskImages {
 		synchronized(DiskImages.class){if(!purged){purged=true;purgeStale();}}
 		installCleanup();
 		try(DiskImage image=DiskImage.ofDisk(label,disk)){
-			StackTextEncoding encoding=encodingOf(image.volume);
-			String name=volumeName(image.volume,encoding);
+			StackTextEncoding encoding=HostMacFiles.encodingOf(image.volume);
+			String name=HostMacFiles.volumeName(image.volume,encoding);
 			File slot;synchronized(DiskImages.class){root.mkdirs();int n=1;do{slot=new File(root,"drive"+n++);}while(slot.exists());slot.mkdirs();}
-			File folder=new File(slot,hostName(name));
+			File folder=new File(slot,HostMacFiles.hostName(name));
 			try{extract(image.volume,encoding,folder,null,true,true);}
 			catch(IOException|RuntimeException e){deleteTree(slot);throw e;}
 			return new Mounted(new File(slot,label),folder,name,image.container+" / "+image.volume.kind,image.volume.root.fileCount(),disk.length(),image.optical,true);
@@ -128,7 +128,7 @@ class DiskImages {
 		File root=processFolder();
 		installCleanup();
 		File slot;synchronized(DiskImages.class){root.mkdirs();int n=1;do{slot=new File(root,"drive"+n++);}while(slot.exists());slot.mkdirs();}
-		File folder=new File(slot,hostName(name));folder.mkdirs();
+		File folder=new File(slot,HostMacFiles.hostName(name));folder.mkdirs();
 		return new Mounted(new File(slot,label),folder,name,"zeroed drive",0,capacity,false,false);
 	}
 	/** Gives up a copy made by {@link #extractDrive}: deleted once no running program has it as a volume. */
@@ -212,8 +212,8 @@ class DiskImages {
 	/** Writes the volume in {@code image} into a new folder inside {@code parent} (named after the volume); returns that folder. */
 	static File extractTo(File image,File parent,Progress progress) throws IOException {
 		try(DiskImage disk=DiskImage.open(image)){
-			StackTextEncoding encoding=encodingOf(disk.volume);
-			String name=hostName(volumeName(disk.volume,encoding));if(name.isEmpty())name="Disk";
+			StackTextEncoding encoding=HostMacFiles.encodingOf(disk.volume);
+			String name=HostMacFiles.hostName(HostMacFiles.volumeName(disk.volume,encoding));if(name.isEmpty())name="Disk";
 			File folder=new File(parent,name);for(int i=2;folder.exists();i++)folder=new File(parent,name+" "+i);
 			extract(disk.volume,encoding,folder,progress,false,false);
 			return folder;
@@ -224,7 +224,7 @@ class DiskImages {
 	 * Removes the mounted volumes of HyperZebra processes that are gone (one folder per process id, so a second HyperZebra - or
 	 * a test run - never takes a disk away from one that is running).
 	 */
-	private static void purgeStale(){
+	static void purgeStale(){
 		File[] slots=cacheRoot().listFiles();if(slots==null)return;
 		long self=Toolbox68k.PARTS.pid();
 		for(File slot:slots){
@@ -266,73 +266,7 @@ class DiskImages {
 
 	// ------------------------------------------------------------------ names
 
-	/**
-	 * The encoding of a volume's names: Japanese when more of its names read as Shift-JIS with two-byte characters than there
-	 * are names that are neither Shift-JIS nor UTF-8, else Mac OS Roman. ("QuickTime™" is Roman: $AA alone is a half-width kana
-	 * in Shift-JIS.) Each name is still read on its own by {@link #decodeName}: a Japanese system disk holds English programs'
-	 * names and names copied from Mac OS X as UTF-8 bytes.
-	 */
-	static StackTextEncoding encodingOf(DiskImage.Volume volume){
-		List<byte[]> names=new ArrayList<byte[]>();names.add(volume.name);collectNames(volume.root,names);
-		return encodingOfNames(names);
-	}
-	/** The same choice for any list of Mac names (an archive's: MacArchives). */
-	static StackTextEncoding encodingOfNames(List<byte[]> names){
-		int japanese=0,other=0;
-		for(byte[] n:names){
-			boolean high=false;for(byte b:n)if((b&0x80)!=0){high=true;break;}
-			if(!high)continue;
-			if(readsAsJapanese(n)){if(hasDoubleByte(n))japanese++;}
-			else if(!readsAsUtf8(n))other++;
-		}
-		return japanese>0&&japanese>=other?StackTextEncoding.JAPANESE:StackTextEncoding.ROMAN;
-	}
-	/** A name in the volume's encoding; on a Japanese volume a name that is not Shift-JIS is UTF-8 (cut short at 31 bytes) or Roman. */
-	static String decodeName(byte[] name,StackTextEncoding encoding){
-		if(encoding!=StackTextEncoding.JAPANESE||readsAsJapanese(name))return encoding.decode(name);
-		if(readsAsUtf8(name))return utf8(name);
-		return StackTextEncoding.ROMAN.decode(name);
-	}
-	/** Whether a name holds UTF-8 multi-byte characters only (the last one may be cut off by the 31-byte limit). */
-	private static boolean readsAsUtf8(byte[] n){
-		boolean multi=false;
-		for(int i=0;i<n.length;){
-			int b=n[i]&0xff,extra=b<0x80?0:b>=0xc2&&b<=0xdf?1:b>=0xe0&&b<=0xef?2:b>=0xf0&&b<=0xf4?3:-1;
-			if(extra<0)return false;
-			if(extra>0)multi=true;
-			for(int k=1;k<=extra;k++){if(i+k>=n.length)return multi;if((n[i+k]&0xc0)!=0x80)return false;}
-			i+=extra+1;
-		}
-		return multi;
-	}
-	private static String utf8(byte[] n){
-		int end=n.length;
-		for(int i=0;i<n.length;){int b=n[i]&0xff,extra=b<0x80?0:b<0xe0?1:b<0xf0?2:3;if(i+extra>=n.length){end=i;break;}i+=extra+1;}
-		return new String(n,0,end,java.nio.charset.StandardCharsets.UTF_8);
-	}
-	private static void collectNames(DiskImage.Entry e,List<byte[]> out){for(DiskImage.Entry c:e.children){if(c.unicodeName==null)out.add(c.name);collectNames(c,out);}}
-	/** The volume's name: Unicode on HFS Plus, else its bytes in the volume's encoding. */
-	static String volumeName(DiskImage.Volume volume,StackTextEncoding encoding){return volume.unicodeName!=null?volume.unicodeName:decodeName(volume.name,encoding);}
-	private static boolean readsAsJapanese(byte[] n){
-		for(int i=0;i<n.length;i++){
-			int b=n[i]&0xff;
-			if(lead(b)){if(i+1>=n.length)return false;int t=n[i+1]&0xff;if(t<0x40||t==0x7f||t>0xfc)return false;i++;}
-			else if(b>=0xfd)return false;
-		}
-		try{String s=StackTextEncoding.JAPANESE.decode(n);return s.indexOf('�')<0;}catch(RuntimeException e){return false;}
-	}
-	private static boolean hasDoubleByte(byte[] n){for(int i=0;i+1<n.length;i++)if(lead(n[i]&0xff))return true;return false;}
-	private static boolean lead(int b){return b>=0x81&&b<=0x9f||b>=0xe0&&b<=0xfc;}
 
-	/**
-	 * The host name of a Mac name: '/' becomes ':' (the macOS convention, read back by FileManager68k.programName), and on
-	 * Windows the characters it forbids are escaped the way the File Manager escapes them.
-	 */
-	static String hostName(String macName){
-		String n=macName.replace('\0',' ').replace('/',':');
-		if(n.equals(".")||n.equals(".."))n=n.replace('.','_');
-		return FileManager68k.hostFileName(n);
-	}
 
 	/** A volume name no mounted disk (host disk or image) uses yet. */
 	private static String uniqueVolumeName(String name){
@@ -353,25 +287,25 @@ class DiskImages {
 		int[] done={0};int total=volume.root.fileCount();
 		writeChildren(volume,volume.root,encoding,folder,progress,done,total,readOnly,mounted);
 		if(volume.root.finderInfo[8]!=0||volume.root.finderInfo[9]!=0)FinderInfo68k.write(folder,volume.root.finderInfo);
-		setDates(folder,volume.created!=0?volume.created:volume.root.created,volume.root.modified!=0?volume.root.modified:volume.modified);
+		HostMacFiles.setDates(folder,volume.created!=0?volume.created:volume.root.created,volume.root.modified!=0?volume.root.modified:volume.modified);
 	}
 	private static void writeChildren(DiskImage.Volume volume,DiskImage.Entry parent,StackTextEncoding encoding,File dir,Progress progress,int[] done,int total,boolean readOnly,boolean mounted) throws IOException {
 		for(DiskImage.Entry e:parent.children){
-			String name=e.unicodeName!=null?e.unicodeName:decodeName(e.name,encoding);
-			File target=new File(dir,hostName(name));
-			for(int i=2;target.exists();i++)target=new File(dir,hostName(name)+" #"+i); // two names one host folds together
+			String name=e.unicodeName!=null?e.unicodeName:HostMacFiles.decodeName(e.name,encoding);
+			File target=new File(dir,HostMacFiles.hostName(name));
+			for(int i=2;target.exists();i++)target=new File(dir,HostMacFiles.hostName(name)+" #"+i); // two names one host folds together
 			if(e.folder){
 				if(!target.mkdir())throw new IOException("Can't create the folder "+target.getPath());
 				writeChildren(volume,e,encoding,target,progress,done,total,readOnly,mounted);
-				if(!isZero(e.finderInfo))FinderInfo68k.write(target,e.finderInfo);
-				setDates(target,e.created,e.modified);
+				if(!HostMacFiles.isZero(e.finderInfo))FinderInfo68k.write(target,e.finderInfo);
+				HostMacFiles.setDates(target,e.created,e.modified);
 				continue;
 			}
 			if(progress!=null)progress.update(done[0],total,name);
 			try(OutputStream out=new BufferedOutputStream(new FileOutputStream(target),1<<16)){volume.copyFork(e,false,out);}
 			byte[] fork=e.resourceLength>0?volume.readFork(e,true):null;
-			writeMacInfo(target,fork,e.finderInfo);
-			setDates(target,e.created,e.modified);
+			HostMacFiles.writeMacInfo(target,fork,e.finderInfo);
+			HostMacFiles.setDates(target,e.created,e.modified);
 			if(readOnly)Files68k.setWritable(target,false,false);
 			else if(mounted&&e.locked&&!HostFileAttributes68k.setLocked(target,true))throw new IOException(target.getPath());
 			if(mounted&&e.attributes!=0)fileAttributes.put(canonical(target).getPath(),e.attributes);
@@ -379,27 +313,6 @@ class DiskImages {
 			done[0]++;
 		}
 	}
-	/** A file's resource fork and Finder info: natively on macOS, else in its AppleDouble "._" sidecar. */
-	static void writeMacInfo(File file,byte[] fork,byte[] finderInfo) throws IOException {
-		boolean info=!isZero(finderInfo);
-		if(ResourceFile68k.nativeForks()){
-			if(fork!=null&&fork.length>0)try(FileOutputStream out=new FileOutputStream(ResourceFile68k.nativeForkFile(file))){out.write(fork);}
-			if(info)FinderInfo68k.write(file,finderInfo);
-			return;
-		}
-		if((fork==null||fork.length==0)&&!info)return;
-		byte[] fi=new byte[32];System.arraycopy(finderInfo,0,fi,0,16);
-		Files68k.write(ResourceFile68k.AppleDouble.sidecarOf(file),ResourceFile68k.AppleDouble.build(fork==null?new byte[0]:fork,fi));
-	}
-	/** Host dates from Mac dates (local seconds since 1904, the image's own: not the VM clock's shift); 0 leaves a date alone. */
-	static void setDates(File file,int created,int modified){
-		try{
-			if(modified!=0)Files68k.setModified(file,hostMillis(modified));
-			if(created!=0)Files68k.setCreated(file,hostMillis(created));
-		}catch(IOException|RuntimeException ignored){}
-	}
-	static long hostMillis(int macDate){return (Integer.toUnsignedLong(macDate)-2_082_844_800L-Toolbox68k.localOffsetSeconds())*1000L;}
-	private static boolean isZero(byte[] b){for(byte v:b)if(v!=0)return false;return true;}
 
 	private static File canonical(File f){try{return f.getCanonicalFile();}catch(IOException e){return f.getAbsoluteFile();}}
 	/** Removes a folder and everything in it (read-only files included). */
@@ -410,257 +323,5 @@ class DiskImages {
 		if(f.isDirectory()&&!Files68k.isSymbolicLink(f)){File[] children=f.listFiles();if(children!=null)for(File c:children)deleteTree(c);}
 		if(!Files68k.isSymbolicLink(f))f.setWritable(true);
 		if(!f.delete()&&f.isFile()&&!Files68k.isSymbolicLink(f)&&HostFileAttributes68k.setLocked(f,false))f.delete();
-	}
-
-	// ------------------------------------------------------------------ the user's side
-
-	private static String text(String key){return PCARD.pc!=null&&PCARD.pc.intl!=null?PCARD.pc.intl.getDialogText(key):key;}
-	private static java.awt.Frame owner(){return PCARD.pc;}
-
-	/**
-	 * A file the user opened or dropped: a disk image is mounted (in the background, progress in the launcher) and what is on
-	 * it offered; a kind of image not read yet is reported. False when the file is not a disk image at all.
-	 */
-	static boolean openFromUser(final File file){
-		return openFromUser(file,Mode.AUTO);
-	}
-
-	private static boolean openFromUser(final File file,Mode mode){
-		if(file==null||!file.isFile())return false;
-		if(!recognizes(file)){
-			final String kind=unsupportedKind(file);
-			if(kind==null)return false;
-			javax.swing.SwingUtilities.invokeLater(()->new GDialog(owner(),text("This kind of disk image can't be opened yet.")+"\n\""+file.getName()+"\" ("+kind+")",null,"OK",null,null));
-			return true;
-		}
-		final String title=text("Mounting the disk image")+" \""+file.getName()+"\"";
-		GLauncher.showStatus(title+"…");
-		Thread worker=new Thread(()->{
-			long[] last={0};
-			try{
-				List<Mounted> before=mounted();
-				Mounted m=mount(file,(done,total,name)->{long now=System.currentTimeMillis();if(now-last[0]<200)return;last[0]=now;GLauncher.showStatus(title+"… "+done+"/"+total);},mode);
-				javax.swing.SwingUtilities.invokeLater(()->{GLauncher.showStatus("");if(!TTalk.offerMountedDisk(m.folder))showMounted(m,!before.contains(m));}); // "Where is …?" open: the disk goes there
-			}catch(IOException|RuntimeException e){
-				javax.swing.SwingUtilities.invokeLater(()->{GLauncher.showStatus("");new GDialog(owner(),text("Can't mount the disk image.")+"\n"+file.getName()+"\n"+e.getMessage(),null,"OK",null,null);});
-			}
-		},"Disk image "+file.getName());
-		worker.setDaemon(true);worker.start();
-		return true;
-	}
-
-	/** Tells the user a disk is mounted and offers what to do with it: show its contents, open the one program (or stack) on it. */
-	private static void showMounted(Mounted m,boolean fresh){
-		File program=soleItem(m.folder,true),stack=program==null?soleItem(m.folder,false):null;
-		String status=m.readOnly?text(fresh?"The disk \"%1\" was mounted (locked).":"The disk \"%1\" is mounted (locked).").replace("%1",m.name)
-			:International.t("The disk \"{0}\" is mounted as a writable copy.",m.name);
-		String message=status
-			+"\n"+text("Mac programs see it from now on, the ones running now included.")
-			+"\n"+m.files+" "+text("files")+" · "+m.description;
-		String show=text("Show Contents"),open=null;
-		if(program!=null)open=text("Launch %1").replace("%1",FileManager68k.displayName(program.getName()));
-		else if(stack!=null)open=text("Open %1").replace("%1",FileManager68k.displayName(stack.getName()));
-		new GDialog(owner(),message,null,show,open,"OK");
-		String clicked=GDialog.clicked;
-		if(show.equals(clicked)){if(!OStack.revealInFileManager(m.folder))new GDialog(owner(),m.folder.getPath(),null,"OK",null,null);}
-		else if(open!=null&&open.equals(clicked))PCARD.openFiles(Collections.singletonList(program!=null?program:stack));
-	}
-	/** The single program (else the single stack) in the top folder of a disk, or in the one folder that holds everything; null when there are several or none. */
-	private static File soleItem(File volume,boolean program){
-		for(int depth=0;depth<2&&volume!=null;depth++){
-			File[] children=FileManager68k.catalogEntries(volume);if(children==null)return null;
-			File found=null;int count=0;List<File> folders=new ArrayList<File>();
-			for(File c:children){
-				if(c.isDirectory()){folders.add(c);continue;}
-				if(isInvisible(c))continue;
-				boolean match=program?UiHost.get().macApp68kIsApplication(c)&&!isSystemSoftware(c):OStack.looksLikeHyperCardStack(c.getPath());
-				if(match){found=c;count++;}
-			}
-			if(count==1)return found;
-			if(count>1)return null;
-			List<File> visible=new ArrayList<File>();for(File f:folders)if(!isInvisible(f))visible.add(f);
-			volume=visible.size()==1&&children.length-folders.size()<=3?visible.get(0):null;
-		}
-		return null;
-	}
-	private static boolean isInvisible(File f){byte[] info=FinderInfo68k.stored(f);return info!=null&&(info[8]&0x40)!=0;}
-	/** The System, the Finder and other system files are programs by their resources, not what the user wants launched. */
-	private static boolean isSystemSoftware(File f){
-		int type=FinderInfo68k.type(f);
-		String t=ResourceFile68k.typeName(type);
-		return t.equals("ZSYS")||t.equals("FNDR")||t.equals("INIT")||t.equals("cdev")||t.equals("RDEV")||t.equals("PRER")||t.equals("appe")||t.equals("dfil")||t.equals("thng");
-	}
-
-	/** Fills the launcher's "Disk Images" menu: each mounted disk (show, unmount), then extraction. */
-	static void fillMenu(javax.swing.JMenu menu){
-		menu.removeAll();
-		List<Mounted> list=mounted();
-		if(list.isEmpty()){javax.swing.JMenuItem none=new javax.swing.JMenuItem(text("No disk image is mounted"));none.setEnabled(false);menu.add(none);}
-		for(final Mounted m:list){
-			javax.swing.JMenu disk=new javax.swing.JMenu(m.name);
-			javax.swing.JMenuItem item=new javax.swing.JMenuItem(text("Show Contents"));
-			item.addActionListener(e->{if(!OStack.revealInFileManager(m.folder))new GDialog(owner(),m.folder.getPath(),null,"OK",null,null);});disk.add(item);
-			if(!m.readOnly){
-				item=new javax.swing.JMenuItem(International.t("Export Mounted Disk to Folder…"));
-				item.addActionListener(e->runDiskAction(()->{synchronized(m){exportFromUser(m);}}));
-				disk.add(item);
-			}
-			item=new javax.swing.JMenuItem(text("Unmount"));
-			item.addActionListener(e->runDiskAction(()->unmountFromUser(m)));disk.add(item);
-			item=new javax.swing.JMenuItem(m.image.getName());item.setEnabled(false);disk.add(item);
-			menu.add(disk);
-		}
-		menu.addSeparator();
-		javax.swing.JMenuItem locked=new javax.swing.JMenuItem(text("Open Read-Only")+"…");
-		locked.addActionListener(e->chooseImage(Mode.READ_ONLY));menu.add(locked);
-		javax.swing.JMenuItem working=new javax.swing.JMenuItem(text("Open a Working Copy…"));
-		working.addActionListener(e->chooseImage(Mode.WORKING_COPY));menu.add(working);
-		javax.swing.JMenuItem delete=new javax.swing.JMenuItem(text("Delete Extracted Disk Data…"));
-		delete.addActionListener(e->deleteFromUser());
-		menu.add(delete);
-		javax.swing.JMenuItem extract=new javax.swing.JMenuItem(text("Extract Disk Image to Folder…"));
-		extract.addActionListener(e->extractFromUser());
-		menu.add(extract);
-	}
-
-	private static void chooseImage(Mode mode){
-		javax.swing.JFileChooser chooser=new javax.swing.JFileChooser();
-		chooser.setDialogTitle(text(mode==Mode.READ_ONLY?"Open Read-Only":"Open a Working Copy…"));
-		FileChooserPlaces.attach(chooser);
-		if(PCARD.showFileChooser(chooser,null,false)!=javax.swing.JFileChooser.APPROVE_OPTION)return;
-		if(!openFromUser(chooser.getSelectedFile(),mode))
-			new GDialog(owner(),text("This is not a disk image HyperZebra can read."),null,"OK",null,null);
-	}
-
-	private static void unmountFromUser(Mounted m){
-		synchronized(m){
-			if(!mounted.contains(m)||!canRemove(m)||!confirmRemoval(m)||!canRemove(m))return;
-			boolean used=inUse(m);
-			unmount(m);
-			GLauncher.showStatus((used?text("The disk \"%1\" was unmounted. Programs running now keep it until they quit; its extracted files are deleted then.")
-				:text("The disk \"%1\" was unmounted and its extracted files deleted.")).replace("%1",m.name));
-		}
-	}
-
-	private static boolean canRemove(Mounted m){
-		if(m.readOnly||!workingCopyInUse(m))return true;
-		showFailure(International.t("Close the stacks and programs using \"{0}\" before unmounting it.",m.name));
-		return false;
-	}
-
-	private static boolean workingCopyInUse(Mounted m){
-		if(inUse(m))return true;
-		OStack stack=PCARD.pc==null?null:PCARD.pc.stack;
-		if(stack!=null&&stack.curCard!=null&&onDisk(m,stack.path))return true;
-		synchronized(TTalk.windowStacks){for(TTalk.WindowStack w:TTalk.windowStacks.values())if(onDisk(m,w.path))return true;}
-		for(File open:TTalk.openFilePaths())if(containing(open)==m)return true;
-		return false;
-	}
-
-	private static boolean onDisk(Mounted m,String path){return path!=null&&containing(StackBundle.host(new File(path)))==m;}
-
-	/** Called after the programs and script files close, while the user can still cancel quitting. */
-	static boolean confirmQuit(){
-		for(Mounted m:mounted())synchronized(m){if(!confirmRemoval(m))return false;}
-		return true;
-	}
-
-	private static boolean confirmRemoval(Mounted m){
-		try{
-			if(!DiskWorkingCopy.changed(m))return true;
-			String[] options={International.t("Export Mounted Disk to Folder…"),text("Discard"),text("Cancel")};
-			int choice=onEdt(()->javax.swing.JOptionPane.showOptionDialog(owner(),
-				International.t("Save the changes to the disk \"{0}\"?",m.name),text("Disk Images"),
-				javax.swing.JOptionPane.DEFAULT_OPTION,javax.swing.JOptionPane.QUESTION_MESSAGE,null,options,options[0]));
-			return choice==1||choice==0&&exportFromUser(m);
-		}catch(IOException e){showFailure(e.getMessage());return false;}
-	}
-
-	private static boolean exportFromUser(Mounted m){
-		try{
-			File parent=onEdt(()->{
-				javax.swing.JFileChooser chooser=new javax.swing.JFileChooser();
-				chooser.setDialogTitle(International.t("Export Mounted Disk to Folder…"));
-				chooser.setCurrentDirectory(m.image.getAbsoluteFile().getParentFile());
-				chooser.setFileSelectionMode(javax.swing.JFileChooser.DIRECTORIES_ONLY);
-				FileChooserPlaces.attach(chooser);
-				return PCARD.showFileChooser(chooser,null,false)==javax.swing.JFileChooser.APPROVE_OPTION?chooser.getSelectedFile():null;
-			});
-			if(parent==null)return false;
-			File exported=DiskWorkingCopy.export(m,parent);
-			GLauncher.showStatus(International.t("Disk exported to {0}.",exported.getPath()));
-			return true;
-		}catch(IOException e){showFailure(International.t("Could not export the mounted disk.")+"\n"+e.getMessage());return false;}
-	}
-
-	private static <T> T onEdt(java.util.concurrent.Callable<T> action) throws IOException {
-		java.util.concurrent.FutureTask<T> task=new java.util.concurrent.FutureTask<>(action);
-		if(javax.swing.SwingUtilities.isEventDispatchThread())task.run();else javax.swing.SwingUtilities.invokeLater(task);
-		try{return task.get();}
-		catch(InterruptedException e){task.cancel(false);Thread.currentThread().interrupt();throw new IOException(e);}
-		catch(java.util.concurrent.ExecutionException e){throw new IOException(e.getCause());}
-	}
-
-	private static void showFailure(String message){
-		javax.swing.SwingUtilities.invokeLater(()->new GDialog(owner(),message,null,"OK",null,null));
-	}
-
-	private static void runDiskAction(Runnable action){
-		Thread worker=new Thread(action,"Mounted disk");
-		worker.setDaemon(true);worker.start();
-	}
-
-	/** Asks, then unmounts every disk and deletes the extracted copies (what running programs use goes when they quit). */
-	static void deleteFromUser(){
-		long bytes=extractedBytes();
-		String size=humanSize(bytes);
-		if(bytes==0&&mounted().isEmpty()){new GDialog(owner(),text("There is no extracted disk data."),null,"OK",null,null);return;}
-		String delete=text("Delete");
-		new GDialog(owner(),text("Unmount all disk images and delete their extracted files (%1)?").replace("%1",size)+"\n"
-			+text("The image files themselves are not touched. Disks that running programs use are deleted when those programs quit."),null,text("Cancel"),null,delete);
-		if(!delete.equals(GDialog.clicked))return;
-		runDiskAction(()->{
-			List<Mounted> disks=mounted();
-			for(Mounted m:disks)synchronized(m){if(!canRemove(m)||!confirmRemoval(m))return;}
-			for(Mounted m:disks)if(!canRemove(m))return;
-			for(Mounted m:disks)synchronized(m){if(mounted.contains(m))unmount(m);}
-			synchronized(DiskImages.class){purgeStale();}
-			deleteReleased();
-			long kept=extractedBytes();
-			GLauncher.showStatus(kept==0?text("Deleted the extracted disk data."):text("Deleted the extracted disk data; %1 stays until the programs using it quit.").replace("%1",humanSize(kept)));
-		});
-	}
-	static String humanSize(long bytes){
-		if(bytes<1024)return bytes+" B";
-		if(bytes<1024*1024)return (bytes+1023)/1024+" KB";
-		if(bytes<1024L*1024*1024)return String.format(Locale.ROOT,"%.1f MB",bytes/1048576.0);
-		return String.format(Locale.ROOT,"%.2f GB",bytes/1073741824.0);
-	}
-
-	/** Asks for a disk image and writes its contents into a new folder beside it, as ordinary (writable) files. */
-	static void extractFromUser(){
-		javax.swing.JFileChooser chooser=new javax.swing.JFileChooser();
-		chooser.setDialogTitle(text("Extract Disk Image to Folder…"));
-		chooser.setFileSelectionMode(javax.swing.JFileChooser.FILES_ONLY);
-		FileChooserPlaces.attach(chooser);
-		if(PCARD.showFileChooser(chooser,null,false)!=javax.swing.JFileChooser.APPROVE_OPTION)return;
-		final File image=chooser.getSelectedFile();
-		if(image==null)return;
-		if(!recognizes(image)){
-			String kind=unsupportedKind(image);
-			new GDialog(owner(),kind!=null?text("This kind of disk image can't be opened yet.")+"\n\""+image.getName()+"\" ("+kind+")":text("This is not a disk image HyperZebra can read.")+"\n"+image.getName(),null,"OK",null,null);
-			return;
-		}
-		final String title=text("Extracting the disk image")+" \""+image.getName()+"\"";
-		GLauncher.showStatus(title+"…");
-		Thread worker=new Thread(()->{
-			try{
-				File folder=extractTo(image,image.getAbsoluteFile().getParentFile(),(done,total,name)->GLauncher.showStatus(title+"… "+done+"/"+total));
-				javax.swing.SwingUtilities.invokeLater(()->{GLauncher.showStatus("");if(!OStack.revealInFileManager(folder))new GDialog(owner(),text("The disk image was extracted to:")+"\n"+folder.getPath(),null,"OK",null,null);});
-			}catch(IOException|RuntimeException e){
-				javax.swing.SwingUtilities.invokeLater(()->{GLauncher.showStatus("");new GDialog(owner(),text("Can't extract the disk image.")+"\n"+e.getMessage(),null,"OK",null,null);});
-			}
-		},"Extract "+image.getName());
-		worker.setDaemon(true);worker.start();
 	}
 }

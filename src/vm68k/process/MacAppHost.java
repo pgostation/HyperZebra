@@ -90,12 +90,7 @@ final class MacAppHost implements VmHost {
 	public void setQuickDraw(QuickDraw68k quickDraw){this.quickDraw=quickDraw;}
 	public void setOwner(MacApp68k owner){this.owner=owner;}
 	public void setMenusUpdateOnOpening(boolean on){menusUpdateOnOpening=on;}
-	static final int MENU_BAR_HEIGHT=20;
-	/** Global coordinates used for synthetic menu-bar mouse events (a host menu choice, a host close box): a point IN the menu
-	 *  bar, as a real click there has. Flash 4's Windows layer turns inMenuBar into WM_NCLBUTTONDOWN/HTMENU and only calls
-	 *  MenuSelect when the point is in the bar; at -30000,-30000 no menu command ever reached it. The made-up events are told
-	 *  from real clicks by their menuId (EventManager68k.Event), not by this point. */
-	static final int MENU_EVENT_V=1,MENU_EVENT_H=1;
+	// (MENU_BAR_HEIGHT, MENU_EVENT_V, MENU_EVENT_H: VmHost's)
 
 
 	final class HostWindow extends ScreenWrites68k.Surface implements VmWindow {
@@ -979,7 +974,15 @@ final class MacAppHost implements VmHost {
 	void releaseAllKeys(){synchronized(keysDown){java.util.Arrays.fill(keysDown,false);}synchronized(hostKeysHeld){hostKeysHeld.clear();}suspendSystemHotKeys(false);}
 	/** Host keys held (ModifierKeys.held), for the program's own modifier keys. */
 	private final java.util.Set<Integer> hostKeysHeld=new java.util.HashSet<Integer>();
-	private ModifierKeys ownModifierKeys(){MacApp68k app=owner;return app==null?null:app.modifierKeysOverride;}
+	private ModifierKeys ownModifierKeys(){
+		MacApp68k app=owner;String text=app==null?null:app.modifierKeysOverride;
+		if(text==null)return null;
+		Object[] c=ownKeys;if(text.equals(c[0]))return (ModifierKeys)c[1];
+		ModifierKeys m=ModifierKeys.of(text);
+		ownKeys=new Object[]{text,m};return m;
+	}
+	/** The owner's modifierKeysOverride text and its parsed form (null when it names no key) */
+	private volatile Object[] ownKeys={null,null};
 	/** A key the program's own settings made Command, Option or Control: it types nothing itself. */
 	private boolean isOwnModifierKey(KeyEvent e){ModifierKeys own=ownModifierKeys();return own!=null&&own.isSource(e.getKeyCode(),e.getKeyLocation());}
 	/** The Mac modifiers (event-record bits) for an event's extended modifiers, through the program's own modifier keys if it has them. */
@@ -3208,7 +3211,7 @@ final class MacAppHost implements VmHost {
 			mi.setToolTipText(International.t("Click garbled text to show it in a Japanese font"));
 			mi.addActionListener(new ActionListener(){@Override public void actionPerformed(ActionEvent e){pickGarbledText();}});
 		}
-		if(VMTranslation.unavailableReason()==null){
+		if(Translation.unavailableReason()==null){
 			menu.add(mi=new JMenuItem(International.t("Resource Translation…")));
 			mi.setToolTipText(International.t("Translates its menus and dialogs into a copy of its resources."));
 			mi.addActionListener(new ActionListener(){@Override public void actionPerformed(ActionEvent e){GTranslateAheadDialog.show(ownerFrame(),app.file);}});
@@ -3223,7 +3226,7 @@ final class MacAppHost implements VmHost {
 		if(documents.isEmpty()){docs.add(mi=new JMenuItem(International.t("None")));mi.setEnabled(false);return;}
 		boolean takes=app.acceptsDocumentsWhileRunning();
 		for(final File d:documents){
-			docs.add(mi=new JMenuItem(LauncherStore.displayName(d)));
+			docs.add(mi=new JMenuItem(StackFiles.displayName(d)));
 			mi.setToolTipText(d.getPath());mi.setEnabled(takes&&d.exists());
 			mi.addActionListener(new ActionListener(){@Override public void actionPerformed(ActionEvent e){if(d.exists()&&!app.finished)app.openDocuments(java.util.Collections.singletonList(d));}});
 		}
@@ -3647,5 +3650,28 @@ final class MacAppHost implements VmHost {
 		runOnEdt(new Runnable(){@Override public void run(){for(HostWindow hw:all)if(hw.window!=null){hw.window.setVisible(false);hw.window.dispose();}cancelStandInTimer();if(standIn!=null){standIn.setVisible(false);standIn.dispose();standIn=null;}
 			if(screenMoveSettle!=null){screenMoveSettle.stop();screenMoveSettle=null;}if(screenBarFocus!=null){java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().removePropertyChangeListener("activeWindow",screenBarFocus);screenBarFocus=null;}if(screenBar!=null){screenBar.dispose();screenBar=null;}
 			if(screenFrame!=null){screenFrame.setAlwaysOnTop(false);screenFrame.setVisible(false);screenFrame.dispose();screenFrame=null;} /* the full-screen frame of a program that draws the screen itself (Dark Forces): left behind it stayed black over the launcher */}},false);
+	}
+
+	/** The desktop host of a 68K program (tests, the desktop's tools) */
+	static MacAppHost of(MacApp68k app){return (MacAppHost)app.host;}
+	static MacAppHost of(Toolbox68k toolbox){return (MacAppHost)toolbox.host();}
+
+	/**
+	 * Cmd-Q typed while a hosted program's window is in front: as on a Mac it belongs to the frontmost application, not
+	 * to HyperZebra. macOS answers the keystroke with the application menu's "Quit HyperZebra" before the window's key
+	 * listener sees it, so HyperZebra's quit handler passes it here; true when the program took it (the handler then
+	 * cancels the quit). The Command key is still down when the handler runs - on the EDT, queued behind the key-down
+	 * that triggered it and ahead of its release - whereas "Quit HyperZebra" chosen with the mouse, or a logout, has no
+	 * key down and quits HyperZebra together with every program.
+	 */
+	static boolean forwardCommandQ(java.awt.Window active){
+		MacApp68k app=MacApp68k.applicationOwning(active);
+		if(Mac68kApi.TRACE)System.err.println("[68K] Cmd-Q quit request: active window "+(active==null?"none":"\""+active.getName()+"\" "+active.getClass().getSimpleName()+" \""+(active instanceof java.awt.Frame?((java.awt.Frame)active).getTitle():active instanceof java.awt.Dialog?((java.awt.Dialog)active).getTitle():"")+"\"")+(app==null?" is not a program's":" belongs to "+app.name+(app.host.isKeyDown(55)?"":" (Command key not down)"))+(MacAppHost.commandQJustDelivered()?", the keystroke already went to a program":""));
+		// A frame without a JMenuBar also passes the keystroke to its canvas: the program already has it (ウルティメイト・スペル
+		// reads Cmd-Q itself and may have quit before this handler runs, leaving no program window in front).
+		if(commandQJustDelivered())return true;
+		if(app==null||!app.host.isKeyDown(55))return false; // 55: the Command key
+		app.host.postCommandQ();
+		return true;
 	}
 }

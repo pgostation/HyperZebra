@@ -138,13 +138,13 @@ final class ExternalScreenArea {
 	/** What the screen keeps on it: the card window with its title bar when that fits below the menu-bar band, else the card part. */
 	private static Rectangle held(PCARD pc,Rectangle card,int pct,int sw,int sh){
 		Rectangle win=pc.getBounds();
-		if(pc.isShowing()&&win.contains(card)&&win.width<=len(sw,pct)&&win.height<=len(sh-MacAppHost.MENU_BAR_HEIGHT,pct))return win;
+		if(pc.isShowing()&&win.contains(card)&&win.width<=len(sw,pct)&&win.height<=len(sh-VmHost.MENU_BAR_HEIGHT,pct))return win;
 		return card;
 	}
 	/** The screen laid round the card window: the window centred below the menu-bar band, the frame on the display. */
 	private static Point placeAround(PCARD pc,Rectangle card,int pct,int sw,int sh){
 		Rectangle hold=held(pc,card,pct,sw,sh);
-		int w=len(sw,pct),h=len(sh,pct),band=len(MacAppHost.MENU_BAR_HEIGHT,pct);
+		int w=len(sw,pct),h=len(sh,pct),band=len(VmHost.MENU_BAR_HEIGHT,pct);
 		Point want=new Point(hold.x+hold.width/2-w/2,hold.y+hold.height/2-band-(h-band)/2);
 		Rectangle usable=MacAppHost.usableAreaAround(hold);if(usable==null)usable=MacAppHost.usableDisplayBounds();
 		int[] f=outsets(pct);
@@ -158,7 +158,7 @@ final class ExternalScreenArea {
 	 * above the display came down over the card window's own and took its clicks).
 	 */
 	static Point keepOn(Point want,Rectangle hold,Rectangle usable,int pct,int sw,int sh){
-		int w=len(sw,pct),h=len(sh,pct),band=len(MacAppHost.MENU_BAR_HEIGHT,pct);int[] f=outsets(pct);
+		int w=len(sw,pct),h=len(sh,pct),band=len(VmHost.MENU_BAR_HEIGHT,pct);int[] f=outsets(pct);
 		int[] dx=usable==null?null:new int[]{usable.x+f[1],usable.x+usable.width-w-f[3]},dy=usable==null?null:new int[]{usable.y+f[0],usable.y+usable.height-h-f[2]};
 		int x=range(want.x,new int[]{hold.x+hold.width-w,hold.x},null,dx);
 		int y=range(want.y,new int[]{hold.y+hold.height-h,hold.y-band},new int[]{hold.y+hold.height-h,hold.y},dy);

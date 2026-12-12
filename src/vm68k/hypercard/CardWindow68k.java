@@ -80,9 +80,9 @@ final class CardWindow68k {
 		long shownSerial;final BufferedImage[] shown=new BufferedImage[2];int shownIndex;
 		Surface(String title,Object view,int scale,boolean message) throws M68kCpuException {this(title,view,scale,message,null);}
 		Surface(String title,Object view,int scale,boolean message,Object picture) throws M68kCpuException {
-			this.view=view;this.scale=scale;this.message=message;this.picture=picture;own=message||picture!=null;top=message?GMsg.BAR_HEIGHT:0;
+			this.view=view;this.scale=scale;this.message=message;this.picture=picture;own=message||picture!=null;top=message?MessageBoxSize.BAR_HEIGHT:0;
 			int[] viewSize=V.viewSize(view);
-			if(message){width=GMsg.WIDTH;height=GMsg.HEIGHT-top;} // the box's size also while it is hidden (never laid out yet)
+			if(message){width=MessageBoxSize.WIDTH;height=MessageBoxSize.HEIGHT-top;} // the box's size also while it is hidden (never laid out yet)
 			else if(picture!=null){int[] bi=V.pictureSize(picture);width=Math.max(1,bi==null?ZoomMath.unscale(viewSize[0],scale):bi[0]);height=Math.max(1,bi==null?ZoomMath.unscale(viewSize[1],scale):bi[1]);}
 			else{width=Math.max(1,ZoomMath.unscale(viewSize[0],scale));height=Math.max(1,ZoomMath.unscale(viewSize[1],scale)-top);}
 			record=tb.hyperCardWindowRecords&&picture==null?(message?Xcmd68k.MESSAGE_WINDOW_RECORD:Xcmd68k.CARD_WINDOW_RECORD):memory.allocate(WindowManager68k.WINDOW_SIZE,4);memory.fill(record,WindowManager68k.WINDOW_SIZE,0);

@@ -84,10 +84,13 @@ final class PointerUI {
 					for(int i=0; i<PCARD.pc.mainPane.getComponentCount(); i++)
 					{
 						Component c = PCARD.pc.mainPane.getComponent(i);
+						//a part put in the card's 3D space: its view lies at its rect behind the background's picture (Board3DInput):
+						//a click there is not its (its board in the 3D space takes clicks, below)
+						if(Board3DInput.boardView(c)) continue;
 						//a disabled button takes the click and sends nothing: the card behind it gets no mouseUp either
 						//(HC 2.4 in the VM: IsRunning/PadList's dimmed Help button over a card whose mouseUp goes prev)
 						if(c.isVisible() && !c.isEnabled() && px>=c.getX()&&py>=c.getY()&&px<c.getX()+c.getWidth()&&py<c.getY()+c.getHeight()
-								&& self.disabledButtonOf(c)){ absorbed = true; break; }
+								&& disabledButtonOf(c)){ absorbed = true; break; }
 						if(c.isVisible() &&
 								px>=c.getX()&&py>=c.getY()&&px<c.getX()+c.getWidth()&&py<c.getY()+c.getHeight() && //containsを使うと透明ボタンで反応しない
 								c.isEnabled()){
@@ -101,14 +104,29 @@ final class PointerUI {
 							if(c.getClass()==MyButton.class) obj = ((MyButton)c).btnData;
 							if(c.getClass()==MyTextArea.class) obj = ((MyTextArea)c).fldData;
 							if(c instanceof MyScrollPane) obj = ((MyScrollPane)c).fldData;
+							//a 3D view: the node (or the part put in the 3D space) a ray from its camera hits, as the player's click at
+							//(HeadlessPointer.partAt); the card's own 3D space with nothing there: the card. Before, the click went to
+							//the view's hidden shape: no node, board or clickNode3D got it
+							boolean view3D = c instanceof OShape.ShapeView && ((OShape.ShapeView)c).shape.scene3d!=null;
+							if(view3D){
+								OShape s3 = ((OShape.ShapeView)c).shape;
+								if(Scene3DWorld.is(s3)){
+									obj = Scene3DWorld.targetAt(PCARD.pc.stack.curCard, x, y);
+									if(obj==null) break;
+								}else if(s3.hitsCard(x, y)) obj = Scene3DPart.pointTarget(s3, x, y);
+								if(obj!=null){
+									Scene3DPart.noteClick(obj, x, y);
+									if(obj.place3d!=null && Scene3DWorld.lastBoardPoint!=null){ x = Scene3DWorld.lastBoardPoint[0]; y = Scene3DWorld.lastBoardPoint[1]; }
+								}
+							}
 							//シェイプは描いている部分だけがクリックを受ける(外れたら下の部品へ)
-							if(c instanceof OShape.ShapeView && ((OShape.ShapeView)c).shape.hitsCard(x, y)) obj = ((OShape.ShapeView)c).shape;
+							else if(c instanceof OShape.ShapeView && ((OShape.ShapeView)c).shape.hitsCard(x, y)) obj = ((OShape.ShapeView)c).shape;
 							//if(c.getClass()==MyLabel.class) obj = ((MyLabel)c).cd;
 							
 							if(obj!=null){
 								GUI.clickH = x;
 								GUI.clickV = y;
-								if(obj instanceof OField && self.scrollBarClick((OField)obj, x, y)) break;
+								if(obj instanceof OField && scrollBarClick((OField)obj, x, y)) break;
 								GUI.mouseClicked = true; GUI.userClickPending = false;
 								//click at a button: the clickChunk/clickText no longer name the last field click (HC J-2.3
 								//probe D Click BgField; a user's click on the card during a handler keeps them)
@@ -183,7 +201,7 @@ final class PointerUI {
 						result.theResult = "Error: out of card window";
 						return true;
 					}
-					if(self.paintToolDrag(x, y, x, y, modKeys)) return true;
+					if(paintToolDrag(x, y, x, y, modKeys)) return true;
 					//button / field tool: the click selects the part under the point (HyperCard; 夏休み's install button does
 					//choose button tool / click at the loc of button 3 / doMenu コピーボタン). Was a real mouse click via Robot
 					if(AuthTool.tool instanceof ButtonTool || AuthTool.tool instanceof FieldTool){
@@ -212,7 +230,7 @@ final class PointerUI {
 					} catch (AWTException e) {
 						e.printStackTrace();
 					}
-					java.awt.Point sp = self.cardToScreen(x, y);
+					java.awt.Point sp = cardToScreen(x, y);
 					x = sp.x; y = sp.y;
 					if(rb!=null){
 						/*BufferedImage bi = new BufferedImage(16,16, BufferedImage.TYPE_INT_ARGB);
@@ -280,7 +298,7 @@ final class PointerUI {
 			//a paint tool takes the drag itself, before the next line runs (らくがきカレンダー: choose tool 4, drag over the
 			//picture, doMenu "Copy Picture"). The OS pointer is not moved: a Robot drag lands wherever the pointer's window is
 			int[] dragKeys = self.clickModifierKeys(stringList, typeAry, next, memData, object, target);
-			if(self.paintToolDrag(sx, sy, ex, ey, dragKeys)){
+			if(paintToolDrag(sx, sy, ex, ey, dragKeys)){
 				//with the option key the select tool closes in on the picture as the lasso does (エンボス加工: only the shapes are copied)
 				for(int key : dragKeys) if(key==12 && Host.get().paintToolActive() && PCARD.pc.tool.getClass()==SelectTool.class){
 					self.selectToolWentLasso = PCARD.pc.tool;
@@ -304,7 +322,7 @@ final class PointerUI {
 					e.printStackTrace();
 				}
 				//カード座標→スクリーン座標(mainPaneの位置と拡大率を考慮)
-				java.awt.Point p0 = self.cardToScreen(sx, sy), p1 = self.cardToScreen(ex, ey);
+				java.awt.Point p0 = cardToScreen(sx, sy), p1 = cardToScreen(ex, ey);
 				sx = p0.x; sy = p0.y; ex = p1.x; ey = p1.y;
 				if(rb!=null){
 					/*BufferedImage bi = new BufferedImage(16,16, BufferedImage.TYPE_INT_ARGB);
@@ -399,7 +417,7 @@ final class PointerUI {
 		else if(0==message.compareTo("clickline")){
 			//最後にクリックしたフィールドの行: "line 2 of card field 1"(名前があっても番号の形、HyperCard J-2.3 / 2.4)
 			OField field = GUI.clickTextField;
-			if(field!=null && field.fld!=null && !field.outlineStyle && !field.tableStyle) result.theResult = TUtil.clickedLineRef(field);
+			if(field!=null && field.fld!=null && !field.outlineStyle && !field.tableStyle) result.theResult = clickedLineRef(field);
 			else result.theResult = GUI.clickLine;
 		}
 		else if(0==message.compareTo("clickchunk")){
@@ -417,7 +435,7 @@ final class PointerUI {
 			}
 			else if(field!=null && field.fld!=null && !GUI.clickOnOtherCard()){
 				try{
-					int[] r = TUtil.clickedTextRange(field);
+					int[] r = clickedTextRange(field);
 					if(r!=null) result.theResult = "char "+(r[0]+1)+" to "+r[1]+" of "+TUtil.fieldNumberRef(field);
 				}catch(Exception e){}
 			}
@@ -444,7 +462,7 @@ final class PointerUI {
 			}
 			else if(field!=null && field.fld!=null){
 				try{
-					int[] r = TUtil.clickedTextRange(field);
+					int[] r = clickedTextRange(field);
 					if(r!=null && r.length==2) result.theResult = field.fld.getText().substring(r[0], r[1]);
 				}catch(Exception e){}
 			}
@@ -475,8 +493,158 @@ final class PointerUI {
 		if(!GUI.mouseDown) TTalk.resetIdleCursor();
 		else TTalk.cursorHeldByPress = true; //GUI.mouseUped puts the browse cursor back
 		if(PCARD.pc.mainPane!=null) PCARD.pc.mainPane.releaseHeldCursor(); //a script's choose tool shows its cursor now
-		HZ.stack().mouseWithinCheck();
+		mouseWithinCheck(HZ.stack());
 
 		ScriptDebugger.reset();
+	}
+
+	//---- moved from TTalk: the card window's own parts of click at / drag (desktop only) ----
+
+	/** A card-window component that draws a disabled button (enabled false). */
+	static boolean disabledButtonOf(java.awt.Component c){
+		OButton b = null;
+		if(c instanceof MyPopup) b = ((MyPopup)c).btnData;
+		else if(c instanceof MyPopupNameLabel) b = ((MyPopupNameLabel)c).btnData;
+		else if(c instanceof MyCheck) b = ((MyCheck)c).btnData;
+		else if(c instanceof MyRadio) b = ((MyRadio)c).btnData;
+		else if(c instanceof RoundButton) b = ((RoundButton)c).btnData;
+		else if(c instanceof RectButton) b = ((RectButton)c).btnData;
+		else if(c instanceof RoundedCornerButton) b = ((RoundedCornerButton)c).btnData;
+		else if(c instanceof MyButton) b = ((MyButton)c).btnData;
+		return b!=null && !b.enabled;
+	}
+
+	/** カード座標をスクリーン座標へ(Robot用)。mouseWithinCheck の逆変換 */
+	static java.awt.Point cardToScreen(int x, int y) {
+		java.awt.Point origin = PCARD.pc.getLocationOnScreen();
+		int mx = PCARD.pc.mainPane!=null ? PCARD.pc.mainPane.getX() : 0;
+		int my = PCARD.pc.mainPane!=null ? PCARD.pc.mainPane.getY() : 0;
+		return new java.awt.Point(origin.x+mx+Host.get().toPhysical(x), origin.y+my+Host.get().toPhysical(y));
+	}
+
+	/**
+	 * click at / drag from … to … while a paint tool is chosen: the tool gets mouseDown, mouseStillDown along the way
+	 * and mouseUp in card coordinates on the event thread, and the command returns when the tool has done its work
+	 * (a selection made by the select tool is there for doMenu "Copy Picture" on the next line). The dragSpeed (pixels a
+	 * second, 0 = at once) paces the steps. False when no paint tool is chosen (the button/field tools keep the old way).
+	 */
+	static boolean paintToolDrag(int sx, int sy, int ex, int ey, int[] modKeys){
+		if(!Host.get().hasCardWindow() || !Host.get().paintToolActive() || Host.get().authToolActive()) return false;
+		//held (2): 1 is GUI's "just released", which the shape tools read as up (drag … with shiftKey made no square)
+		for(int k : modKeys) GUI.key[k] = 2;
+		try{
+			double d = Math.hypot(ex-sx, ey-sy);
+			int steps = (int)Math.min(200, Math.max(1, Math.ceil(d/4)));
+			long pause = TTalk.dragspeed>0 ? Math.round(d*1000.0/TTalk.dragspeed/steps) : 0;
+			if(pause==0 && !StackSpeed.limited()){
+				//at once: the whole drag is one task for the event thread (a game draws thousands of these), and a shape
+				//that is only redrawn along the way needs just its end point
+				TTalk.runOnEventThread(() -> {
+					PaintTool.owner = PCARD.pc;
+					PaintTool.mouseDown(sx, sy);
+					if(PaintTool.dragIsOneStroke()) PaintTool.mouseStillDown(ex, ey);
+					else if(!PaintTool.endPointIsEnough()){
+						for(int i=1; i<=steps; i++) PaintTool.mouseStillDown(sx+(int)Math.round((ex-sx)*(double)i/steps), sy+(int)Math.round((ey-sy)*(double)i/steps));
+					}
+					PaintTool.mouseUp(ex, ey);
+				});
+				return true;
+			}
+			TTalk.runOnEventThread(() -> { PaintTool.owner = PCARD.pc; PaintTool.mouseDown(sx, sy); });
+			for(int i=1; i<=steps; i++){
+				final int x = sx+(int)Math.round((ex-sx)*(double)i/steps), y = sy+(int)Math.round((ey-sy)*(double)i/steps);
+				TTalk.runOnEventThread(() -> PaintTool.mouseStillDown(x, y));
+				if(pause>0){ try{ Platform.get().sleep(Math.min(pause, 200)); }catch(InterruptedException e){ break; } }
+			}
+			TTalk.runOnEventThread(() -> PaintTool.mouseUp(ex, ey));
+		}finally{
+			for(int k : modKeys) GUI.key[k] = 0;
+		}
+		return true;
+	}
+
+	/** click at on a scrolling field's bar moves the text and sends no message: an arrow a line, above or below the thumb a page,
+	 *  whole lines, the page down one line shorter (HC J-2.3: 96 to 272 and 0 in a field of 12 lines, HyperPiece++ キーボードでスクロール). */
+	static boolean scrollBarClick(OField f, int x, int y) {
+		if(f.style!=5 || x<f.left+f.width-17 || x>=f.left+f.width || y<=f.top || y>=f.top+f.height) return false;
+		int line = Math.max(1, f.lineHeight());
+		int page = (f.height-4)/line*line;
+		int at = f.scroll, to = at;
+		int fromTop = y-f.top, fromBottom = f.top+f.height-y;
+		if(fromTop<16) to = at-line;
+		else if(fromBottom<16) to = at+line;
+		else{
+			javax.swing.JScrollBar bar = f.scrollPane==null ? null : f.scrollPane.getVerticalScrollBar();
+			int max = bar==null ? 0 : Math.max(0, MyScrollPane.toLogicalScroll(bar.getMaximum()-bar.getVisibleAmount()));
+			int thumb = f.top+16 + (max==0 ? 0 : at*Math.max(0, f.height-48)/max);
+			if(y<thumb) to = Math.floorDiv(at-page, line)*line;
+			else if(y>=thumb+16) to = -Math.floorDiv(-(at+page-line), line)*line;
+		}
+		f.setScroll(Math.max(0, to));
+		return true;
+	}
+
+	/** mouseWithin to the part under the pointer (moved from OStack: the pointer is the card window's) */
+	static void mouseWithinCheck(OStack st){
+		if(HZ.stack().curCard==null) return;
+		if(PCARD.pc.mainPane==null || !PCARD.pc.isShowing()) return; //テスト(カードウインドウなし)
+		java.awt.PointerInfo pointerInfo = java.awt.MouseInfo.getPointerInfo();
+		if(pointerInfo==null || !PCARD.pc.mainPane.isShowing()) return;
+		//the card pane's own place on the screen: its x/y are within the content pane, below the title and menu bars. As the
+		//mouseLoc reads it (WindowUI.getCardOriginOnScreen: no AWT tree lock, which the event thread holds while it paints)
+		java.awt.Point origin = WindowUI.offsetIn(PCARD.pc.mainPane, PCARD.pc)!=null ? WindowUI.getCardOriginOnScreen()
+			: PCARD.pc.mainPane.getLocationOnScreen(); //(the pane in another window)
+		int x = Host.get().toLogical(pointerInfo.getLocation().x-origin.x);
+		int y = Host.get().toLogical(pointerInfo.getLocation().y-origin.y);
+		if((x<0)||(y<0)||
+				(x>st.width)||
+				(y>st.height)){
+			return;
+		}
+		if(st.curCard!=null){
+			//カードの部品(シェイプを含む重なり順の手前から)、次にバックグラウンドの部品。
+			//受け取ったらその下には送らない
+			for(OCardBase owner : new OCardBase[]{st.curCard, st.curCard.bg}){
+				if(owner==null) continue;
+				java.util.ArrayList<OObject> order = owner.stacking();
+				//the sprite layer among the card's parts (SPRITE-GAMELOOP-SPEC-ja.md §3.4)
+				boolean sprites = owner==st.curCard && SpriteLayer.any(st.curCard) && GShape.receivesMouse();
+				for(int i=order.size()-1;i>=-1;i--){
+					if(sprites && i<st.curCard.spriteLayer){
+						sprites = false;
+						OSprite sp = SpriteLayer.at(st.curCard, x, y);
+						if(sp!=null){ TTalk.CallMessage("mouseWithin","",sp,true,false); return; }
+					}
+					if(i<0) break;
+					OObject obj = order.get(i);
+					if(obj.place3d!=null) continue; //(a part put in the 3D space: its board, below)
+					boolean hit = (obj instanceof OShape ? GShape.receivesMouse() && ((OShape)obj).view!=null : obj.enabled)
+						&& st.animations.pose(obj,st.curCard).hits(obj,x,y);
+					if(hit){
+						//a 3D scene part: the node under the pointer (the scene where there is none), as its clicks
+						if(obj instanceof OShape sh && sh.scene3d!=null) obj = Scene3DPart.pointTarget(sh, x, y);
+						TTalk.CallMessage("mouseWithin","",obj,true,false);
+						return;
+					}
+				}
+			}
+			//the card's 3D space under its parts: the node (or part put in it) the pointer is over (3D-BASIC-SPEC-ja.md §4.4)
+			OObject in3d = Scene3DWorld.targetAt(st.curCard, x, y);
+			if(in3d!=null) TTalk.CallMessage("mouseWithin","",in3d,true,false);
+		}
+	}
+
+	/** The clicked word of the last field click as {start, end} (end exclusive); a click on a space outside a Group run gives that space as {pos, pos+1, 1}
+	 *  ("char 8 to 8", empty clickText), null only when nothing was hit. A click to the
+	 *  right of a line's last character (also below the text) gives that line's return, or the place after the last
+	 *  character, as {pos, pos+1, 1}: HyperCard J-2.3 / 2.4 answer "char 12 to 12 of card field 1" and an empty clickText. */
+	static int[] clickedTextRange(OField field) throws Exception {
+		return TUtil.clickedTextRange(field, field.view().getText(), OField.hitTestClick(field, GUI.clickFieldLocalX, GUI.clickFieldLocalY), Host.get().hasCardWindow());
+	}
+	/** the clickLine of a plain field: the line of the clicked character; below the text HyperCard J-2.3 / 2.4 go on counting
+	 *  lines of the field's line height ("line 4" under two lines), a list field (autoSelect) stays on its last line. */
+	static String clickedLineRef(OField field){
+		return TUtil.clickedLineRef(field, field.view().getText(), OField.hitTestClick(field, GUI.clickFieldLocalX, GUI.clickFieldLocalY),
+			GUI.clickByScript, Host.get().toLogical(GUI.clickFieldLocalY));
 	}
 }

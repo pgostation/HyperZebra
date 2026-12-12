@@ -9,4 +9,9 @@ abstract class ButtonVideo {
     abstract void request(boolean play,long seekUs); // negative: keep current time
     abstract void volume(int percent,boolean muted);
     abstract void close();
+    /** The page's clip the browser's 3D takes its pictures from itself (a 3D board's video: VR-SPEC-ja.md §9.6), 0 when the
+     *  pictures come through frame() */
+    int pageClip(){return 0;}
+    /** How many pictures the page's clip showed (pageClip's: they are not in frame()); -1 where frame() has them */
+    int pictures(){return -1;}
 }

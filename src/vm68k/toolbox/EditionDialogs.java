@@ -112,7 +112,7 @@ final class EditionDialogs {
 		chooser.setFileSelectionMode(JFileChooser.FILES_ONLY);
 		chooser.addChoosableFileFilter(editionFilter(f->FinderInfo68k.type(f),EditionManager68k.MASK_PICT|EditionManager68k.MASK_TEXT|EditionManager68k.MASK_SND));
 		Preview box=new Preview(encoding);box.show(previewFormat,preview);chooser.setAccessory(box);
-		chooser.setSelectedFile(new File(folder,FileManager68k.hostFileName(name.replace('/',':'))));
+		chooser.setSelectedFile(new File(folder,HostMacFiles.hostFileName(name.replace('/',':'))));
 		while(true){
 			if(chooser.showSaveDialog(owner)!=JFileChooser.APPROVE_OPTION)return null;
 			File chosen=chooser.getSelectedFile();

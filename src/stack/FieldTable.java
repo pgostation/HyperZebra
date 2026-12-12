@@ -92,7 +92,7 @@ final class FieldTable extends MyScrollPane {
 				return editing;
 			}
 			@Override public void paint(Graphics g){
-				if(HZ.lockedScreen && !HZ.capturingEffect) return;
+				if(HZ.partsHeld()) return;
 				super.paint(g);
 			}
 		};

@@ -100,10 +100,13 @@ public class OBackground extends OCardBase {
 				data.fld = fld;
 				fld.setTextInternal(data.text==null ? "" : data.text);
 				fld.styleList = data.styleList;
+				fld.rubyList = data.rubyList;
 			}else{
 				fld.setTextInternal("");
 				fld.styleList = null;
+				fld.rubyList = null;
 			}
+			fld.reveal = null;
 		}
 	}
 
@@ -159,6 +162,8 @@ public class OBackground extends OCardBase {
 	            	else if(elm.equals("bitmap")){ bitmapName = reader.getElementText(); }
 	            	else if(elm.equals("paintLayer")){ { PaintLayer layer = UiHost.get().readPaintLayer(reader); if(layer!=null) layers.add(layer); } }
 				else if(elm.equals("shape")){ shapeList.add(OShape.readXML(reader,this)); }
+				else if(elm.equals("world3d")){ Scene3DWorld.readXML(reader,this); }
+				else if(elm.equals("sprites")){ OSprite.readLayer(reader,this); } //(SPRITE-GAMELOOP-SPEC-ja.md §7.1)
 				else if(elm.equals("panel")){ readPanel(reader); }
 	            	else if(elm.equals("cantDelete")){ cantDelete = XMLRead.bool(reader);reader.next(); }
 	            	else if(elm.equals("cantModify")){ cantModify = XMLRead.bool(reader);reader.next(); }
@@ -203,7 +208,7 @@ public class OBackground extends OCardBase {
 	    		            			fldList.add(fld);
 	    		            			partsList.add(fld);
 	    		            		}
-	    		            		else System.out.println("Part_Type: " + type);
+	    		            		else keptXml = XmlKeep.add(keptXml, XmlKeep.readRest(reader, "part", XmlKeep.leaf("id", Integer.toString(partid)), XmlKeep.leaf("type", type))); //a part type of a later HyperZebra: kept whole
     		    	            	break;
 	    		            	}
 	    	            	}
@@ -219,6 +224,7 @@ public class OBackground extends OCardBase {
 			String layer = "";
 			OField contentField = null;
 			ArrayList<styleClass> contentStyles = new ArrayList<styleClass>();
+			ArrayList<Ruby> contentRubies = new ArrayList<Ruby>();
 		            while(reader.hasNext()){
 			int eventType2 = reader.next();
 			if (eventType2 == XmlIn.START_ELEMENT) {
@@ -265,6 +271,7 @@ public class OBackground extends OCardBase {
 					            }
 				            }
 				}
+				else if(elm2.equals("ruby")){ Ruby r = OField.readRuby(reader); if(r!=null) contentRubies.add(r); }
 				else
 				{
 					System.out.println("Local Name: " + reader.getLocalName());
@@ -276,6 +283,7 @@ public class OBackground extends OCardBase {
 			if(elm2.equals("content")){
 				if(contentField!=null && !contentStyles.isEmpty())
 					contentField.styleList = new ArrayList<styleClass>(contentStyles);
+				if(contentField!=null && !contentRubies.isEmpty()) contentField.rubyList = contentRubies;
 				break;
 				}
 			            }
@@ -283,10 +291,7 @@ public class OBackground extends OCardBase {
     	            }
 	            	else if(elm.equals("true")); //dummy 
 	            	else if(elm.equals("false")); //dummy 
-	            	else{
-	            		System.out.println("Local Name: " + reader.getLocalName());
-	            		System.out.println("Element Text: " + reader.getElementText());
-	            	}
+	            	else keptXml = XmlKeep.add(keptXml, reader); //written by a later HyperZebra: kept and written back (FORMAT-VERSIONING-SPEC-ja.md)
 	            }
 	            if (eventType == XmlIn.END_ELEMENT) {
 	            	String elm = reader.getLocalName();
@@ -344,6 +349,7 @@ public class OBackground extends OCardBase {
         
         for(int i=0; i<partsList.size(); i++){
             OObject part = partsList.get(i);
+            if(part.spawned) continue; //(made by spawn: not kept, SPRITE-GAMELOOP-SPEC-ja.md §4.4)
             if(part.getClass()==OButton.class){
             	((OButton)part).writeXML(writer);
             }
@@ -351,7 +357,9 @@ public class OBackground extends OCardBase {
             	((OField)part).writeXML(writer);
             }
         }
-		if(shapeList!=null) for(OShape shape:shapeList){shape.writeXML(writer);writer.writeCharacters("\n\t\t");}
+		if(shapeList!=null) for(OShape shape:shapeList){if(shape.spawned)continue;shape.writeXML(writer);writer.writeCharacters("\n\t\t");}
+		Scene3DWorld.writeXML(this,writer); //the card's or background's 3D space (3D-BASIC-SPEC-ja.md §4.1)
+		OSprite.writeLayer(this,writer); //its sprites (SPRITE-GAMELOOP-SPEC-ja.md §7.1)
 		writePanels(writer);
 
         for(int i=0; i<partsList.size(); i++){
@@ -359,7 +367,7 @@ public class OBackground extends OCardBase {
         	//非共有フィールドの現在のテキストは表示中カードのものなので、
         	//bg側のcontentには書かない(カード側のcontentとして保存される)
         	if(part instanceof OField && !((OField)part).sharedText) continue;
-        	if(part.getText().length()>0){
+        	if(!part.spawned && part.getText().length()>0){
                 writer.writeStartElement("content");
                 writer.writeCharacters("\n\t\t\t");
                 {
@@ -400,6 +408,7 @@ public class OBackground extends OCardBase {
 	                        writer.writeCharacters("\n\t\t");
                     	}
                     }
+                    if(part instanceof OField && Ruby.any(((OField)part).rubyList)) OField.writeRubies(writer, ((OField)part).rubyList, "\n\t\t\t"); //(its readings: §7)
                 }
                 writer.writeEndElement();
                 writer.writeCharacters("\n\t\t");
@@ -424,6 +433,7 @@ public class OBackground extends OCardBase {
         
         if(osaScript!=null) UiHost.get().writeOsaScript(osaScript, writer, "\n\t"); //HyperCard 2.2+ compiled AppleScript, kept as is (OsaScript)
 
+        XmlKeep.write(writer, keptXml, "\n\t\t"); //what a later HyperZebra wrote here (XmlKeep)
         writer.writeEndElement();
         writer.writeCharacters("\n\t");
 	}
@@ -632,6 +642,8 @@ class OBgFieldData {
 	String text;
 	int id;
 	ArrayList<styleClass> styleList;
+	/** its readings on this card (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.1) */
+	ArrayList<Ruby> rubyList;
 	
 	public OBgFieldData(OCardBase cd, String data, int fldId) {
 		card = cd;

@@ -47,6 +47,18 @@ final class WasmVm {
 				public void readInts(int address, int[] to, int count) { vm.readInts(address, to, count); }
 			};
 		};
+		Extensions.bytesLoader = (key, bytes) -> {
+			WasmVm vm = new WasmVm(bytes, null); // (no imports: a module that imports anything is refused)
+			return new Extensions.Module() {
+				public int function(String name) { return vm.function(name); }
+				public double call(int function, double... args) { return vm.call(function, args); }
+				public int i32(int address) { return vm.i32(address); }
+				public void readFloats(int address, float[] to, int count) { vm.readFloats(address, to, count); }
+				public void readInts(int address, int[] to, int count) { vm.readInts(address, to, count); }
+				public void write(int address, byte[] b) { vm.writeBytes(address, b); }
+				public byte[] read(int address, int length) { return vm.readBytes(address, length); }
+			};
+		};
 	}
 
 	/** A trap (unreachable, out-of-bounds memory, division by zero, a bad indirect call…): the call is abandoned. */
@@ -135,6 +147,14 @@ final class WasmVm {
 
 	/** The memory now (it is replaced when it grows) */
 	synchronized byte[] memory() { return mem; }
+	synchronized void writeBytes(int address, byte[] b) {
+		if (address < 0 || (long) address + b.length > mem.length) throw new Trap("out of bounds memory access");
+		System.arraycopy(b, 0, mem, address, b.length);
+	}
+	synchronized byte[] readBytes(int address, int length) {
+		if (address < 0 || length < 0 || (long) address + length > mem.length) throw new Trap("out of bounds memory access");
+		return Arrays.copyOfRange(mem, address, address + length);
+	}
 	synchronized int i32(int address) { return (int) I32.get(mem, address); }
 	synchronized float f32(int address) { return Float.intBitsToFloat((int) I32.get(mem, address)); }
 	synchronized void readInts(int address, int[] to, int count) { for (int i = 0; i < count; i++) to[i] = (int) I32.get(mem, address + 4 * i); }

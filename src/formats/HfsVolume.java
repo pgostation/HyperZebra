@@ -259,7 +259,7 @@ final class HfsVolume {
 		return f;
 	}
 	/** A catalog date (GMT seconds since 1904) as the local Mac date the rest of this reader uses; 0 stays 0. */
-	private static int localDate(int gmt){return gmt==0?0:gmt+Toolbox68k.localOffsetSeconds();}
+	private static int localDate(int gmt){return gmt==0?0:gmt+LocalTime68k.localOffsetSeconds();}
 
 	/** The HFS Plus (or HFSX) volume whose header is at byte 1024 of {@code source}. */
 	static DiskImage.Volume readHfsPlus(DiskImage.Source source) throws IOException {

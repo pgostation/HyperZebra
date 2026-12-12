@@ -463,7 +463,7 @@ final class MenuManager68k {
 		Menu m=read(h);int index=menuBar.indexOf(h),left=0;int list=memory.readLong(0xa1c);
 		if(index>=0&&list!=0&&memory.readLong(list)!=0)left=(short)memory.readWord(memory.readLong(list)+6+6*index+4);
 		int rect=memory.allocate(8,2);M68kCpu cpu=tb.cpu;int[] d=cpu.d.clone(),a=cpu.a.clone();int answer;
-		try{int top=MacAppHost.MENU_BAR_HEIGHT,count=m==null?0:m.items.size();
+		try{int top=VmHost.MENU_BAR_HEIGHT,count=m==null?0:m.items.size();
 			memory.writeWord(rect,top);memory.writeWord(rect+2,left);memory.writeWord(rect+4,top+16*count+2);memory.writeWord(rect+6,left+200);
 			cpu.pushLong(rect);cpu.callPascal(hook,4);answer=cpu.d[0];}
 		finally{System.arraycopy(d,0,cpu.d,0,8);System.arraycopy(a,0,cpu.a,0,8);memory.free(rect);}
@@ -856,7 +856,7 @@ final class MenuManager68k {
 	private String shown(String text){
 		if(text==null||text.length()<2||tb.translator()==null)return text;
 		if(!tb.translationKnows(text)&&(isFontName(text)||tb.windows.hasWindowTitled(text)||text.matches(".*\\.[A-Za-z0-9]{1,4}")))return text;
-		String t=tb.translated(VMTranslation.Kind.MENU,text);
+		String t=tb.translated(Translation.Kind.MENU,text);
 		return t==null?text:t;
 	}
 	/**

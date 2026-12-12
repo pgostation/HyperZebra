@@ -50,7 +50,7 @@ import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 
 /**
- * The HyperTalk quick reference beside the script editor (Help > HyperTalk Reference, Cmd-K, or
+ * The HyperTalk quick reference beside the script editor (Help > HyperTalk Reference, Cmd-Shift-K, or
  * the Reference button): a search field, the categories on the left and one line per entry.
  * Typing filters at once; Up/Down pick a line, Return (or a double-click) inserts it into the
  * script with its first placeholder selected. The selected line grows to show its whole syntax
@@ -100,7 +100,7 @@ final class GScriptReference extends JDialog {
 	static GScriptReference current(){return instance;}
 
 	private GScriptReference(ScriptEditor editor){
-		super(editor,International.t("HyperTalk Quick Reference"),ModalityType.MODELESS);
+		super(editor,International.t("HyperZebraTalk Quick Reference"),ModalityType.MODELESS);
 		this.editor=editor;
 		setDefaultCloseOperation(HIDE_ON_CLOSE);
 
@@ -427,7 +427,12 @@ final class GScriptReference extends JDialog {
 		}
 		@Override public Component getTableCellRendererComponent(JTable t,Object v,boolean sel,boolean focus,int r,int c){
 			HyperTalkReference.Entry e=(HyperTalkReference.Entry)v;
-			if(r==expandedRow)return wrap.show(t,String.join("\n",e.display().split("  ·  ")),font,sel);
+			if(r==expandedRow){
+				//the forms a line each, then the example (its statements, and → what they put into the message box)
+				String text=String.join("\n",e.display().split("  ·  "));
+				if(e.hasExample())text+="\n\n"+e.exampleDisplay();
+				return wrap.show(t,text,font,sel);
+			}
 			super.getTableCellRendererComponent(t,"",sel,false,r,c);
 			setFont(font);
 			setText(sel?"<html><nobr>"+escape(e.display())+"</nobr></html>":html.computeIfAbsent(e,GScriptReference::highlighted));

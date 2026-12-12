@@ -37,8 +37,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 	static final int NO_ERR=0,PARAM_ERR=-50,MEM_FULL_ERR=-108,NIL_HANDLE_ERR=-109,RES_NOT_FOUND=-192,UNIMPL_CORE_ROUTINE=-4,GESTALT_UNDEF=-5551,GESTALT_UNKNOWN=-5550,GESTALT_DUP=-5552;
 	/** System 7.5.5: what HyperZebra's own HyperCard reports ("the systemVersion") and the XCMDs of its stacks see. */
-	static final int SYSTEM_VERSION=0x0755;
-	static final String SYSTEM_VERSION_STRING="7.5.5";
+	static final int SYSTEM_VERSION=ClassicMac.SYSTEM_VERSION;
+	static final String SYSTEM_VERSION_STRING=ClassicMac.SYSTEM_VERSION_STRING;
 	/** Mac OS 9.2.2, the last classic system: what programs (68K and PowerPC) see as standard - the Power Macintosh they run on
 	 *  (seesPowerPC) ran it, and installers of PowerPC software ask for it (VISE's Install iTunes 2: "requires System 9.0.0"). */
 	static final int MAC_OS_9_VERSION=0x0922;
@@ -314,7 +314,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 	/** A program's Japanese dialog text is a stronger clue than the host UI language.
 	 * Keep the explicit VM language switch authoritative for tests and users. */
 	static StackTextEncoding applicationEncoding(ResourceFile68k resources){return applicationEncoding(resources,null);}
-	/** The same with the launcher's System language for the program ({@code "English"}/{@code "Japanese"}, LauncherStore.AppSettings.language),
+	/** The same with the launcher's System language for the program ({@code "English"}/{@code "Japanese"}, AppSettings.language),
 	 *  which wins over HyperZebra's language and the dialog text (not over -Dhz68k.language): the U.S. QuarkXPress 3.31 compares
 	 *  the itl0 region (intl0Vers high byte) with its own list, has no Japan in it and says "can't be run on this System. [4]". */
 	static StackTextEncoding applicationEncoding(ResourceFile68k resources,String languageOverride){
@@ -581,11 +581,11 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 	/** Whether a real host UI is available (applications and externals of an open stack). */
 	boolean hosted(){return app!=null||stack!=null;}
 	/** The program's translator while translation is on and its source language is known; null otherwise (an external's VM: always). */
-	VMTranslation.Translator translator(){MacApp68k a=app;if(a==null||a.service)return null;VMTranslation.Translator t=a.translator;return t!=null&&t.active()?t:null;}
+	Translation.Translator translator(){MacApp68k a=app;if(a==null||a.service)return null;Translation.Translator t=a.translator;return t!=null&&t.active()?t:null;}
 	/** The translation of a text the program shows, or null: show the original (off, nothing to translate, or still coming). */
-	String translated(VMTranslation.Kind kind,String text){VMTranslation.Translator t=translator();return t==null?null:t.lookup(kind,text);}
+	String translated(Translation.Kind kind,String text){Translation.Translator t=translator();return t==null?null:t.lookup(kind,text);}
 	/** Whether the text is one of the program's own resource strings (menus, string lists, dialog items, window titles). */
-	boolean translationKnows(String text){VMTranslation.Translator t=translator();return t!=null&&t.knows(text);}
+	boolean translationKnows(String text){Translation.Translator t=translator();return t!=null&&t.knows(text);}
 	/** Ports where a run could not be replaced in place: their windows are erased and drawn again at the next event call. */
 	private final java.util.Set<Integer> translationFailedPorts=new java.util.HashSet<Integer>();
 	/**
@@ -601,7 +601,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 		menus.markDirty();menus.flush();
 		windows.retitle();
 		// erased first: the windows that showed originals of what arrived; after a settings change every window with translatable text
-		MacApp68k a=app;VMTranslation.Translator t=a==null?null:a.translatorForRedraw();
+		MacApp68k a=app;Translation.Translator t=a==null?null:a.translatorForRedraw();
 		// runs drawn while their translations were coming are replaced in place (offscreen worlds too: a program may never draw
 		// that text again); only windows where that failed - drawn over since - are erased for the program to draw again
 		translationInPlace();
@@ -621,7 +621,6 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 	/** The screen an external sees: a classic screen one size up round the card window ({@link ExternalScreenArea}), else HyperCard's, the display. */
 	java.awt.Rectangle externalScreenBounds(){java.awt.Rectangle r=host().externalScreen();return r!=null?r:UiHost.get().macAppHostScreenBounds(true);}
 	/** The host as the desktop's MacAppHost (tests and desktop-only code) */
-	MacAppHost desktopHost(){return (MacAppHost)host();}
 	VmHost host(){
 		if(host==null){host=PARTS.host(events,memory,name,!hosted()||(app!=null&&app.service)||PARTS.headlessDisplay(),app==null);host.setQuickDraw(api.quickDraw());host.setOwner(app);host.setApplicationIcon(applicationIcon());host.configureSmooth(false);} // a service VM (QuickTime playback for XCMDs) has no display
 		return host;
@@ -680,7 +679,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 	 * (PCARD.realSpeed68k, the "68K CPU speed" setting) for the whole session. It is a machine's nominal rate: the VM runs
 	 * {@link #WEIGHT} times fewer of its own instructions in that time (since Nov 2026).
 	 */
-	static final int DEFAULT_MIPS=32;
+	static final int DEFAULT_MIPS=ClassicMac.DEFAULT_MIPS;
 	static volatile int mips=Integer.getInteger("hz68k.mips",DEFAULT_MIPS);
 	/** Instruction equivalents charged per trap: the dispatcher plus a typical routine body, which the native Toolbox runs for free. */
 	static final int TRAP_COST=Integer.getInteger("hz68k.trapcost",150);
@@ -1076,7 +1075,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 	/** SetDateTime(secs): the VM clock reads {@code secs} now (an unsigned Mac date). */
 	static void setProgramClock(long macSeconds){programClockSeconds=(macSeconds&0xffffffffL)-macSeconds(System.currentTimeMillis());}
 	private static void refreshClock(){long now=System.currentTimeMillis();
-		if(Math.abs(now-localOffsetCheckedAt)>1000L){int offset=TimeZone.getDefault().getOffset(now)/1000;
+		if(Math.abs(now-localOffsetCheckedAt)>1000L){int offset=LocalTime68k.localOffsetSeconds();
 			clockShiftSeconds=clockShiftSeconds(now+offset*1000L,System.getProperty("hz68k.yearshift"));localOffsetSeconds=offset;localOffsetCheckedAt=now;}}
 	private static volatile long localOffsetCheckedAt=Long.MIN_VALUE/2;private static volatile int localOffsetSeconds;private static volatile long clockShiftSeconds;
 
@@ -1247,7 +1246,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 		memory.writeByte(0x21e,KeyboardLayout68k.KEYBOARD_TYPE); // KbdType: the keyboard whose 'KCAP' Key Caps draws
 		memory.writeWord(0xc10,0);memory.writeWord(0xc12,0);memory.writeWord(0xc14,0);                     // RGBBlack
 		memory.writeWord(0xc16,0xffff);memory.writeWord(0xc18,0xffff);memory.writeWord(0xc1a,0xffff);      // RGBWhite (Key Caps colours its text box with them)
-		memory.writeWord(0xbaa,MacAppHost.MENU_BAR_HEIGHT); // MBarHeight
+		memory.writeWord(0xbaa,VmHost.MENU_BAR_HEIGHT); // MBarHeight
 		memory.writeWord(0xa9a,-1);memory.writeWord(0xa98,-1); // ACount, ANumber: no alert yet
 		memory.writeWord(0x100,0xffff);                 // MonkeyLives: negative, the Monkey is not running (MacPaint ignores Quit while it is, i.e. at >= 0)
 		memory.writeWord(0x102,72);memory.writeWord(0x104,72); // ScrVRes, ScrHRes
@@ -2417,7 +2416,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 			case 0x73637223:return encoding==StackTextEncoding.JAPANESE?2:1; // scr#: enabled scripts - Roman, and Japanese on a KanjiTalk System
 			case 0x6b657973:return 0;
 			case 0x6a706e20:return encoding==StackTextEncoding.JAPANESE?1:0;
-			case 0x6d626172:return MacAppHost.MENU_BAR_HEIGHT; // mbar
+			case 0x6d626172:return VmHost.MENU_BAR_HEIGHT; // mbar
 			case 0x7363726e:return 0;                          // scr
 			case 0x766d2020:return 0;                          // vm  : off
 			case 0x61646220:return 0;
@@ -2744,7 +2743,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 		int[] screen=api.quickDraw().screenBounds();
 		int layer=memory.allocate(0x9c,4);memory.fill(layer,0x9c,0);
 		memory.writeWord(layer+16,screen[0]);memory.writeWord(layer+18,screen[1]);memory.writeWord(layer+20,screen[2]);memory.writeWord(layer+22,screen[3]); // portRect
-		int desk=api.createHandle(HostQuickDraw68k.regionBytes(screen[0]+MacAppHost.MENU_BAR_HEIGHT,screen[1],screen[2],screen[3]));
+		int desk=api.createHandle(HostQuickDraw68k.regionBytes(screen[0]+VmHost.MENU_BAR_HEIGHT,screen[1],screen[2],screen[3]));
 		memory.writeLong(layer+0x18,desk);                                                                  // visRgn
 		memory.writeLong(layer+0x1c,api.createHandle(HostQuickDraw68k.regionBytes(-32767,-32767,32767,32767))); // clipRgn
 		memory.writeByte(layer+0x6e,1);                                                                     // visible
@@ -2952,7 +2951,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 		}
 	}
 	/** The computer's name, as Sharing Setup keeps it ('STR ' -16413): never the host's own. */
-	static final String COMPUTER_NAME="HyperZebra";
+	static final String COMPUTER_NAME=ClassicMac.COMPUTER_NAME;
 	/**
 	 * IPCListPorts (IPCListPortsPBRec after the 40-byte PPC header: startIndex +40, requestCount +42, actualCount +44, portName +46,
 	 * locationName +50, bufferPtr +54, as Rinaldi's PPCList fills it in): the default ports of this machine's programs - the program asking (HyperCard for an external), the others running, the

@@ -70,7 +70,7 @@ final class HomeStack {
 			made = ensure(source, folder());
 			if(made) forgetFolder();
 		}
-		if(made) HomeGuard.installed();
+		if(made) UiHost.get().homeGuardInstalled();
 		return made;
 	}
 
@@ -109,7 +109,7 @@ final class HomeStack {
 			deleteTree(target);
 			if(!scratch.renameTo(target)) return false;
 			forgetFolder();
-			Sandbox.forgetBuiltInFolders();
+			UiHost.get().sandboxForgetBuiltInFolders();
 			return true;
 		} catch(IOException e){
 			System.err.println("Home stack: could not install "+source+": "+e.getMessage());
@@ -136,7 +136,7 @@ final class HomeStack {
 		if(ok){
 			deleteTree(folder); //a half folder without _stack.xml is worth nothing
 			ok = scratch.renameTo(folder) && exists(folder);
-			if(ok) Sandbox.forgetBuiltInFolders(); //the new folder is one of the built-in ones
+			if(ok) UiHost.get().sandboxForgetBuiltInFolders(); //the new folder is one of the built-in ones
 		}
 		if(!ok) deleteTree(scratch);
 		return ok;
@@ -270,7 +270,7 @@ final class HomeStack {
 			return false;
 		}
 
-		OStack stack = new OStack(null);
+		OStack stack = new OStack();
 		stack.file = new File(folder, "_stack.xml");
 		stack.path = stack.file.getPath();
 		stack.scriptList = new ArrayList<String>();

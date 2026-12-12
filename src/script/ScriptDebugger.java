@@ -95,6 +95,15 @@ class ScriptDebugger {
 	}
 
 
+	/** The handlers running now, outermost first: {me, whose script runs, message, line (0-based, -1: not known)} */
+	static java.util.List<Object[]> frameSnapshot(){
+		java.util.List<Object[]> list = new ArrayList<Object[]>();
+		synchronized(frames){
+			for(Frame f : frames) list.add(new Object[]{f.object, f.code, f.message, f.line});
+		}
+		return list;
+	}
+
 	static void popFrame(Frame frame){
 		synchronized(frames){
 			int i = frames.lastIndexOf(frame);
@@ -145,8 +154,7 @@ class ScriptDebugger {
 		pausedMemData = null;
 		if(!active) return;
 		active = false;
-		ScriptEditor.clearDebugLine();
-		VariableWatcher.refresh();
+		UiHost.get().scriptDebuggerEnded();
 	}
 
 	/** cmd+option+.やdebug checkpointで次の文から止まるとき、Step Overの残りを消す */
@@ -190,12 +198,33 @@ class ScriptDebugger {
 		TTalk.stepflag = true;
 	}
 
-	/** メニューのTrace: 文ごとにエディタで位置を示しながら(traceDelayを挟んで)実行 */
+	/**
+	 * メニューのTrace (HyperCard's Trace): 文ごとにエディタで位置を示しながら(traceDelayを挟んで)実行する。
+	 * 呼び出し先のハンドラの中は示さずに通る(止まっている深さより深いフレーム)。
+	 */
 	static void trace(){
+		TTalk.tracemode = MODE_TRACE;
+		stepDepth = paused ? depth() : -1;
+		TTalk.stepflag = true;
+	}
+
+	/** メニューのTrace Into (HyperCard's Trace Into, Command-T in the debugger): 呼び出し先のハンドラの中もトレースする */
+	static void traceInto(){
 		TTalk.tracemode = MODE_TRACE;
 		stepDepth = -1;
 		TTalk.stepflag = true;
 	}
+
+	/**
+	 * The debugger has a script (HyperCard shows only its Debugger menu then): paused at a statement, or stepping or tracing
+	 * through a handler that runs. Not after Go, and not when the script ended.
+	 */
+	static boolean hasScript(){
+		return paused || TTalk.tracemode!=MODE_RUN && frameCount>0;
+	}
+
+	/** Each statement the debugger shows (pauses at or traces through): {object, line} (tests) */
+	static volatile java.util.function.BiConsumer<OObject,Integer> shownForTest;
 
 	/** メニューのGo: 通常実行に戻る(チェックポイントでは止まる) */
 	static void go(){
@@ -255,11 +284,15 @@ class ScriptDebugger {
 			TTalk.stepflag = false;
 		}
 		if(mode==MODE_RUN) return;
-		if(mode==MODE_STEP && !checkpoint && stepDepth>=0 && depth()>stepDepth){
-			//Step(Over)/Step Out中で、呼び出し先のハンドラを実行中
+		if(!checkpoint && stepDepth>=0 && depth()>stepDepth){
+			//Step(Over)/Step Out/Trace中で、呼び出し先のハンドラを実行中
 			return;
 		}
 		if(mode==MODE_STEP) stepDepth = -1;
+		//Trace: a handler that ended hands the trace on to its caller (what that one calls is passed over too)
+		else if(stepDepth>=0) stepDepth = depth();
+		java.util.function.BiConsumer<OObject,Integer> seen = shownForTest;
+		if(seen!=null) seen.accept(object, line);
 		pause(object, line, memData, false, null);
 	}
 

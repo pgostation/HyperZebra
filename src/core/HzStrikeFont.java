@@ -97,6 +97,86 @@ final class HzStrikeFont {
 		}
 	}
 
+	/**
+	 * The outline round the text (a field's textOutlineWidth; drawn before its letters): the glyphs' pixels as draw places
+	 * them, grown by a disc of the width's radius (round, at least 1, as Gfx.drawTextOutline), drawn once in the colour. The
+	 * text stamped at every point of the disc laid a see-through colour over itself and darkened it.
+	 */
+	void outline(Gfx g, String s, int x, int y, int color, float width) {
+		int r = Math.max(1, Math.round(Math.min(100, width)));
+		String key = s + '\u0000' + color + '\u0000' + r;
+		HzImage img;
+		int[] at;
+		synchronized (outlines) { img = outlines.get(key); at = outlinePlaces.get(key); }
+		if (img == null) {
+			at = new int[2];
+			img = outlineImage(s, r, color, at);
+			if (img == null) return;
+			synchronized (outlines) {
+				if (outlines.size() > 256) { outlines.clear(); outlinePlaces.clear(); }
+				outlines.put(key, img); outlinePlaces.put(key, at);
+			}
+		}
+		g.drawImage(img, x + at[0], y + at[1]);
+	}
+	/** Outline pictures made (text, colour, radius → picture) and where each goes from the text's pen and baseline */
+	private final Map<String, HzImage> outlines = new HashMap<>();
+	private final Map<String, int[]> outlinePlaces = new HashMap<>();
+
+	private HzImage outlineImage(String s, int r, int color, int[] at) {
+		// the glyphs where draw puts them (left of the pen, from the ascent), at the size drawn
+		int n = s.length(), count = 0, pen = 0, left = Integer.MAX_VALUE, right = Integer.MIN_VALUE;
+		int[] gi = new int[n], gx = new int[n], gw = new int[n];
+		boolean same = size == strikeSize;
+		int mh = same ? height : Math.max(1, scaled(height));
+		for (int k = 0; k < n; k++) {
+			int i = index(s.charAt(k));
+			if (i < 0) continue;
+			int w = to[i] - from[i];
+			if (w > 0 && height > 0) {
+				gi[count] = i; gx[count] = scaled(pen + kernMax + offset[i]); gw[count] = same ? w : Math.max(1, scaled(w));
+				left = Math.min(left, gx[count]); right = Math.max(right, gx[count] + gw[count]);
+				count++;
+			}
+			pen += advance[i];
+		}
+		if (count == 0 || height <= 0) return null;
+		int mw = right - left;
+		if ((long) (mw + 2 * r) * (mh + 2 * r) > 16_000_000L) return null;
+		boolean[] ink = new boolean[mw * mh];
+		boolean any = false;
+		for (int c = 0; c < count; c++) {
+			int i = gi[c], w = to[i] - from[i], sw = gw[c];
+			for (int ty = 0; ty < mh; ty++) {
+				int sy = same ? ty : Math.min(height - 1, ty * height / mh);
+				for (int tx = 0; tx < sw; tx++) {
+					int sx = same ? tx : Math.min(w - 1, tx * w / sw);
+					if (bits[sy][from[i] + sx]) { ink[ty * mw + gx[c] - left + tx] = true; any = true; }
+				}
+			}
+		}
+		if (!any) return null;
+		// grown by the disc row by row: a row's ink within the half-width of the disc at each height (dx² + dy² ≤ r² + r)
+		int ow = mw + 2 * r, oh = mh + 2 * r;
+		HzImage img = new HzImage(ow, oh);
+		int[] pre = new int[mw + 1];
+		for (int ty = 0; ty < mh; ty++) {
+			for (int tx = 0; tx < mw; tx++) pre[tx + 1] = pre[tx] + (ink[ty * mw + tx] ? 1 : 0);
+			if (pre[mw] == 0) continue;
+			for (int dy = -r; dy <= r; dy++) {
+				int half = (int) Math.floor(Math.sqrt(r * r + r - dy * dy));
+				int oy = ty + r + dy;
+				for (int ox = 0; ox < ow; ox++) {
+					int sx = ox - r, lo = Math.max(0, sx - half), hi = Math.min(mw, sx + half + 1);
+					if (lo < hi && pre[hi] - pre[lo] > 0) img.set(ox, oy, color);
+				}
+			}
+		}
+		at[0] = left - r;
+		at[1] = -scaled(ascent) - r;
+		return img;
+	}
+
 	private HzImage glyph(int i, int color) {
 		long key = (long) i << 32 | (color & 0xFFFFFFFFL);
 		if (glyphs.containsKey(key)) return glyphs.get(key);

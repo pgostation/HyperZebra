@@ -1,9 +1,7 @@
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
-import java.awt.MouseInfo;
 import java.awt.Point;
-import java.awt.PointerInfo;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Toolkit;
@@ -30,14 +28,26 @@ public class OStack extends OObject {
 	/** The official extensions the stack uses ("box2d/1": Extensions.java), saved as <extensions>; Export for Web carries their
 	 *  modules only for a stack that declares them */
 	volatile java.util.List<String> extensions=java.util.List.of();
+	/** The exact versions and digests the third-party extensions were locked to ("acme.tween@1.2.3=sha256:…": StackExtensions),
+	 *  saved as <extensionLock> */
+	volatile java.util.List<String> extensionLock=java.util.List.of();
+	/** The look of its 3D (SHADER-SPEC-ja.md §11, Scene3DLook): saved as <look3d>, what differs from the defaults a line */
+	volatile Look3D look3D=Look3D.DEFAULT;
+	/** Its own 3D shaders (SHADER-SPEC-ja.md §5.3, H2; StackShaders3D.of): saved as <shaders3d>; null until it has one */
+	volatile StackShaders3D shaders3D;
 	/** Made from an OpenXTalk stack (the file's origin="OXT"): its long names and ids read as OpenXTalk's (button id 5 of card id 7, no "card" before a part) */
 	boolean oxtOrigin;
 	/** The stack's shared behaviors (OBehavior), in the order they were made; replaced, never changed in place */
 	volatile ArrayList<OBehavior> behaviors = new ArrayList<OBehavior>();
+	/** Where the assets taken in from packages came from and their licences (ENGINE-ASSETS-SPEC-ja.md §7.1); null: none */
+	AssetLedger assetLedger;
 	/** The highest behavior id given out: a deleted definition's id is not given again */
 	int lastBehaviorId;
 	/** The stack's panel templates (OPanelTemplate), in the order they were saved; replaced, never changed in place */
 	volatile ArrayList<OPanelTemplate> panelTemplates = new ArrayList<OPanelTemplate>();
+	/** The tilesets the tile layers draw with (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §3.1); replaced whole when one is added */
+	volatile java.util.List<OTileset> tilesets2d = new ArrayList<OTileset>();
+	java.util.List<XmlKeep.Node> keptTilesetsXml;
 	/** The highest panel template id given out (a deleted template's id is not given again) */
 	int lastPanelTemplateId;
 
@@ -49,6 +59,9 @@ public class OStack extends OObject {
 	StackTextEncoding legacyTextEncoding = HCData.currentEncoding;
 	String path="";//スタックファイルのパス
 	File file;
+	/** OObject.stackPathName's last answer: the classic path worked out from the host path, and when (System.nanoTime) */
+	record PathMemo(String host, String mac, long at) {}
+	volatile PathMemo pathMemo;
 	OCard curCard;
 	GButton GUI_btn;
 	GRadio GUI_radio;
@@ -85,6 +98,35 @@ public class OStack extends OObject {
 	
 	//プロパティ
 	boolean cantAbort=false;
+	/** The game loop stops while the card window is not the front one (SPRITE-GAMELOOP-SPEC-ja.md §5.3); written only when false */
+	boolean pauseWhenInactive=true;
+	/** The most things spawn may make on one card (SPRITE-GAMELOOP-SPEC-ja.md §4.1); 0: the usual 20,000. Written only when set */
+	int spawnLimit;
+	/** Its own action names (INPUT-TOUCH-PWA-SPEC-ja.md §3.1): lines "name: bindings", the standard ones not among them
+	 *  unless changed; empty: the standard ones only. Written only when not empty */
+	String actions="";
+	/** The touch controls of its cards (INPUT-TOUCH-PWA-SPEC-ja.md §4.2): "auto" (empty: the same), "none" or action names
+	 *  with commas. Written only when set */
+	String touchControls="";
+	/** The touch controls' buttons vibrate a little when pressed (§4.2); written only when false */
+	boolean touchFeedback=true;
+	/** How its web export (an app on a phone) holds the screen (INPUT-TOUCH-PWA-SPEC-ja.md §5.4): any, landscape, portrait;
+	 *  empty: any. Written only when set */
+	String orientation="";
+	/** How the Apple app may show it in space (REALITYKIT-SPEC-ja.md §3, SpaceStyle3D): the styles allowed (window, volume,
+	 *  mixed, progressive, full; empty: window), the one it starts in (empty: the first), the volume's size in metres
+	 *  ("w,h,d"; empty: 1,1,1). Written only when set */
+	String spaceStyles3D="", defaultSpaceStyle3D="", volumeSize3D="";
+	/** Its save data's id (SAVE-INSPECT-SPEC-ja.md §3.1): made from its name when first used (SaveData.saveId); written when set */
+	String saveId="";
+	/** The version of its save data's form (§3.1); 0: 1. Written when above 1 */
+	int saveVersion;
+	/** The changes made while playing are written to the stack (§3.4); false: only the author's edits and save stack. Written when false */
+	boolean keepChanges=true;
+	/** the frame rate and time drawn over the card (SAVE-INSPECT-SPEC-ja.md §4.3; GameStats) */
+	boolean showStats;
+	/** How its web export opens as an app: fullscreen or standalone (§5.4); empty: fullscreen. Written only when set */
+	String webDisplay="";
 	boolean cantDelete=false;
 	boolean cantModify=false;
 	/** The user changed the stack through HyperZebra's authoring UI (a tool, the script editor, an editing menu
@@ -96,11 +138,63 @@ public class OStack extends OObject {
 	static void userEdit(){
 		if(Host.get().hasCardWindow() && HZ.stack()!=null) HZ.stack().userEdited = true;
 	}
+
+	/** The Edit and Objects menus' card commands a stack that can't be modified refuses (lockedCardCommand) */
+	private static final java.util.Set<String> LOCKED_CARD_COMMANDS =
+		java.util.Set.of("new card", "delete card", "cut card", "paste card", "new background");
+	/** One of the card commands HyperCard does not do on a stack whose cantModify is true (Protect Stack's "Can't modify
+	 *  stack"), by its English name: New Card, Delete Card, Cut Card, Paste Card, New Background. Their menu items are
+	 *  off then; Copy Card and the changes to a card's parts (put into a field, New Button) are allowed. */
+	static boolean lockedCardCommand(String english){
+		return english!=null && LOCKED_CARD_COMMANDS.contains(english.trim().toLowerCase(java.util.Locale.ROOT));
+	}
+	/** Before a card command (doMenu): false when it does nothing on this stack (New Background on a locked stack, which goes
+	 *  on with the handler); New Card, Delete Card, Cut Card and Paste Card stop it with "Can't modify this stack." -
+	 *  HyperCard 2.4 and J-2.3 measured (Dec 12 2026), with the userModify true or false. Before, a page made by Export for
+	 *  Web let ⌘N add a card to a locked game, where its idle handler then failed on every tick */
+	boolean allowsCardCommand(String english) throws xTalkException {
+		if(!cantModify || !lockedCardCommand(english)) return true;
+		if(english.trim().equalsIgnoreCase("new background")) return false;
+		throw new xTalkException("Can't modify this stack.");
+	}
 	boolean cantPeek=false;
 	int firstCard;//toc.xml
 	int userLevel;//Protect Stackの「ユーザーレベルの制限」(0/5=制限なし)。StackProtection.effectiveUserLevel
 	private boolean privateAccess;//toc.xml
 	String createdByVersion = "";//toc.xml
+	/** Elements of the stack file (beside the stack, the cards and the resources) a later HyperZebra wrote: kept (XmlKeep). */
+	java.util.List<XmlKeep.Node> keptTopXml;
+	/** Elements of a later HyperZebra among the behaviors (beside the behavior elements): kept (XmlKeep). */
+	java.util.List<XmlKeep.Node> keptBehaviorsXml;
+	/** The stack file's format (StackFormat: 11 when the file does not say) and needs, as read. */
+	int fileFormat = StackFormat.FORMAT;
+	java.util.List<String> needs = java.util.List.of();
+	/** {@code <compat>} as the file has it (kept and written back as it is, also a later HyperZebra's level), or null:
+	 *  the level is then worked out (StackCompat.derived) and written from the next save on. */
+	String compatText;
+	private volatile StackCompat compatCache;
+	private volatile String compatCacheKey;
+
+	/** The level the stack's scripts run at (StackCompat): hc1, hc2, oxt or hz1. */
+	StackCompat compat(){
+		if(compatText!=null){
+			StackCompat c = compatCache;
+			if(c==null || compatCacheKey!=compatText){ c = StackCompat.runAs(compatText); compatCache = c; compatCacheKey = compatText; }
+			return c;
+		}
+		//worked out from the version string and the origin (asked often: by every length() of a Japanese stack)
+		String key = (oxtOrigin ? "oxt:" : "") + createdByVersion;
+		StackCompat c = compatCache;
+		if(c==null || !key.equals(compatCacheKey)){ c = StackCompat.derived(this); compatCache = c; compatCacheKey = key; }
+		return c;
+	}
+	/** Why this HyperZebra must never write the stack (it was saved by a newer one that wrote what this one does not
+	 *  know: StackFormat.tooNewReason), or null. The stack is then read-only, whatever its cantModify. */
+	volatile String tooNew;
+	/** The steps that brought the file to the current format when it was read (StackMigration), or null. Before the
+	 *  stack's first save the file as it was is copied (StackBackup: {@link #migrationBackup} is then where it went). */
+	java.util.List<String> migrated;
+	volatile java.io.File migrationBackup;
 	String lastCompactedVersion;//toc.xml
 	String lastEditedVersion;//toc.xml
 	String firstEditedVersion;//toc.xml
@@ -137,6 +231,10 @@ public class OStack extends OObject {
 	/** Converted from a stand-alone application (a stack with HyperCard's code, Cosmic Osmo): in HyperCard its resource
 	 *  fork is the running application's, so its externals answer from any stack (TXcmd.externalOwner). Kept in _stack.xml. */
 	boolean standaloneApplication;
+	/** New parts, cards and backgrounds get ids spread over the free ones, not the next: a stack kept in git in the text form
+	 *  (hz unpack sets it), where two people adding a button to the same card must not both get "the next id"
+	 *  (GIT-TEXT-FORMAT-SPEC-ja.md §5). Off: HyperCard's own order (the next id). */
+	boolean mergeSafeIds;
 	/** The resources (Rsrc) are in the order of the stack's resource map, which _stack.xml keeps ("resourceOrder"). A file
 	 *  written before that has them in no particular order: they are put in ID order as read, as externals saw them then. */
 	boolean resourceMapOrder = true;
@@ -343,6 +441,7 @@ public class OStack extends OObject {
 		ScriptTasks.stackClosed(this); //start task: the stack's tasks end and their results are dropped
 		TalkClosure.stackClosed(this); //create closure: the stack's closures expire
 		animations.clear();
+		Scene3DVideo.stackClosed(this); //the 3D boards' videos (VR-SPEC-ja.md §9.6)
 		//files opened with open file stay open when the stack is left (HC J-2.3: open file, write, go stack X, write: both
 		//writes are in the file; ACM's export goes to Radar chart meker between its writes). They close with the session
 		//(PCARD.emptyWindow) or at quit
@@ -444,13 +543,19 @@ public class OStack extends OObject {
 		UiHost.get().cardWindowScrolled(this, x, y);
 	}
 	
+	/** A stack with no window: the command line's and the converters' (CliSession, GodotProjectImport), which then need not
+	 *  know the desktop's card window class (src/layers.txt) */
+	/** Whether the card window shows this stack (the autosave stops when it does not): also with neither (headless) */
+	boolean inCardWindow() { return UiHost.get().cardWindowFrame() == pcard; }
+	OStack() { this(null); }
+
 	//メイン
-	public OStack(PCARDFrame pc) {
+	/** A stack shown in the desktop's card window pc (a PCARDFrame), or with none (null: the headless and browser players) */
+	public OStack(Object pc) {
     	objectType="stack";
     	
-    	pcard = pc;
     	//HZ.setStack(this);
-		UiHost.get().stackViews(this, pc);
+		UiHost.get().stackViews(this, pc); //(the desktop's: pcard = pc, the listeners)
 		
 		try{
 			//UIManager.setLookAndFeel("javax.swing.plaf.metal.MetalLookAndFeel");
@@ -501,7 +606,7 @@ public class OStack extends OObject {
 	/** {@code newWindow}: a stack on show stays open in a window of its own (GStackWindow) instead of closing */
 	void openStackFile(String inpath, boolean isUsingOnly, boolean newWindow)
 	{
-		Sandbox.stackOpened(new File(inpath)); //開いたスタック: 自分のフォルダ(.hzb)は自由に、周りのフォルダは読むだけ(他のファイルの変更は確認)
+		UiHost.get().sandboxStackOpened(new File(inpath)); //開いたスタック: 自分のフォルダ(.hzb)は自由に、周りのフォルダは読むだけ(他のファイルの変更は確認)
 		/*this.scriptList = new ArrayList<String>();
 		
 		if(HZ.stack().curCard!=null){
@@ -518,13 +623,13 @@ public class OStack extends OObject {
 		// ドロップはこの同期経路を通るため、ここを逃すと ZIP 自体が
 		// アイコンエディタへ渡されてしまう。
 		if(!isUsingOnly&&ZipExpander.isZip(new File(inpath))){
-			File expanded=expandZipArchive(new File(inpath));
+			File expanded=UiHost.get().expandZipArchive(new File(inpath));
 			if(expanded==null)return;
 			inpath=expanded.getPath();
 		}
 
 		//ディスクイメージ(.img/.dsk/.smiなど)はMacプログラム用のディスクとしてマウントする
-		if(!isUsingOnly && DiskImages.openFromUser(new File(inpath))) return;
+		if(!isUsingOnly && UiHost.get().diskImagesOpenFromUser(new File(inpath))) return;
 
 		//68K Macアプリケーション(リソースフォークにCODE 0を持つファイル)は、スタックとしてではなく
 		//内蔵68K VMで起動する(Wineのように、複数同時起動可)。
@@ -554,7 +659,7 @@ public class OStack extends OObject {
 			//データフォークからは画像として読めなくても、リソースフォークにHyperCard用の
 			//各種リソース（PICT/ICON/snd等）が入っている場合がある。HyperCardスタックの
 			//変換と同様にフォルダへ変換し、リソースエディタで開けるようにする。
-			openedResourceEditor = openResourceForkInEditor(inpath);
+			openedResourceEditor = UiHost.get().openResourceForkInEditor(inpath);
 		}
 
 		if(bi!=null){
@@ -567,68 +672,6 @@ public class OStack extends OObject {
 			TTalk.CallMessage("start using stack "+TTalk.quoteLiteral(inpath), "", null, false, true);
 		}
     }
-
-	//リソースフォークをHyperCardスタック変換と同じ要領でフォルダに変換し、
-	//「リソース編集…」メニューと同じリソースエディタで開く。
-	//普段開いている本来のスタックには一切手を触れない、独立したウィンドウ/スタックとして開く。
-	//変換できるリソースが1つもなければfalseを返す。
-	static boolean openResourceForkInEditor(String path) {
-		PCARDFrame resFrame = new PCARDFrame();
-		if(PCARD.pc!=null) resFrame.setBounds(PCARD.pc.getBounds());
-		OStack resStack = new OStack(resFrame);
-		resFrame.stack = resStack;
-		if(!HCConvert.convertResourceForkToFolder(path, resStack)) return false;
-		new ResEditIndex(resFrame);
-		return true;
-	}
-
-	/**
-	 * Expands a ZIP archive beside itself and returns the stack to open (a stack file, a MacBinary stack or a
-	 * .hzb folder), or null when nothing is to be opened: the archive could not be read, or it held a 68K
-	 * application or other files. Those are not launched; the expanded item is shown in the Finder / Explorer
-	 * instead, and where that is impossible a dialog tells where the contents went and offers to launch the
-	 * application.
-	 */
-	static File expandZipArchive(File zip) {
-		ZipExpander.Result result;
-		try {
-			result = ZipExpander.expand(zip);
-		} catch (IOException e) {
-			new GDialog(PCARD.pc, HZ.intl().getDialogText("Could't expand the archive.")+"\n"+e.getMessage(),
-					null,"OK",null,null);
-			return null;
-		}
-		return afterExpansion(result);
-	}
-
-	/**
-	 * What to open after an archive was expanded (a ZIP, or a classic Mac archive by MacArchives): the stack it held, or null
-	 * when there is nothing to open - the expanded item is shown in the Finder / Explorer instead (or a dialog tells where it
-	 * went and offers to launch the application it is).
-	 */
-	static File afterExpansion(ZipExpander.Result result) {
-		File opened = result.opened;
-		//スタックと読み物だけのアーカイブ(フォルダに展開される)は、そのただ一つのスタックを開く。
-		if(opened.isDirectory()) {
-			File single = singleStackIn(opened, 2);
-			if(single!=null) opened = single;
-		}
-		boolean stack = opened.isFile() ? looksLikeHyperCardStack(opened.getPath())
-			: opened.isDirectory() && (opened.getName().toLowerCase().endsWith(".hzb") || new File(opened,"_stack.xml").isFile() || new File(opened,"toc.xml").isFile());
-		if(stack) return opened;
-		//68Kアプリケーションは展開しただけでは起動しない。展開先をFinder/エクスプローラーで見せる。
-		if(revealInFileManager(opened)) return null;
-		//見せられない環境では展開結果をダイアログで伝え、「アプリケーションを起動」を選んだときだけ起動する。
-		boolean application = opened.isFile() && UiHost.get().macApp68kIsApplication(opened);
-		String message = HZ.intl().getDialogText("The archive was expanded to:")+"\n"+opened.getPath();
-		if(!application){
-			new GDialog(PCARD.pc, message, null,"OK",null,null);
-			return null;
-		}
-		String launch = HZ.intl().getDialogText("Launch the application");
-		new GDialog(PCARD.pc, message, null, launch, null, "OK");
-		return launch.equals(GDialog.clicked) ? opened : null;
-	}
 
 	/** The one HyperCard stack in a folder or its subfolders (up to {@code depth} levels), or null with none or several. */
 	static File singleStackIn(File folder, int depth) {
@@ -708,7 +751,7 @@ public class OStack extends OObject {
 	//スクリプト表だけ用意する(successOpenFileはカレントスタックのUIとXML保存スレッドを立ち上げる)。
 	void finishOpen(boolean isUsingOnly)
 	{
-		if(!isUsingOnly && standaloneApplication) TXcmd.applicationOpened(this);
+		if(!isUsingOnly && standaloneApplication) UiHost.get().externalsApplicationOpened(this);
 		if(isUsingOnly){
 			buildStackFile(true);
 			//a HyperCard stack converted only to be used or read (start using, set cantPeek of stack "前編"): the .hzb
@@ -717,7 +760,7 @@ public class OStack extends OObject {
 			if(file!=null && file.getName().equals("_stack.xml") && !file.exists() && file.getParentFile()!=null && file.getParentFile().isDirectory())
 				UiHost.get().xMLwriteWriteOnce(this);
 		}
-		else PCARD.pc.successOpenFile();
+		else UiHost.get().stackOpenSucceeded();
 	}
 
     boolean openStackFileInThread(String inpath, boolean isUsingOnly)
@@ -737,12 +780,23 @@ public class OStack extends OObject {
                 else if(elm.equals("pixelEffects")){ pixelEffects=PixelEffects.read(reader); }
                 else if(elm.equals("userProps")){ readUserProps(reader); }
 				else if(elm.equals("behaviors")){ OBehavior.readAll(reader, this); }
+				else if(elm.equals("assetLedger")){ assetLedger=AssetLedger.read(reader); }
 				else if(elm.equals("panelTemplates")){ OPanelTemplate.readAll(reader, this); }
+				else if(elm.equals("tilesets2d")){ OTileset.readAll(reader, this); }
 				else if(elm.equals("extensions")){ extensions=java.util.List.copyOf(Extensions.parse(reader.getElementText())); }
+				else if(elm.equals("look3d")){ look3D=Look3D.parse(reader.getElementText()); }
+				else if(elm.equals("shaders3d")){ shaders3D=StackShaders3D.read(reader); }
+				else if(elm.equals("extensionLock")){ extensionLock=java.util.List.copyOf(StackExtensions.parseLock(reader.getElementText())); }
 				else if(elm.equals("cardCount")){  }
 	            	else if(elm.equals("backgroundCount")){  }
 	            	else if(elm.equals("stackID")){  }
-	            	else if(elm.equals("format")){  }
+	            	else if(elm.equals("format")){ try{ fileFormat = Integer.parseInt(reader.getElementText().trim()); }catch(NumberFormatException e){ fileFormat = Integer.MAX_VALUE; } }
+	            	else if(elm.equals("needs")){ needs = StackFormat.parseNeeds(reader.getElementText()); }
+	            	else if(elm.equals("compat")){
+	            		String c = reader.getElementText().trim();
+	            		compatText = c.isEmpty() ? null : c;
+	            		if(compatText!=null && StackCompat.runAs(compatText)==StackCompat.OXT) oxtOrigin = true;
+	            	}
 				else if(elm.equals("legacyTextEncoding")){
 					String encodingName = reader.getElementText();
 					try { legacyTextEncoding = StackTextEncoding.valueOf(encodingName); }
@@ -759,6 +813,20 @@ public class OStack extends OObject {
 	            	else if(elm.equals("cantDelete")){ cantDelete = XMLRead.bool(reader);reader.next(); }
 	            	else if(elm.equals("privateAccess")){ privateAccess = XMLRead.bool(reader);reader.next(); }
 	            	else if(elm.equals("cantAbort")){ cantAbort = XMLRead.bool(reader);reader.next(); }
+	            	else if(elm.equals("pauseWhenInactive")){ pauseWhenInactive = !"false".equals(reader.getElementText().trim()); }
+	            	else if(elm.equals("saveId")){ saveId = reader.getElementText().trim(); }
+	            	else if(elm.equals("saveVersion")){ try{ saveVersion = Math.max(0, Integer.parseInt(reader.getElementText().trim())); }catch(NumberFormatException e){} }
+	            	else if(elm.equals("keepChanges")){ keepChanges = !"false".equals(reader.getElementText().trim()); }
+	            	else if(elm.equals("showStats")){ showStats = "true".equals(reader.getElementText().trim()); }
+	            	else if(elm.equals("orientation")){ orientation = reader.getElementText().trim(); }
+	            	else if(elm.equals("spaceStyles3D")){ spaceStyles3D = reader.getElementText().trim(); }
+	            	else if(elm.equals("defaultSpaceStyle3D")){ defaultSpaceStyle3D = reader.getElementText().trim(); }
+	            	else if(elm.equals("volumeSize3D")){ volumeSize3D = reader.getElementText().trim(); }
+	            	else if(elm.equals("webDisplay")){ webDisplay = reader.getElementText().trim(); }
+	            	else if(elm.equals("touchControls")){ touchControls = reader.getElementText().trim(); }
+	            	else if(elm.equals("touchFeedback")){ touchFeedback = !"false".equals(reader.getElementText().trim()); }
+	            	else if(elm.equals("actions")){ actions = reader.getElementText().replace("\r\n", "\n").replace('\r', '\n').strip(); }
+	            	else if(elm.equals("spawnLimit")){ try{ spawnLimit = Math.max(0, Math.min(1_000_000, Integer.parseInt(reader.getElementText().trim()))); }catch(NumberFormatException e){} }
 	            	else if(elm.equals("cantPeek")){ cantPeek = XMLRead.bool(reader);reader.next(); }
 	            	else if(elm.equals("createdByVersion")){ createdByVersion = reader.getElementText(); }
 	            	else if(elm.equals("lastCompactedVersion")){ lastCompactedVersion = reader.getElementText(); }
@@ -771,6 +839,7 @@ public class OStack extends OObject {
 	            	else if(elm.equals("styleTableID")){ styleTableID = Integer.valueOf(reader.getElementText()); }
 	            	else if(elm.equals("cardSize")){  }
 	            	else if(elm.equals("standaloneApplication")){ standaloneApplication = XMLRead.bool(reader);reader.next(); }
+	            	else if(elm.equals("mergeSafeIds")){ mergeSafeIds = XMLRead.bool(reader);reader.next(); }
 	            	else if(elm.equals("resourceOrder")){ resourceMapOrder = "map".equals(reader.getElementText().trim()); }
 	            	else if(elm.equals("windowSize") || elm.equals("windowScroll")){
 	            		String[] v = reader.getElementText().split(",");
@@ -804,10 +873,7 @@ public class OStack extends OObject {
 	            	}
 	            	else if(elm.equals("true")); //dummy 
 	            	else if(elm.equals("false")); //dummy 
-	            	else{
-	            		System.out.println("Local Name: " + reader.getLocalName());
-	            		System.out.println("Element Text: " + reader.getElementText());
-	            	}
+	            	else keptXml = XmlKeep.add(keptXml, reader); //written by a later HyperZebra: kept and written back (FORMAT-VERSIONING-SPEC-ja.md)
 	            }
 	            if (eventType == XmlIn.END_ELEMENT) {
 	            	String elm = reader.getLocalName();
@@ -1007,6 +1073,19 @@ public class OStack extends OObject {
             writer.writeCharacters(Extensions.format(extensions));
             writer.writeEndElement();
         }
+        if(!look3D.text().isEmpty()){
+            writer.writeCharacters("\n\t\t");
+            writer.writeStartElement("look3d");
+            writer.writeCharacters(look3D.text());
+            writer.writeEndElement();
+        }
+        if(shaders3D!=null)shaders3D.write(writer);
+        if(!extensionLock.isEmpty()){
+            writer.writeCharacters("\n\t\t");
+            writer.writeStartElement("extensionLock");
+            writer.writeCharacters(String.join(",", extensionLock));
+            writer.writeEndElement();
+        }
         writer.writeCharacters("\n\t\t");
 
         writer.writeStartElement("stackID");
@@ -1015,7 +1094,19 @@ public class OStack extends OObject {
         writer.writeCharacters("\n\t\t");
 
         writer.writeStartElement("format");
-        writer.writeCharacters("11");
+        writer.writeCharacters(Integer.toString(StackFormat.FORMAT));
+        writer.writeEndElement();
+        writer.writeCharacters("\n\t\t");
+        java.util.List<String> writtenNeeds = StackFormat.needsToWrite(this);
+        if(!writtenNeeds.isEmpty()){ //(only needs this HyperZebra knows: a stack with others is never written here)
+            writer.writeStartElement("needs");
+            writer.writeCharacters(String.join(" ", writtenNeeds));
+            writer.writeEndElement();
+            writer.writeCharacters("\n\t\t");
+        }
+        //the level its scripts run at: as read (a later one's too), else the one worked out, from now on written (StackCompat)
+        writer.writeStartElement("compat");
+        writer.writeCharacters(compatText!=null ? compatText : compat().id);
         writer.writeEndElement();
         writer.writeCharacters("\n\t\t");
 
@@ -1090,6 +1181,64 @@ public class OStack extends OObject {
         writer.writeEndElement();
         writer.writeCharacters("\n\t\t");
         
+        if(!pauseWhenInactive){ //(an addition an older reader may ignore: its game loop simply keeps running in the back)
+            writer.writeStartElement("pauseWhenInactive");
+            writer.writeCharacters("false");
+            writer.writeEndElement();
+            writer.writeCharacters("\n\t\t");
+        }
+        if(actions!=null && !actions.isEmpty()){ //(an addition an older reader may ignore: it has no words that read them, INPUT-TOUCH-PWA-SPEC-ja.md §6)
+            writer.writeStartElement("actions");
+            writer.writeCharacters(actions);
+            writer.writeEndElement();
+            writer.writeCharacters("\n\t\t");
+        }
+        if(touchControls!=null && !touchControls.isEmpty()){ //(an addition an older reader may ignore: it shows no touch controls)
+            writer.writeStartElement("touchControls");
+            writer.writeCharacters(touchControls);
+            writer.writeEndElement();
+            writer.writeCharacters("\n\t\t");
+        }
+        if(saveId!=null && !saveId.isEmpty()){ //(additions an older reader may ignore: it has no save data words, SAVE-INSPECT-SPEC-ja.md §6)
+            writer.writeStartElement("saveId"); writer.writeCharacters(saveId); writer.writeEndElement(); writer.writeCharacters("\n\t\t");
+        }
+        if(saveVersion>1){
+            writer.writeStartElement("saveVersion"); writer.writeCharacters(Integer.toString(saveVersion)); writer.writeEndElement(); writer.writeCharacters("\n\t\t");
+        }
+        if(!keepChanges){
+            writer.writeStartElement("keepChanges"); writer.writeCharacters("false"); writer.writeEndElement(); writer.writeCharacters("\n\t\t");
+        }
+        if(showStats){ //(an addition an older reader may ignore: it draws no numbers over the card)
+            writer.writeStartElement("showStats"); writer.writeCharacters("true"); writer.writeEndElement(); writer.writeCharacters("\n\t\t");
+        }
+        if(orientation!=null && !orientation.isEmpty()){ //(additions an older reader may ignore: its web export holds no orientation)
+            writer.writeStartElement("orientation"); writer.writeCharacters(orientation); writer.writeEndElement(); writer.writeCharacters("\n\t\t");
+        }
+        //(additions an older reader may ignore: it shows the card only, REALITYKIT-SPEC-ja.md §3.3)
+        if(spaceStyles3D!=null && !spaceStyles3D.isEmpty()){
+            writer.writeStartElement("spaceStyles3D"); writer.writeCharacters(spaceStyles3D); writer.writeEndElement(); writer.writeCharacters("\n\t\t");
+        }
+        if(defaultSpaceStyle3D!=null && !defaultSpaceStyle3D.isEmpty()){
+            writer.writeStartElement("defaultSpaceStyle3D"); writer.writeCharacters(defaultSpaceStyle3D); writer.writeEndElement(); writer.writeCharacters("\n\t\t");
+        }
+        if(volumeSize3D!=null && !volumeSize3D.isEmpty()){
+            writer.writeStartElement("volumeSize3D"); writer.writeCharacters(volumeSize3D); writer.writeEndElement(); writer.writeCharacters("\n\t\t");
+        }
+        if(webDisplay!=null && !webDisplay.isEmpty()){
+            writer.writeStartElement("webDisplay"); writer.writeCharacters(webDisplay); writer.writeEndElement(); writer.writeCharacters("\n\t\t");
+        }
+        if(!touchFeedback){ //(an addition an older reader may ignore)
+            writer.writeStartElement("touchFeedback");
+            writer.writeCharacters("false");
+            writer.writeEndElement();
+            writer.writeCharacters("\n\t\t");
+        }
+        if(spawnLimit>0){ //(an addition an older reader may ignore: it keeps the usual limit)
+            writer.writeStartElement("spawnLimit");
+            writer.writeCharacters(Integer.toString(spawnLimit));
+            writer.writeEndElement();
+            writer.writeCharacters("\n\t\t");
+        }
         writer.writeStartElement("cantAbort");
         writer.writeCharacters(" ");
         writer.writeEmptyElement(Boolean.toString(cantAbort)+" ");
@@ -1104,25 +1253,31 @@ public class OStack extends OObject {
         writer.writeEndElement();
         writer.writeCharacters("\n\t\t");
         
-        writer.writeStartElement("createdByVersion");
-        writer.writeCharacters(createdByVersion);
-        writer.writeEndElement();
-        writer.writeCharacters("\n\t\t");
-        
-        writer.writeStartElement("lastCompactedVersion");
-        writer.writeCharacters(lastCompactedVersion);
-        writer.writeEndElement();
-        writer.writeCharacters("\n\t\t");
+        //版が分からないスタック(OpenXTalk から変換したもの等: null)はその要素を書かない。読み直すと null のまま
+        if(createdByVersion!=null){
+	        writer.writeStartElement("createdByVersion");
+	        writer.writeCharacters(createdByVersion);
+	        writer.writeEndElement();
+	        writer.writeCharacters("\n\t\t");
+        }
+        if(lastCompactedVersion!=null){
+	        writer.writeStartElement("lastCompactedVersion");
+	        writer.writeCharacters(lastCompactedVersion);
+	        writer.writeEndElement();
+	        writer.writeCharacters("\n\t\t");
+        }
         
         writer.writeStartElement("modifyVersion");
         writer.writeCharacters(HZ.longVersion);
         writer.writeEndElement();
         writer.writeCharacters("\n\t\t");
         
-        writer.writeStartElement("openVersion"); //lastOpenedVersion
-        writer.writeCharacters(firstEditedVersion);
-        writer.writeEndElement();
-        writer.writeCharacters("\n\t\t");
+        if(firstEditedVersion!=null){
+	        writer.writeStartElement("openVersion"); //lastOpenedVersion
+	        writer.writeCharacters(firstEditedVersion);
+	        writer.writeEndElement();
+	        writer.writeCharacters("\n\t\t");
+        }
         
         writer.writeStartElement("fontTableID");
         writer.writeCharacters(Integer.toString(fontTableID));
@@ -1152,6 +1307,14 @@ public class OStack extends OObject {
         writer.writeCharacters("map");
         writer.writeEndElement();
         writer.writeCharacters("\n\t\t");
+        if(mergeSafeIds){
+        	writer.writeStartElement("mergeSafeIds");
+        	writer.writeCharacters(" ");
+        	writer.writeEmptyElement("true ");
+        	writer.writeCharacters(" ");
+        	writer.writeEndElement();
+        	writer.writeCharacters("\n\t\t");
+        }
         if(standaloneApplication){
         	writer.writeStartElement("standaloneApplication");
         	writer.writeCharacters("true");
@@ -1176,7 +1339,7 @@ public class OStack extends OObject {
         writer.writeCharacters("\n\t\t\t");
         for(int i=0; i<40; i++){
 	        writer.writeStartElement("pattern");
-	        writer.writeCharacters(Pattern[i]);
+	        writer.writeCharacters(Pattern[i]==null ? "" : Pattern[i]); //(null and "" both: HyperCard's own pattern)
 	        writer.writeEndElement();
 	        writer.writeCharacters("\n\t\t\t");
 		}
@@ -1196,8 +1359,11 @@ public class OStack extends OObject {
         if(osaScript!=null) UiHost.get().writeOsaScript(osaScript, writer, "\n\t"); //HyperCard 2.2+ compiled AppleScript, kept as is (OsaScript)
         //last in the stack element: a reader that does not know it has read everything else by then
         OBehavior.writeAll(writer, this);
+        if(assetLedger!=null) assetLedger.write(writer);
         OPanelTemplate.writeAll(writer, this);
+        OTileset.writeAll(writer, this);
 
+        XmlKeep.write(writer, keptXml, "\n\t\t"); //what a later HyperZebra wrote here (XmlKeep)
         writer.writeEndElement();
         writer.writeCharacters("\n\t");
 	}
@@ -1983,9 +2149,22 @@ public class OStack extends OObject {
 	//時に BMAP_<カードID>.png へ書くため、単にカードIDの最大値+αでは他のカードの
 	//絵を上書きしてしまうことがあった。
 	public int newCardOrBgId() {
+		if(mergeSafeIds){
+			//anywhere in 10000…99999999 that is free: two copies of the stack adding a card each almost never pick the same
+			for(int tries=0; tries<1000; tries++){
+				int id = 10000 + (int)(Math.random()*(99_999_999-10000));
+				if(!cardOrBgIdInUse(id) && !bitmapIdInUse(id)) return id;
+			}
+		}
 		int id = GetMaxCardId() + 1 + (int)(Math.random()*100);
 		while(bitmapIdInUse(id)) id++;
 		return id;
+	}
+
+	private boolean cardOrBgIdInUse(int id) {
+		if(cardIdList.contains(id)) return true;
+		for(OBackground bg : bgCacheList) if(bg.id==id) return true;
+		return false;
 	}
 
 	boolean bitmapIdInUse(int id) {
@@ -2044,38 +2223,6 @@ public class OStack extends OObject {
 		bgCacheList.add(at, bg);
 	}
 	
-	public void mouseWithinCheck(){
-		if(HZ.stack().curCard==null) return;
-		if(PCARD.pc.mainPane==null || !PCARD.pc.isShowing()) return; //テスト(カードウインドウなし)
-        PointerInfo pointerInfo = MouseInfo.getPointerInfo();
-		if(pointerInfo==null || !PCARD.pc.mainPane.isShowing()) return;
-		//the card pane's own place on the screen: its x/y are within the content pane, below the title and menu bars
-		java.awt.Point origin = PCARD.pc.mainPane.getLocationOnScreen();
-		int x = Host.get().toLogical(pointerInfo.getLocation().x-origin.x);
-		int y = Host.get().toLogical(pointerInfo.getLocation().y-origin.y);
-		if((x<0)||(y<0)||
-				(x>this.width)||
-				(y>this.height)){
-			return;
-		}
-		if(this.curCard!=null){
-			//カードの部品(シェイプを含む重なり順の手前から)、次にバックグラウンドの部品。
-			//受け取ったらその下には送らない
-			for(OCardBase owner : new OCardBase[]{this.curCard, this.curCard.bg}){
-				if(owner==null) continue;
-				java.util.ArrayList<OObject> order = owner.stacking();
-				for(int i=order.size()-1;i>=0;i--){
-					OObject obj = order.get(i);
-					boolean hit = (obj instanceof OShape ? GShape.receivesMouse() && ((OShape)obj).view!=null : obj.enabled)
-						&& animations.pose(obj,curCard).hits(obj,x,y);
-					if(hit){
-						TTalk.CallMessage("mouseWithin","",obj,true,false);
-						return;
-					}
-				}
-			}
-		}
-	}
 	
 	/*public void PaintTo(Graphics g, JFrame frame) {
 		if(curCard != null) {

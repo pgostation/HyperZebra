@@ -30,7 +30,7 @@ final class InspectorForm {
 	private final List<JButton> actions = new ArrayList<>();
 	private final JPanel panel = new JPanel(new GridBagLayout());
 
-	private static final int MARGIN = 8, GAP = 8, ROW = 3, SECTION = 12;
+	private static final int MARGIN = 8, GAP = 8, ROW = 2, SECTION = 8;
 
 	InspectorForm(int width, String name) {
 		this.width = width;
@@ -74,6 +74,12 @@ final class InspectorForm {
 		p.add(javax.swing.Box.createHorizontalGlue(), c);
 		row(label, (Component) p);
 	}
+
+	/**
+	 * Check boxes across the whole width, two to a row where each fits half of it (one to a row otherwise), so a long list
+	 * of options (a field has eleven) does not make the pane scroll. Their order is kept, reading left to right.
+	 */
+	void checks(List<javax.swing.JCheckBox> boxes) { if (!boxes.isEmpty()) rows.add(new Object[]{"checks", new ArrayList<>(boxes)}); }
 
 	/** A section heading with a rule above it: Color, Options… ({@code name} names the heading, for the tests). */
 	void heading(String text, String name) {
@@ -125,6 +131,15 @@ final class InspectorForm {
 		for (Object[] r : rows) {
 			String kind = (String) r[0];
 			c.gridx = 0; c.gridwidth = 1; c.weightx = 0; c.fill = GridBagConstraints.NONE;
+			if (kind.equals("checks")) {
+				@SuppressWarnings("unchecked") List<javax.swing.JCheckBox> boxes = (List<javax.swing.JCheckBox>) r[1];
+				c.gridwidth = 2; c.weightx = 1; c.fill = GridBagConstraints.HORIZONTAL; c.anchor = GridBagConstraints.WEST;
+				c.insets = new Insets(px(ROW), 0, px(ROW), 0);
+				panel.add(checkGrid(boxes, room), c);
+				first = false;
+				c.gridy++;
+				continue;
+			}
 			if (kind.equals("full") || kind.equals("heading")) {
 				c.gridwidth = 2; c.weightx = 1; c.fill = GridBagConstraints.HORIZONTAL; c.anchor = GridBagConstraints.WEST;
 				c.insets = new Insets(kind.equals("heading") && !first ? px(SECTION) : px(ROW), 0, kind.equals("heading") ? px(2) : px(ROW), 0);
@@ -151,13 +166,7 @@ final class InspectorForm {
 				}
 				//a check box too wide for the values' column wraps its text (the listeners still know it by its words)
 				int valueRoom = room - labelWidth - px(GAP);
-				if (value instanceof javax.swing.JCheckBox box && box.getPreferredSize().width > valueRoom && !box.getText().startsWith("<html>")) {
-					String words = box.getText();
-					box.setActionCommand(words);
-					int textRoom = Math.max(px(40), valueRoom - (box.getPreferredSize().width - box.getFontMetrics(box.getFont()).stringWidth(words)) - px(4));
-					box.setText("<html><div style='width:" + textRoom + "px'>" + escape(words) + "</div></html>");
-					box.setToolTipText(box.getToolTipText() != null ? box.getToolTipText() : words);
-				}
+				if (value instanceof javax.swing.JCheckBox box) wrap(box, valueRoom);
 				c.gridx = 1; c.weightx = 1; c.anchor = GridBagConstraints.WEST;
 				c.fill = value instanceof javax.swing.JComboBox || value instanceof javax.swing.JTextField || value instanceof JPanel ? GridBagConstraints.HORIZONTAL : GridBagConstraints.NONE;
 				c.insets = new Insets(px(ROW), 0, px(ROW), 0);
@@ -167,14 +176,28 @@ final class InspectorForm {
 			c.gridy++;
 		}
 		if (!actions.isEmpty()) {
-			//two to a row when every one fits half the width, else one to a row (no text cut off)
-			int hgap = px(6);
-			boolean two = true;
-			for (JButton b : actions) if (b.getPreferredSize().width > (room - hgap) / 2) two = false;
-			JPanel grid = new JPanel(new GridLayout(0, two ? 2 : 1, hgap, px(4)));
+			//two to a row, in order; one too wide for half the width has a row of its own (no text cut off)
+			int hgap = px(6), half = (room - hgap) / 2;
+			JPanel grid = new JPanel(new GridBagLayout());
 			grid.setName("inspectorActions");
-			for (JButton b : actions) grid.add(b);
-			if (two && actions.size() % 2 != 0) grid.add(new JLabel());
+			GridBagConstraints g = new GridBagConstraints();
+			g.fill = GridBagConstraints.HORIZONTAL; g.weightx = 1; g.gridy = 0;
+			int col = 0;
+			//the ones too wide for half the width after the others, so the pairs stay together
+			List<JButton> order = new ArrayList<>();
+			for (JButton b : actions) if (b.getPreferredSize().width <= half) order.add(b);
+			for (JButton b : actions) if (b.getPreferredSize().width > half) order.add(b);
+			for (JButton b : order) {
+				boolean fits = b.getPreferredSize().width <= half;
+				if (!fits && col == 1) { g.gridy++; col = 0; }
+				g.gridx = col; g.gridwidth = fits ? 1 : 2;
+				g.insets = new Insets(0, col == 1 ? hgap : 0, px(4), 0);
+				grid.add(b, g);
+				if (!fits || col == 1) { g.gridy++; col = 0; } else col = 1;
+			}
+			g.gridy++; g.gridwidth = 1; g.weighty = 0; g.insets = new Insets(0, 0, 0, 0);
+			g.gridx = 0; grid.add(javax.swing.Box.createHorizontalStrut(half), g);
+			g.gridx = 1; g.insets = new Insets(0, hgap, 0, 0); grid.add(javax.swing.Box.createHorizontalStrut(half), g);
 			c.gridx = 0; c.gridwidth = 2; c.weightx = 1; c.fill = GridBagConstraints.HORIZONTAL;
 			c.insets = new Insets(px(SECTION), 0, px(ROW), 0);
 			panel.add(grid, c);
@@ -185,6 +208,49 @@ final class InspectorForm {
 		panel.doLayout();
 		panel.setPreferredSize(new Dimension(width, panel.getPreferredSize().height));
 		return panel;
+	}
+
+	/** A check box wider than {@code room} wraps its text; its action command stays its words (the listeners know it by them). */
+	private static void wrap(javax.swing.JCheckBox box, int room) {
+		if (box.getPreferredSize().width <= room || box.getText().startsWith("<html>")) return;
+		String words = box.getText();
+		box.setActionCommand(words);
+		int textRoom = Math.max(px(40), room - (box.getPreferredSize().width - box.getFontMetrics(box.getFont()).stringWidth(words)) - px(4));
+		box.setText("<html><div style='width:" + textRoom + "px'>" + escape(words) + "</div></html>");
+		box.setToolTipText(box.getToolTipText() != null ? box.getToolTipText() : words);
+	}
+
+	/** The check boxes in two equal columns: next to each other while both fit half the room, a wide one on a row of its own. */
+	private static JPanel checkGrid(List<javax.swing.JCheckBox> boxes, int room) {
+		JPanel p = new JPanel(new GridBagLayout());
+		p.setName("inspectorChecks");
+		int gap = px(GAP), half = (room - gap) / 2;
+		GridBagConstraints c = new GridBagConstraints();
+		c.anchor = GridBagConstraints.WEST; c.weightx = 1; c.fill = GridBagConstraints.NONE;
+		c.gridy = 0;
+		int col = 0;
+		for (javax.swing.JCheckBox box : boxes) {
+			//a label up to two lines long wraps in its half; a longer one takes the whole row
+			int extra = box.getPreferredSize().width - box.getFontMetrics(box.getFont()).stringWidth(box.getText());
+			boolean fits = box.getPreferredSize().width <= half || box.getFontMetrics(box.getFont()).stringWidth(box.getText()) <= (half - extra - px(4)) * 9 / 5;
+			if (fits && box.getPreferredSize().width > half) {
+				//words with nowhere to break (katakana, one long word) stay wider than the half: a row of their own
+				String words = box.getText();
+				wrap(box, half);
+				if (box.getPreferredSize().width > half) { box.setText(words); fits = false; }
+			}
+			if (!fits && col == 1) { c.gridy++; col = 0; }
+			c.gridx = col; c.gridwidth = fits ? 1 : 2;
+			c.insets = new Insets(0, col == 1 ? gap : 0, px(1), 0);
+			if (!fits) wrap(box, room);
+			p.add(box, c);
+			if (!fits || col == 1) { c.gridy++; col = 0; } else col = 1;
+		}
+		//equal columns whatever the boxes' widths
+		c.gridy++; c.gridwidth = 1; c.insets = new Insets(0, 0, 0, 0);
+		c.gridx = 0; p.add(javax.swing.Box.createHorizontalStrut(half), c);
+		c.gridx = 1; c.insets = new Insets(0, gap, 0, 0); p.add(javax.swing.Box.createHorizontalStrut(half), c);
+		return p;
 	}
 
 	private static String escape(String s) { return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"); }

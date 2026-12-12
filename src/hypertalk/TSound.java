@@ -38,6 +38,15 @@ public class TSound {
 		AudioInputStream sound = null;
 		SoundMixer68k.Voice cached = null;
 		String soundPath = null;
+		//sound data in place of a name (a WAV, AIFF or Ogg file's bytes in a variable): played as a sound of its own
+		byte[] data = HzSound.dataOf(soundRsrc);
+		if(data != null){
+			HzSound h = HzSound.decode(data);
+			if(h == null){ lastError = "Couldn't load sound"; return false; }
+			cached = new SoundMixer68k.Voice(h.left, h.right, h.rate, 1);
+			soundRsrc = HzSound.DATA_NAME;
+		}
+		else
 			try {
 				String path = soundPath(stack, soundRsrc);
 				if(path == null) throw new FileNotFoundException(soundRsrc);
@@ -117,7 +126,8 @@ public class TSound {
 					(int)Math.round(FADE_SECONDS*decoded.sourceRate*pitch), loops ? info.loopStart : 0, loops ? info.loopEnd : 0);
 			voice = new SoundMixer68k.Voice(note[0], note[1], decoded.sourceRate, pitch);
 		}
-		if(vol != 100) voice.gainLeft = voice.gainRight = Math.max(0f, vol/100f);
+		float gain = Math.max(0f, vol/100f) * HzSound.playLoudness/100f;
+		if(gain != 1f) voice.gainLeft = voice.gainRight = gain;
 		voice.replayOwner = stack;
 		enqueue(voice, soundRsrc);
 				return true;
@@ -307,6 +317,12 @@ public class TSound {
 			}
 		}
 		if(Mp3Decoder.looksLikeMp3(file)) return Mp3Decoder.scan(file).pcm(0); //Java Soundには MP3 のデコーダが無い
+		if(file.length()<(64L<<20)){
+			byte[] head = new byte[64];
+			int got;
+			try(java.io.InputStream in = new java.io.FileInputStream(file)){ got = in.readNBytes(head, 0, 64); }
+			if(got==64 && VorbisDecoder.looksLikeVorbis(head)) return vorbis(java.nio.file.Files.readAllBytes(file.toPath())); //Java Sound にも Ogg Vorbis は無い
+		}
 		try {
 			return AudioSystem.getAudioInputStream(file);
 		} catch (UnsupportedAudioFileException error) {
@@ -318,10 +334,21 @@ public class TSound {
 		}
 	}
 
+	/** An Ogg Vorbis file's samples as 16-bit little-endian PCM (ENGINE-ASSETS-SPEC-ja.md §6) */
+	static AudioInputStream vorbis(byte[] ogg) throws IOException {
+		VorbisDecoder.Pcm p;
+		try { p = VorbisDecoder.decode(ogg); } catch (IllegalArgumentException e) { throw new IOException(e.getMessage()); }
+		int ch = p.channels, n = p.frames();
+		byte[] b = new byte[n * ch * 2];
+		for (int i = 0, at = 0; i < n; i++) for (int c = 0; c < ch; c++) { short v = p.samples[c][i]; b[at++] = (byte) v; b[at++] = (byte) (v >> 8); }
+		return new AudioInputStream(new java.io.ByteArrayInputStream(b), new javax.sound.sampled.AudioFormat(p.rate, 16, ch, true, false), n);
+	}
+
     /** play stop: the playing note fades out over {@link #FADE_SECONDS}, the queued ones are dropped. */
     public void PlayStop() { PlayStop(false); }
     /** With release (the stack closed) the playing note goes on for a moment and fades (SoundMixer68k.release). */
     public void PlayStop(boolean release) {
+    	stopLooping();
     	ArrayList<SoundMixer68k.Voice> drop;
     	synchronized(this){
     		drop = new ArrayList<SoundMixer68k.Voice>(queue);
@@ -335,6 +362,85 @@ public class TSound {
     		else mixer.fadeOut(v, (int)(FADE_SECONDS*SoundMixer68k.RATE));
     	}
     }
+
+	/**
+	 * A sound played from a 3D node (Scene3DSound): a voice of its own beside the queue, silent until its gains come; looping,
+	 * the next round is linked behind the one playing (no gap) at the gains it has then.
+	 */
+	static final class Voice3D {
+		private final SoundMixer68k.Voice base;
+		private final boolean looping;
+		private final OStack owner;
+		private volatile SoundMixer68k.Voice now;
+		private volatile boolean stopped;
+		private volatile float left, right;
+		Voice3D(SoundMixer68k.Voice base, boolean looping, OStack owner){ this.base = base; this.looping = looping && base.source == null; this.owner = owner; }
+		private SoundMixer68k.Voice round(){
+			SoundMixer68k.Voice v = base.source != null ? base : new SoundMixer68k.Voice(base.left, base.right, base.sourceRate, 1);
+			v.gainLeft = left; v.gainRight = right; v.replayOwner = owner;
+			if(looping) v.onNearEnd(() -> {
+				if(stopped) return;
+				SoundMixer68k.Voice next = round();
+				now = next;
+				if(!SoundMixer68k.get().link(v, next)) SoundMixer68k.get().start(next);
+			});
+			return v;
+		}
+		void start(){ now = round(); SoundMixer68k.get().start(now); }
+		void gains(float l, float r){ left = l; right = r; SoundMixer68k.Voice v = now; if(v != null){ v.gainLeft = l; v.gainRight = r; } }
+		void stop(){ stopped = true; SoundMixer68k.Voice v = now; if(v != null) SoundMixer68k.get().fadeOut(v, (int)(FADE_SECONDS*SoundMixer68k.RATE)); }
+		boolean playing(){ SoundMixer68k.Voice v = now; return !stopped && v != null && (looping || !v.ended); }
+	}
+
+	/** play … looping: the one sound playing over and over beside the queue (null: none) */
+	private Voice3D looping;
+	/** play <sound> looping: the sound (a name, as play finds it, or sound data) round after round beside the queue, in place
+	 *  of the one looping before; false when there is no such sound (lastError) */
+	boolean playLooping(OStack stack, String name){
+		stopLooping();
+		Voice3D v = start3D(stack, name, true);
+		if(v == null) return false;
+		v.gains(HzSound.playLoudness/100f, HzSound.playLoudness/100f);
+		synchronized(this){ looping = v; }
+		return true;
+	}
+	/** play stop looping, play stop: the looping sound fades out */
+	void stopLooping(){
+		Voice3D v;
+		synchronized(this){ v = looping; looping = null; }
+		if(v != null) v.stop();
+	}
+
+	/** a sound of the stack (as play finds it) played from a 3D node; null when there is none (lastError) */
+	Voice3D start3D(OStack stack, String name, boolean looping){
+		lastError = "";
+		if(!use){ lastError = "Sound is off"; return null; }
+		SoundMixer68k.Voice base = samplesOf(stack, name);
+		if(base == null){ lastError = "Couldn't load sound"; return null; }
+		Voice3D v = new Voice3D(base, looping, stack);
+		v.start();
+		return v;
+	}
+	/** A sound's samples by name, as play finds them (the stack's 'snd ', else HyperCard's own), decoded once; null: none */
+	private SoundMixer68k.Voice samplesOf(OStack stack, String name){
+		byte[] data = HzSound.dataOf(name);
+		if(data != null){
+			HzSound h = HzSound.decode(data);
+			return h == null ? null : new SoundMixer68k.Voice(h.left, h.right, h.rate, 1);
+		}
+		String path = soundPath(stack, name);
+		if(path == null) path = "resource"+File.separatorChar+name+".wav";
+		try{
+			SoundMixer68k.Voice cached = cachedDecode(path);
+			if(cached != null) return cached;
+			String key = lastDecodedPath;
+			lastDecodedPath = null;
+			if(!new File(path).isFile()) return null;
+			SoundMixer68k.Voice d = SoundMixer68k.get().decode(openAudioInputStream(new File(path)), 1);
+			if(d != null && key != null) rememberDecode(key, d);
+			return d;
+		}catch(Exception e){ return null; }
+	}
 
 	/** Appends a voice to this channel: it follows the last queued one without a gap, or starts now when nothing plays. */
 	/** Sounds waiting at most: HyperCard takes 300 plays in a tick without waiting, but a script that plays in a loop until

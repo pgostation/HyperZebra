@@ -183,7 +183,7 @@ final class TalkClosure {
 	/** Functions a closure's lines may call when TTalk's table is not there (the Script Editor before the first run) */
 	private static final Set<String> FUNCTIONS = Set.of("abs", "average", "avg", "max", "min", "sum", "round", "trunc", "sqrt", "exp", "exp1",
 		"exp2", "ln", "ln1", "log2", "log10", "sin", "cos", "tan", "atan", "random", "length", "offset", "chartonum", "numtochar", "toupper",
-		"tolower", "replacetext", "matchtext", "matchchunk", "format", "keys", "itemoffset", "lineoffset", "wordoffset", "jsonvalue",
+		"tolower", "replacetext", "matchtext", "matchchunk", "format", "keys", "itemoffset", "lineoffset", "wordoffset", "jsonvalue", "jsontoarray", "arraytojson",
 		"base64encode", "base64decode", "urlencode", "urldecode", "md5digest", "sha1digest", "annuity", "compound", "isnumber", "date",
 		"time", "seconds", "ticks", "milliseconds");
 

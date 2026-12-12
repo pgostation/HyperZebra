@@ -359,10 +359,18 @@ class PatButton extends JButton {
 	//このボタンが載っているツールパレットの持ち主(前景色/背景色を読む)。
 	//GToolBar/IconEditorが作った後に設定する。nullなら黒/白で表示する。
 	PCARDFrame frame;
-	
+	/** When the palette last closed: a press anywhere else closes it, so the first press of the double-click on the bucket that
+	 *  hides it (GUI.togglePatterns) has closed it already */
+	long closedAt;
+
     PatButton(int in_pattern, int y, int x){
 		super(/*"Pattern"*/);
         this.setFocusable(false);
+		popup.addPopupMenuListener(new javax.swing.event.PopupMenuListener(){
+			@Override public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e){}
+			@Override public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e){ closedAt = System.currentTimeMillis(); }
+			@Override public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e){}
+		});
 		this.pattern = in_pattern;
 		//this.setBounds((y*3+x)*24,0/*y*20*/,24,20);
 		this.setBounds(GToolBar.cell(y,x));

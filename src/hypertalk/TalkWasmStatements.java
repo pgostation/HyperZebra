@@ -378,6 +378,7 @@ final class TalkWasmStatements {
             for(Node n:arguments) args.add(n.emit(e));
             TalkWasm.Bytes b=e.b;
             Value out=e.local();
+            if((name.equals("round") || name.equals("trunc") || name.equals("abs") || name.equals("sqrt")) && args.size()!=1) throw new Reject(); // (round(n, places): the interpreter's)
             if(name.equals("abs")) { b.get(args.get(0).number).number(-2147483648d).op(0x61); e.bail(); }
             b.get(args.get(0).number);
             switch(name) {
@@ -458,7 +459,7 @@ final class TalkWasmStatements {
                 String text=words.get(at), lower=text.toLowerCase(Locale.ROOT);
                 TTalk.wordType type=types.get(at++);
                 if(type==TTalk.wordType.STRING) n=new Constant(text);
-                else if(random && lower.equals("random") && type==TTalk.wordType.FUNC && (is("(") || is("of"))) {
+                else if(random && !HzRandom.seeded() && lower.equals("random") && type==TTalk.wordType.FUNC && (is("(") || is("of"))) { // (a seeded game: the interpreter's HzRandom)
                     Node arg;
                     if(is("(")) { at++; arg=sum(); need(is(")")); at++; }
                     else { at++; need(!is("-") && !is("+")); arg=atom(); need(!is("^")); }

@@ -67,6 +67,7 @@ final class StackXml {
 		stack.rsrc.writePLTEXML(writer);
 		stack.rsrc.writeAddColorXML(writer);
 		stack.rsrc.writeXcmdXML(writer);
+		XmlKeep.write(writer, stack.keptTopXml, "\n\t"); //what a later HyperZebra wrote in the stack file (XmlKeep)
 		writer.writeEndDocument();
 		writer.close();
 		byte[] out = bytes.toByteArray();

@@ -13,6 +13,19 @@ import java.util.List;
  */
 public class OBehavior extends OObject {
 	final OStack stack;
+	/**
+	 * A 3D part template (template3D, 3D-BASIC-SPEC-ja.md §8, 0.3): the node it was made from, as its node3d XML (shape,
+	 * material, properties; no script - the template's script is this behavior's). Null for a plain behavior.
+	 */
+	String prototype3d;
+	boolean isTemplate3D(){ return prototype3d!=null; }
+	/**
+	 * A sprite template (template2D, SPRITE-GAMELOOP-SPEC-ja.md §4.3): the sprite it was made from, as its sprite XML (picture,
+	 * size, depth, groups, hit box, velocity, custom properties; no script - the template's script is this behavior's). Null
+	 * for a plain behavior.
+	 */
+	String prototype2d;
+	boolean isTemplate2D(){ return prototype2d!=null; }
 
 	OBehavior(OStack stack, int id, String name){
 		this.stack = stack;
@@ -30,8 +43,8 @@ public class OBehavior extends OObject {
 
 	String getScriptText(){ return String.join("\n", scriptList); }
 
-	@Override public String typeName(){ return "behavior"; }
-	@Override public String getShortName(){ return "behavior \""+name+"\""; }
+	@Override public String typeName(){ return isTemplate3D()?"template3D":isTemplate2D()?"template2D":"behavior"; }
+	@Override public String getShortName(){ return typeName()+" \""+name+"\""; }
 	@Override public String getLongName(){ return stack==null ? getShortName() : getShortName()+" of "+stack.getLongName(); }
 
 	//---------------------------------------------------------------- the stack's list
@@ -67,7 +80,7 @@ public class OBehavior extends OObject {
 
 	/** Whether a button, field, shape or panel can take a behavior */
 	static boolean canHave(OObject obj){
-		return obj instanceof OButton || obj instanceof OField || obj instanceof OShape || obj instanceof OPanel;
+		return obj instanceof OButton || obj instanceof OField || obj instanceof OShape || obj instanceof OPanel || obj instanceof ONode3D || obj instanceof OSprite;
 	}
 
 	static String checkName(OStack stack, String name, OBehavior except) throws xTalkException {
@@ -136,6 +149,9 @@ public class OBehavior extends OObject {
 			if(layer.partsList!=null) for(OObject p : layer.partsList) if(p.behaviorId==id) out.add(p);
 			if(layer.shapeList!=null) for(OObject p : layer.shapeList) if(p.behaviorId==id) out.add(p);
 			if(layer.panelList!=null) for(OObject p : layer.panelList) if(p.behaviorId==id) out.add(p);
+			if(layer.shapeList!=null) for(OShape s : layer.shapeList) if(s.scene3d!=null) for(ONode3D n : s.scene3d.nodes) if(n.behaviorId==id) out.add(n);
+			if(layer.world3d!=null && layer.world3d.scene3d!=null) for(ONode3D n : layer.world3d.scene3d.nodes) if(n.behaviorId==id && !n.spawned) out.add(n); //the card's 3D space
+			for(OSprite sp : layer.sprites) if(sp.behaviorId==id && !sp.spawned) out.add(sp); //(sprites made while playing are not counted: they go with the card)
 		}
 		return out;
 	}
@@ -179,13 +195,16 @@ public class OBehavior extends OObject {
 		if(v.isEmpty()){ assign(obj, null); return; }
 		OBehavior b = named(stackOf(obj), v);
 		if(b==null) throw new xTalkException("No such behavior: {0}", v);
+		//a template3D (a model's shape and script) is a model's template, not a part's behavior: its stepFrame, triggers… ran for a button
+		if(b.isTemplate3D() && !(obj instanceof ONode3D)) throw new xTalkException("{0} is a template3D: set the template of a model3D to it", v);
+		if(b.isTemplate2D() && !(obj instanceof OSprite)) throw new xTalkException("{0} is a template2D: set the template of a sprite to it", v);
 		assign(obj, b);
 	}
 
 	//---------------------------------------------------------------- XML
 
 	static void writeAll(XmlOut w, OStack stack) throws XmlException {
-		if(stack.behaviors.isEmpty()) return;
+		if(stack.behaviors.isEmpty() && stack.keptBehaviorsXml==null) return;
 		w.writeStartElement("behaviors");
 		w.writeAttribute("next", Integer.toString(stack.lastBehaviorId));
 		for(OBehavior b : stack.behaviors){
@@ -196,16 +215,22 @@ public class OBehavior extends OObject {
 			w.writeStartElement("script");
 			w.writeCharacters(b.getScriptText());
 			w.writeEndElement();
+			if(b.prototype3d!=null){ w.writeStartElement("prototype3d"); w.writeCharacters(b.prototype3d); w.writeEndElement(); }
+			if(b.prototype2d!=null){ w.writeStartElement("prototype2d"); w.writeCharacters(b.prototype2d); w.writeEndElement(); }
+			XmlKeep.write(w, b.keptXml, null);
 			w.writeEndElement();
 		}
+		for(XmlKeep.Node n : stack.keptBehaviorsXml==null ? java.util.List.<XmlKeep.Node>of() : stack.keptBehaviorsXml){ w.writeCharacters("\n\t\t\t"); XmlKeep.write(w, n); }
 		w.writeCharacters("\n\t\t");
 		w.writeEndElement();
 		w.writeCharacters("\n\t\t");
 	}
 
 	/** Reads the behaviors element (the reader is on its start tag) up to its end tag */
+	@SuppressWarnings("unchecked") //(the per-line tables: arrays of a generic type)
 	static void readAll(XmlIn r, OStack stack) throws XmlException {
 		ArrayList<OBehavior> list = new ArrayList<OBehavior>();
+		stack.keptBehaviorsXml = null;
 		try{ stack.lastBehaviorId = Integer.parseInt(r.getAttributeValue(null, "next")); }catch(NumberFormatException | NullPointerException e){ /* from the ids */ }
 		OBehavior current = null;
 		while(r.hasNext()){
@@ -224,6 +249,16 @@ public class OBehavior extends OObject {
 					String script = r.getElementText();
 					if(current!=null && !script.isEmpty()) for(String line : script.split("\n", -1)) current.scriptList.add(line);
 				}
+				else if(elm.equals("prototype2d")){
+					String proto = r.getElementText();
+					if(current!=null) current.prototype2d = proto;
+				}
+				else if(elm.equals("prototype3d")){
+					String proto = r.getElementText();
+					if(current!=null) current.prototype3d = proto;
+				}
+				else if(current!=null) current.keptXml = XmlKeep.add(current.keptXml, r); //a later HyperZebra's: kept
+				else stack.keptBehaviorsXml = XmlKeep.add(stack.keptBehaviorsXml, r);
 			}
 			else if(event==XmlIn.END_ELEMENT){
 				String elm = r.getLocalName();

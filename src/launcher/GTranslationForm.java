@@ -12,7 +12,7 @@ import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
 /**
- * The translation settings (the launcher's Translation page; VMTranslation, StackTranslation): the language programs
+ * The translation settings (the launcher's Translation page; Translation, VMTranslation, StackTranslation): the language programs
  * ("Resource Translation…") and stacks (File > Translation Settings…) are translated into, the engine (named by what it is good for, with when to choose it under it), and what this computer can do - "not available" with the reason on a computer without the translators,
  * a language that still has to be downloaded (with a button for macOS's download sheet), Apple Intelligence turned off.
  */
@@ -26,13 +26,38 @@ final class GTranslationForm extends JPanel {
 	private final JButton downloadTesseract = new JButton(International.t("Download Tesseract…")), tesseractLanguages = new JButton(International.t("Languages…"));
 	private volatile boolean installing;
 	private final JButton download = new JButton(GPreferencesDialog.dialogText("Download Languages…"));
-	private final String[] targets = VMTranslation.TARGETS;
+	private final String[] targets = Translation.TARGETS;
+
+	/** User-facing text of an engine choice. */
+	static String engineLabel(String engine){
+		switch(engine){
+			case Translation.ENGINE_MIXED:return GPreferencesDialog.dialogText("Natural menu words (partly Apple Intelligence)");
+			case Translation.ENGINE_LLM:return GPreferencesDialog.dialogText("Most natural, slow (all Apple Intelligence)");
+			default:return GPreferencesDialog.dialogText("Recommended: fast (translation model)");
+		}
+	}
+	/** An engine in a few words (translating ahead says which one is at work). */
+	static String engineShortName(String engine){
+		switch(engine){
+			case Translation.ENGINE_MIXED:return GPreferencesDialog.dialogText("partly Apple Intelligence");
+			case Translation.ENGINE_LLM:return "Apple Intelligence";
+			default:return GPreferencesDialog.dialogText("translation model");
+		}
+	}
+	/** When to choose an engine, in plain words (shown under the choice). */
+	static String engineHelp(String engine){
+		switch(engine){
+			case Translation.ENGINE_MIXED:return GPreferencesDialog.dialogText("When menu and button words come out odd. Needs Apple Intelligence.");
+			case Translation.ENGINE_LLM:return GPreferencesDialog.dialogText("Most natural, but slow; not for games. Needs Apple Intelligence.");
+			default:return GPreferencesDialog.dialogText("Start with this. Fast, on any Mac.");
+		}
+	}
 
 	GTranslationForm() {
 		setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
 		setAlignmentX(LEFT_ALIGNMENT);
-		String reason = VMTranslation.unavailableReason();
-		boolean mac = VMTranslation.osHasTranslators(); // elsewhere the engine and macOS's status are not shown at all
+		String reason = Translation.unavailableReason();
+		boolean mac = Translation.osHasTranslators(); // elsewhere the engine and macOS's status are not shown at all
 
 		//翻訳はMacアプリだけのものではない(スタックも翻訳表示できる)ので、Macアプリ設定とは別のページ。
 		//プログラムはリソース翻訳(「リソース翻訳…」)、スタックはボタン名とフィールドの表示。ここは両方の既定値(個別設定で上書きできる)
@@ -48,7 +73,7 @@ final class GTranslationForm extends JPanel {
 		row.add(new JLabel(GPreferencesDialog.dialogText("Translate into:")));
 		String[] names = new String[targets.length];
 		int selected = 0;
-		for(int i=0; i<targets.length; i++){ names[i] = VMTranslation.languageName(targets[i]); if(targets[i].equals(PCARD.translateTo68k)) selected = i; }
+		for(int i=0; i<targets.length; i++){ names[i] = Translation.languageName(targets[i]); if(targets[i].equals(TranslationSettings.translateTo68k)) selected = i; }
 		targetCombo = new JComboBox<String>(names);
 		targetCombo.setSelectedIndex(selected);
 		row.add(targetCombo);
@@ -58,9 +83,9 @@ final class GTranslationForm extends JPanel {
 		row = GPreferencesDialog.row();
 		row.setBorder(BorderFactory.createEmptyBorder(0, 16, 0, 16));
 		row.add(new JLabel(GPreferencesDialog.dialogText("Engine:")));
-		String[] engines = new String[VMTranslation.ENGINES.length];
+		String[] engines = new String[Translation.ENGINES.length];
 		int engine = 0;
-		for(int i=0; i<engines.length; i++){ engines[i] = VMTranslation.engineLabel(VMTranslation.ENGINES[i]); if(VMTranslation.ENGINES[i].equals(PCARD.translateEngine68k)) engine = i; }
+		for(int i=0; i<engines.length; i++){ engines[i] = engineLabel(Translation.ENGINES[i]); if(Translation.ENGINES[i].equals(TranslationSettings.translateEngine68k)) engine = i; }
 		engineCombo = new JComboBox<String>(engines);
 		engineCombo.setSelectedIndex(engine);
 		row.add(engineCombo);
@@ -84,7 +109,7 @@ final class GTranslationForm extends JPanel {
 		download.setVisible(false);
 		download.addActionListener(e -> {
 			String to = targets[targetCombo.getSelectedIndex()];
-			VMTranslation.prepare(to.startsWith("en") ? "ja" : "en", to);
+			Translation.prepare(to.startsWith("en") ? "ja" : "en", to);
 		});
 		statusRow.add(download);
 		if(mac) add(statusRow);
@@ -125,9 +150,9 @@ final class GTranslationForm extends JPanel {
 	void addChangeListener(ActionListener l) { targetCombo.addActionListener(l); engineCombo.addActionListener(l); }
 
 	void apply() {
-		boolean on = PCARD.translate68k; // not shown: a program uses its translated resources when its own setting turns them on
-		String to = targets[targetCombo.getSelectedIndex()], engine = VMTranslation.unavailableReason()!=null ? PCARD.translateEngine68k : VMTranslation.ENGINES[engineCombo.getSelectedIndex()];
-		if(on!=PCARD.translate68k || !to.equals(PCARD.translateTo68k) || !engine.equals(PCARD.translateEngine68k)) PCARD.setTranslation68k(on, to, engine);
+		boolean on = TranslationSettings.translate68k; // not shown: a program uses its translated resources when its own setting turns them on
+		String to = targets[targetCombo.getSelectedIndex()], engine = Translation.unavailableReason()!=null ? TranslationSettings.translateEngine68k : Translation.ENGINES[engineCombo.getSelectedIndex()];
+		if(on!=TranslationSettings.translate68k || !to.equals(TranslationSettings.translateTo68k) || !engine.equals(TranslationSettings.translateEngine68k)) PCARD.setTranslation68k(on, to, engine);
 	}
 
 	/** Whether tesseract is here to read the text in pictures (PictureTranslation), found on another thread. */
@@ -160,7 +185,7 @@ final class GTranslationForm extends JPanel {
 		downloadTesseract.setEnabled(false);
 		pictureStatus.setForeground(Color.GRAY);
 		Thread t = new Thread(() -> {
-			String problem = TesseractInstall.installProgram(new TesseractInstall.Progress() {
+			String problem = TesseractInstall.installProgram(new Downloads.Progress() {
 				@Override public void report(String text, double fraction) {
 					SwingUtilities.invokeLater(() -> pictureStatus.setText(fraction>=0 ? text+" "+(int)Math.round(fraction*100)+"%" : text));
 				}
@@ -177,27 +202,27 @@ final class GTranslationForm extends JPanel {
 	}
 
 	private void showEngineHelp() {
-		engineHelp.setText(GPreferencesDialog.wrap(VMTranslation.engineHelp(VMTranslation.ENGINES[engineCombo.getSelectedIndex()])));
+		engineHelp.setText(GPreferencesDialog.wrap(engineHelp(Translation.ENGINES[engineCombo.getSelectedIndex()])));
 	}
 
 	private int refreshes;
 	/** What the translators can do for the chosen language and engine, asked of the helper on another thread. */
 	private void refreshStatus() {
 		final int ticket = ++refreshes;
-		final String to = targets[targetCombo.getSelectedIndex()], engine = VMTranslation.ENGINES[engineCombo.getSelectedIndex()];
+		final String to = targets[targetCombo.getSelectedIndex()], engine = Translation.ENGINES[engineCombo.getSelectedIndex()];
 		showStatus(GPreferencesDialog.dialogText("Checking…"), false);
 		Thread t = new Thread(() -> {
-			VMTranslation.Status s = VMTranslation.status(to.startsWith("en") ? "ja" : "en", to);
+			Translation.Status s = Translation.status(to.startsWith("en") ? "ja" : "en", to);
 			SwingUtilities.invokeLater(() -> { if(ticket==refreshes) showStatus(s, to, engine); });
 		}, "Translation status");
 		t.setDaemon(true); t.start();
 	}
-	private void showStatus(VMTranslation.Status s, String to, String engine) {
+	private void showStatus(Translation.Status s, String to, String engine) {
 		download.setVisible(false);
 		if(s==null){ showStatus(GPreferencesDialog.dialogText("The translation helper does not answer."), true); return; }
 		StringBuilder b = new StringBuilder();
 		boolean problem = false;
-		String language = VMTranslation.languageName(to);
+		String language = Translation.languageName(to);
 		switch(s.translation){
 			case "installed":
 				b.append(language).append(": ").append(GPreferencesDialog.dialogText("ready"));
@@ -206,7 +231,7 @@ final class GTranslationForm extends JPanel {
 			case "supported": b.append(language).append(": ").append(GPreferencesDialog.dialogText("the language has to be downloaded")); download.setVisible(true); problem = true; break;
 			default: b.append(language).append(": ").append(GPreferencesDialog.dialogText("not supported by the translator")); problem = true; break;
 		}
-		if(!engine.equals(VMTranslation.ENGINE_TRANSLATION)){
+		if(!engine.equals(Translation.ENGINE_TRANSLATION)){
 			b.append(" / Apple Intelligence: ");
 			switch(s.llm){
 				case "available": b.append(GPreferencesDialog.dialogText("ready")); break;

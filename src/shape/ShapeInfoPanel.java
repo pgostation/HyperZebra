@@ -25,6 +25,9 @@ final class ShapeInfoPanel extends JPanel {
     final JCheckBox visible, bold, stretchTexture, pathGuide;
     final JTextArea text, path;
     final JComboBox<String> font;
+    /** Its blendingMode: copy, add, multiply, screen, darken, lighten, difference (BLENDS, the BlendModes numbers) */
+    final JComboBox<String> blend;
+    private static final int[] BLENDS = {BlendModes.COPY, BlendModes.ADD, BlendModes.MULTIPLY, BlendModes.SCREEN, BlendModes.DARKEN, BlendModes.LIGHTEN, BlendModes.DIFFERENCE};
     final JPanel outlineRows = rows(), shadowRows = rows();
     final ArrayList<EffectRow> outlines = new ArrayList<>(), shadows = new ArrayList<>();
     final ShapeFilterPanel filters;
@@ -113,6 +116,12 @@ final class ShapeInfoPanel extends JPanel {
         if (shape.kind.equals("regularPolygon")) general.row(International.tc("shape", "Sides"), sides);
         general.row(International.tc("shape", "Rotation °"), rotation);
         general.row(International.tc("shape", "Opacity %"), opacity);
+        // (the paint layers' names for the same modes)
+        blend = new JComboBox<>(new String[]{International.t("Normal"), International.t("Add"), International.t("Multiply"), International.t("Screen"),
+            International.t("Darken"), International.t("Lighten"), International.t("Difference")});
+        for (int i = 0; i < BLENDS.length; i++) if (BLENDS[i] == shape.blendMode) blend.setSelectedIndex(i);
+        blend.addActionListener(e -> changed.run());
+        general.row(International.t("Blending Mode"), blend);
         general.row("", visible);
         general.row("", pathGuide);
         tabs.addTab(International.tc("shape", "Shape"), general);
@@ -308,6 +317,7 @@ final class ShapeInfoPanel extends JPanel {
         s.shadows.clear(); for (EffectRow r : shadows) s.shadows.add(new OShape.Shadow(floatValue(r.a), floatValue(r.b), floatValue(r.c), floatValue(r.d), r.color.color));
         s.svgFilter = filters.result();
         s.opacity = (float) (opacity.value() / 100);
+        s.blendMode = BLENDS[Math.max(0, blend.getSelectedIndex())];
         // The slider keeps whole degrees; a finer angle dragged on the card stays unless the slider was moved.
         if (Math.round(shape.rotation) != (int) rotation.value()) s.rotation = OShape.normalizeAngle(rotation.value());
         s.setSize(w, h); s.setTopLeft(integerValue(left), integerValue(top)); s.setVisible(visible.isSelected()); s.pathGuide=pathGuide.isSelected();

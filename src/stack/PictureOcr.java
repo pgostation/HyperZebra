@@ -815,12 +815,7 @@ final class PictureOcr {
 		return odd*3<=line.length()&&letters*2>=line.replace(" ","").length();
 	}
 
-	static boolean wide(char c){
-		Character.UnicodeScript s;
-		try{s=Character.UnicodeScript.of(c);}catch(IllegalArgumentException e){return false;}
-		return s==Character.UnicodeScript.HAN||s==Character.UnicodeScript.HIRAGANA||s==Character.UnicodeScript.KATAKANA
-			||s==Character.UnicodeScript.HANGUL||c=='ー'||c=='、'||c=='。'||c>=0xFF01&&c<=0xFF60;
-	}
+	static boolean wide(char c){return Translation.wide(c);}
 
 	private static String unescape(String s){
 		if(s.indexOf('&')<0)return s;

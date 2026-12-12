@@ -77,6 +77,7 @@ final class Toolbox68kDesktopParts extends Toolbox68kParts {
 	// ---- the host's UI
 	@Override void beep() { java.awt.Toolkit.getDefaultToolkit().beep(); }
 	/** SoundInput68k's SndRecord dialog, moved here unchanged (P4 sound: the browser has no Swing) */
+	@Override java.awt.Color colorDialog(java.awt.Window owner, String title, java.awt.Color initial) { return OklabColorChooserPanel.showDialog(owner, title, initial); }
 	@Override byte[] recordWithDialog() {
 		final javax.sound.sampled.AudioFormat format=new javax.sound.sampled.AudioFormat(22050,8,1,false,true);final java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
 		final boolean[] recording=new boolean[1],stop=new boolean[1],started=new boolean[1];final int[] choice={-1};
@@ -164,14 +165,4 @@ final class Toolbox68kDesktopParts extends Toolbox68kParts {
 	@Override void atQuit(Runnable work, String name) { Runtime.getRuntime().addShutdownHook(new Thread(work, name)); }
 	@Override java.awt.image.BufferedImage loadPict(java.io.File file) { return PictureFile.loadPICT(file.getPath()); }
 	@Override boolean writePng(java.awt.image.BufferedImage image, java.io.OutputStream out) throws java.io.IOException { return javax.imageio.ImageIO.write(image, "png", out); }
-	@Override HelperProcess68k startProcess(java.io.File program) throws java.io.IOException {
-		Process p = new ProcessBuilder(program.getAbsolutePath()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
-		return new HelperProcess68k() {
-			public boolean alive() { return p.isAlive(); }
-			public java.io.OutputStream stdin() { return p.getOutputStream(); }
-			public java.io.InputStream stdout() { return p.getInputStream(); }
-			public void destroy() { p.destroy(); }
-		};
-	}
-	@Override boolean canExecute(java.io.File f) { return f.canExecute(); }
 }

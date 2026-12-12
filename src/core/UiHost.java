@@ -6,11 +6,25 @@
  */
 class UiHost {
 	ButtonVideo openButtonVideo(OStack stack,ButtonMedia media) throws java.io.IOException { throw new java.io.IOException("MP4 playback is unavailable in this host"); }
+	/** A 3D board's video (VR-SPEC-ja.md §9.6): as a button's, but the browser's 3D may draw it from the page itself (pageClip) */
+	ButtonVideo openVideoTexture(OStack stack,ButtonMedia media) throws java.io.IOException { return openButtonVideo(stack,media); }
+	/** A stack's MP4 (its VIDE resource): {width, height, length in ms, 1 with sound}, or null where it cannot be read (here
+	 *  from the MP4's own boxes: Scene3DVideo.mp4Info; the desktop asks FFprobe, which knows rotated ones too) */
+	long[] videoInfo(OStack stack,int resource) {
+		if (stack == null || stack.rsrc == null) return null;
+		return Scene3DVideo.mp4Info(HzImages.bytes(stack, stack.rsrc.getFileName1(resource, "VIDE")));
+	}
 	TimelineAudio openTimelineAudio(OStack stack,Timeline.Audio audio) throws java.io.IOException { throw new java.io.IOException("Timeline audio output is unavailable."); }
 	/** A timeline's mixed sound (ShowMix: a whole 16-bit PCM WAV in memory) on the output's own clock. */
 	TimelineAudio openTimelineWave(OStack stack,TimelineAudio.Wave wave) throws java.io.IOException { throw new java.io.IOException("Timeline audio output is unavailable."); }
 	byte[] linkedAnimation(OStack stack,String uri) throws java.io.IOException { throw new java.io.IOException("Linked GIF must be embedded for this player"); }
 	void animationChanged(OStack stack) { repaintCardPane(); }
+	/** A card's 3D space got its first nodes or changed (the desktop puts its view in the card window) */
+	void world3DChanged(OCard cd) {}
+	/** A part went into the card's 3D space or came back to the screen (the desktop hides or shows its view) */
+	void part3DSpaceChanged(OObject part) {}
+	/** Before a card's 3D space is drawn by its view: the pictures of the parts put in it (the desktop paints their views) */
+	void boards3DPictures(Scene3DPart world) {}
 	private static volatile UiHost current;
 
 	static UiHost get() {
@@ -157,10 +171,28 @@ class UiHost {
 		if (data.length >= 8 && (data[0] & 0xFF) == 0x89 && data[1] == 'P' && data[2] == 'N' && data[3] == 'G') return true;
 		return data.length >= 3 && (data[0] & 0xFF) == 0xFF && (data[1] & 0xFF) == 0xD8 && (data[2] & 0xFF) == 0xFF;
 	}
-	/** A text shape's lettering at its natural size (the glyphs' bounds): about 0.6 em a letter, 1 em high, here. */
-	java.awt.Dimension shapeTextSize(OShape s) {
+	/** A text shape's lettering at its natural size (set the text, textFont, textSize, textStyle): its glyphs' bounds
+	 *  (OShape.naturalTextBounds), as the desktop measures them. They come from the fonts of the JVM (the player and movie
+	 *  export on the JVM, hz run, hz mcp) or, in the browser, of the page's canvas (the web class library's glyphs, traced
+	 *  as the shape is drawn). Only where there are no fonts (a JVM without any) about 0.6 em a letter and 0.75 em high. */
+	java.awt.Dimension shapeTextSize(OShape s) { return shapeTextSize(s, shapeTextBounds(s)); }
+	private static java.awt.Dimension shapeTextSize(OShape s, java.awt.geom.Rectangle2D b) {
+		if (b != null) return new java.awt.Dimension(Math.max(1, (int) Math.ceil(b.getWidth())), Math.max(1, (int) Math.ceil(b.getHeight())));
 		int size = Math.max(1, s.fontSize);
 		return new java.awt.Dimension(Math.max(1, (int) Math.ceil(s.text.length() * size * 0.6)), Math.max(1, (int) Math.ceil(size * 0.75)));
+	}
+	/** The fonts could not be had here (once is enough to know). */
+	private static volatile boolean noShapeFonts;
+	/** A text shape's glyphs' bounds (OShape.naturalTextBounds), null where there are no fonts. */
+	static java.awt.geom.Rectangle2D shapeTextBounds(OShape s) {
+		if (noShapeFonts) return null;
+		try { return s.naturalTextBounds(); }
+		catch (OutOfMemoryError | StackOverflowError e) { throw e; }
+		catch (Throwable e) { // (a JVM without fonts: fontconfig finds none, the font library does not load)
+			noShapeFonts = true;
+			System.out.println("Text shapes are sized roughly here (no fonts): " + e);
+			return null;
+		}
 	}
 	/** The bounds of a shape's rotated rectangle on the card (OShape.frame().getBounds()). */
 	java.awt.Rectangle shapeFrameBounds(OShape s) {
@@ -201,6 +233,35 @@ class UiHost {
 	// ---- files (S10) ----
 	/** A script may read or write the file (access: READ, WRITE, READ_WRITE): on the desktop the Sandbox asks. */
 	boolean allowScriptFile(java.io.File f, String access) { return true; }
+	/**
+	 * delete file / delete folder (OpenXTalk): a file, or a folder with nothing in it; true when it is gone. On the desktop the
+	 * Sandbox asks (DELETE) and a file the stack did not make itself goes to HyperZebra HD's Deleted Files (SwingUiHost).
+	 */
+	boolean deleteScriptFile(java.io.File f) {
+		if(!f.exists() || !allowScriptFile(f, "DELETE")) return false;
+		return f.delete();
+	}
+	/**
+	 * importAssets3D (ENGINE-ASSETS-SPEC-ja.md §9): a package's assets into the current card's (or background's) 3D space and
+	 * resources, the report as text. The importer is found by name (it unpacks archives and decodes pictures: the browser's
+	 * player has none of it), so the core alone never pulls it in.
+	 */
+	String importAssets3D(OStack st, java.io.File f, boolean background, String license) throws java.io.IOException { return importAssets3D(st, f, background, license, false); }
+	/** baked: tile maps drawn into card pictures, not tile layers (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §3.6) */
+	String importAssets3D(OStack st, java.io.File f, boolean background, String license, boolean baked) throws java.io.IOException {
+		try{
+			java.lang.reflect.Method m = Class.forName("EngineAssetImport").getDeclaredMethod("command", OStack.class, java.io.File.class, boolean.class, String.class, boolean.class);
+			m.setAccessible(true);
+			return (String)m.invoke(null, st, f, background, license, baked);
+		}catch(java.lang.reflect.InvocationTargetException e){
+			Throwable c = e.getCause();
+			if(c instanceof java.io.IOException io) throw io;
+			if(c instanceof RuntimeException r) throw r;
+			throw new java.io.IOException(String.valueOf(c));
+		}catch(ReflectiveOperationException | LinkageError e){
+			throw new java.io.IOException("Importing assets is not available in this player");
+		}
+	}
 	boolean scriptFileWriteAllowedWithoutAsking(java.io.File f) { return true; }
 	/** Authorizes reopening an existing script file for writing or reports why it cannot be written. */
 	void prepareScriptFileWrite(java.io.File f) throws xTalkException {
@@ -208,9 +269,27 @@ class UiHost {
 	}
 
 	// ---- the rest of the desktop's pieces (S10 part 3) ----
-	TSound newSound() { return null; }
 	void playStop() {}
+	/** A sound placed in 3D (Scene3DSound): a voice to tune and stop (it starts silent), or null when the stack has no sound of that name */
+	Object sound3DStart(OStack s, String name, boolean looping) { return null; }
+	/** a 3D voice's gains, left and right (0-1) */
+	void sound3DGains(Object voice, float left, float right) {}
+	void sound3DStop(Object voice) {}
+	/** where a 3D voice's node is in its scene, its soundVolume (0-100) and soundRange (m): a host that places sounds itself
+	 *  (the Apple app's spatial audio, REALITYKIT-SPEC-ja.md §5) plays it from there */
+	void sound3DPlace(Object voice, float x, float y, float z, float volume, float range) {}
+	/** set the spaceStyle3D (SpaceStyle3D): the host asked to show the stack that way (it says when it does) */
+	void spaceStyleRequest(String style) {}
+	/** the stack's space styles changed (SpaceStyle3D.poll): "allowed\nfirst\nvolume size" */
+	void spaceStylesOf(String text) {}
+	/** whether a 3D voice still plays (a looping one until it is stopped) */
+	boolean sound3DPlaying(Object voice) { return false; }
 	boolean playNotes(OStack s, String sound, String[] notes, int tempo, int volume) throws xTalkException { return true; }
+	/** play <sound> looping: the sound (a name or sound data) over and over beside play's queue, in place of the one looping
+	 *  before; false when there is no such sound (soundLastError) */
+	boolean playLooping(OStack s, String sound) { return true; }
+	/** play stop looping: only the looping sound stops */
+	void playStopLooping() {}
 	String soundLastError() { return ""; }
 	void focusCardPane() {}
 	void repaintCardPane() {}
@@ -222,8 +301,13 @@ class UiHost {
 	String askFile(OStack stack, String prompt, String filename) { return null; }
 	/** A file a script wrote has been closed (close file): the browser player keeps it (PlayerUiHost) */
 	void scriptFileWritten(java.io.File f) {}
-	/** select <part>: the button, field or shape tool takes it. */
-	void selectPart(OObject obj) {}
+	/** select <part>: the button, field or shape tool takes it. Headless (player, hz run, hz mcp): the part Copy / Cut / Delete
+	 *  Button and Field (doMenu) act on, with its tool chosen; the desktop's SwingUiHost selects it in the card window. */
+	void selectPart(OObject obj) {
+		HeadlessMenus.selected = obj;
+		try { TTalk.doScriptforMenu(obj instanceof OButton ? "choose button tool" : obj instanceof OField ? "choose field tool" : "choose browse tool"); }
+		catch (xTalkException e) { /* the tool stays */ }
+	}
 	/** A field has a view to select in (the headless core: its FieldView, always). */
 	boolean fieldHasView(OField f) { return true; }
 	/** click at x,y (card coordinates) into the unlocked field f: its insertion point there (the desktop: PointerUI, the Swing
@@ -237,19 +321,16 @@ class UiHost {
 	String paintTextFontSetting() { return HeadlessProps.get("textfont"); }
 	boolean focusOwner(javax.swing.JComponent c) { return false; }
 	java.awt.Point cardScroll() { OStack st = HZ.stack(); return st != null && st.scroll != null ? new java.awt.Point(st.scroll.x, st.scroll.y) : new java.awt.Point(0, 0); }
-	String pictureScroll(GPictWindow w) { return "0,0"; }
+	String pictureScroll(Object w) { return "0,0"; }
 	java.awt.Rectangle toolPaletteBounds() { return null; }
 	boolean isCardWindow(OWindow w) { return w == OWindow.cdwindow; }
 	java.awt.Point cardWindowPlace() { return null; }
 	void writeStackFile(OStack s, boolean lockChange) {}
-	boolean pictureUndecorated(GPictWindow w) { return false; }
-	boolean mp3Playing(TMP3 m) { return false; }
-	void mp3Volume(TMP3 m, int v) {}
-	void mp3Time(TMP3 m, int v) {}
-	void pictureSetScroll(GPictWindow w, int x, int y) {}
-	void pictureDithering(GPictWindow w, boolean on) {}
-	void pictureScale(GPictWindow w, float scale) {}
-	boolean pictureIsPalette(GPictWindow w) { return false; }
+	boolean pictureUndecorated(Object w) { return false; }
+	void pictureSetScroll(Object w, int x, int y) {}
+	void pictureDithering(Object w, boolean on) {}
+	void pictureScale(Object w, float scale) {}
+	boolean pictureIsPalette(Object w) { return false; }
 	String osaLanguage(OsaScript s) { return "AppleScript"; }
 	String osaSubtype(OsaScript s) { return "ascr"; }
 	java.io.File mountedDiskFolder(String name) { return null; }
@@ -261,8 +342,67 @@ class UiHost {
 	String cardWindowLanguage() { return startLanguage(); }
 	boolean japaneseCardWindow() { return HZ.intl() != null && International.sameLanguage(HZ.intl().tag(), "ja"); }
 	AuthoringUndo newAuthoringUndo() { return null; }
+	/** AppSettings.of / put / kept: the settings of programs and stacks in the launcher's store (LauncherStore, while it is in use) */
+	AppSettings appSettingsOf(java.io.File file) { return null; }
+	void appSettingsPut(java.io.File file, AppSettings settings) {}
+	boolean appSettingsKept() { return false; }
+	/** StackProtection.askPassword: the password of a protected stack typed in a dialog; null when cancelled (headless: always) */
+	String askStackPassword(String message) { return null; }
+	/** Sandbox.RUN_PROGRAM / OPEN_URL: what a script asks the Sandbox for (the request's words, translated when shown) */
+	static final String SANDBOX_RUN_PROGRAM = "wants to run a program of this computer:", SANDBOX_OPEN_URL = "wants to open in the web browser:";
+	/** GStackWindow: the windows of stacks open behind the card window all close / one's stack is gone / its stack did not come back */
+	void stackWindowsDisposeAll() {}
+	/** Sandbox.stackOpened: a stack opened, its own folder is free to it and the folders round it are read only */
+	void sandboxStackOpened(java.io.File file) {}
+	/** TXcmd.applicationOpened: a stack that is an application (standalone) opened: its externals answer from any stack */
+	void externalsApplicationOpened(OStack stack) {}
+	/** PCARD.successOpenFile: the stack read into the card window is shown (its UI and its saving thread start) */
+	void stackOpenSucceeded() {}
+	/** PCARD.pc: the card window (OStack.inCardWindow compares a stack's own window with it); null without one */
+	Object cardWindowFrame() { return null; }
+	/** PCARD.exit: HyperZebra quits as its Quit menu does (a program asked: hostquit) */
+	void quitApplication() {}
+	/** PCARD.openFiles: files opened as the launcher opens them (askStacks: a stack among them may ask first) */
+	void openFiles(java.util.List<java.io.File> files, boolean askStacks) {}
+	/** StackSettings.changed: the open stack's settings were stored: held modifier keys let go (GUI.clearModifierKeys), the zoom applied */
+	void stackSettingsApplied(boolean zoomChanged) {}
+	/** OStack.openStackFile (the card window's): a dropped ZIP expanded, the stack in it (StacksUI.expandZipArchive); null: nothing to open */
+	java.io.File expandZipArchive(java.io.File zip) { return null; }
+	/** OStack.openStackFile: a file's resource fork opened in the resource editor (GLauncher.openResourceForkInEditor); false: none */
+	boolean openResourceForkInEditor(String path) { return false; }
+	void stackWindowDiscard(String key) {}
+	void stackWindowNotBroughtBack(String key) {}
+	/** StackTranslation: the language and engine of the launcher's translation settings (TranslationSettings) */
+	String translationTarget() { return Translation.defaultTarget(); }
+	String translationEngine() { return Translation.ENGINE_TRANSLATION; }
+	/** StackTranslation: a stack's translations came, its card window is drawn again later on the event thread (not when skip says so then) */
+	void repaintStackLater(OStack stack, java.util.function.BooleanSupplier skip) {}
+	/** PictureTranslation.aheadTexts: the text read in a stack's pictures to translate ahead (none without Tesseract here) */
+	java.util.List<Translation.ProgramText> pictureTranslationAheadTexts(OStack stack, java.io.File file, String from, Translation.PictureProgress progress) { return new java.util.ArrayList<Translation.ProgramText>(); }
+	/** PictureCache.read: a copy of a picture through the shared cache */
+	java.awt.image.BufferedImage pictureCacheRead(java.io.File file, String kind, ImageLoader loader) throws java.io.IOException { return loader.load(file); }
+	/** PictureCache.invalidate: a picture file changed on disk (the windows that share it read it again) */
+	void pictureCacheInvalidate(java.io.File file) {}
+	/** An error or notice with an OK button (HCConvert: a stack that could not be read); the headless core logs it */
+	void alert(String text) { HeadlessDialogs.answer(text, "OK", null, null); }
+	/** StackProgress.open / close: the progress window of a stack being imported (small ones show none) */
+	void stackProgressOpen(OStack stack, String fileName, String step, long totalBytes) {}
+	void stackProgressClose(OStack stack) {}
+	/** HomeGuard.installed: a new Home stack was made (the guard takes it as the known one) */
+	void homeGuardInstalled() {}
+	/** Sandbox.forgetBuiltInFolders: the built-in folders (Home, HyperZebra HD) moved; found again when asked */
+	void sandboxForgetBuiltInFolders() {}
+	/** The debugger left a paused script: the script editor's debug line and the variable watcher follow (ScriptEditor, VariableWatcher) */
+	void scriptDebuggerEnded() {}
+	/** EdtTrace.fileCheck: the time a file check took (negative: skipped), for -Dhz.edttrace's statistics */
+	void edtTraceFileCheck(long nanos) {}
+	/** LauncherStore.recordDocument: a document a 68K program opened, in the launcher's history (its Recent Documents) */
+	void launcherRecordDocument(java.io.File program, java.io.File document) {}
+	/** AuthoringUndoView.selection: the part selected in the editor (a snapshot of the history keeps it to select it again) */
+	OObject authoringUndoSelection() { return null; }
+	/** AuthoringUndoView.updateMenus: the Undo and Redo menu items enabled as the history allows */
+	void authoringUndoUpdateMenus() {}
 	boolean stackHasPane(OStack s) { return false; }
-	PatButton patternButton() { return null; }
 	void repaintStackFrame(OStack s) {}
 	boolean powerKeys() { return "true".equals(HeadlessProps.get("powerkeys")); }
 	boolean onEventThread() { return false; }
@@ -270,7 +410,7 @@ class UiHost {
 	/** OsaScript.writeXML (the core reads none) */
 	void writeOsaScript(OsaScript s, XmlOut w, String indentAfter) throws XmlException {}
 	/** Whether the stack's _stack.xml carries the key its pictures are sealed with (the desktop: only when the XML itself is
-	 *  sealed, StackProtection.sealsXml). The browser player keeps it as the export gave it (the XML unsealed, the key in it). */
+	 *  sealed, StackSeal.sealsXml). The browser player keeps it as the export gave it (the XML unsealed, the key in it). */
 	boolean writesContentKey(OStack s) { return true; }
 	/** encrypt / decrypt (TalkBinary.crypt): the desktop's javax.crypto (TalkCrypt); none here */
 	String crypt(boolean encrypt, String data, String cipherName, String secret, boolean password) throws java.security.GeneralSecurityException {
@@ -329,14 +469,13 @@ class UiHost {
 	OsaScript readOsaScript(XmlIn r) throws XmlException { r.skipElement(); return null; }
 
 	// ---- windows (S10 part 4) ----
-	OXWindow newXWindow(Xcmd68k.ExternalWindow w) { return null; }
 	boolean windowShowing(OWindow w) { return false; }
 	boolean toolPaletteVisible() { return false; }
-	String pictureWindowName(GPictWindow w) { return ""; }
+	String pictureWindowName(Object w) { return ""; }
 
 	// ---- S10 part 5 ----
-	int popupSelectedIndex(MyPopup p) { return -1; }
-	void selectPopupLine(MyPopup p, int line) {}
+	int popupSelectedIndex(Object p) { return -1; }
+	void selectPopupLine(Object p, int line) {}
 	void showFieldFont(OField f, String name, int style, double size) {}
 	/** The card window has its menu bar (PCARD.pc.menu) and the paint menus (PCARD.pc.paintMenu): the headless core's
 	 *  menus are PlainMenus'. */
@@ -380,6 +519,8 @@ class UiHost {
 	boolean xcmd68kHasSessionsHint() { return xcmd68kHasSessions(); }
 	/** Xcmd68k.hasWindowSessions */
 	boolean xcmd68kHasWindowSessions() { return false; }
+	/** Xcmd68k.pump: at the script thread's idle, the kept VMs' windows get their events */
+	void xcmd68kPump() {}
 	/** Xcmd68k.pumpIfDue */
 	void xcmd68kPumpIfDue() {}
 	/** Xcmd68k.pumpWhileWaiting */
@@ -391,15 +532,39 @@ class UiHost {
 	/** Xcmd68k.cardDrawingHooked */
 	boolean xcmd68kCardDrawingHooked(OStack a0) { return false; }
 	/** Xcmd68k.findWindow */
-	Xcmd68k.ExternalWindow xcmd68kFindWindow(java.lang.String a0) { return null; }
+	OXWindow.External xcmd68kFindWindow(java.lang.String a0) { return null; }
 	/** Xcmd68k.findWindowById */
-	Xcmd68k.ExternalWindow xcmd68kFindWindowById(int a0) { return null; }
+	OXWindow.External xcmd68kFindWindowById(int a0) { return null; }
 	/** MacApp68k.isApplication */
 	boolean macApp68kIsApplication(java.io.File a0) { return false; }
 	/** FileManager68k.programName */
 	java.lang.String fileManager68kProgramName(StackTextEncoding a0, java.lang.String a1) { return a1; }
 	/** FileManager68k.otherReadings */
 	java.util.List<java.lang.String> fileManager68kOtherReadings(java.lang.String a0) { return new java.util.ArrayList<String>(); }
+	/** FileManager68k.catalogEntries: a folder's entries as its volume's catalog has them (null when it cannot be read) */
+	java.io.File[] fileManager68kCatalogEntries(java.io.File a0) { return a0.listFiles(); }
+	/** FileManager68k.displayName: the Mac name of a host file as the user reads it */
+	java.lang.String fileManager68kDisplayName(java.lang.String a0) { return a0; }
+	/** DiskImagesUI.openFromUser: a disk image opened as a stack is mounted for the Mac programs instead (true); the headless
+	 *  core and the browser have no disks to mount (false: it is opened as a stack) */
+	boolean diskImagesOpenFromUser(java.io.File file) { return false; }
+	/** HomeGuard.beforeSave / saved: the Home stack's guard around a save (its copy kept, checked after) */
+	void homeGuardBeforeSave(java.io.File file) {}
+	void homeGuardSaved(java.io.File file) {}
+	/** StackSaving.autosaveFailed / recovered: the card window's "not saved" notice */
+	void stackSavingAutosaveFailed(OStack stack) {}
+	void stackSavingRecovered(OStack stack) {}
+	/** PictureSaver.flush: card pictures still being written in the background, written now */
+	void pictureSaverFlush() {}
+	/** StackFileIcon.apply / applyIfMissing: a .hzb file's Finder icon from its stack's icon */
+	void stackFileIconApply(java.io.File folder, java.io.File file) {}
+	boolean stackFileIconApplyIfMissing(java.io.File folder, java.io.File file) { return false; }
+	/** A picture read once for every window that shows it (PictureCache.readShared); here read each time */
+	interface ImageLoader { java.awt.image.BufferedImage load(java.io.File file) throws java.io.IOException; }
+	java.awt.image.BufferedImage pictureCacheReadShared(java.io.File file, String kind, ImageLoader loader) throws java.io.IOException { return loader.load(file); }
+	/** Fonts68k.familyFor / textAntialiasHint: the host font of a classic font number (a PICT's text), and its smoothing (null: as it is) */
+	String fonts68kFamilyFor(int id) { return id == 4 || id == 22 ? "Monospaced" : "SansSerif"; }
+	Object fonts68kTextAntialiasHint() { return null; }
 	/** FileManager68k.existingOrUnarchived */
 	java.io.File fileManager68kExistingOrUnarchived(java.io.File a0, java.lang.String a1) { return null; }
 	/** FileSystem68k.hostVolumeNamed */
@@ -438,6 +603,8 @@ class UiHost {
 	java.lang.String speechVoiceForGender(java.lang.String a0) { return ""; }
 	/** ScriptEditor.showRuntimeError */
 	void scriptEditorShowRuntimeError(OObject a0) {}
+	/** ScriptEditor.showRuntimeWarnings: a script line gave a warning (TalkWarnings) */
+	void scriptEditorShowWarnings(OObject a0) {}
 	/** StackGuard.enter */
 	OStack stackGuardEnter(OObject a0) { return null; }
 	/** StackGuard.leave */
@@ -544,7 +711,10 @@ class UiHost {
 	/** GStackWindow.setShown */
 	void gStackWindowSetShown(java.lang.String a0, boolean a1) {}
 	/** GButton.onCurrentCard */
-	boolean gButtonOnCurrentCard(OObject a0) { OStack s = HZ.stack(); if (a0 == null || a0.parent == null || s == null || s.curCard == null) return false; return a0.parent == s.curCard || a0.parent instanceof OBackground && ((OBackground) a0.parent).viewCard == s.curCard; }
+	boolean gButtonOnCurrentCard(OObject a0) {
+		if (a0 instanceof ONode3D n) a0 = n.scene(); // a 3D node: where its scene part or 3D space is (mouseWithin reaches nodes too)
+		if (a0 instanceof OSprite sp && !SpriteLayer.alive(sp)) return false; // (a sprite deleted meanwhile gets no mouseLeave)
+		OStack s = HZ.stack(); if (a0 == null || a0.parent == null || s == null || s.curCard == null) return false; return a0.parent == s.curCard || a0.parent instanceof OBackground && ((OBackground) a0.parent).viewCard == s.curCard; }
 	/** GUI.noteKeyPoll */
 	void gUINoteKeyPoll() {}
 	/** StackStrikeFont.font: the stack's own bitmap font when the host has no family of that name (none here: shapes' text in the player is the host's) */
@@ -635,10 +805,28 @@ class UiHost {
 	String openApplication(TTalk self, String app, String document) { return "Couldn't open application."; }
 	/** TTalk.commandKeyShortcut */
 	void commandKeyShortcut(String ch) {}
+	/** TTalk.commandKeyLeftThePath: a Command key of HyperCard's that no menu item holds, from the keyboard */
+	void commandKeyLeftThePath(String ch) {}
 	/** TUtil.CallSystemFunction3: branches */
 	boolean toolFunction(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException { if (0 == message.compareTo("tool")) { String t = HeadlessProps.get("tool"); result.theResult = t == null ? "browse tool" : t; return true; } return false; }
 	/** TUtil.CallSystemFunction3: branches */
-	boolean selectionFunctions(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException { if (message.equals("selectedline") || message.equals("selectedfield") || message.equals("selectedloc")) { result.theResult = ""; return true; } return false; }
+	boolean selectionFunctions(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException {
+		if (message.equals("selectedloc")) { result.theResult = ""; return true; }
+		if (!message.equals("selectedline") && !message.equals("selectedfield")) return false;
+		// the selectedLine and selectedField of a field's selection (FieldsUI.selectionFunctions on the desktop): the line it starts
+		// on, the field, also for an insertion point that select put there. Needs no drawing, so hz run / hz mcp give it too.
+		result.theResult = "";
+		OField field = TUtil.selectionField();
+		if (field == null) return true;
+		int start = field.view().getSelectionStart(), end = field.view().getSelectionEnd();
+		if (end <= start && field != HZ.clickField) return true;
+		if (message.equals("selectedfield")) { result.theResult = TUtil.fieldNumberRef(field); return true; }
+		String text = field.getText() == null ? "" : field.getText();
+		int line = 1;
+		for (int i = 0; i < text.length() && i < start; i++) if (text.charAt(i) == '\n') line++;
+		result.theResult = "line " + line + " of " + TUtil.fieldNumberRef(field);
+		return true;
+	}
 	/** TUtil.CallSystemFunction3: branches */
 	boolean programsFunction(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException { if (0 == message.compareTo("programs")) { result.theResult = HZ.AppName; return true; } return false; }
 	/** TUtil.CallSystemFunction3: branches */
@@ -692,7 +880,43 @@ class UiHost {
 	/** TTalk.CommandExec3: lines */
 	void restartToolAfterGo(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException {}
 	/** TTalk.CommandExec6: branches */
-	boolean editorsAndPictures(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { return java.util.Arrays.asList("edit", "export", "feather", "grow", "shrink", "import").contains(str); }
+	boolean editorsAndPictures(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException {
+		if (str.equals("export")) return exportToVariable(stringList, typeAry, memData, result);
+		return java.util.Arrays.asList("edit", "feather", "grow", "shrink", "import").contains(str);
+	}
+	/** A canvas of that size to draw a card on (export card to a variable), or null where there is none */
+	Gfx exportCanvas(int width, int height) { return null; }
+	/**
+	 * export paint|card|screen to <variable> without the desktop's windows (the browser player, hz): the card drawn by
+	 * CardRenderer (screen: with the Picture windows and the screen's effects; paint: the card's or, editing the background,
+	 * the background's picture), PNG data into the variable. export … to file sets the result (there are no files to write).
+	 */
+	private boolean exportToVariable(java.util.ArrayList<String> words, TTalk.wordType[] types, MemoryData memData, Result result) throws xTalkException {
+		int n = words.size();
+		String what = n > 1 && types[1] != TTalk.wordType.STRING ? words.get(1).toLowerCase(java.util.Locale.ROOT) : "";
+		if (!what.equals("paint") && !what.equals("card") && !what.equals("screen")) throw new xTalkException("Cannot understand export");
+		if (n < 4 || types[2] == TTalk.wordType.STRING || !words.get(2).equalsIgnoreCase("to")) throw new xTalkException("export paint requires to file");
+		if (types[3] != TTalk.wordType.STRING && words.get(3).equalsIgnoreCase("file")) {
+			result.theResult = "Files cannot be written here";
+			return true;
+		}
+		if (n != 4 || types[3] == TTalk.wordType.STRING) throw new xTalkException("export paint requires to file");
+		OStack st = HZ.stack();
+		if (st == null || st.curCard == null) throw new xTalkException("No image to export");
+		int w = Math.max(1, st.width), h = Math.max(1, st.height);
+		HzImage img;
+		if (what.equals("paint")) {
+			HzImage pict = HzImages.picture(HZ.editBackground ? st.curCard.bg : st.curCard);
+			img = pict != null ? new HzImage(pict.width, pict.height, pict.argb.clone()) : new HzImage(w, h);
+		} else {
+			Gfx g = exportCanvas(w, h);
+			if (g == null) throw new xTalkException("Images are not available here: {0}", "export " + what);
+			if (what.equals("screen")) CardRenderer.screen(g, st); else CardRenderer.draw(g, st, false);
+			img = new HzImage(w, h, g.getPixels(0, 0, w, h));
+		}
+		TTalk.setVariable(memData, words.get(3), TalkBinary.string(HzPng.encode(img)));
+		return true;
+	}
 	/** TTalk.CommandExec13: lines */
 	void virusScanOpened(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, OStack ostack) throws xTalkException {}
 	/** TTalk.CommandExec13: lines */
@@ -760,7 +984,7 @@ class UiHost {
 	/** TTalk.printCommand */
 	String printCommand(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, MemoryData memData, OObject object, OObject target) throws xTalkException { return ""; }
 	/** TUtil.getPictureWindowProperty */
-	String getPictureWindowProperty(GPictWindow gpw, String prpty) { return null; }
+	String getPictureWindowProperty(Object gpw, String prpty) { return null; }
 	/** TTalk.resetIdleCursor: lines */
 	void browseCursorNow() {}
 	/** TUtil.CallSystemFunction4: branches */
@@ -829,8 +1053,8 @@ class UiHost {
 	java.awt.image.BufferedImage makeRecentThumbnail(OCard card) { return null; }
 	/** OStack.setNewBounds */
 	void setNewBounds(OStack self) {}
-	/** OStack.OStack: lines */
-	void stackViews(OStack self, PCARDFrame pc) {}
+	/** new OStack(pc): the desktop takes pc as the stack's card window (OStack.pcard, a PCARDFrame) and makes its listeners */
+	void stackViews(OStack self, Object pc) {}
 	/** OStack.clean: lines */
 	void externalsAtStackClose(OStack self) {}
 	/** OStack.clean: lines */
@@ -882,7 +1106,11 @@ class UiHost {
 			try{self.rotationTransform().inverseTransform(p,p);}catch(java.awt.geom.NoninvertibleTransformException e){return false;}
 			x=p.getX();y=p.getY();
 		}
-		if(self.kind.equals("text"))return x>=0&&y>=0&&x<self.width&&y<self.height;
+		// a card's 3D space takes a point only where a node is (the card gets the rest: Scene3DWorld)
+		// (and over the rects of the parts put in it: their views lie there, behind the background's picture, and must not take clicks)
+		if(Scene3DWorld.is(self))return self.parent instanceof OCardBase cb3&&cb3.stack!=null&&(Scene3DWorld.targetAt(cb3.stack.curCard,(int)Math.floor(x),(int)Math.floor(y))!=null
+			||Scene3DWorld.boardRectAt(cb3.stack.curCard,(int)Math.floor(x),(int)Math.floor(y)));
+		if(self.kind.equals("text")||self.scene3d!=null)return x>=0&&y>=0&&x<self.width&&y<self.height;
 		java.awt.Shape shape=self.geometry();
 		boolean filled=self.fillColor!=null||self.texturePng!=null||self.gradientStart!=null&&self.gradientEnd!=null;
 		float line=self.strokeColor!=null&&self.strokeWidth>0?self.strokeWidth:0;
@@ -904,7 +1132,12 @@ class UiHost {
 	/** OShape.convertTextToBezier */
 	void convertTextToBezier(OShape self) {}
 	/** OShape.fitText */
-	void fitText(OShape self) { if(!self.kind.equals("text"))return; java.awt.Dimension d=shapeTextSize(self); self.setSize(d.width,d.height); }
+	void fitText(OShape self) {
+		if(!self.kind.equals("text"))return;
+		java.awt.geom.Rectangle2D b=shapeTextBounds(self);
+		if(b!=null&&b.isEmpty())return; // (no ink: the size stays, as ShapesUI.fitText)
+		java.awt.Dimension d=shapeTextSize(self,b); self.setSize(d.width,d.height);
+	}
 	/** OShape.build */
 	void build(OShape self) {}
 	/** A temporary shape (OShape.temporary: the Box2D extension's spawned parts) joined or left the card: its view (the model's
@@ -918,6 +1151,46 @@ class UiHost {
 	/** Whether each key of a KStealKeyX-style list is held now ("^al^ar a": "100"…): the Box2D extension's keyboard. The page's
 	 *  keys in the player (HzKStealKeyX), the desktop's in TXcmd; none held here. */
 	String heldKeys(String keys) { return HzKStealKeyX.answer(keys); }
+	/** Whether the mouse button is down now, read without running anything (GameInput takes it at each game tick; the mouse
+	 *  function runs the player's loop first) */
+	boolean mouseHeldNow() { return PlayerInput.mouseDown(); }
+	/** The game controllers now (GamepadHost on the desktop; none here): the buttons held (bit i: button i+1) with the hat's
+	 *  directions as bits 32-35 (up, right, down, left), and the axes x, y, z, rx, ry, rz, lt, rt (-1 to 1) */
+	long padButtonsNow() { return 0; }
+	/** The fingers on the card now: id, h, v each (TouchInput) */
+	int[] touchesNow() { return new int[0]; }
+	/** The touch controls' state: {version, buttons, stick x, stick y x 10000} (TouchInput) */
+	int[] touchControlsNow() { return new int[4]; }
+	/** A stack started to use its save data (the page shows its Save panel's button) */
+	void saveDataUsed(String saveId) {}
+	/** Save data apart from the stack (SaveData, SAVE-INSPECT-SPEC-ja.md §3.2): a slot's JSON, or null when there is none */
+	String readSaveSlot(String saveId, String slot) { return SaveData.Files.read(saveId, slot); }
+	boolean writeSaveSlot(String saveId, String slot, String json) { return SaveData.Files.write(saveId, slot, json); }
+	boolean deleteSaveSlot(String saveId, String slot) { return SaveData.Files.delete(saveId, slot); }
+	String[] saveSlotNames(String saveId) { return SaveData.Files.names(saveId); }
+	/** The player's own bindings for a stack's actions (INPUT-TOUCH-PWA-SPEC-ja.md §3.5), kept outside the stack: lines, or "" */
+	String playerActions(OStack st) { return ""; }
+	/** Keeps the player's own bindings for the stack (the desktop: its Individual Stack Settings; the browser: the page's storage) */
+	void savePlayerActions(OStack st, String text) {}
+	/** The touch controls to show (TouchInput.syncControls) */
+	void showTouchControls(int version, String text) {}
+	float[] padAxesNow() { return new float[8]; }
+	/** Sprites of the card shown changed in this rectangle (card pixels): it is drawn again (SpriteLayer.changed) */
+	void spritesChanged(OCard cd, int left, int top, int width, int height) { Host.get().repaintLogicalRect(left, top, width, height); }
+	/** The card's parts were built (its part views made): its sprite layer goes among them (the desktop's SpriteView) */
+	void spriteLayerBuilt(OCard cd) {}
+	/** shake card (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §5.2): the whole card is drawn again at its offset now (CameraShake.offset);
+	 *  the player's CardRenderer draws it moved, the desktop moves the card's pane */
+	/** A shake started (the player's page shows its "don't shake the screen") */
+	void shakeStarted() {}
+	/** A field began to reveal its text (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.4): the browser's Controls offer "show text at once" */
+	void revealStarted() {}
+	/** More (or fewer) of a field's characters show (Reveals): the desktop draws it again; the player's frames see it themselves */
+	void fieldTextShown(OField f) {}
+	void cardShaken(OCard cd) { if (cd.stack != null) Host.get().repaintLogicalRect(0, 0, cd.stack.width, cd.stack.height); }
+	/** A part was made on the card shown (create button, create field, create shape, spawn): its view goes in, or the card is
+	 *  built again where that cannot be done in place (the desktop; SPRITE-GAMELOOP-SPEC-ja.md §4.4). The player draws the model. */
+	void partAdded(OObject part) {}
 	/** OShape.num */
 	String num(double v) { if (Math.abs(v - HzMath.rint(v)) < 1e-9) return Long.toString(Math.round(v)); return String.format(java.util.Locale.ROOT, "%.4f", v).replaceAll("0+$", ""); }
 	/** OShape.setSize: lines */
@@ -950,12 +1223,10 @@ class UiHost {
 	void setRectView213(OField self, int v1, int v2, int v3, int v4, int oldLeft, int oldTop, int oldWidth, int oldHeight) {}
 	/** OField.setTopLeft: lines */
 	void setTopLeftView181(OField self, int h, int v, int oldLeft, int oldTop) {}
-	/** TTalk.sound */
-	TSound sound() { return null; }
 	/** TTalk.stopAllSounds */
 	void stopAllSounds() {}
 	/** TTalk.showScriptErrorDialog */
-	int showScriptErrorDialog(String errorMessage, String statement, int line, OObject object, boolean hasScript, boolean canDebug) { return TTalk.ERROR_CANCEL; }
+	int showScriptErrorDialog(String errorMessage, ErrorHelp.Help help, String statement, int line, OObject object, boolean hasScript, boolean canDebug) { return TTalk.ERROR_CANCEL; }
 	/** TTalk.runOnEventThread */
 	void runOnEventThread(Runnable r) { r.run(); }
 	/** TTalk.expandShortHfsNames */
@@ -1069,10 +1340,6 @@ class UiHost {
 	String containedFamily(String name) { return null; }
 	/** TTalk.deletePartCommand: lines */
 	void removeFromCardPane(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, MemoryData memData, OObject object, OObject target, javax.swing.JComponent comp) throws xTalkException {}
-	/** OField.table */
-	FieldTable table(OField self) { return null; }
-	/** OField.outline */
-	FieldOutline outline(OField self) { return null; }
 	/** OField.refreshTable */
 	void refreshTable(OField self) {}
 	/** OShape.applyShown */

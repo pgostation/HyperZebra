@@ -20,8 +20,8 @@ final class HeadlessProps {
 			"gridsize", "8", "paintlayer", "1", "paintlayercount", "1", "grid", "false", "linesize", "1",
 			"layername", "", "layeropacity", "100", "layerblend", "Normal", "layervisible", "true", "layeralphalock", "false",
 			"layerclip", "false", "symmetry", "none", "symmetryaxes", "6", "symmetrycenter", "", "pattern", "12",
-			"brushcolor", "0,0,0", "pencolor", "0,0,0",
-			"brushbackcolor", "65280,65280,65280", "penbackcolor", "65280,65280,65280", "messagewatcher", "false",
+			"brushcolor", "0,0,0",
+			"brushbackcolor", "255,255,255", "messagewatcher", "false",
 			"variablewatcher", "false", "debugger", "false", "textfont", "", "textsize", "12", "textstyle", "plain",
 			// functions of the screen, the mouse, the keyboard, sound and speech
 			"voices", "", "speech", "done", "mouseclick", "false", "mouse", "up", "mouseh", "0", "mousev", "0",
@@ -71,6 +71,8 @@ final class HeadlessProps {
 	/** brushPattern/penPattern/fillPattern are the pattern (the desktop's one pattern palette). It starts at 12, black, as
 	 *  HyperCard's and the desktop's (GToolBar's PatButton 11): at 1 (white) DoodlePaint's Brush button drew nothing */
 	private static String patternAlias(String name) {
+		if (name.equals("pencolor")) return "brushcolor"; //one paint colour under two names, as on the desktop
+		if (name.equals("penbackcolor")) return "brushbackcolor";
 		return name.equals("brushpattern") || name.equals("penpattern") || name.equals("fillpattern") ? "pattern" : name;
 	}
 }

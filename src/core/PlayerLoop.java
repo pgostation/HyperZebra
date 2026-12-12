@@ -50,6 +50,9 @@ final class PlayerLoop {
 	 *  last (at least once a second), and the next frame drawn whole (the page asked for the card again) */
 	private FrameKey framePartsKey;
 	private long lastWholeFrame;
+	/** composed frames: the card refreshed a strip a second, top to bottom (drawFrame) */
+	private static final int REFRESH_STRIPS = 8;
+	private int refreshStrip;
 	private boolean wholeNext = true;
 	/** -Dhz.player.partial=false (?prop=…): every frame drawn whole. hz.player.partialcheck=true: each frame drawn in parts is
 	 *  drawn whole again and the pixels compared (printed: "partial frame differs …") */
@@ -57,6 +60,14 @@ final class PlayerLoop {
 	private static final boolean PARTIAL_CHECK = "true".equals(System.getProperty("hz.player.partialcheck"));
 	/** frames drawn in parts, whole, and (partialcheck) in parts that came out different from whole */
 	static int partialFrames, wholeFrames, partialMismatches;
+	/** -Dhz.player.compose3d=false (the page's ?compose3d=0): the card's 3D space always drawn into the card's picture */
+	private static final boolean COMPOSE = !"false".equals(System.getProperty("hz.player.compose3d"));
+	/** the last frame was composed by the page (two layers with the 3D between them), and its layer over the 3D */
+	private boolean composed;
+	private Gfx overWas;
+	/** frames composed by the page, those of them where only the 3D changed (no layer drawn), and composed frames given up
+	 *  (the 3D could not be handed over: drawn into the card) */
+	static int composedFrames, composed3dOnly, composeFailed;
 	private int checkedFrames;
 	private final java.util.Map<String, Integer> whyCounts = new java.util.TreeMap<>();
 	static PlayerLoop current;
@@ -128,13 +139,25 @@ final class PlayerLoop {
 	/** One turn: the queued messages, the input that came, idle when it is due, the screen; returns how long to sleep before
 	 *  the next turn (0: at once). */
 	long step() {
+		long pt = Prof3D.t();
 		boolean ran = TalkPump.drain(1_000_000) > 0;
+		Prof3D.add(Prof3D.SCRIPTS, pt);
 		int[] e;
 		boolean input = false;
+		// a press that came while a mouseEnter or mouseLeave of the pointer's own ran: now, before what came after it
+		if (heldPress != null && TTalk.idle && !TTalk.pointerMessageRunning) {
+			int[] p = heldPress, r = heldRelease;
+			heldPress = null; heldRelease = null;
+			event(p, false);
+			if (r != null) event(r, false);
+			input = true;
+		}
 		while ((e = host.nextEvent()) != null) { event(e, false); input = true; }
 		if (host.takeAbort()) TTalk.requestUserAbort();
 		int queued = TTalk.messageList.size();
+		pt = Prof3D.t();
 		int done = TalkPump.drain(1_000_000);
+		Prof3D.add(Prof3D.SCRIPTS, pt);
 		ran |= done > 0;
 		if (trace != null && (input || done > 0) ) trace.accept("drain queued=" + queued + " ran=" + done + " left=" + TTalk.messageList.size() + " card=" + (HZ.stack() == null || HZ.stack().curCard == null ? "-" : HZ.stack().curCard.id));
 		if (!infoChanges.isEmpty() && TTalk.idle && TTalk.messageList.isEmpty()) {
@@ -145,17 +168,29 @@ final class PlayerLoop {
 		stillDown();
 		pointer();
 		long now = host.nanoTime();
+		boolean worked = ran, idleOnly = false; // (what ran before the idle message, for the quiet time below)
 		// (under a stack's speed limit at most 40 a second, as HyperCard's event loop: StackSpeed.IDLE_INTERVAL_NANOS, PCARD.Pidle)
 		long period = now - idleHandlerAt < 1_000_000_000L ? StackSpeed.limited() ? StackSpeed.IDLE_INTERVAL_NANOS : 16_666_667L : 100_000_000L;
 		// (no idle while a pop-up button's menu is open on the page: HyperCard tracks the menu then - HyperWrite's idle handler
 		// would take the selection its Size pop-up's mouseDown kept for its mouseUp)
+		// the fingers on the card (touchStart, touchMove, touchEnd) and the touch controls the card shows (INPUT-TOUCH-PWA-SPEC-ja.md §4)
+		// (also while messages wait: a held mouse - the first finger - keeps mouseStillDown coming, and a second finger's start
+		// and end came and went unseen)
+		if (TTalk.idle && HZ.stack() != null && HZ.stack().curCard != null) {
+			SpaceStyle3D.poll(HZ.stack()); // (the stack's space styles to the Apple app when they changed)
+			TouchInput.syncControls(HZ.stack().curCard);
+			TouchInput.syncActions(HZ.stack());
+			if (TouchInput.poll(HZ.stack().curCard)) ran |= TalkPump.drain(1_000_000) > 0; // (only when a finger was told about: the loop's own pace otherwise)
+		}
 		if (TTalk.idle && TTalk.messageList.isEmpty() && popupOpen == null && now - lastIdle >= period && HZ.stack() != null && HZ.stack().curCard != null) {
 			lastIdle = now;
 			if (within != null && UiHost.get().gButtonOnCurrentCard(within)) TTalk.CallMessage("mouseWithin", "", within, true, false);
 			TTalk.CallMessage("idle", "", HZ.stack().curCard, true, false);
 			long handled = TTalk.idleHandlerAt, t = host.nanoTime();
-			ran |= TalkPump.drain(1_000_000) > 0;
-			if (TTalk.idleHandlerAt != handled) idleHandlerAt = t; // an idle handler ran: idle comes every 1/60 s
+			boolean drained = TalkPump.drain(1_000_000) > 0;
+			ran |= drained;
+			if (TTalk.idleHandlerAt != handled) { idleHandlerAt = t; worked = true; } // an idle handler ran: idle comes every 1/60 s
+			else if (drained && !worked) idleOnly = true; // (only the idle message itself, no handler: still quiet)
 		}
 		// the VMs 68K externals keep get their events while HyperCard is idle, every 15 ms (TTalk's idle loop on the desktop)
 		Externals68k x = Externals68k.Runner.current;
@@ -165,8 +200,15 @@ final class PlayerLoop {
 		// the stacks' changes to the page, to keep (PlayerSaving: the desktop's autosave)
 		if (TTalk.idle && TTalk.messageList.isEmpty()) PlayerSaving.idle(host, now, now - idleHandlerAt < 2_000_000_000L);
 		if (busyPosted && TTalk.idle && TTalk.messageList.isEmpty()) { busyPosted = false; host.post("busy", "false"); }
+		statsToPage(now);
 		if (MovieWindows.tick()) dirty = true; // the Movie XCMD's movies: their frames now
+		if (Scene3DPart.asyncTick()) dirty = true; // the browser's 3D pictures came back from the graphics card
+		pt = Prof3D.t();
+		long step3d = GameLoop.poll(); // the game loop's ticks (stepFrame, 2D and 3D): posted when due
+		Prof3D.add(Prof3D.STEP3D, pt);
 		boolean animating=HZ.stack()!=null&&HZ.stack().animations.tick();
+		if(Scene3DPart.animateTick())animating=true; // 3D models playing an animation
+		if(Cooldowns.takeChanged())animating=true; // (buttons waiting after a press: their shadows clear)
 		if(animating)dirty=true;
 		if (host.redrawWanted()) { dirty = true; wholeNext = true; } // the page shows the card at another size
 		boolean ants = HzAuthTool.selection() != null; // the selected part's marching ants move every 80 ms
@@ -179,7 +221,16 @@ final class PlayerLoop {
 		if (ran || input || dirty) {
 			if (input || host.nanoTime() - lastFrame >= pace) draw(); else dirty = true;
 		}
-		if (!TTalk.messageList.isEmpty()) return 0;
+		// quiet for a while (nothing ran, moved or was drawn): the 3D of another card made ahead, one card a turn
+		boolean busy = ran && !idleOnly || input || dirty || animating || ants || step3d >= 0 || kept || streaming || MovieWindows.playing()
+			|| !TTalk.idle || !TTalk.messageList.isEmpty() || popupOpen != null || tracking != null || pressed != null
+			|| selecting != null || scrolling != null || painting || authoring || HZ.stack() != null && HZ.stack().animations.showsRunning();
+		if (busy) quietSince = host.nanoTime();
+		else if (host.nanoTime() - quietSince >= QUIET_BEFORE_AHEAD && Scene3DPart.prepareAhead(HZ.stack())) quietSince = host.nanoTime() - QUIET_BEFORE_AHEAD;
+		// a message due now: at once; only later ones (send … in 16 milliseconds): until the first is due (the loop slept 0
+		// before, and a headless clock that only moves when the loop sleeps never got there)
+		long due = TTalk.nanosToFirstDue();
+		if (due == 0) return 0;
 		long next = Math.max(1_000_000L, Math.min(period - (host.nanoTime() - lastIdle), 100_000_000L));
 		if (dirty) next = Math.min(next, Math.max(1_000_000L, pace - (host.nanoTime() - lastFrame)));
 		if (kept) next = Math.min(next, 15_000_000L);
@@ -187,8 +238,14 @@ final class PlayerLoop {
 		if (MovieWindows.playing()) next = Math.min(next, pace);
 		if (animating || HZ.stack()!=null && HZ.stack().animations.showsRunning()) next = Math.min(next, pace);
 		if (ants) next = Math.min(next, 80_000_000L);
+		if (step3d >= 0) next = Math.min(next, Math.max(1_000_000L, step3d));
+		if (due > 0) next = Math.min(next, Math.max(1_000_000L, due));
 		return tracking != null || pressed != null || selecting != null || scrolling != null || painting || authoring ? Math.min(next, pace) : next;
 	}
+
+	/** Since when nothing happened (prepareAhead waits QUIET_BEFORE_AHEAD of it) */
+	private long quietSince;
+	private static final long QUIET_BEFORE_AHEAD = 400_000_000L;
 
 	/** The page was told a handler is running (busy: it greys its menu bar, whose choices are dropped then) */
 	private boolean busyPosted;
@@ -199,7 +256,10 @@ final class PlayerLoop {
 		if (!busyPosted) { busyPosted = true; host.post("busy", "true"); } // (a short handler never gets here: no flicker)
 		try {
 			int[] e;
-			while ((e = host.nextEvent()) != null) event(e, true);
+			// (while a game-loop tick runs, its stepFrame handlers are not "a handler the user waits on": a press then would be
+			// only a mouseClick, and a heavy stepFrame ate most clicks on the buttons over the 3D space - the Kyoto RPG's はい.
+			// The input stays queued for the step after the tick, as between ticks)
+			if (!GameLoop.inTick) while ((e = host.nextEvent()) != null) event(e, true);
 			if (host.takeAbort()) TTalk.requestUserAbort();
 			Externals68k x = Externals68k.Runner.current;
 			if (x != null) x.audio(); // the 68K VMs' sound goes on while a handler runs
@@ -207,6 +267,7 @@ final class PlayerLoop {
 			if (host.nanoTime() - lastFrame >= framePace()) {
 				OStack stack=HZ.stack();
 				if (stack!=null && stack.animations.transitionSource()==null && stack.animations.tick()) dirty=true;
+				Scene3DPart.animateTick();
 				draw();
 			}
 		} finally { busy = false; }
@@ -225,6 +286,35 @@ final class PlayerLoop {
 
 	void markDirty() { dirty = true; }
 
+	/**
+	 * A frame as two layers with the card's 3D space between them, composed by the page (3D-BASIC-SPEC-ja.md §9): the layer
+	 * under the 3D on the card's canvas, the layer over it (cleared to transparent first) on over, each where damage says
+	 * (null: whole; none: only the 3D changed, no layer drawn), the 3D's views handed to the renderer (Renderer3D.post) as the
+	 * world is reached, then shown together. False when the views could not be handed over: the frame is then drawn whole the
+	 * usual way (what this drew on the card's canvas is drawn over).
+	 */
+	private boolean drawComposed(OStack st, Gfx over, int[] damage) {
+		CardRenderer.composeScale = gfx.pixelScale();
+		CardRenderer.worldComposed = false;
+		boolean layers = damage == null || damage.length > 0;
+		try {
+			if (layers) {
+				gfx.save(); if (damage != null) gfx.clipRects(damage);
+				CardRenderer.layers = CardRenderer.UNDER;
+				try { CardRenderer.screen(gfx, st); } finally { gfx.restore(); }
+				if (!CardRenderer.worldComposed) return false;
+				over.save(); if (damage != null) over.clipRects(damage);
+				over.clearRect(0, 0, over.width(), over.height());
+				CardRenderer.layers = CardRenderer.OVER;
+				try { CardRenderer.screen(over, st); } finally { over.restore(); }
+			}
+			else if (!CardRenderer.composeWorld(gfx, st)) return false;
+		} finally { CardRenderer.layers = CardRenderer.ALL; }
+		if (layers) composedFrames++; else composed3dOnly++;
+		host.presentComposed(layers);
+		return true;
+	}
+
 	/** A handler painted (drag/click at with a paint tool): on the screen now, as HyperCard paints on it, unless it is locked
 	 *  (at most a frame every 8 ms). DoodlePaint's rubber band (drag, Select, Clear Picture while the mouse is down) never
 	 *  showed its shape: the 16 ms frames between statements always came after the Clear */
@@ -234,6 +324,18 @@ final class PlayerLoop {
 		if (p.host.nanoTime() - p.lastFrame >= 8_000_000L) p.draw();
 	}
 
+	/** the numbers over the card (the stack's showStats, SAVE-INSPECT-SPEC-ja.md §4.3): the page's line, twice a second */
+	private long statsPosted;
+	private boolean statsShown;
+	private void statsToPage(long now) {
+		boolean show = GameStats.showing();
+		if (!show && !statsShown) return;
+		if (show && now - statsPosted < 500_000_000L) return;
+		statsPosted = now; statsShown = show;
+		OStack st = HZ.stack();
+		host.post("stats", show ? GameStats.line(st == null ? null : st.curCard) : "");
+	}
+
 	/** The card, unless the screen is locked. */
 	void draw() {
 		OStack st = HZ.stack();
@@ -241,7 +343,11 @@ final class PlayerLoop {
 		sendFloating(); // (palettes are windows of their own: lock screen leaves them be)
 		if (st == null || HZ.lockedScreen) return;
 		// (the key's pass and the drawing at one instant of the timelines: the parts are where the key saw them)
+		long pt = Prof3D.t(), gs = GameStats.drawStarts();
 		st.animations.paintFrame(() -> drawFrame(st));
+		GameStats.drawn(gs);
+		Prof3D.add(Prof3D.DRAW_CARD, pt);
+		Prof3D.frame();
 	}
 	private void drawFrame(OStack st) {
 		Gfx was = gfx;
@@ -250,24 +356,44 @@ final class PlayerLoop {
 		// canvas (lost, other size), a frame drawn elsewhere (effects, flash, externals: frameKeyed false) or a second gone
 		// by draws it anyway
 		long now = host.nanoTime();
-		// (68K externals draw on the card outside these calls: always drawn then)
-		boolean keyable = CardOverlay.held == null && CardOverlay.source == null;
+		// (68K externals draw on the card outside these calls: always drawn whole while they have something on it)
+		boolean keyable = !CardOverlay.shown();
 		long key = 0;
 		boolean sure = false;
 		FrameKey k = null;
-		if (keyable) {
+		// (a card whose 3D the page can compose: its key does not draw the 3D picture)
+		// (composed too with externals' drawing or windows on it: they go in the layer over the 3D)
+		boolean candidate = !CardOverlay.wholeScreen() && COMPOSE && host.canCompose3D() && CardRenderer.composable(st) && Scene3DPart.canCompose();
+		if (keyable || candidate) {
 			k = new FrameKey(gfx);
-			CardRenderer.screen(k, st);
+			CardRenderer.composeKey = candidate;
+			try { CardRenderer.screen(k, st); } finally { CardRenderer.composeKey = false; }
 			key = k.key(); sure = !k.unsure;
-			if (sure && gfx == was && frameKeyed && key == frameKey && now - lastFullFrame < 1_000_000_000L) { lastFrame = now; dirty = false; sendMenusSoon(); return; }
+			if (keyable && sure && gfx == was && frameKeyed && key == frameKey && now - lastFullFrame < 1_000_000_000L) { lastFrame = now; dirty = false; sendMenusSoon(); sendAccessSoon(); return; }
 		}
 		// only where parts changed, came or went, when the canvas still has the last frame this drew (the same canvas, nothing
 		// else drawn on it since) and nothing but parts changed: the rest of the card is left as it is. At least once a second
 		// whole
+		// the card's 3D space composed by the page (3D-BASIC-SPEC-ja.md §9): two layers with the 3D between them, when nothing
+		// draws over the 3D from what is under it; the 3D is then not the layers' damage. Going in or out of it draws whole
+		boolean compose = candidate && k != null && !k.unsure && !k.composeBlocked && k.worldTo >= 0;
+		Gfx over = compose ? host.overCanvas(gfx.width(), gfx.height()) : null;
+		if (over == null) compose = false;
 		int[] damage = null;
-		if (PARTIAL && k != null && !wholeNext && gfx == was && frameKeyed && framePartsKey != null && now - lastWholeFrame < 1_000_000_000L
-				&& st.animations.transitionSource() == null)
-			damage = k.damage(framePartsKey);
+		// (composed, the second's refresh is one strip of the card, a different one each second: the card all over again every
+		// REFRESH_STRIPS seconds. Both whole layers each second - a card-sized picture drawn twice and taken again by a headset's
+		// panel - showed as a hitch in the headset's 3D once a second)
+		boolean refresh = now - lastWholeFrame >= 1_000_000_000L;
+		if (PARTIAL && keyable && k != null && !wholeNext && gfx == was && frameKeyed && framePartsKey != null && (!refresh || compose)
+				&& st.animations.transitionSource() == null && compose == composed && over == overWas)
+			damage = k.damage(framePartsKey, compose);
+		if (damage != null && refresh) {
+			int band = (Math.max(1, st.height) + REFRESH_STRIPS - 1) / REFRESH_STRIPS, top = refreshStrip++ % REFRESH_STRIPS * band;
+			damage = java.util.Arrays.copyOf(damage, damage.length + 4);
+			damage[damage.length - 4] = 0; damage[damage.length - 3] = top;
+			damage[damage.length - 2] = Math.max(1, st.width); damage[damage.length - 1] = Math.max(1, Math.min(band, st.height - top));
+			lastWholeFrame = now;
+		}
 		if (PARTIAL_CHECK) {
 			String why = damage != null ? "parts" : k == null ? "no key" : wholeNext ? "asked whole" : gfx != was ? "new canvas" : !frameKeyed ? "drawn elsewhere"
 				: framePartsKey == null ? "no last key" : now - lastWholeFrame >= 1_000_000_000L ? "a second" : st.animations.transitionSource() != null ? "transition" : k.why;
@@ -277,18 +403,45 @@ final class PlayerLoop {
 		frameKey = key; frameKeyed = keyable; framePartsKey = k;
 		lastFullFrame = now;
 		HzImage held = CardOverlay.held;
-		if (held != null && held.width == gfx.width() && held.height == gfx.height()) gfx.putPixels(held.argb, 0, 0, held.width, held.height);
-		else if (damage != null) {
+		boolean shown = false;
+		if (compose) {
+			shown = drawComposed(st, over, damage);
+			if (!shown) composeFailed++;
+		}
+		composed = shown; overWas = shown ? over : null;
+		if (shown) {
+			if (damage == null) { lastWholeFrame = now; wholeNext = false; }
+		}
+		else if (held != null && held.width == gfx.width() && held.height == gfx.height()) gfx.putPixels(held.argb, 0, 0, held.width, held.height);
+		else if (damage != null && !compose) {
 			partialFrames++;
 			if (damage.length > 0) { gfx.save(); gfx.clipRects(damage); CardRenderer.screen(gfx, st); gfx.restore(); }
 			if (PARTIAL_CHECK) checkPartial(st, damage);
 		}
 		else { CardRenderer.screen(gfx, st); CardOverlay.throughGamma(gfx, gfx.width(), gfx.height()); wholeFrames++; lastWholeFrame = now; wholeNext = false; }
-		host.present();
+		if (!shown) host.present();
         st.animations.forgetInterruptedFrame();
 		lastFrame = host.nanoTime();
 		dirty = false;
 		sendMenusSoon();
+		sendAccessSoon();
+	}
+
+	/** when the card's parts were last read for the page's screen-reader layer, and what was sent */
+	private long accessReadAt;
+	private String accessSent = "";
+	/** The card's buttons and fields for the page's ARIA layer (PartAccess.cardText) when they changed: "access", read at most
+	 *  four times a second (a frame drawn: a part may have come, gone, moved, been named or had its text changed) */
+	private void sendAccessSoon() {
+		long now = host.nanoTime();
+		if (now - accessReadAt < 250_000_000L) return;
+		accessReadAt = now;
+		String s;
+		try { s = PartAccess.cardText(HZ.stack()); }
+		catch (RuntimeException e) { return; } // (a part changing under a running handler: the next frame reads it again)
+		if (s.equals(accessSent)) return;
+		accessSent = s;
+		host.post("access", s);
 	}
 
 	/** partialcheck: the card drawn whole over the frame just drawn in parts, the pixels compared */
@@ -436,6 +589,9 @@ final class PlayerLoop {
 	};
 	static boolean levelOff(MMenu m, MMenuItem it) {
 		String title = english(m.getText()), item = english(it.getText());
+		// (and New Card, Delete Card, Cut Card, Paste Card and New Background on a stack that can't be modified, as HyperCard)
+		OStack st = HZ.stack();
+		if (st != null && st.cantModify && OStack.lockedCardCommand(item) && (title.equals("Edit") || title.equals("Objects"))) return true;
 		for (Object[] e : LEVEL_ITEMS)
 			if (e[0].equals(title) && e[1].equals(item)) return UiHost.get().stackProtectionEffectiveUserLevel() < (Integer) e[2];
 		return false;
@@ -518,6 +674,11 @@ final class PlayerLoop {
 		for (int i = 0; i < px.length; i++) px[i] &= 0xFFFFFF;
 		size[0] = w; size[1] = h;
 		return px;
+	}
+	/** A canvas of the page's to draw on (export card to a variable), null with no player */
+	static Gfx offscreen(int width, int height) {
+		PlayerLoop p = current;
+		return p == null ? null : p.host.offscreen(width, height);
 	}
 	/** The card drawn afresh with what externals drew over it, ARGB (the offscreen cardPixels uses) */
 	private int[] bareCard(OStack st, int w, int h) {
@@ -767,14 +928,33 @@ final class PlayerLoop {
 
 	// ---------------------------------------------------------------- input
 
+	/**
+	 * A VR pointer (PlayerHost.RAY): its ray is the pointer from now on (Scene3DPart.pointerRay: HeadlessPointer.partAt and
+	 * mouseWithin take the node it points at in the scene the headset shows), its press and release the mouse's, made at the
+	 * middle of the card (a ray is at no point of the card; the clickLoc says that point). A move only moves the ray.
+	 */
+	private void ray(int[] e, boolean whileBusy) {
+		if (e[1] == PlayerHost.RAY_GONE) { Scene3DPart.pointerRay = null; dirty = true; return; }
+		if (e.length < 8) return;
+		Scene3DPart.pointerRay = new Pick3D.Ray(Float.intBitsToFloat(e[2]), Float.intBitsToFloat(e[3]), Float.intBitsToFloat(e[4]),
+			Float.intBitsToFloat(e[5]), Float.intBitsToFloat(e[6]), Float.intBitsToFloat(e[7]));
+		OStack st = HZ.stack();
+		if (st == null) return;
+		int x = st.width / 2, y = st.height / 2;
+		if (e[1] == PlayerHost.RAY_PRESS) event(new int[]{PlayerHost.DOWN, x, y, 0, 0, 0, 1}, whileBusy);
+		else if (e[1] == PlayerHost.RAY_RELEASE) event(new int[]{PlayerHost.UP, x, y, 0, 0, 0, 1}, whileBusy);
+	}
+
 	private void event(int[] e, boolean whileBusy) {
 		menusInput = true; // (what the input does may change the menus: the next frame reads them)
 		int type = e[0], x = e[1], y = e[2];
 		if (type == PlayerHost.NET) { PlayerNet.event(host, e); return; } // a fetch of start task (not input)
+		if (type == PlayerHost.RAY) { ray(e, whileBusy); return; }
 		PlayerInput.note(e); // what a 68K external polls
 		// a key the page's input method took (Japanese input on): held for the externals that poll keys, no keyDown (the text
 		// comes when the input method gives it)
 		if (type == PlayerHost.KEY_DOWN && e.length > 6 && (e[6] & 16) != 0) return;
+		if (type == PlayerHost.KEY_DOWN && e[4] < 0) return; // (the page in front again: no key, INPUT-TOUCH-PWA-SPEC-ja.md §5.3)
 		OStack st = HZ.stack();
 		OCard cd = st == null ? null : st.curCard;
 		if (trace != null) trace.accept("event " + type + " " + x + "," + y + " busy=" + whileBusy + " idle=" + TTalk.idle + " card=" + (cd == null ? "-" : cd.id)
@@ -808,7 +988,12 @@ final class PlayerLoop {
 				HeadlessProps.set("clickh", Integer.toString(x)); HeadlessProps.set("clickv", Integer.toString(y));
 				HeadlessProps.set("clickloc", x + "," + y);
 				PlayerUiHost.mouseClicked = true;
-				if (whileBusy || !TTalk.idle || cd == null) return;
+				if (whileBusy || !TTalk.idle || cd == null) {
+					if (cd != null && TTalk.pointerMessageRunning && heldPress == null) { heldPress = e.clone(); heldRelease = null; }
+					return;
+				}
+				// editing the card's 3D space (HzEdit3D): the press is the editor's (no messages)
+				if (HzEdit3D.active()) { HzEdit3D.down(x, y, e[3]); dirty = true; return; }
 				// a paint tool: the press paints (no messages, as HyperCard's paint tools)
 				if (HzPaint.active()) { HzPaint.clickCount = Math.max(1, e[6]); HzPaint.down(x, y, keyNumbers(e[3])); painting = true; dirty = true; return; }
 				// the button or field tool: the press selects, moves, sizes or makes a part (no messages, as HyperCard's)
@@ -816,6 +1001,14 @@ final class PlayerLoop {
 				boolean[] absorbed = {false};
 				OObject part = HeadlessPointer.partAt(x, y, absorbed);
 				if (absorbed[0]) return;
+				Scene3DPart.noteClick(part, x, y);
+				SpriteLayer.noteClick(part);
+				if (part != null && part.place3d != null && Scene3DWorld.lastBoardPoint != null) {
+					// a part put in the 3D space: the press is at the point of its rect the ray hit (3D-BASIC-SPEC-ja.md §4.6)
+					x = Scene3DWorld.lastBoardPoint[0]; y = Scene3DWorld.lastBoardPoint[1];
+					HeadlessProps.set("clickh", Integer.toString(x)); HeadlessProps.set("clickv", Integer.toString(y));
+					HeadlessProps.set("clickloc", x + "," + y);
+				}
 				doubleClick = e[6] >= 2;
 				// a scrolling field's scroll bar: its thumb dragged, a page up or down beside it; no messages (PointerUI.scrollBarClick)
 				if (part instanceof OField sf && sf.style == 5) {
@@ -873,23 +1066,29 @@ final class PlayerLoop {
 				return;
 			}
 			case PlayerHost.UP: {
+				if (heldPress != null && heldRelease == null && (whileBusy || !TTalk.idle)) { heldRelease = e.clone(); return; } // (with it)
 				if (UiHost.get() instanceof PlayerUiHost ui) ui.mouseReleased(); // a cursor set during the press goes now
 				OObject target = pressed;
 				pressed = null;
 				// -1: the page lost the press (player.js cancelPress: pointer cancelled, the window lost the focus): it ends where
 				// the pointer was last, without the mouseUp a release there would send (nothing dropped)
 				boolean cancelled = e[6] == -1;
-				if (listPicking != null && !cancelled) pickListLine(listPicking, x, y);
+				if (listPicking != null && !cancelled) { int[] lp = Scene3DWorld.boardPlanePoint(st0(), listPicking, x, y); pickListLine(listPicking, lp[0], lp[1]); }
 				selecting = null; scrolling = null; listPicking = null;
 				if (painting) { painting = false; HzPaint.up(x, y); dirty = true; return; }
 				if (authoring) { authoring = false; HzAuthTool.up(x, y); dirty = true; return; }
+				if (HzEdit3D.pressing()) { HzEdit3D.up(); dirty = true; return; }
 				if (tracking != null) { CardRenderer.pressed = null; tracking = null; dirty = true; }
 				// a release while the press's own mouseDown/mouseStillDown handler runs: mouseUp after it (queued), as HyperCard
 				// (TTalk.callPendingMouseUp on the desktop); a press while busy sent nothing, so its release sends nothing
 				if (target == null || cd == null) return;
 				// a card press: mouseUp only when let go inside the card window, as the desktop (GUI.releasedInCard; HyperCard);
 				// DancingButton4: pressed on the card, dragged to the screen's edge and let go there started the dance again
+				// a node of a 3D scene: let go over the same node (the ray from where the pointer is now picks it again)
 				boolean inside = target instanceof OCard ? x >= 0 && y >= 0 && x < st.width && y < st.height
+					: target instanceof ONode3D n3 ? Scene3DPart.pointTarget(n3.scene(), x, y) == n3
+					: target instanceof OSprite sp ? SpriteLayer.hitsNow(sp, cd, x, y)
+					: target.place3d != null ? Scene3DWorld.boardPoint(cd, target, x, y) != null
 					: st.animations.pose(target,cd).hits(target,x,y);
 				if (!inside || cancelled) return;
 				if (target instanceof OButton b && b.getAutoHilite() && (b.style == 9 || b.style == 10)) {
@@ -900,11 +1099,14 @@ final class PlayerLoop {
 				return;
 			}
 			case PlayerHost.MOVE:
+				if (HzEdit3D.active()) { if (HzEdit3D.pressing()) HzEdit3D.drag(x, y, host.modifiers()); else HzEdit3D.hover(x, y); dirty = true; return; }
 				// (also while the press's mouseDown/mouseStillDown handler runs: the desktop's drag does it on the event thread)
-				if (listPicking != null && host.mouseIsDown()) pickListLine(listPicking, x, y);
+				if (listPicking != null && host.mouseIsDown()) { int[] lp = Scene3DWorld.boardPlanePoint(cd, listPicking, x, y); pickListLine(listPicking, lp[0], lp[1]); }
 				if (!whileBusy && UiHost.get() instanceof PlayerUiHost ui) ui.pointerMoved();
+				MouseMoveMessage.moved(x, y, host.mouseIsDown() ? pressed : null); // MetaCard's mouseMove (converted stacks)
 				return;
 			case PlayerHost.WHEEL: {
+				if (HzEdit3D.active()) { HzEdit3D.wheel(Math.signum(e[6])); dirty = true; return; } // (closer, further)
 				// the wheel scrolls the scrolling field under the pointer (the desktop's scroll pane does, also while a handler runs)
 				if (HeadlessPointer.partAt(x, y, new boolean[1]) instanceof OField f && f.style == 5) {
 					int[] t = CardRenderer.scrollThumb(f);
@@ -920,6 +1122,18 @@ final class PlayerLoop {
 				UiHost.get().setMsgText(line);
 				// (an expression's value goes into the message box when it has run: TTalk.messageBoxValue)
 				if (cd != null && !line.trim().isEmpty()) TTalk.queueMessageBoxLine(line, cd);
+				return;
+			}
+			case PlayerHost.PLAYER_ACTIONS: PlayerInput.playerActions = host.eventText(e[4], e[6]); return; // (read by the actions at once)
+			case PlayerHost.NO_SHAKE: CameraShake.off = e[1] != 0; return; // (the page's "don't shake the screen": §5.2)
+			case PlayerHost.INSTANT_TEXT: Reveals.instant = e[1] != 0; return; // (the page's "show text at once": §6.4)
+			case PlayerHost.CALM_EFFECTS: Emitter3D.calm = e[1] != 0; return; // (the page's "tone down flashy effects": PARTICLE-3D-SPEC-ja.md §7.3)
+			case PlayerHost.SPACE_STYLE: SpaceStyle3D.shown(host.eventText(e[4], e[6])); return; // (the Apple app: REALITYKIT-SPEC-ja.md §3)
+			case PlayerHost.SAVE_IMPORT: case PlayerHost.SAVE_DELETE: { // the page's Save panel (SAVE-INSPECT-SPEC-ja.md §3.3)
+				String text = host.eventText(e[4], e[6]), id = SaveData.currentSaveId();
+				if (id == null) return;
+				if (type == PlayerHost.SAVE_DELETE) SaveData.deleteOutside(id, text.trim());
+				else { int nl = text.indexOf('\n'); if (nl > 0) SaveData.importSlot(id, text.substring(0, nl).trim(), text.substring(nl + 1)); }
 				return;
 			}
 			case PlayerHost.PART_INFO: {
@@ -1002,7 +1216,8 @@ final class PlayerLoop {
 		int[] t = CardRenderer.scrollThumb(f);
 		if (t == null) return;
 		int room = t[2] - t[1];
-		int at = (int)Math.floor(HZ.stack().animations.pose(f,HZ.stack().curCard).transform.inverseY(host.mouseX(),host.mouseY()))
+		int[] pointer = Scene3DWorld.boardPlanePoint(HZ.stack().curCard, f, host.mouseX(), host.mouseY());
+		int at = (int)Math.floor(HZ.stack().animations.pose(f,HZ.stack().curCard).transform.inverseY(pointer[0],pointer[1]))
 			- f.top - scrollGrab - CardRenderer.SCROLL_TRACK_TOP;
 		scrollTo(f, room <= 0 ? 0 : (int) Math.round((double) at * t[3] / room), t[3]);
 	}
@@ -1018,8 +1233,9 @@ final class PlayerLoop {
 		// a handler (openField's select text of me) chose the selection since: it stays, the press selects no more
 		if (f.view().getSelectionStart() != selectedFrom || f.view().getSelectionEnd() != selectedTo) { selecting = null; return; }
 		PartTransform transform = st.animations.pose(f,st.curCard).transform;
-		int mx = (int)Math.floor(transform.inverseX(host.mouseX(),host.mouseY()));
-		int my = (int)Math.floor(transform.inverseY(host.mouseX(),host.mouseY()));
+		int[] pointer = Scene3DWorld.boardPlanePoint(st.curCard, f, host.mouseX(), host.mouseY()); // (a field on a board: its own point)
+		int mx = (int)Math.floor(transform.inverseX(pointer[0],pointer[1]));
+		int my = (int)Math.floor(transform.inverseY(pointer[0],pointer[1]));
 		if (f.style == 5 && (my < f.top || my >= f.top + f.height)) {
 			long now = host.nanoTime();
 			int[] t = CardRenderer.scrollThumb(f);
@@ -1095,6 +1311,7 @@ final class PlayerLoop {
 
 	private void key(int[] e, OCard cd) {
 		if (cd == null) return;
+		if (HzEdit3D.key(e[4], e[5])) { dirty = true; return; } // W/E/R/F, Esc while editing the card's 3D space
 		int code = e[4], ch = e[5], mods = e[3];
 		OField f = TTalk.openField;
 		boolean command = (mods & PlayerHost.COMMAND) != 0 || (mods & PlayerHost.CONTROL) != 0 && ch != 0 && ch < 128 && Character.isLetter(ch);
@@ -1163,16 +1380,29 @@ final class PlayerLoop {
 	/** The part the pointer is over (mouseEnter sent), or null */
 	private OObject within;
 
+	/**
+	 * A press (and its release) that came while a mouseEnter or mouseLeave the pointer's move sent was running
+	 * (TTalk.pointerMessageRunning): sent when that handler has ended, unless it took the click with the mouseClick
+	 * ({@link #pressTaken}). A press during a handler is otherwise only the mouseClick, as on the desktop; but the move onto a
+	 * part and the click on it come together, so a quick click on a 3D node with a mouseEnter handler often did nothing in
+	 * the browser (Prism Isles' map: the isle lit up, the click was lost).
+	 */
+	private int[] heldPress, heldRelease;
+	/** the mouseClick read true: a press kept for after a pointer message was the handler's (PlayerUiHost) */
+	static void pressTaken() { PlayerLoop l = current; if (l != null) { l.heldPress = null; l.heldRelease = null; } }
+
 	/** mouseLeave and mouseEnter when the part under the pointer changed, compared when nothing runs (so the pointer going
 	 *  straight from one button to the next while a handler ran sends both, as GUI.flushPointerMessages); not while the
 	 *  button is held. mouseWithin goes to it at each idle. */
 	private void pointer() {
 		OStack st = HZ.stack();
 		if (st == null || st.curCard == null || !TTalk.idle || !TTalk.messageList.isEmpty() || host.mouseIsDown() || popupOpen != null) return;
-		if (HzAuthTool.active() || HzPaint.active()) return; // (the other tools send no pointer messages)
+		if (HzAuthTool.active() || HzPaint.active() || HzEdit3D.active()) return; // (the other tools send no pointer messages)
 		int x = host.mouseX(), y = host.mouseY();
 		boolean[] absorbed = {false};
-		OObject part = x < 0 || y < 0 || x >= st.width || y >= st.height ? null : HeadlessPointer.partAt(x, y, absorbed);
+		// (a VR pointer's ray: where the mouse is does not matter, the ray picks)
+		boolean ray = Scene3DPart.pointerRay != null;
+		OObject part = !ray && (x < 0 || y < 0 || x >= st.width || y >= st.height) ? null : HeadlessPointer.partAt(ray ? st.width / 2 : x, ray ? st.height / 2 : y, absorbed);
 		if (absorbed[0] || part instanceof OCardBase) part = null;
 		if (part == within) return;
 		OObject left = within;
@@ -1183,11 +1413,12 @@ final class PlayerLoop {
 
 	/** mouseStillDown while the button is held and nothing runs (GUI.startStillDown); the tracked button's look follows the
 	 *  pointer (in it: hilited). */
+	private static OCard st0() { OStack s = HZ.stack(); return s == null ? null : s.curCard; }
 	private void stillDown() {
 		// a window dragged by its title bar follows the pointer (the page tells moves only as the pointer's place)
 		if (host.mouseIsDown() && PictureWindows.pointer(host.mouseX(), host.mouseY())) dirty = true;
 		if (!host.mouseIsDown()) { selecting = null; scrolling = null; listPicking = null; }
-		if (listPicking != null) pickListLine(listPicking, host.mouseX(), host.mouseY());
+		if (listPicking != null) { int[] lp = Scene3DWorld.boardPlanePoint(st0(), listPicking, host.mouseX(), host.mouseY()); pickListLine(listPicking, lp[0], lp[1]); }
 		if (painting) { if (host.mouseIsDown()) HzPaint.move(host.mouseX(), host.mouseY()); else { painting = false; HzPaint.up(host.mouseX(), host.mouseY()); } }
 		if (authoring) {
 			if (host.mouseIsDown()) { if (HzAuthTool.move(host.mouseX(), host.mouseY())) dirty = true; }
@@ -1195,6 +1426,11 @@ final class PlayerLoop {
 		}
 		if (selecting != null) dragSelect(selecting);
 		if (scrolling != null) dragThumb(scrolling);
+		// editing the card's 3D space: the drag follows the pointer (the page tells moves while held as the pointer's place)
+		if (HzEdit3D.pressing()) {
+			if (host.mouseIsDown()) { HzEdit3D.drag(host.mouseX(), host.mouseY(), host.modifiers()); dirty = true; }
+			else { HzEdit3D.up(); dirty = true; }
+		}
 		if (tracking != null) {
 			int x = host.mouseX(), y = host.mouseY();
 			boolean in = x >= tracking.left && y >= tracking.top && x < tracking.left + tracking.width && y < tracking.top + tracking.height;

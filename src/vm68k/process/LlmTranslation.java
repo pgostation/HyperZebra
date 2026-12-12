@@ -4,7 +4,7 @@ import java.util.*;
 
 /**
  * Resource Translation through an AI chat (ChatGPT, Claude, Gemini…) the user pastes into: the texts a translation ahead
- * would send to macOS's translators (VMTranslation.Ahead / StackTranslation.ahead, collecting instead of sending) are
+ * would send to macOS's translators (VMTranslation.ahead / StackTranslation.ahead, collecting instead of sending) are
  * written out as a request and a JSON list; the user copies that into the chat, pastes the JSON it answers back, and
  * {@link #apply} keeps its translations in the cache as if the translators had given them. A program's translated
  * resources are then written from the cache ({@link #finish}) as by "Resource Translation…"; a stack is shown translated.
@@ -16,10 +16,10 @@ import java.util.*;
 final class LlmTranslation {
 	/** One text to translate: its id in the request, what it is, the text. */
 	static final class Item {
-		final int id;final VMTranslation.Kind kind;final String text;
+		final int id;final Translation.Kind kind;final String text;
 		/** Lines joined into one sentence (a hand-wrapped story): shared out over them, so no length limit of its own. */
 		final boolean joined;
-		Item(int id,VMTranslation.Kind kind,String text,boolean joined){this.id=id;this.kind=kind;this.text=text;this.joined=joined;}
+		Item(int id,Translation.Kind kind,String text,boolean joined){this.id=id;this.kind=kind;this.text=text;this.joined=joined;}
 	}
 
 	/** Part sizes: characters of the request's JSON (about what the chat writes back). */
@@ -27,7 +27,7 @@ final class LlmTranslation {
 
 	final File file;
 	final boolean stack;
-	final VMTranslation.Ahead ahead;
+	final Translation.Ahead ahead;
 	final List<Item> items;
 	private final Map<Integer,Item> byId=new HashMap<Integer,Item>();
 	/** Ids whose translations were kept. */
@@ -37,14 +37,14 @@ final class LlmTranslation {
 	/** How the translations are written into the program's resources (null for a stack). */
 	private final StackTextEncoding encoding;
 
-	private LlmTranslation(File file,boolean stack,VMTranslation.Ahead ahead){
+	private LlmTranslation(File file,boolean stack,Translation.Ahead ahead){
 		this.file=file;this.stack=stack;this.ahead=ahead;
 		List<Item> list=new ArrayList<Item>();
 		List<Object[]> collected=ahead.translator.collecting;
 		if(collected!=null)synchronized(collected){
 			for(Object[] c:collected){
 				String text=(String)c[1];
-				Item it=new Item(list.size()+1,(VMTranslation.Kind)c[0],text,ahead.translator.joined(text)||ahead.pictureTexts.contains(text)); // a picture's text is drawn: no limit
+				Item it=new Item(list.size()+1,(Translation.Kind)c[0],text,ahead.translator.joined(text)||ahead.pictureTexts.contains(text)); // a picture's text is drawn: no limit
 				list.add(it);byId.put(it.id,it);
 			}
 		}
@@ -58,9 +58,9 @@ final class LlmTranslation {
 	 */
 	static LlmTranslation start(File file,boolean again) throws IOException{return start(file,again,null);}
 	/** @param pictures told how far reading the text in a stack's pictures is (PictureTranslation), or null */
-	static LlmTranslation start(File file,boolean again,PictureTranslation.Progress pictures) throws IOException{
+	static LlmTranslation start(File file,boolean again,Translation.PictureProgress pictures) throws IOException{
 		boolean stack=StackTranslation.isStackFile(file)||StackTranslation.openStack(file)!=null;
-		VMTranslation.Ahead a=stack?StackTranslation.ahead(file,true,again,pictures):VMTranslation.Ahead.start(file,true,again,pictures);
+		Translation.Ahead a=stack?StackTranslation.ahead(file,true,again,pictures):VMTranslation.ahead(file,true,again,pictures);
 		return new LlmTranslation(file,stack,a);
 	}
 
@@ -99,7 +99,7 @@ final class LlmTranslation {
 	String request(List<Item> part,int index,int count){
 		List<Item> left=left(part);
 		String from=englishName(ahead.from),to=englishName(ahead.to);
-		String name=LauncherStore.displayName(file);
+		String name=StackFiles.displayName(file);
 		StringBuilder b=new StringBuilder();
 		b.append(stack
 			? "Translate the texts of the HyperCard stack \""+name+"\" from "+from+" into "+to+".\n"
@@ -145,7 +145,7 @@ final class LlmTranslation {
 		if(ahead.to.startsWith("en"))return "";
 		StringBuilder b=new StringBuilder();
 		for(String w:new String[]{"File","Edit","Open…","Save As…","Quit","Cancel","Undo","Preferences…"}){
-			String t=VMTranslation.Glossary.lookup("en",ahead.to,w,VMTranslation.Kind.MENU);
+			String t=Translation.Glossary.lookup("en",ahead.to,w,Translation.Kind.MENU);
 			if(t!=null)b.append(b.length()>0?", ":"").append(w).append(" = ").append(t);
 		}
 		return b.toString();
@@ -192,8 +192,8 @@ final class LlmTranslation {
 		Result r=new Result();
 		Map<String,String> got=parseAnswer(answer);
 		if(got.isEmpty()){r.noJson=true;return r;}
-		Map<VMTranslation.Kind,List<String>> texts=new EnumMap<VMTranslation.Kind,List<String>>(VMTranslation.Kind.class),
-			translations=new EnumMap<VMTranslation.Kind,List<String>>(VMTranslation.Kind.class);
+		Map<Translation.Kind,List<String>> texts=new EnumMap<Translation.Kind,List<String>>(Translation.Kind.class),
+			translations=new EnumMap<Translation.Kind,List<String>>(Translation.Kind.class);
 		synchronized(this){
 			for(Map.Entry<String,String> e:got.entrySet()){
 				Item it;
@@ -209,8 +209,8 @@ final class LlmTranslation {
 				translations.computeIfAbsent(it.kind,k->new ArrayList<String>()).add(t);
 			}
 		}
-		for(VMTranslation.Kind k:texts.keySet())ahead.translator.accept(k,texts.get(k),translations.get(k));
-		VMTranslation.saveNow();
+		for(Translation.Kind k:texts.keySet())ahead.translator.accept(k,texts.get(k),translations.get(k));
+		Translation.saveNow();
 		return r;
 	}
 
@@ -219,7 +219,7 @@ final class LlmTranslation {
 		if(stack)return null;
 		if(!ResourceTranslation.keepsPlaceholders(it.text,t))return "keep ^0-^3, printf codes such as %d and semicolons exactly as in the original";
 		if(encoding==null||it.joined)return null;
-		byte[] bytes=ResourceTranslation.encode(VMTranslation.cleanup(it.text,t),encoding);
+		byte[] bytes=ResourceTranslation.encode(Translation.cleanup(it.text,t),encoding);
 		if(bytes==null)return encoding==StackTextEncoding.JAPANESE?"use only characters of Shift_JIS":"use only characters of Mac OS Roman";
 		if(bytes.length>255)return "too long: at most 255 bytes";
 		return null;
@@ -298,17 +298,17 @@ final class LlmTranslation {
 	 */
 	Finished finish() throws IOException{
 		Finished f=new Finished();
-		VMTranslation.saveNow();
+		Translation.saveNow();
 		if(stack){
-			if(VMTranslation.unavailableReason()!=null&&LauncherStore.enabled){ // no detector here to find the same language again when the stack opens
-				LauncherStore.AppSettings s=LauncherStore.get().settingsFor(file);
-				if(s==null)s=new LauncherStore.AppSettings();
-				if(s.translateFrom==null||VMTranslation.AUTO.equals(s.translateFrom)){s.translateFrom=ahead.from;LauncherStore.get().putSettings(file,s);}
+			if(Translation.unavailableReason()!=null&&LauncherStore.enabled){ // no detector here to find the same language again when the stack opens
+				AppSettings s=LauncherStore.get().settingsFor(file);
+				if(s==null)s=new AppSettings();
+				if(s.translateFrom==null||Translation.AUTO.equals(s.translateFrom)){s.translateFrom=ahead.from;LauncherStore.get().putSettings(file,s);}
 			}
 			StackTranslation.setOn(file,true);
 			return f;
 		}
-		f.built=ahead.makeResources();
+		f.built=VMTranslation.makeResources(ahead);
 		if(f.built.file!=null)ResourceTranslation.use(file);
 		MacApp68k running=MacApp68k.runningFrom(file);
 		if(running!=null)running.translationChanged();

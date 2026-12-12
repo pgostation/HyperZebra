@@ -209,7 +209,7 @@ final class TextDocument {
 		List<byte[]> lines = byteLines(data, n);
 		StackTextEncoding guess = StackEncodingDetector.fromText(lines);
 		if(guess==null && StackEncodingDetector.validShiftJis(lines) && japanese(SHIFT_JIS.decode(data, 0, n))>=2) guess = StackTextEncoding.JAPANESE;
-		if(guess==null) guess = StackTextEncoding.forLegacyLanguageSetting(PCARD.language);
+		if(guess==null) guess = StackTextEncoding.forLegacyLanguageSetting(UiHost.get().startLanguage());
 		return of(guess);
 	}
 	/**

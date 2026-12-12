@@ -32,12 +32,29 @@ final class CardRenderer {
 	/** The button with autoHilite being pressed, while the pointer is in it (PlayerLoop): drawn hilited. */
 	static volatile OButton pressed;
 
+	/**
+	 * Which layers a drawing makes (3D-BASIC-SPEC-ja.md §9; PlayerLoop): ALL. Where the browser's page composes the card's 3D
+	 * space with the graphics card, a frame is drawn twice, on two canvases with the 3D between them: UNDER (the card's colour,
+	 * the background's picture; the world's views handed over: worldComposed) and OVER (the background's parts, the card's
+	 * layer, what goes over the card), each leaving out what is not its own.
+	 */
+	static final int ALL = 0, UNDER = 1, OVER = 2;
+	static int layers = ALL;
+	/** UNDER: the canvas's scale the views are handed over at; worldComposed: they were (false: they could not be) */
+	static double composeScale = 1;
+	static boolean worldComposed;
+	/** The frame's key is made for a frame the page may compose: the 3D space keyed by what it shows, its picture not made
+	 *  (FrameKey.world3d) - drawing it would render the 3D for nothing */
+	static boolean composeKey;
+
 	/** The current card of the stack, all of it. */
 	static void draw(Gfx g, OStack st) { draw(g, st, true); }
 	/** With externals: what 68K externals drew over the card goes on top (CardOverlay). */
 	static void draw(Gfx g, OStack st, boolean externals) { draw(g, st, externals, false); }
 	private static void draw(Gfx g, OStack st, boolean externals, boolean modalLater) {
 		card(g, st);
+		if (layers == UNDER) return;
+		if (composeKey) externals = false; // (a frame with externals' drawing is not keyed; theirs would only make the key unsure)
 		HzImage drawn = externals ? CardOverlay.drawn() : null;
 		if (drawn != null && st != null && st.curCard != null) g.drawImage(drawn, 0, 0);
 		if (externals && st != null && st.curCard != null) for (CardOverlay.Window w : CardOverlay.windows()) if (!(modalLater && w.modal)) window(g, w);
@@ -55,13 +72,27 @@ final class CardRenderer {
 		screenPlain(g,st);
 	}
 	private static void screenPlain(Gfx g, OStack st) {
+		// shake card (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §5.2): the whole card drawn moved, white where it uncovers
+		double[] shake = st == null || st.curCard == null ? null : CameraShake.offset(st.curCard, true);
+		if (shake != null) {
+			g.setAlpha(1); g.setColor(WHITE); g.fillRect(0, 0, g.width(), g.height());
+			g.save();
+			g.transform(PartTransform.of(st.width / 2.0, st.height / 2.0, Math.round(shake[0]), Math.round(shake[1]), 0, 1, 1)); // (no turn: the desktop moves the card window's pane)
+			try { screenShaken(g, st); } finally { g.restore(); }
+			return;
+		}
+		screenShaken(g, st);
+	}
+	private static void screenShaken(Gfx g, OStack st) {
 		draw(g, st, true, true);
+		if (layers == UNDER) return;
 		PixelOverlay frame = PixelOverlay.of(st);
 		if (frame != null) g.drawImage(frame.image, frame.x, frame.y, frame.width, frame.height, true);
 		if (st != null && st.curCard != null) selectionAnts(g, st.curCard);
 		if (st != null && st.curCard != null) HzAuthTool.draw(g, st.curCard, Platform.get().nanoTime()); // the button / field tool's frames
+		HzEdit3D.draw(g); // editing the card's 3D space: its handles (and the editor's own view while orbiting)
 		if (st != null && st.curCard != null) for (CardOverlay.Window w : PictureWindows.shown()) window(g, w);
-		if (st != null && st.curCard != null) for (CardOverlay.Window w : CardOverlay.windows()) if (w.modal) window(g, w);
+		if (!composeKey && st != null && st.curCard != null) for (CardOverlay.Window w : CardOverlay.windows()) if (w.modal) window(g, w);
 	}
 	/** The paint selection's marching ants (HzPaint.floating): a dotted frame round it, 4 black 4 white along the edges */
 	static void selectionAnts(Gfx g, OCard cd) {
@@ -130,34 +161,125 @@ final class CardRenderer {
 	private static void card(Gfx g,OCard cd,HzImage addColor,int background,
             java.util.function.Function<OCardBase,HzImage> pictures) {
 		g.setAlpha(1);
-		g.setColor(background);
-		g.fillRect(0,0,g.width(),g.height());
+		if(layers!=OVER){ g.setColor(background); g.fillRect(0,0,g.width(),g.height()); }
 		if(cd==null)return;
 		OBackground bg=cd.bg;
 		if(bg!=null)bg.effects.draw(g,cd,layer->layer(layer,bg,cd,pictures));
-		cd.effects.draw(g,cd,layer->layer(layer,cd,cd,pictures));
+		else world(g,cd);
+		if(layers==UNDER)return;
+		// (the card's effects work on its layer alone, its picture and parts: the 3D under it is the background layer's)
+		AnimationSession.effects(cd).drawOver(g,cd,layer->layer(layer,cd,cd,pictures));
 		HzAddColor.composite(g,addColor);
 	}
 
 	private static void layer(Gfx g,OCardBase owner,OCard cd,java.util.function.Function<OCardBase,HzImage> pictures) {
-		if(owner.showPict==null || owner.showPict) {
+		// (the background's picture is under the 3D space, the card's over it)
+		boolean drawn=layers==ALL||(owner instanceof OBackground?layers==UNDER:layers==OVER);
+		if(drawn&&(owner.showPict==null || owner.showPict)) {
 			HzImage p=pictures.apply(owner);
-			if(p!=null) owner.pictureEffects.draw(g,cd,layer -> layer.drawImage(p,0,0));
+			if(p!=null) owner.pictureEffects.drawOver(g,cd,layer -> layer.drawImage(p,0,0));
 		}
-		parts(g,owner,cd);
+		if(owner instanceof OBackground) world(g,cd);
+		if(layers!=UNDER) parts(g,owner,cd);
+	}
+	/** The card's 3D space (its background's nodes in it): over the background's picture, under its parts (3D-BASIC-SPEC-ja.md §9) */
+	private static void world(Gfx g,OCard cd) {
+		if(layers==OVER) return; // (drawn on the page, under this canvas)
+		// (the card a visual effect leaves is drawn while the next is current: its 3D camera as its timeline left it)
+		if(cd!=null && cd.stack!=null && cd!=cd.stack.curCard){ Camera3DTrack.drawing(cd,()->worldNow(g,cd)); return; }
+		worldNow(g,cd);
+	}
+	private static void worldNow(Gfx g,OCard cd) {
+		OShape w=Scene3DWorld.shownShape(cd);
+		if(w==null) return;
+		// the parts put in the 3D space: their pictures as on the card, the boards' textures (Part3DPlace, §4.6)
+		if(g instanceof FrameKey key){
+			// the frame's key: each board's drawing calls as an item (a field typed into is drawn again); the 3D space's items
+			// marked (where the page composes it, they are not the 2D layers' damage)
+			key.worldBegins();
+			for(OObject o:w.scene3d.boards()){
+				key.beginItem(o,0,0,cd.stack.width,cd.stack.height);
+				try{ g.save(); partContents(g,o,cd,1); g.restore(); } finally { key.endItem(); }
+			}
+			if(composeKey) key.world3d(w,w.left,w.top,w.left+w.width,w.top+w.height,w.scene3d.revisionNow());
+			else part(g,w,cd);
+			key.worldEnds();
+			return;
+		}
+		boards(g,w,cd);
+		if(layers==UNDER){ worldComposed=w.scene3d.composeViews(composeScale); return; } // (the page draws it: Renderer3D.post)
+		part(g,w,cd);
+	}
+	/** The boards of the current card's 3D space brought up to date, for a picture of the space from another place drawn
+	 *  before or without the card (HzMcp3D.view): g only makes the offscreen surfaces */
+	static void boardsUpToDate(Gfx g,OStack st){
+		OCard cd=st==null?null:st.curCard;
+		OShape w=cd==null?null:Scene3DWorld.shownShape(cd);
+		if(w!=null&&w.scene3d!=null) boards(g,w,cd);
+	}
+
+	/** The boards' textures brought up to date (the parts put in the 3D space drawn as on the card) */
+	private static void boards(Gfx g,OShape w,OCard cd){
+		long pt=Prof3D.t();
+		try{ boardsNow(g,w,cd); }finally{ Prof3D.add(Prof3D.BOARDS,pt); }
+	}
+	private static void boardsNow(Gfx g,OShape w,OCard cd){
+		boolean changed=false;
+		for(OObject o:w.scene3d.boards()){
+			int bw=Math.max(1,o.width),bh=Math.max(1,o.height);
+			if((long)bw*bh>4_000_000L) continue;
+			Gfx surface=g.offscreen(bw,bh);
+			surface.save();surface.translate(-o.left,-o.top);partContents(surface,o,cd,1);surface.restore();
+			if(o.place3d.picture(surface.getPixels(0,0,bw,bh),bw,bh)) changed=true;
+		}
+		if(changed) w.scene3d.revision++;
+	}
+
+	/**
+	 * Whether the card's 3D space can be composed by the page (3D-BASIC-SPEC-ja.md §9): the card shows one, and nothing draws
+	 * it otherwise than as a plain picture between the background's picture and the rest - no visual effect or transition,
+	 * pixel effect, stack or background layer filter (their layers hold the 3D), AddColor layer, external drawing on the card,
+	 * or pose, fade or filter of the 3D space itself. (What is drawn over it from what is under it the frame's key tells:
+	 * FrameKey.composeBlocked.) The card's own effects work on its layer alone, over the 3D (VisualEffects.drawOver): composed,
+	 * where before each frame with them read the 3D back (a music video's chorus hits; MUSIC-VIDEO-SAMPLE-SPEC-ja.md 段階 5).
+	 */
+	static boolean composable(OStack st){
+		OCard cd=st==null?null:st.curCard;
+		OShape w=cd==null?null:Scene3DWorld.shownShape(cd);
+		if(w==null||w.parent!=cd&&w.parent!=cd.bg) return false;
+		if(st.effects.active()||st.animations.transitionSource()!=null||st.pixelEffects!=PixelEffects.EMPTY) return false;
+		if(cd.bg!=null&&cd.bg.effects.active()) return false;
+		if(HzAddColor.layer(st)!=null||CardOverlay.wholeScreen()) return false; // (externals' drawing and windows go in the OVER layer)
+		if(AnimationSession.effects(w).active()||w.opacity<1) return false;
+		AnimationSession.Pose pose=st.animations.pose(w,cd);
+		return pose.visible&&st.animations.localOpacity(w,cd)>=1&&pose.transform.equals(PartTransform.IDENTITY);
+	}
+	/**
+	 * A frame where only the 3D changed, composed by the page: the boards brought up to date and the views handed over,
+	 * nothing drawn on g (its layers stay as they are). False when they could not be.
+	 */
+	static boolean composeWorld(Gfx g,OStack st){
+		OCard cd=st==null?null:st.curCard;
+		OShape w=cd==null?null:Scene3DWorld.shownShape(cd);
+		if(w==null) return false;
+		boards(g,w,cd);
+		return w.scene3d.composeViews(composeScale);
 	}
 	private static void part(Gfx g,OObject o,OCard cd) {
 		int pad=o instanceof OShape?((OShape)o).padding():0;
 		AnimationSession.Pose pose=cd.stack.animations.pose(o,cd);
 		float alpha=cd.stack.animations.localOpacity(o,cd);
+		// a button's blendingMode blend: see-through by its blendingLevel, as the desktop's buttons draw it (OButton.MyButton); a
+		// blend over the card (add, multiply, screen …: BlendModes) is faded by it too
+		if(o instanceof OButton b && (b.blendMode==1 || BlendModes.drawn(b.blendMode)))alpha*=Math.max(0,Math.min(100,b.blendLevel))/100f;
 		if (!pose.visible || alpha<=0) return;
 		PartTransform transform=pose.transform;
 		// (the frame key: this part's calls and ink on their own, so the player draws again only where parts changed)
 		FrameKey key=g instanceof FrameKey k?k:null;
 		if(key!=null){
-			int ip=pad+(o.effects.active()?o.effects.padding():0);
+			int ip=pad+(AnimationSession.effects(o).active()?AnimationSession.effects(o).padding():0);
 			int[] ink=transform.bounds(o.left-ip,o.top-ip,o.left+o.width+ip,o.top+o.height+ip);
-			key.beginItem(o,ink[0],ink[1],ink[2],ink[3],o instanceof OShape && !o.effects.active() && transform.translatedOnly(),!(o instanceof OShape));
+			key.beginItem(o,ink[0],ink[1],ink[2],ink[3],o instanceof OShape && !AnimationSession.effects(o).active() && transform.translatedOnly(),!(o instanceof OShape));
 		}
 		try { partPosed(g,o,cd,pad,alpha,transform); }
 		finally { if(key!=null) key.endItem(); }
@@ -166,26 +288,43 @@ final class CardRenderer {
 		g.save();
 		if (transform.translatedOnly()) g.translate((int)transform.x(),(int)transform.y());
 		else g.transform(transform);
-		if(o instanceof OShape s && !o.effects.active() && !(g instanceof FrameKey)) {
+		// a button or a shape blended over the card (BlendModes): drawn whole, then put over the card in its mode
+		int blend=o instanceof OButton b && BlendModes.drawn(b.blendMode)?b.blendMode
+			:o instanceof OShape sh && BlendModes.drawn(sh.blendMode)?sh.blendMode:BlendModes.COPY;
+		if(o instanceof OShape s && !AnimationSession.effects(o).active() && !(g instanceof FrameKey)) {
 			// HzShapes keeps a shape's picture (flattened, so fading it as a whole is fading that picture): drawn straight under
 			// the pose, an animated shape costs one draw of an image already uploaded, not a new offscreen picture each frame.
-			g.setAlpha(alpha);HzShapes.draw(g,s,alpha);
+			g.setAlpha(alpha);if(blend!=BlendModes.COPY)g.setBlendMode(blend);HzShapes.draw(g,s,alpha);
 		}
-		else if((alpha<1 || !transform.translatedOnly()) && !(g instanceof FrameKey)) {
-			pad+=o.effects.padding();int w=o.width+2*pad,h=o.height+2*pad,x=o.left-pad,y=o.top-pad;
+		else if((alpha<1 || !transform.translatedOnly() || blend!=BlendModes.COPY) && !(g instanceof FrameKey)) {
+			pad+=AnimationSession.effects(o).padding();int w=o.width+2*pad,h=o.height+2*pad,x=o.left-pad,y=o.top-pad;
 			if(w>0&&h>0&&(long)w*h<=FrameAnimation.MAX_PIXELS){
-				Gfx surface=g.offscreen(w,h);surface.save();surface.translate(-x,-y);partContents(surface,o,cd);surface.restore();
-				g.setAlpha(alpha);g.drawImage(new HzImage(w,h,surface.getPixels(0,0,w,h)),x,y);
+				if(AnimationSession.effects(o).applies(cd)) {
+					// its effects make it one picture already (their layer, VisualEffects.drawRegion): that picture is drawn posed
+					// and faded, not copied onto a picture of the pose's own first (each moving lyric character of the music video
+					// made two layers a frame; in the browser each a canvas made, read back and filled again)
+					if(blend!=BlendModes.COPY)g.setBlendMode(blend);
+					partContents(g,o,cd,alpha);
+				} else {
+					Gfx surface=g.offscreen(w,h);surface.save();surface.translate(-x,-y);partContents(surface,o,cd,1);surface.restore();
+					g.setAlpha(alpha);if(blend!=BlendModes.COPY)g.setBlendMode(blend);
+					g.drawImage(new HzImage(w,h,surface.getPixels(0,0,w,h)),x,y);
+				}
 			}
-		}else {g.setAlpha(alpha);partContents(g,o,cd);}
+		}else {g.setAlpha(alpha);if(blend!=BlendModes.COPY)g.setBlendMode(blend);partContents(g,o,cd,1);}
 		g.restore();
 	}
-	private static void partContents(Gfx g,OObject o,OCard cd) {
+	/** opacity: the part's layer of effects drawn faded (when its effects apply: else the caller fades it) */
+	private static void partContents(Gfx g,OObject o,OCard cd,float opacity) {
 		int pad=o instanceof OShape?((OShape)o).padding():0;
-		o.effects.drawObject(g,o.left-pad,o.top-pad,o.width+2*pad,o.height+2*pad,1,cd, layer -> {
+		AnimationSession.effects(o).drawObject(g,o.left-pad,o.top-pad,o.width+2*pad,o.height+2*pad,opacity,cd, layer -> {
 			layer.save();
 			try {
-				if(o instanceof OButton)button(layer,((OButton)o).forCard(cd),cd.stack,cd);
+				if(o instanceof OButton){
+					OButton shown=((OButton)o).forCard(cd);
+					button(layer,shown,cd.stack,cd);
+					if(((OButton)o).cooldownUntil!=0)cooldown(layer,(OButton)o,shown.width,shown.height); // (button() left the layer at the button's corner)
+				}
 				else if(o instanceof OField)field(layer,((OField)o).forCard(cd),cd.stack);
 				else if(o instanceof OShape)HzShapes.draw(layer,(OShape)o);
 			} finally {layer.restore();}
@@ -193,12 +332,21 @@ final class CardRenderer {
 	}
 	private static void parts(Gfx g, OCardBase owner, OCard cd) {
 		java.util.List<OObject> objects=new java.util.ArrayList<>();
-		for(OObject o:owner.stacking())
-			if(!(o instanceof OShape s && s.pathGuide)&&cd.stack.animations.pose(o,cd).visible)objects.add(o);
-		for(int i=0;i<objects.size();i++) {
+		// the sprite layer (SPRITE-GAMELOOP-SPEC-ja.md §3.2): among the card's parts, over the first spriteLayer of them
+		boolean sprites=owner==cd&&SpriteLayer.any(cd);
+		int spritesAt=-1,k0=0;
+		for(OObject o:owner.stacking()){
+			if(sprites&&spritesAt<0&&k0>=cd.spriteLayer)spritesAt=objects.size();
+			k0++;
+			if(!(o instanceof OShape s && s.pathGuide)&&o.place3d==null&&cd.stack.animations.pose(o,cd).visible)objects.add(o); //(a part put in 3D: drawn in the 3D space)
+		}
+		if(sprites&&spritesAt<0)spritesAt=objects.size();
+		for(int i=0;i<=objects.size();i++) {
+			if(spritesAt>=0&&i>=spritesAt){ SpriteLayer.draw(g,cd); spritesAt=-1; } // (after a panel's members drawn together, when it fell among them)
+			if(i==objects.size())break;
 			OObject o=objects.get(i);OPanel panel=o.panel();
 			float opacity=panel==null?1:cd.stack.animations.localOpacity(panel,cd);
-			if(panel==null || !panel.effects.active()&&opacity==1){part(g,o,cd);continue;}
+			if(panel==null || !AnimationSession.effects(panel).active()&&opacity==1){part(g,o,cd);continue;}
 			// Panels are logical groups: preserve interleaved parts' stacking and hit order.
 			// Adjacent members are filtered together, with a new layer after any unrelated part.
 			int end=i+1;
@@ -207,15 +355,15 @@ final class CardRenderer {
 			int l=Integer.MAX_VALUE,t=Integer.MAX_VALUE,r=Integer.MIN_VALUE,b=Integer.MIN_VALUE;
 			for(int k=first;k<last;k++){
 				OObject member=objects.get(k);int pad=member instanceof OShape?((OShape)member).padding():0;
-				pad+=member.effects.active()?member.effects.padding():0;
+				pad+=AnimationSession.effects(member).active()?AnimationSession.effects(member).padding():0;
 				AnimationSession.Pose pose=cd.stack.animations.pose(member,cd);
 				int[] ink=pose.transform.bounds(member.left-pad,member.top-pad,member.left+member.width+pad,member.top+member.height+pad);
 				l=Math.min(l,ink[0]);t=Math.min(t,ink[1]);r=Math.max(r,ink[2]);b=Math.max(b,ink[3]);
 			}
 			FrameKey key=g instanceof FrameKey fk?fk:null;
-			if(key!=null){int pp=panel.effects.padding();key.beginItem(panel,l-pp,t-pp,r+pp,b+pp);}
+			if(key!=null){int pp=AnimationSession.effects(panel).padding();key.beginItem(panel,l-pp,t-pp,r+pp,b+pp);}
 			try {
-				panel.effects.drawObject(g,l,t,r-l,b-t,opacity,cd,layer -> {
+				AnimationSession.effects(panel).drawObject(g,l,t,r-l,b-t,opacity,cd,layer -> {
 					for(int k=first;k<last;k++)part(layer,objects.get(k),cd);
 				});
 			} finally { if(key!=null) key.endItem(); }
@@ -224,6 +372,14 @@ final class CardRenderer {
 	}
 
 	// ---------------------------------------------------------------- buttons
+
+	/** A button's shadow while it waits after a press (Cooldowns), over it at (0, 0) */
+	static void cooldown(Gfx g,OButton b,int w,int h){
+		float f=Cooldowns.fraction(b);
+		if(f<=0||w<=0||h<=0)return;
+		if(g instanceof FrameKey key){key.madePicture(Float.floatToIntBits(f)*31L+(b.style==7?1:0),0,0,w,h);return;}
+		g.drawImage(new HzImage(w,h,Cooldowns.shade(w,h,f,b.style==7)),0,0);
+	}
 
 	static int argb(java.awt.Color c, int fallback) { return c == null ? fallback : 0xFF000000 | (c.getRGB() & 0xFFFFFF); }
 
@@ -240,8 +396,9 @@ final class CardRenderer {
 		boolean fills = hilite && b.hiliteColor != null && b.style != 9 && b.style != 10;
 		// icon -1: HyperCard's PICT button, the picture named as the button (PartViews: by name in the stack and the stacks in
 		// use), without the name
-		boolean pictButton = b.icon == -1;
-		HzImage icon = b.style == 9 || b.style == 10 || b.style == 8 ? null : b.icon > 0 || b.icon < -1 ? HzImages.icon(st, b.icon)
+		int iconId = AnimationSession.icon(b); // (its own, or a timeline's ICON)
+		boolean pictButton = iconId == -1;
+		HzImage icon = b.style == 9 || b.style == 10 || b.style == 8 ? null : iconId > 0 || iconId < -1 ? HzImages.icon(st, iconId)
 			: pictButton ? HzAddColor.pictNamed(st, b.name) : null;
 		g.translate(x, y);
 		g.clip(0, 0, w, h);
@@ -421,6 +578,7 @@ final class CardRenderer {
 
 	/** Text with HyperCard's drawn styles: underline, outline (the letters' rim in the colour, white inside), shadow. */
 	static void styledText(Gfx g, String text, int x, int baseline, int style, int color) {
+		if (outlineWidth > 0) { g.setColor(outlineColour); g.drawTextOutline(text, x, baseline, outlineWidth); return; }
 		if ((style & (8 | 16)) != 0) {
 			g.setColor(color);
 			int[][] around = (style & 16) != 0 ? new int[][]{{-1, 0}, {0, -1}, {0, 1}, {1, 0}, {1, 1}, {2, 1}, {1, 2}} : new int[][]{{-1, 0}, {0, -1}, {1, 0}, {0, 1}};
@@ -475,6 +633,9 @@ final class CardRenderer {
 	}
 
 	/** A run's text (OField.drawRun): at once, or glyph by glyph for the smear and the style extras */
+	/** While a field's line is outlined (above 0): its width, and the colour; runText and styledText draw the letters' outline */
+	private static float outlineWidth;
+	private static int outlineColour;
 	static void runText(Gfx g, String s, int x, int baseline, String font, int style, int color) {
 		// underlined, or group text while groups are shown: OField's line on the baseline row from the run's start to 1 px past
 		// its end (drawLine), a second one under it for outline and shadow; none under an empty run
@@ -490,7 +651,7 @@ final class CardRenderer {
 			styledText(g, c, x, baseline, style, color);
 			if (cw > 0) { if (smear) styledText(g, c, x + 1, baseline, style, color); x += cw + (smear ? 1 : 0) + extra; }
 		}
-		if (under && x > start) { g.setColor(color); g.fillRect(start, baseline, x - start + 1, (style & (8 | 16)) != 0 ? 2 : 1); }
+		if (under && x > start && outlineWidth <= 0) { g.setColor(color); g.fillRect(start, baseline, x - start + 1, (style & (8 | 16)) != 0 ? 2 : 1); }
 	}
 
 	/** A check box or radio button: the 12-pixel mark 3 px in, centred, the name 4 px after it. held: pressed with the pointer
@@ -576,6 +737,9 @@ final class CardRenderer {
 	/** A run of one style on a line. */
 	static final class Run {
 		String text; final String font; final int size, style, color; int x, width, start;
+		/** a ruby's base (or part of one): its reading drawn over it; rubyPad: the room added so the base is as wide as its
+		 *  reading (in width), shared out between its characters (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.2) */
+		Ruby ruby; int rubyPad;
 		Run(String text, String font, int size, int style, int color) { this.text = text; this.font = font; this.size = size; this.style = style; this.color = color; }
 	}
 	/** A line of a field: its runs, ascent and height. */
@@ -589,20 +753,31 @@ final class CardRenderer {
 	private static ArrayList<styleClass> shownRuns;
 	private static ArrayList<styleClass> runsOf(OField f) { return f == shownField ? shownRuns : f.styleList; }
 
+	/** The field's rubies as it is laid out now: none over a translation (StackShown) */
+	private static ArrayList<Ruby> rubiesOf(OField f) { return f == shownField ? null : f.rubiesNow(); }
+
 	static int[] runBounds(OField f, String text) {
 		java.util.TreeSet<Integer> b = new java.util.TreeSet<>();
 		b.add(0); b.add(text.length());
 		ArrayList<styleClass> runs = runsOf(f);
 		if (runs != null) for (styleClass r : runs) b.add(Math.max(0, Math.min(text.length(), r.textPosition)));
+		// each ruby's base a run of its own, in the style it starts with (§6.2)
+		ArrayList<Ruby> rubies = rubiesOf(f);
+		if (rubies != null) for (Ruby r : rubies) {
+			if (r.end() > text.length()) continue;
+			b.subSet(r.start + 1, r.end()).clear();
+			b.add(r.start); b.add(r.end());
+		}
 		int[] out = new int[b.size()]; int i = 0; for (int v : b) out[i++] = v; return out;
 	}
 
 	static void field(Gfx g, OField f, OStack st) {
 		int x = f.left, y = f.top, w = f.width, h = f.height;
 		if (w <= 0 || h <= 0) return;
-		int fg = argb(f.color, BLACK), bgc = argb(f.bgColor, WHITE);
+		int fg = argb(AnimationSession.textColour(f, f.color), BLACK), bgc = argb(f.bgColor, WHITE);
 		g.translate(x, y);
 		g.clip(0, 0, w, h);
+		if (f.tableStyle || f.outlineStyle) { listView(g, f, w, h, fg, bgc); return; }
 		boolean scrolling = f.style == 5, shadow = f.style == 4;
 		int innerW = shadow ? w - 2 : w, innerH = shadow ? h - 2 : h;
 		if (f.style != 1) { g.setColor(bgc); g.fillRect(0, 0, innerW, innerH); }
@@ -628,6 +803,120 @@ final class CardRenderer {
 		if (shadow) { g.fillRect(innerW, 3, 2, innerH - 1); g.fillRect(3, innerH, innerW - 1, 2); }
 		if (scrolling) { synchronized (contentHeights) { contentHeights.put(f, contentHeight); } scrollPane(g, w, h, f.scroll, contentHeight); }
 	}
+	/**
+	 * A table or outline field (tableStyle, outlineStyle) as the desktop's FieldTable and FieldOutline show it, without their
+	 * scroll bar: a frame in the text colour (none when transparent, a shadow's frame for shadow), the rows in the field's font
+	 * (each max(textHeight, textSize + 2) high) and the selected ones in the highlight. A table has a grey heading row (the
+	 * columnNames, else the columns' numbers), its columns at the columnWidths (the ones left out share the rest, at least 40)
+	 * and grid lines (gridLines); an outline its nodes indented by level, open to the outlineLevel, a triangle on those with
+	 * nodes under them.
+	 */
+	private static void listView(Gfx g, OField f, int w, int h, int fg, int bgc) {
+		boolean shadow = f.style == 4, clear = f.style == 1;
+		int innerW = shadow ? w - 2 : w, innerH = shadow ? h - 2 : h;
+		if (!clear) { g.setColor(bgc); g.fillRect(0, 0, innerW, innerH); }
+		int in = clear ? 0 : 1;
+		g.save();
+		g.clip(in, in, Math.max(0, innerW - 2 * in), Math.max(0, innerH - 2 * in));
+		g.setFont(f.textFont, f.textSize, f.textStyle & 3);
+		int asc = g.ascent(), textH = asc + g.descent();
+		int rowH = Math.max(1, Math.max(f.textHeight, f.textSize + 2));
+		java.util.Set<Integer> selected = new java.util.HashSet<>();
+		for (int r : f.selectedRows) selected.add(r);
+		if (f.tableStyle) tableRows(g, f, in, innerW - in, asc, textH, rowH, fg, bgc, selected);
+		else outlineRows(g, f, in, innerW - in, asc, textH, rowH, fg, selected);
+		g.restore();
+		if (!clear) {
+			g.setColor(fg);
+			g.drawRect(0, 0, innerW, innerH);
+			if (shadow) { g.fillRect(innerW, 3, 2, innerH - 1); g.fillRect(3, innerH, innerW - 1, 2); }
+		}
+	}
+	private static void tableRows(Gfx g, OField f, int left, int right, int asc, int textH, int rowH, int fg, int bgc, java.util.Set<Integer> selected) {
+		List<String[]> rows = FieldTableData.parseRows(f.getText());
+		String[] names = FieldTableData.parseNames(StackTranslation.cell(f, f.columnNames == null ? "" : f.columnNames));
+		String[] ownNames = FieldTableData.parseNames(f.columnNames);
+		if (names.length != ownNames.length) names = ownNames;
+		int columns = Math.max(1, Math.max(names.length, FieldTableData.columnCount(rows)));
+		// the columns' widths (FieldTable.applyColumnWidths)
+		int[] given = FieldTableData.parseWidths(f.columnWidths), widths = new int[columns];
+		int sum = 0, missing = 0;
+		for (int c = 0; c < columns; c++) { if (c < given.length && given[c] > 0) sum += given[c]; else missing++; }
+		int share = missing == 0 ? 0 : Math.max(40, (right - left - sum) / missing);
+		for (int c = 0; c < columns; c++) widths[c] = c < given.length && given[c] > 0 ? given[c] : share;
+		int grid = 0xFF000000 | (((((bgc >> 16) & 255) * 3 + ((fg >> 16) & 255)) / 4) << 16) | (((((bgc >> 8) & 255) * 3 + ((fg >> 8) & 255)) / 4) << 8) | (((bgc & 255) * 3 + (fg & 255)) / 4);
+		// the heading row: light grey, a grey line under it and right of each heading
+		int headH = textH + g.leading() + 3, top = left;
+		g.setColor(0xFFE8E8E8); g.fillRect(left, top, right - left, headH);
+		int cx = left;
+		for (int c = 0; c < columns; c++) {
+			String name = c < names.length && !names[c].isEmpty() ? names[c] : Integer.toString(c + 1);
+			g.save(); g.clip(cx, top, Math.max(0, widths[c] - 1), headH);
+			g.setColor(fg); g.drawText(name, cx + 3, top + 1 + asc);
+			g.restore();
+			g.setColor(0xFF808080); g.fillRect(cx + widths[c] - 1, top, 1, headH);
+			cx += widths[c];
+		}
+		g.setColor(0xFF808080); g.fillRect(left, top + headH - 1, right - left, 1);
+		int y = top + headH - Math.max(0, f.scroll);
+		for (int r = 0; r < rows.size(); r++, y += rowH) {
+			if (y + rowH <= top + headH) continue;
+			String[] cells = rows.get(r);
+			// the stack's own translation of the row when it keeps the cells (FieldTable.shownCell)
+			String line = String.join("\t", cells), shown = StackTranslation.cell(f, line);
+			String[] drawn = shown != line ? shown.split("\t", -1) : cells;
+			if (drawn.length != cells.length) drawn = cells;
+			boolean sel = selected.contains(r + 1);
+			if (sel) { g.setColor(HIGHLIGHT); g.fillRect(left, y, right - left, rowH); }
+			cx = left;
+			for (int c = 0; c < columns; c++) {
+				int cw = widths[c] - (f.gridLines ? 1 : 0);
+				String cell = c < drawn.length ? StackTranslation.cell(f, drawn[c]) : "";
+				if (!cell.isEmpty()) {
+					int tw = g.textWidth(cell), tx = f.textAlign == 1 ? cx + (cw - tw) / 2 : f.textAlign == 2 ? cx + cw - 3 - tw : cx + 3;
+					g.save(); g.clip(cx, y, Math.max(0, cw), rowH);
+					g.setColor(fg); g.drawText(cell, tx, y + (rowH - textH) / 2 + asc);
+					g.restore();
+				}
+				cx += widths[c];
+			}
+			if (f.gridLines) { g.setColor(grid); g.fillRect(left, y + rowH - 1, right - left, 1); }
+		}
+		if (f.gridLines) {
+			int bottom = Math.max(top + headH, y);
+			cx = left;
+			g.setColor(grid);
+			for (int c = 0; c < columns; c++) { cx += widths[c]; g.fillRect(cx - 1, top + headH, 1, bottom - top - headH); }
+		}
+	}
+	private static void outlineRows(Gfx g, OField f, int left, int right, int asc, int textH, int rowH, int fg, java.util.Set<Integer> selected) {
+		FieldOutlineData.Tree tree = FieldOutlineData.parse(f.getText());
+		List<FieldOutlineData.Node> shown = new ArrayList<>();
+		openRows(tree.root, Math.max(0, f.outlineLevel), shown);
+		int y = left - Math.max(0, f.scroll);
+		for (FieldOutlineData.Node n : shown) {
+			int x = left + 4 + 16 * n.level;
+			boolean sel = n.line > 0 ? selected.contains(n.line) : tree.json && !f.selectedPath.isEmpty() && f.selectedPath.equals(n.path);
+			if (sel) { g.setColor(HIGHLIGHT); g.fillRect(left, y, right - left, rowH); }
+			g.setColor(fg);
+			if (!n.children.isEmpty()) {
+				// ▶ closed, ▼ open: a small triangle in the 12 pixels before the label
+				int mid = y + rowH / 2;
+				if (n.level < f.outlineLevel) for (int k = 0; k < 4; k++) g.fillRect(x + 1 + k, mid - 2 + k, 7 - 2 * k, 1);
+				else for (int k = 0; k < 4; k++) g.fillRect(x + 2 + k, mid - 3 + k, 1, 7 - 2 * k);
+			}
+			g.drawText(StackTranslation.cell(f, n.label), x + 13, y + (rowH - textH) / 2 + asc);
+			y += rowH;
+		}
+	}
+	/** The nodes shown, in order: the open ones' children too (open: level below the outlineLevel) */
+	private static void openRows(FieldOutlineData.Node node, int level, List<FieldOutlineData.Node> out) {
+		for (FieldOutlineData.Node c : node.children) {
+			out.add(c);
+			if (c.level < level) openRows(c, level, out);
+		}
+	}
+
 	/** The height of each scrolling field's text when it was last drawn (its scroll bar's thumb: scrollThumb) */
 	private static final java.util.Map<OField, Integer> contentHeights = new java.util.WeakHashMap<>();
 	/** Where the scroll bar's track starts in a scrolling field (scrollPane: top 2, one more in) */
@@ -650,6 +939,8 @@ final class CardRenderer {
 
 	/** Where a scrolling field's view starts in its frame (the desktop's JScrollPane, measured with RenderCheck) */
 	static final int SCROLL_DX = 2, SCROLL_DY = 2;
+
+	private static int ownLength(OField f) { String t = f.getText(); return t == null ? 0 : t.length(); }
 
 	/** Lays out and draws the text; returns the height of all its lines (for the scroll bar). */
 	static int text(Gfx g, OField f, OStack st, int w, int right, int h, int fg) {
@@ -676,6 +967,8 @@ final class CardRenderer {
 		int selStart = open || held ? f.view().getSelectionStart() : 0, selEnd = open || held ? f.view().getSelectionEnd() : 0;
 		if (held && selEnd <= selStart) held = false;
 		int fixed = Math.max(f.textHeight, f.textSize);
+		// the typewriter's characters shown (§6.4); over a translation, as far through it as through the field's own text
+		int limit = f == shownField ? Reveals.shownOver(f, ownLength(f), text.length()) : Reveals.shown(f);
 		for (int li = 0; li < lines.size(); li++) {
 			Line line = lines.get(li);
 			int lh = f.fixedLineHeight ? fixed : line.height, asc = f.fixedLineHeight ? fixed - fixed / 4 : line.ascent;
@@ -686,13 +979,51 @@ final class CardRenderer {
 			int lx = switch (f.textAlign) { case 1 -> left + (wrapWidth + 1 - line.width) / 2; case 2 -> left + wrapWidth - line.width; default -> left; };
 			if (open || held) selection(g, line, li + 1 < lines.size() ? lines.get(li + 1).start : text.length() + 1, selStart, selEnd, lx, yy, lh);
 			if (foundField == f && foundEnd > foundStart) found(g, line, li + 1 < lines.size() ? lines.get(li + 1).start : text.length() + 1, lx, yy, lh);
-			if (yy + lh > 0 && yy < h) for (Run r : line.runs) {
-				setRunFont(g, r.font, r.size, r.style);
-				runText(g, r.text, lx + r.x, yy + asc, r.font, r.style, r.color);
+			if (yy + lh > 0 && yy < h) {
+				// the outline round the letters (textOutlineWidth): the whole line's first, under all its letters (OField.paintLine)
+				if (f.outlinesText()) {
+					outlineWidth = f.textOutlineWidth; outlineColour = f.textOutlineColor.getRGB();
+					try { for (Run r : line.runs) runShown(g, r, lx, yy + asc, limit); }
+					finally { outlineWidth = 0; }
+				}
+				for (Run r : line.runs) runShown(g, r, lx, yy + asc, limit);
 			}
 			yy += lh; total += lh;
 		}
 		return total + top;
+	}
+
+	/** A run's characters shown (limit: the typewriter's count, -1 all), a widened base's spread out, and a ruby's reading
+	 *  centred over its base once the whole base shows (OField's paintLine) */
+	private static void runShown(Gfx g, Run r, int lx, int baseline, int limit) {
+		int n = r.text.length();
+		int visible = limit < 0 ? n : Math.max(0, Math.min(n, limit - r.start));
+		setRunFont(g, r.font, r.size, r.style);
+		if (visible > 0) {
+			if (r.rubyPad > 0) {
+				int cum = 0;
+				for (int k = 0; k < visible; k++) {
+					String one = r.text.substring(k, k + 1);
+					runText(g, one, lx + r.x + cum + r.rubyPad * (2 * k + 1) / (2 * n), baseline, r.font, r.style, r.color);
+					setRunFont(g, r.font, r.size, r.style);
+					cum += runWidth(g, one, r.font, r.style);
+				}
+			} else runText(g, visible < n ? r.text.substring(0, visible) : r.text, lx + r.x, baseline, r.font, r.style, r.color);
+		}
+		if (r.ruby != null && n > 0 && (limit < 0 || r.ruby.end() <= limit)) {
+			String reading = Ruby.part(r.ruby, r.start, r.start + n);
+			if (reading.isEmpty()) return;
+			int base = metrics(g, r.font, r.size)[0];
+			int rsize = Ruby.size(r.size, 1);
+			setRunFont(g, r.font, rsize, 0);
+			int[] rm = metrics(g, r.font, rsize);
+			int rw = runWidth(g, reading, r.font, 0);
+			runText(g, reading, lx + r.x + (r.width - rw) / 2, baseline - base - rm[1], r.font, 0, r.color);
+		}
+	}
+	/** The width of a run's first k characters, a widened base's share of the room with them */
+	private static int widthTo(Gfx g, Run r, int k) {
+		return runWidth(g, r.text.substring(0, k), r.font, r.style) + Ruby.share(r.rubyPad, k, r.text.length());
 	}
 
 	/** The open field's selection on a line (a highlight), or its insertion point (a line of the text's colour). */
@@ -725,7 +1056,7 @@ final class CardRenderer {
 		for (Run r : line.runs) {
 			if (pos >= r.start && pos <= r.start + r.text.length()) {
 				setRunFont(g, r.font, r.size, r.style);
-				return r.x + runWidth(g, r.text.substring(0, pos - r.start), r.font, r.style);
+				return r.x + widthTo(g, r, pos - r.start);
 			}
 		}
 		return line.width;
@@ -800,7 +1131,7 @@ final class CardRenderer {
 				for (Run r : line.runs) {
 					setRunFont(g, r.font, r.size, r.style);
 					for (int k = 0; k < r.text.length(); k++) {
-						int c0 = runWidth(g, r.text.substring(0, k), r.font, r.style), c1 = runWidth(g, r.text.substring(0, k + 1), r.font, r.style);
+						int c0 = widthTo(g, r, k), c1 = widthTo(g, r, k + 1);
 						if (x - lx < r.x + (c0 + c1) / 2) return r.start + k;
 					}
 				}
@@ -867,7 +1198,7 @@ final class CardRenderer {
 				for (Run r : line.runs) {
 					setRunFont(g, r.font, r.size, r.style);
 					for (int k = 0; k < r.text.length(); k++) {
-						if (x - lx < r.x + runWidth(g, r.text.substring(0, k + 1), r.font, r.style)) return new int[] {r.start + k, 0, below};
+						if (x - lx < r.x + widthTo(g, r, k + 1)) return new int[] {r.start + k, 0, below};
 						lastChar = r.start + k;
 					}
 				}
@@ -945,10 +1276,10 @@ final class CardRenderer {
 	/** Everything fittedLayout reads: the text, the place, the field's own text properties and style runs, the stack's styles
 	 *  and fonts, and how text is measured (the Gfx's kind: a FrameKey measures with its real one) */
 	private record LayoutKey(Class<?> measurer, int st, String text, int width, int top, int h, String font, int size, int style, int color,
-			int fieldStyle, int textHeight, boolean fixed, String createdBy, long runs, long styles) {
+			int fieldStyle, int textHeight, boolean fixed, StackCompat compat, long runs, long styles) {
 		LayoutKey(Gfx g, OField f, OStack st, String text, int width, int top, int h) {
 			this(g instanceof FrameKey k ? k.realClass() : g.getClass(), System.identityHashCode(st), text, width, top, h, f.textFont, f.textSize, f.textStyle, argb(f.color, BLACK),
-				f.style, f.textHeight, f.fixedLineHeight, st == null ? null : st.createdByVersion, runsPrint(runsOf(f)), stylesPrint(st));
+				f.style, f.textHeight, f.fixedLineHeight, st == null ? null : st.compat(), runsPrint(runsOf(f)) * 31 + rubiesPrint(rubiesOf(f)), stylesPrint(st));
 		}
 	}
 	private static long runsPrint(ArrayList<styleClass> runs) {
@@ -956,6 +1287,9 @@ final class CardRenderer {
 		long h = 1 + runs.size();
 		for (styleClass r : runs) h = h * 31 + ((long) r.textPosition << 20 ^ r.styleId);
 		return h;
+	}
+	private static long rubiesPrint(ArrayList<Ruby> rubies) {
+		return rubies == null ? 0 : rubies.hashCode();
 	}
 	private static long stylesPrint(OStack st) {
 		if (st == null) return 0;
@@ -967,7 +1301,7 @@ final class CardRenderer {
 	private static List<Line> fittedLayout0(Gfx g, OField f, OStack st, String text, int width, int top, int h) {
 		List<Line> lines = layout(g, f, st, text, width, 0);
 		// (not for a stack's own strike: its metrics are HyperCard's, OField skips it too)
-		if (f.style == 5 || f.textSize <= 6 || HzStrikeFont.has(f.textFont) || st == null || st.createdByVersion == null || !st.createdByVersion.startsWith("2")) return lines;
+		if (f.style == 5 || f.textSize <= 6 || HzStrikeFont.has(f.textFont) || st == null || st.compat() != StackCompat.HC2) return lines; // (HyperCard 2.x's fitting: StackCompat)
 		int fixed = Math.max(f.textHeight, f.textSize), yy = top;
 		for (int li = 0; li < lines.size(); li++) {
 			Line line = lines.get(li);
@@ -987,6 +1321,7 @@ final class CardRenderer {
 	static List<Line> layout(Gfx g, OField f, OStack st, String text, int width, int shrink) {
 		List<Line> lines = new ArrayList<>();
 		int[] bounds = runBounds(f, text);
+		ArrayList<Ruby> rubies = rubiesOf(f);
 		Line line = new Line();
 		int x = 0;
 		for (int k = 0; k + 1 < bounds.length || (k == 0 && text.isEmpty()); k++) {
@@ -996,6 +1331,43 @@ final class CardRenderer {
 			setRunFont(g, font, size, style);
 			int[] m = metrics(g, font, size);
 			int i = a;
+			Ruby ruby = rubies == null || z <= a ? null : Ruby.at(rubies, a);
+			if (ruby != null && (ruby.start != a || ruby.end() != z)) ruby = null;
+			if (ruby != null) {
+				// a base is not broken: it goes to the next line whole when it does not fit (one longer than a line breaks with no
+				// room added, its reading shared out)
+				int rsize = Ruby.size(size, 1);
+				setRunFont(g, font, rsize, 0);
+				int rw = runWidth(g, ruby.reading, font, 0);
+				int[] rm = metrics(g, font, rsize);
+				setRunFont(g, font, size, style);
+				String base = text.substring(a, z);
+				int bw = runWidth(g, base, font, style), pad = Math.max(0, rw - bw);
+				int grow = f.fixedLineHeight ? 0 : rm[0] + rm[1];
+				if (bw + pad <= width || x > 0) {
+					if (x > 0 && x + bw + pad > width) { finish(line, lines, x); line = new Line(); line.start = a; x = 0; }
+					if (bw + pad <= width) {
+						Run r = new Run(base, font, size, style, color);
+						r.x = x; r.width = bw + pad; r.start = a; r.ruby = ruby; r.rubyPad = pad; x += r.width;
+						line.runs.add(r);
+						line.ascent = Math.max(line.ascent, m[0] + grow); line.height = Math.max(line.height, m[0] + m[1] + grow);
+						continue;
+					}
+				}
+				// longer than a line: character by character, each piece with its share of the reading
+				int k0 = a;
+				while (k0 < z) {
+					int n = 1;
+					while (k0 + n < z && x + runWidth(g, text.substring(k0, k0 + n + 1), font, style) <= width) n++;
+					if (x > 0 && x + runWidth(g, text.substring(k0, k0 + n), font, style) > width) { finish(line, lines, x); line = new Line(); line.start = k0; x = 0; continue; }
+					Run r = new Run(text.substring(k0, k0 + n), font, size, style, color);
+					r.x = x; r.width = runWidth(g, r.text, font, style); r.start = k0; r.ruby = ruby; x += r.width;
+					line.runs.add(r);
+					line.ascent = Math.max(line.ascent, m[0] + grow); line.height = Math.max(line.height, m[0] + m[1] + grow);
+					k0 += n;
+				}
+				continue;
+			}
 			// the run of this style on the line so far: the pieces after it join it and are measured with it as one string, as
 			// OField's own drawing measures a line's segment (glyph widths added one by one drifted: HyperPiece 2 card 4 broke
 			// "あり|ます" where the desktop breaks "ありま|す")

@@ -55,7 +55,7 @@ final class StationeryPads {
 			dir = WorkingCopies.folder();
 			if(!dir.isDirectory() && !dir.mkdirs()){ problem(owner, International.t("The new document could not be made: {0}", dir.getPath())); return null; }
 		}
-		String name = unusedName(dir, International.t("{0} copy", LauncherStore.displayName(pad)));
+		String name = unusedName(dir, International.t("{0} copy", StackFiles.displayName(pad)));
 		while(true){
 			name = askName(owner, pad, name);
 			if(name==null) return null;
@@ -98,7 +98,7 @@ final class StationeryPads {
 		if(java.awt.GraphicsEnvironment.isHeadless()) return null;
 		JTextField field = new JTextField(offered, 28);
 		JPanel panel = new JPanel(new java.awt.BorderLayout(0, 8));
-		panel.add(new JLabel("<html>"+escape(International.t("\"{0}\" is a stationery pad: a new document is made from it and opened.", LauncherStore.displayName(pad)))
+		panel.add(new JLabel("<html>"+escape(International.t("\"{0}\" is a stationery pad: a new document is made from it and opened.", StackFiles.displayName(pad)))
 			+"<br><br>"+escape(International.t("Name of the new document:"))+"</html>"), java.awt.BorderLayout.NORTH);
 		panel.add(field, java.awt.BorderLayout.CENTER);
 		SwingUtilities.invokeLater(new Runnable(){ public void run(){ field.requestFocusInWindow(); field.selectAll(); }});

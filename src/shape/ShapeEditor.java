@@ -35,6 +35,19 @@ final class ShapeEditor {
 		if(kind.equals("motionPath"))return International.t("Motion path");
 		return kind.equals("rectangle")||kind.equals("text")?International.t(KIND_LABELS[i]):International.tc("shape",KIND_LABELS[i]);
 	}
+	/** Objects > New 3D Scene: a scene part in the middle of the card, chosen with the shape tool (3D-BASIC-SPEC-ja.md §10) */
+	static void createScene3D(){
+		if(owner()==null)return;
+		TBButtonListener.ChangeTool("Shape",null);
+		AuthoringUndo.Snapshot before=AuthoringUndo.capture();
+		OCardBase owner=owner();
+		OShape scene=Scene3DPart.create(owner,nextId(owner));
+		scene.left=Math.max(0,(PCARD.pc.stack.width-scene.width)/2);scene.top=Math.max(0,(PCARD.pc.stack.height-scene.height)/2);
+		owner.shapeList.add(scene);owner.changed=true;OCard.reloadCurrentCard();
+		ShapeTool.refresh();
+		ShapeTool.select(scene);
+		AuthoringUndo.commit(before);
+	}
 	static void create(){
 		if(owner()==null)return;
 		TBButtonListener.ChangeTool("Shape",null);
@@ -153,6 +166,7 @@ final class ShapeEditor {
 	}
 	static boolean open(OShape shape){
 		if(!active(shape))return false;
+		if(shape.scene3d!=null){ Scene3DInfoPanel.open(shape); return true; } //a 3D scene: its own info window
 		// Like Button Info: changes go to the card as they are made, Close ends it, Undo takes back the whole visit.
 		AuthoringUndo.Snapshot before=AuthoringUndo.capture();
 		ShapeInfoPanel editor=new ShapeInfoPanel(shape);

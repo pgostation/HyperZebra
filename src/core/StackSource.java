@@ -62,9 +62,37 @@ abstract class StackSource {
 		};
 	}
 
-	/** An .hzb by its path on a JVM: a folder or a ZIP file. */
+	/** A folder in the text form for git (StackText, hzstack.txt): its _stack.xml put together when first read, its other
+	 *  files as they are. */
+	static StackSource textForm(final File dir) {
+		final StackSource files = folder(dir);
+		return new StackSource() {
+			private byte[] xml;
+			@Override String name() { return dir.getName(); }
+			@Override byte[] read(String path) throws IOException {
+				if (!path.equals("_stack.xml")) return files.read(path);
+				if (xml == null) {
+					try { xml = StackText.assemble(files::read); }
+					catch (XmlException e) { throw new IOException("The stack's text form cannot be read: " + e.getMessage(), e); }
+				}
+				return xml;
+			}
+			@Override Iterable<String> paths() {
+				java.util.List<String> out = new java.util.ArrayList<>();
+				out.add("_stack.xml");
+				for (String n : files.paths()) {
+					if (n.equals(StackText.MARKER) || n.equals(StackText.ROOT_FILE) || n.equals("_stack.xml") || n.startsWith(".")) continue;
+					if (n.endsWith(".hts") || n.matches("(fonts|resources)(-\\d+)?\\.xml")) continue;
+					out.add(n);
+				}
+				return out;
+			}
+		};
+	}
+
+	/** An .hzb by its path on a JVM: a folder (the old form or the text form) or a ZIP file. */
 	static StackSource open(File hzb) throws IOException {
-		if (hzb.isDirectory()) return folder(hzb);
+		if (hzb.isDirectory()) return new File(hzb, StackText.MARKER).isFile() ? textForm(hzb) : folder(hzb);
 		return zip(Platform.get().readAllBytes(hzb), hzb.getName());
 	}
 }

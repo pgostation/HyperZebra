@@ -193,20 +193,6 @@ class FileManager68k {
 		return Platform.get().normalize(hostName.replace(':','/'),UnicodeNorm.Form.NFC);
 	}
 	/** The host file name for a Mac name (escaped on Windows): disk images written into host folders use it. */
-	static String hostFileName(String name){return windowsName(name);}
-	/** Escape Mac file-name characters that Win32 cannot put in a path. The private-use marker is escaped too. */
-	private static String windowsName(String name){
-		if(File.separatorChar!='\\')return name;
-		StringBuilder out=new StringBuilder();
-		for(int i=0;i<name.length();i++){
-			char c=name.charAt(i);
-			boolean invalid=c<32||c=='<'||c=='>'||c==':'||c=='"'||c=='/'||c=='\\'||c=='|'||c=='?'||c=='*'||c=='\uF000'||((c=='.'||c==' ')&&i==name.length()-1);
-			if(invalid){out.append('\uF000');String hex=String.format(java.util.Locale.ROOT,"%04X",(int)c);out.append(hex);}else out.append(c);
-		}
-		String base=name.split("\\.",2)[0];
-		if(base.matches("(?i)CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]"))out.insert(0,"\uF000R");
-		return out.toString();
-	}
 	/** Services for Macintosh (and macOS over SMB) store the Mac characters Windows forbids in names as private-use characters:
 	 *  " * / < > ? \ | as U+F020-F027 (a Mac folder "Ux/1999" reaches Windows as "Ux\uF0221999"). */
 	private static final String SFM_ASCII="\"*/<>?\\|";
@@ -733,7 +719,7 @@ class FileManager68k {
 	File childNamed(File directory,String macName) throws IOException {
 		if(macName!=null)macName=hostDots(hostNul(macName));
 		if(root==null||directory==null||macName==null||macName.isEmpty()||macName.indexOf(':')>=0||unsafe(macName))return null;
-		File result=resolveHostComponent(directory,windowsName(macName.replace('/',':')));
+		File result=resolveHostComponent(directory,HostMacFiles.hostFileName(macName.replace('/',':')));
 		if(!result.exists()){File container=macBinaryNamed(directory,macName);if(container!=null)result=container;
 			else{File[] entries=directory.listFiles();if(entries!=null)for(File entry:entries)if(!hiddenFromCatalog(entry)&&sameMacName(programName(entry.getName()),macName)){result=entry;break;}}} // a host name the program knows by another spelling
 		File canonical=result.getCanonicalFile();if(volumeIndexFor(canonical)<0)throw new SecurityException("path outside mounted volumes");return canonical;
@@ -875,7 +861,7 @@ class FileManager68k {
 		File to=resolveBytes(folder,leaf);
 		if(to!=null&&to.exists()&&canonical(to).equals(canonical(from))){
 			String asked=decodeName(leaf);
-			if(!unsafe(asked)&&!asked.equals(macNameOf(from)))to=new File(folder,windowsName(asked.replace('/',':')));
+			if(!unsafe(asked)&&!asked.equals(macNameOf(from)))to=new File(folder,HostMacFiles.hostFileName(asked.replace('/',':')));
 		}
 		return to;
 	}
@@ -1790,7 +1776,7 @@ class FileManager68k {
 	/** One component of a path: the host entry of that name, else the long host name whose short HFS form ({@link #shortHfsName})
 	 *  it is - a full path this File Manager handed out (GetFilePath, FSMakeFSSpec walks) names long folders that way. */
 	private File resolveComponent(File directory,String part) throws IOException {
-		File found=resolveHostComponent(directory,windowsName(part.replace('/',':')));
+		File found=resolveHostComponent(directory,HostMacFiles.hostFileName(part.replace('/',':')));
 		// a name handed out with '?' for what the program's encoding cannot hold (a Mac OS Roman é for a Japanese program)
 		// names the entry it was handed out for: Asanté's installer reopened "Asant? Install" from the folder listing
 		if(!found.exists()&&part.indexOf('?')>=0&&directory.isDirectory()){

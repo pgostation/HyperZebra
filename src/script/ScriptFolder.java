@@ -29,6 +29,12 @@ import javax.swing.SwingUtilities;
  * server. While the stack is open the folder is linked: a file saved there comes into its object (as a save, kept in the
  * history); a script saved in the Script Editor is written to its file. A file changed on both sides keeps the stack's
  * text and leaves the file's next to it as .hts.conflict. The link comes back when the stack is opened again.
+ * <p>
+ * A stack in the text form for git (StackText: a folder with hzstack.txt) has its scripts as .hts files already: that
+ * folder itself is linked, always while the stack is open, and no "Scripts" folder is made. A file saved there comes in
+ * the same way (also one made for an object that had no script); the stack's own save writes its scripts there
+ * (StackBundle), so nothing is written here but the manifest, hidden as .hzscripts.json (kept out of git: .gitignore). A
+ * file changed on both sides keeps the stack's text, the file's kept in .hzconflicts/.
  */
 final class ScriptFolder {
 	static final String EXTENSION = ".hts";
@@ -40,6 +46,8 @@ final class ScriptFolder {
 
 	final OStack stack;
 	final Path folder;
+	/** folder is the stack itself in the text form for git */
+	final boolean textForm;
 	/** relative file path → its object and the text both sides last agreed on */
 	private final Map<String,Link> links = new LinkedHashMap<String,Link>();
 	private ScheduledFuture<?> task;
@@ -58,7 +66,11 @@ final class ScriptFolder {
 	private ScriptFolder(OStack stack, Path folder){
 		this.stack = stack;
 		this.folder = folder;
+		this.textForm = StackBundle.isTextForm(folder.toFile());
 	}
+
+	/** Where the manifest is: hzscripts.json, or .hzscripts.json in a text-form stack (not part of the stack) */
+	Path manifest(){ return folder.resolve(textForm ? LspWorkspace.HIDDEN_MANIFEST : LspWorkspace.MANIFEST); }
 
 	//---------------------------------------------------------------- where
 
@@ -71,9 +83,10 @@ final class ScriptFolder {
 		return f;
 	}
 
-	/** "&lt;stack name&gt; Scripts" beside the stack file */
+	/** "&lt;stack name&gt; Scripts" beside the stack file; a stack in the text form: its own folder */
 	static Path defaultFolder(OStack stack){
 		File f = stackFile(stack);
+		if(f!=null && StackBundle.isTextForm(f)) return f.toPath();
 		if(f==null || f.getParentFile()==null) return null;
 		String base = f.getName();
 		int dot = base.lastIndexOf('.');
@@ -108,6 +121,7 @@ final class ScriptFolder {
 		if(stack==null || of(stack)!=null) return;
 		try{
 			Path folder = defaultFolder(stack);
+			if(folder!=null && StackBundle.isTextForm(folder.toFile())){ link(stack); return; } //(its scripts are its files)
 			if(folder==null || !Files.isRegularFile(folder.resolve(LspWorkspace.MANIFEST))) return;
 			Object json = LspJson.parse(LspWorkspace.read(folder.resolve(LspWorkspace.MANIFEST)));
 			File f = stackFile(stack);
@@ -183,6 +197,7 @@ final class ScriptFolder {
 	 * hzscripts.json is written again.
 	 */
 	synchronized void sync() throws IOException {
+		if(textForm){ syncTextForm(); return; }
 		imported = written = conflicts = 0;
 		Files.createDirectories(folder);
 		Map<String,Map<String,Object>> before = previousEntries();
@@ -245,6 +260,76 @@ final class ScriptFolder {
 		links.clear();
 		links.putAll(now);
 		writeManifest();
+	}
+
+	/**
+	 * A text-form stack's files and objects made the same: a file saved since the last look comes in; a script changed in
+	 * the stack is left for the stack's save to write (StackBundle). Every object is watched, the ones with no file too: a
+	 * file made for one comes in as its script.
+	 */
+	private void syncTextForm() throws IOException {
+		imported = written = conflicts = 0;
+		Map<String,Link> byKey = new HashMap<String,Link>();
+		for(Link l : links.values()) byKey.put(l.key, l);
+		Map<String,Link> now = new LinkedHashMap<String,Link>();
+		for(Map.Entry<String,OObject> e : objectsByKey().entrySet()){
+			OObject obj = e.getValue();
+			if(obj.osaScript!=null) continue;
+			String file = textFormFile(obj);
+			if(file==null) continue;
+			String text = scriptText(obj);
+			Path p = folder.resolve(file);
+			Link l = byKey.get(e.getKey());
+			boolean first = l==null || !l.file.equals(file);
+			if(first) l = new Link(file, e.getKey(), obj, null);
+			l.object = obj;
+			if(!Files.isRegularFile(p)){
+				l.synced = text; //(the stack's save writes it)
+				l.modified = -1;
+				now.put(file, l);
+				continue;
+			}
+			String fileText = textFormScript(p);
+			if(first){
+				//a file no object's script was read from (made while the stack was closed, or just now): it comes in
+				l.synced = fileText.equals(text) || !text.isEmpty() ? fileText : text;
+			}
+			if(fileText.equals(text)) l.synced = text;
+			else if(text.equals(l.synced)){ importText(obj, fileText); l.synced = fileText; imported++; }
+			else if(!fileText.equals(l.synced)){
+				//changed on both sides: the stack's text stays (its save writes it), the file's is kept
+				write(folder.resolve(".hzconflicts").resolve(file), fileText);
+				l.synced = fileText;
+				conflicts++;
+			}
+			l.modified = modified(p);
+			now.put(file, l);
+		}
+		links.clear();
+		links.putAll(now);
+		writeManifest();
+		Path ignore = folder.resolve(".gitignore");
+		if(!Files.exists(ignore)) write(ignore, HIDDEN_FILES);
+	}
+
+	/** What git need not keep of a text-form stack (hz unpack writes it too) */
+	static final String HIDDEN_FILES = "# written by HyperZebra for editors and merges: not part of the stack\n.hzscripts.json\n.hzconflicts/\n";
+
+	/** A text-form file's script: the text StackText wrote (one line feed added at the end), CRLF read as LF */
+	private static String textFormScript(Path p) throws IOException {
+		String t = LspWorkspace.read(p).replace("\r\n", "\n");
+		return t.endsWith("\n") ? t.substring(0, t.length()-1) : t;
+	}
+
+	/** Where StackText puts obj's script in a text-form stack */
+	static String textFormFile(OObject o){
+		if(o instanceof OStack) return "stack.hts";
+		if(o instanceof OBehavior) return "behaviors/behavior-"+o.id+EXTENSION;
+		if(o instanceof OBackground) return "backgrounds/"+o.id+"/background"+EXTENSION;
+		if(o instanceof OCard) return "cards/"+o.id+"/card"+EXTENSION;
+		String dir = o.parent instanceof OBackground ? "backgrounds/"+o.parent.id+"/" : o.parent instanceof OCard ? "cards/"+o.parent.id+"/" : null;
+		String type = o instanceof OButton ? "button" : o instanceof OField ? "field" : o instanceof OShape ? "shape" : o instanceof OPanel ? "panel" : null;
+		return dir==null || type==null ? null : dir+type+"-"+o.id+EXTENSION;
 	}
 
 	/** The text the stack has for obj: the saved script (an open editor's unsaved text is not the stack's yet) */
@@ -363,7 +448,7 @@ final class ScriptFolder {
 	private Map<String,Map<String,Object>> previousEntries(){
 		Map<String,Map<String,Object>> map = new HashMap<String,Map<String,Object>>();
 		try{
-			Path m = folder.resolve(LspWorkspace.MANIFEST);
+			Path m = manifest();
 			if(!Files.isRegularFile(m)) return map;
 			Object json = LspJson.parse(LspWorkspace.read(m));
 			for(Object o : LspJson.list(json, "scripts")){
@@ -386,11 +471,13 @@ final class ScriptFolder {
 		File sf = stackFile(stack);
 		m.put("stack", sf==null ? "" : sf.getPath());
 		m.put("stackName", stack.name==null ? "" : stack.name);
-		m.put("note", "Written by HyperZebra. Each .hts file is the script of the object named in \"scripts\"; save a file and the stack gets it while the stack is open in HyperZebra.");
+		if(stack.oxtOrigin) m.put("oxtOrigin", true); //the lint's ScriptLint.Names.oxt (LspWorkspace.lintNames)
+		m.put("note","Written by HyperZebra. Each .hts file is the script of the object named in \"scripts\"; save a file and the stack gets it while the stack is open in HyperZebra.");
 		m.put("server", server());
 
 		List<Object> scripts = new ArrayList<Object>();
 		for(Link l : links.values()){
+			if(textForm && l.modified<0) continue; //(no file yet)
 			Map<String,Object> e = new LinkedHashMap<String,Object>();
 			e.put("file", l.file);
 			e.put("key", l.key);
@@ -446,7 +533,7 @@ final class ScriptFolder {
 		for(OStack s : stacks) if(s!=stack && s.name!=null) using.add(s==HZ.home ? "Home" : s.name);
 		m.put("stacksInUse", using);
 
-		Path p = folder.resolve(LspWorkspace.MANIFEST);
+		Path p = manifest();
 		String text = LspJson.writePretty(m);
 		if(Files.isRegularFile(p) && LspWorkspace.read(p).equals(text)) return;
 		write(p, text);

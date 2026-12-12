@@ -2,7 +2,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Strict JSON reader for the JSONValue(json, key) HyperTalk function. */
+/**
+ * Strict JSON reader for the JSONValue(json, key) HyperTalk function, and both ways between JSON and HyperZebraTalk values:
+ * JSONToArray(json), ArrayToJSON(value [, forceRootType [, pretty]]) and the [minified|prettified] JSON of value, with
+ * LiveCode's names and arguments (so scripts written for LiveCode or OpenXTalk, libreXTalk too, work as they are).
+ */
 final class TalkJson {
 	private final String source;
 	private int position;
@@ -106,10 +110,176 @@ final class TalkJson {
 		return dictionary.encode();
 	}
 
+	/**
+	 * JSONToArray(json): objects become dictionaries (in the JSON's order), arrays arrays, numbers their digits as written,
+	 * true and false themselves and null empty, as JSONValue gives them. Empty text (or only spaces and line breaks) is empty,
+	 * as a failed get URL leaves it; anything else that is not JSON is an error, with its position, that try catches.
+	 */
+	static String toValue(String json) throws xTalkException {
+		if(json==null) return "";
+		int i=0;
+		while(i<json.length() && (json.charAt(i)==' ' || json.charAt(i)=='\n' || json.charAt(i)=='\r' || json.charAt(i)=='\t')) i++;
+		if(i==json.length()) return "";
+		return result(parse(json));
+	}
+
+	/** Deeper collections than this are refused when written (JSONToArray reads 128 levels; a script could nest more) */
+	private static final int WRITE_DEPTH = 512;
+
+	/**
+	 * ArrayToJSON(value [, forceRootType [, pretty]]), and the JSON of value (minified) or the prettified JSON of value.
+	 * An array is a JSON array, a dictionary a JSON object in its own order, except a dictionary whose keys are exactly 1 to n:
+	 * that is what put … into a[1], a[2] makes, and it is a JSON array in number order, as LiveCode writes it. Text that is a
+	 * JSON number is written as the number, true and false as booleans, and any other text as a string. Empty at the top is an
+	 * empty collection ({}, LiveCode's empty array). forceRootType (object, array or empty) changes only the top: object writes
+	 * an array as {"1": …}, array writes a dictionary's values (in number order when its keys are 1 to n). pretty puts each
+	 * member on a line of its own, two spaces further in; the lines are separated by return.
+	 */
+	static String write(String value, String forceRootType, boolean pretty) throws xTalkException {
+		if(value==null) value="";
+		if(TalkClosure.isToken(value)) throw TalkClosure.asText();
+		String force=forceRootType==null ? "" : forceRootType.trim().toLowerCase(java.util.Locale.ROOT);
+		if(!force.isEmpty() && !force.equals("object") && !force.equals("array"))
+			throw new xTalkException("{0} requires object, array or empty: {1}", "ArrayToJSON", forceRootType);
+		StringBuilder out=new StringBuilder(value.length()+16);
+		if(value.isEmpty()) out.append(force.equals("array") ? "[]" : "{}");
+		else if(TalkCollection.isCollection(value)) writeCollection(out, TalkCollection.decode(value), force, pretty, 0);
+		else writeText(out, value);
+		return out.toString();
+	}
+
+	private static void writeValue(StringBuilder out, String value, boolean pretty, int depth) throws xTalkException {
+		if(TalkCollection.isCollection(value)) writeCollection(out, TalkCollection.decode(value), "", pretty, depth);
+		else writeText(out, value);
+	}
+
+	private static void writeCollection(StringBuilder out, TalkCollection collection, String force, boolean pretty, int depth) throws xTalkException {
+		if(depth>=WRITE_DEPTH) throw new xTalkException("Nesting is too deep");
+		java.util.List<String> values;
+		java.util.List<String> keys=null;
+		if(collection.isArray()) {
+			values=collection.arrayItems();
+			if(force.equals("object")) {
+				keys=new ArrayList<>(values.size());
+				for(int i=1; i<=values.size(); i++) keys.add(Integer.toString(i));
+			}
+		}else {
+			Map<String,String> entries=collection.dictionaryEntries();
+			java.util.List<String> numbered=entries.isEmpty() ? null : numberedValues(entries);
+			if(force.equals("array")) values=numbered!=null ? numbered : new ArrayList<>(entries.values());
+			else if(numbered!=null && !force.equals("object")) values=numbered;
+			else {
+				keys=new ArrayList<>(entries.size());
+				values=new ArrayList<>(entries.size());
+				for(Map.Entry<String,String> entry:entries.entrySet()) { keys.add(entry.getKey()); values.add(entry.getValue()); }
+			}
+		}
+		char open=keys==null ? '[' : '{', close=keys==null ? ']' : '}';
+		out.append(open);
+		if(values.isEmpty()) { out.append(close); return; }
+		for(int i=0; i<values.size(); i++) {
+			if(i>0) out.append(',');
+			if(pretty) newLine(out, depth+1);
+			if(keys!=null) {
+				writeString(out, keys.get(i));
+				out.append(pretty ? ": " : ":");
+			}
+			writeValue(out, values.get(i), pretty, depth+1);
+		}
+		if(pretty) newLine(out, depth);
+		out.append(close);
+	}
+
+	/** A line break (HyperZebraTalk's return) and two spaces a level */
+	private static void newLine(StringBuilder out, int depth) {
+		out.append('\n');
+		for(int i=0; i<depth; i++) out.append("  ");
+	}
+
+	/** A dictionary's values in number order when its keys are exactly 1 to n (written plainly: no sign, no leading zero), else null */
+	private static java.util.List<String> numberedValues(Map<String,String> entries) {
+		int n=entries.size();
+		String[] slots=new String[n];
+		for(Map.Entry<String,String> entry:entries.entrySet()) {
+			String key=entry.getKey();
+			int k=key.length();
+			if(k==0 || k>10 || key.charAt(0)<'1' || key.charAt(0)>'9') return null;
+			long index=0;
+			for(int i=0; i<k; i++) {
+				char c=key.charAt(i);
+				if(c<'0' || c>'9') return null;
+				index=index*10+(c-'0');
+			}
+			if(index>n || slots[(int)index-1]!=null) return null;
+			slots[(int)index-1]=entry.getValue();
+		}
+		return java.util.Arrays.asList(slots);
+	}
+
+	/** A scalar: true and false, a JSON number as written, any other text as a string */
+	private static void writeText(StringBuilder out, String value) {
+		if(value.equals("true") || value.equals("false") || isNumber(value)) out.append(value);
+		else writeString(out, value);
+	}
+
+	/** Whether the whole text is a number as JSON writes one: -?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)? */
+	static boolean isNumber(String s) {
+		int n=s.length(), i=0;
+		if(i<n && s.charAt(i)=='-') i++;
+		if(i>=n) return false;
+		if(s.charAt(i)=='0') i++;
+		else if(s.charAt(i)>='1' && s.charAt(i)<='9') { while(i<n && s.charAt(i)>='0' && s.charAt(i)<='9') i++; }
+		else return false;
+		if(i<n && s.charAt(i)=='.') {
+			i++;
+			int digits=i;
+			while(i<n && s.charAt(i)>='0' && s.charAt(i)<='9') i++;
+			if(i==digits) return false;
+		}
+		if(i<n && (s.charAt(i)=='e' || s.charAt(i)=='E')) {
+			i++;
+			if(i<n && (s.charAt(i)=='+' || s.charAt(i)=='-')) i++;
+			int digits=i;
+			while(i<n && s.charAt(i)>='0' && s.charAt(i)<='9') i++;
+			if(i==digits) return false;
+		}
+		return i==n;
+	}
+
+	/** A JSON string. HyperZebraTalk's return is \n and its lineFeed \r inside (numToChar swaps 10 and 13), so a line break is
+	 *  written as \n and comes back as return through the reader above; a lone half of a surrogate pair is written as \\u…,
+	 *  which keeps the text valid JSON. */
+	private static void writeString(StringBuilder out, String s) {
+		out.append('"');
+		for(int i=0; i<s.length(); i++) {
+			char c=s.charAt(i);
+			switch(c) {
+				case '"': out.append("\\\""); break;
+				case '\\': out.append("\\\\"); break;
+				case '\n': out.append("\\n"); break;
+				case '\r': out.append("\\r"); break;
+				case '\t': out.append("\\t"); break;
+				case '\b': out.append("\\b"); break;
+				case '\f': out.append("\\f"); break;
+				default:
+					if(c<0x20) unicodeEscape(out, c);
+					else if(Character.isHighSurrogate(c) && i+1<s.length() && Character.isLowSurrogate(s.charAt(i+1))) { out.append(c).append(s.charAt(i+1)); i++; }
+					else if(Character.isSurrogate(c)) unicodeEscape(out, c);
+					else out.append(c);
+			}
+		}
+		out.append('"');
+	}
+
+	private static void unicodeEscape(StringBuilder out, char c) {
+		String hex="0123456789abcdef";
+		out.append("\\u").append(hex.charAt((c>>12)&15)).append(hex.charAt((c>>8)&15)).append(hex.charAt((c>>4)&15)).append(hex.charAt(c&15));
+	}
+
 	private static final class NumberText {
 		final String text;
 		NumberText(String text) { this.text=text; }
-		/** The number as written (VMTranslation reads its helper's request ids with String.valueOf). */
+		/** The number as written (Translation reads its helper's request ids with String.valueOf). */
 		@Override public String toString() { return text; }
 	}
 

@@ -26,9 +26,9 @@ class PaintFilter extends JDialog implements ActionListener {
 	private static final long serialVersionUID = 1L;
 	private PCARDFrame owner;
 	private BufferedImage save_bi;
-	private JComboBox filtercombo;
-	private JComboBox colorcombo;
-	private JComboBox dithercombo;
+	private JComboBox<String> filtercombo;
+	private JComboBox<String> colorcombo;
+	private JComboBox<String> dithercombo;
 	
 	PaintFilter(PCARDFrame owner) {
 		super(owner, true);
@@ -98,7 +98,7 @@ class PaintFilter extends JDialog implements ActionListener {
 					PCARD.pc.intl.getDialogText("Grayscale"),
 					PCARD.pc.intl.getDialogText("Binarization"),
 					PCARD.pc.intl.getDialogText("Index Color")};
-			filtercombo = new JComboBox(value);
+			filtercombo = new JComboBox<>(value);
 			filtercombo.setName("Filter");
 			filtercombo.setSelectedIndex(0);
 			filtercombo.setMaximumRowCount(32);
@@ -108,7 +108,7 @@ class PaintFilter extends JDialog implements ActionListener {
 			value = new String[]{
 					"Auto","512","256","128","64","32","16","12","8","6","4","3","2"
 					};
-			colorcombo = new JComboBox(value);
+			colorcombo = new JComboBox<>(value);
 			colorcombo.setName("Colors");
 			colorcombo.setSelectedIndex(0);
 			colorcombo.setMaximumRowCount(32);
@@ -119,7 +119,7 @@ class PaintFilter extends JDialog implements ActionListener {
 			value = new String[]{
 					"None","Floyd-Steinburg","Bill Atkinson"/*,"Pattern"*/
 					};
-			dithercombo = new JComboBox(value);
+			dithercombo = new JComboBox<>(value);
 			dithercombo.setName("Dither");
 			dithercombo.setSelectedIndex(0);
 			dithercombo.setMaximumRowCount(32);

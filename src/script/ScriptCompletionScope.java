@@ -68,6 +68,9 @@ final class ScriptCompletionScope implements ScriptCompletion.Scope {
 				}
 				break;
 			case "background": for(OBackground b : stack.backgroundsInOrder()) list.add(ref(b)); break;
+			case "action": // the stack's action names, the standard ones too (INPUT-TOUCH-PWA-SPEC-ja.md §3.6)
+				for(InputActions.Action a : InputActions.of(stack).values()) list.add(new ScriptCompletion.ObjectRef(a.name, null, a.line.substring(a.line.indexOf(':')+1).trim()));
+				break;
 			case "stack":
 				Set<OStack> seen = new HashSet<OStack>();
 				for(OStack s : stacksInUse()) if(seen.add(s)) list.add(ref(s));

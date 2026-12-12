@@ -20,10 +20,16 @@ interface Gfx {
 		if (l < rr && t < b) clip(l, t, rr - l, b - t); else clip(0, 0, 0, 0);
 	}
 	void translate(int dx, int dy);
+	/** The rectangle (inside the clips) made transparent: the layer over the card's 3D space drawn again there (PlayerLoop,
+	 *  where the page composes the 3D: 3D-BASIC-SPEC-ja.md §9). */
+	default void clearRect(int x, int y, int w, int h) { throw new UnsupportedOperationException("clearRect"); }
 	/** Concatenate a transform for drawing an already composed part. */
 	void transform(PartTransform transform);
 	/** Opacity of what is drawn from now on, 0-1. */
 	void setAlpha(float alpha);
+	/** How what is drawn from now on goes over what is there (BlendModes: a button's add, multiply, screen …; copy and blend:
+	 *  drawn over it as it is), with the opacity setAlpha gave; restore takes it back. Call it after setAlpha. */
+	default void setBlendMode(int mode) {}
 
 	void setColor(int argb);
 	void fillRect(int x, int y, int w, int h);
@@ -57,6 +63,17 @@ interface Gfx {
 	int leading();
 	/** The text with its baseline at y. */
 	void drawText(String s, int x, int y);
+	/** The outline round the text's letters (a field's textOutlineWidth), in the colour: the letters' shape widened by width
+	 *  card pixels all round, drawn under the text. Here (a Gfx without its own) the text again at the points of a disc of
+	 *  that radius, which darkens a see-through colour where the copies overlap; the canvas and Java2D stroke the letters'
+	 *  shape (round joins), and a stack's own bitmap font draws its glyphs grown by the disc as one picture
+	 *  (HzStrikeFont.outline). */
+	default void drawTextOutline(String s, int x, int y, float width) {
+		if (s == null || s.isEmpty() || width <= 0) return;
+		int r = Math.max(1, Math.round(width));
+		for (int dy = -r; dy <= r; dy++)
+			for (int dx = -r; dx <= r; dx++) if (dx * dx + dy * dy <= r * r + r) drawText(s, x + dx, y + dy);
+	}
 
 	/** Screen pixels a card pixel takes (the page's fit to the window and the display's density): pictures drawn from vectors
 	 *  (shapes) are drawn at that size to stay sharp. */

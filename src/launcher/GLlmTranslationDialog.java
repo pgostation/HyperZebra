@@ -74,7 +74,7 @@ final class GLlmTranslationDialog extends JDialog {
 	}
 
 	private GLlmTranslationDialog(Frame owner, File file, String id) {
-		super(owner, International.t("Resource Translation with AI Chat")+" - "+LauncherStore.displayName(file), false);
+		super(owner, International.t("Resource Translation with AI Chat")+" - "+StackFiles.displayName(file), false);
 		this.id = id; this.file = file;
 		stack = StackTranslation.isStackFile(file) || StackTranslation.openStack(file)!=null;
 		finishButton = new JButton(International.t(stack ? "Show the Translation" : "Write the Translated Resources"));
@@ -92,16 +92,16 @@ final class GLlmTranslationDialog extends JDialog {
 		options.setAlignmentX(LEFT_ALIGNMENT);
 		GridBagConstraints c = new GridBagConstraints();
 		c.anchor = GridBagConstraints.WEST; c.insets = new Insets(2, 0, 2, 6);
-		String[] targetNames = new String[VMTranslation.TARGETS.length];
-		for(int k=0; k<targetNames.length; k++) targetNames[k] = VMTranslation.languageName(VMTranslation.TARGETS[k]);
+		String[] targetNames = new String[Translation.TARGETS.length];
+		for(int k=0; k<targetNames.length; k++) targetNames[k] = Translation.languageName(Translation.TARGETS[k]);
 		String[] fromNames = new String[targetNames.length+1];
 		fromNames[0] = International.t(stack ? "Automatic (the stack's language)" : "Automatic (the program's language)");
 		System.arraycopy(targetNames, 0, fromNames, 1, targetNames.length);
 		fromCombo = new JComboBox<String>(fromNames);
 		toCombo = new JComboBox<String>(targetNames);
-		VMTranslation.Config cfg = stack ? StackTranslation.configFor(file) : VMTranslation.settingsFor(file);
-		java.util.List<String> targets = java.util.Arrays.asList(VMTranslation.TARGETS);
-		fromCombo.setSelectedIndex(VMTranslation.AUTO.equals(cfg.from) || targets.indexOf(cfg.from)<0 ? 0 : targets.indexOf(cfg.from)+1);
+		Translation.Config cfg = stack ? StackTranslation.configFor(file) : VMTranslation.settingsFor(file);
+		java.util.List<String> targets = java.util.Arrays.asList(Translation.TARGETS);
+		fromCombo.setSelectedIndex(Translation.AUTO.equals(cfg.from) || targets.indexOf(cfg.from)<0 ? 0 : targets.indexOf(cfg.from)+1);
 		toCombo.setSelectedIndex(Math.max(0, targets.indexOf(cfg.to)));
 		sizeCombo = new JComboBox<String>(new String[]{
 			International.t("Small (for free plans)"), International.t("Standard"), International.t("Large (fewer parts)")});
@@ -183,12 +183,12 @@ final class GLlmTranslationDialog extends JDialog {
 	/** The languages chosen here become the program's or stack's own translation settings (its translated resources go by them). */
 	private void storeLanguages() {
 		if(!LauncherStore.enabled) return;
-		LauncherStore.AppSettings s = LauncherStore.get().settingsFor(file);
-		if(s==null) s = new LauncherStore.AppSettings();
+		AppSettings s = LauncherStore.get().settingsFor(file);
+		if(s==null) s = new AppSettings();
 		int i = fromCombo.getSelectedIndex();
-		s.translateFrom = i==0 ? null : VMTranslation.TARGETS[i-1];
-		String to = VMTranslation.TARGETS[toCombo.getSelectedIndex()];
-		s.translateTo = to.equals(PCARD.translateTo68k) ? null : to;
+		s.translateFrom = i==0 ? null : Translation.TARGETS[i-1];
+		String to = Translation.TARGETS[toCombo.getSelectedIndex()];
+		s.translateTo = to.equals(TranslationSettings.translateTo68k) ? null : to;
 		LauncherStore.get().putSettings(file, s);
 		if(stack) StackTranslation.settingsChanged();
 	}
@@ -221,11 +221,11 @@ final class GLlmTranslationDialog extends JDialog {
 		if(!isDisplayable()) return;
 		setBusy(false);
 		if(s==null){ problem(International.t(stack ? "The stack cannot be read." : "The program's resources cannot be read.")+(error==null ? "" : " "+error)); return; }
-		VMTranslation.Ahead a = s.ahead;
-		if(a.sameLanguage()){ problem(International.t(stack ? "The stack is already in {0}." : "The program is already in {0}.", VMTranslation.languageName(a.to))); return; }
-		if(!stack && !ResourceTranslation.supports(a.to)){ problem(International.t("{0} cannot be written into a program's resources.", VMTranslation.languageName(a.to))); return; }
+		Translation.Ahead a = s.ahead;
+		if(a.sameLanguage()){ problem(International.t(stack ? "The stack is already in {0}." : "The program is already in {0}.", Translation.languageName(a.to))); return; }
+		if(!stack && !ResourceTranslation.supports(a.to)){ problem(International.t("{0} cannot be written into a program's resources.", Translation.languageName(a.to))); return; }
 		session = s;
-		if(fromCombo.getSelectedIndex()==0) fromCombo.setToolTipText(VMTranslation.languageName(a.from));
+		if(fromCombo.getSelectedIndex()==0) fromCombo.setToolTipText(Translation.languageName(a.from));
 		if(s.items.isEmpty()){
 			problem(International.t("All texts are translated already.")+" "+International.t("To translate them anew, check \"Also texts translated already\"."));
 			status.setForeground(null);
@@ -379,7 +379,7 @@ final class GLlmTranslationDialog extends JDialog {
 			notes.add(International.t("Done. The stack's buttons and fields are shown translated."));
 			notes.add(International.t("File > Translation Settings… turns it off."));
 		}else if(f.built.unsupported!=null){
-			notes.add(International.t("{0} cannot be written into a program's resources.", VMTranslation.languageName(f.built.unsupported)));
+			notes.add(International.t("{0} cannot be written into a program's resources.", Translation.languageName(f.built.unsupported)));
 		}else if(f.built.file==null){
 			notes.add(International.t("There was nothing to translate into its resources."));
 		}else{

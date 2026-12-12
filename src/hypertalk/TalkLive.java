@@ -71,12 +71,37 @@ final class LiveNode {
 			node.encoded = value;
 			return node;
 		}
+		Object[] given = givenOut(value);
+		if(given != null) { // the text a node gave out just now, read back (a handler's argument, a copy): its elements as they were
+			LiveNode node = new LiveNode(given[1] instanceof ArrayList);
+			if(node.isArray()) node.items.addAll((java.util.Collection<?>)given[1]);
+			else for(java.util.Map.Entry<?,?> e : ((java.util.Map<?,?>)given[1]).entrySet()) node.entries.put((String)e.getKey(), e.getValue());
+			node.encoded = value;
+			return node;
+		}
 		TalkCollection c = TalkCollection.decode(value);
 		LiveNode node = new LiveNode(c.isArray());
 		if(c.isArray()) node.items.addAll(c.items);
 		else node.entries.putAll(c.entries);
 		node.encoded = value;
 		return node;
+	}
+
+	/**
+	 * The last texts nodes gave out (encode) and the element texts they were made from, by the text itself (the same String,
+	 * not an equal one): a collection passed to a handler, or copied into another variable and back, is read again at once,
+	 * and decoding the text every time made building it one element at a time in a called handler quadratic. Never changed
+	 * once here (a node takes copies).
+	 */
+	private static final Object[][] GIVEN_OUT = new Object[4][];
+	private static int givenNext;
+	private static synchronized Object[] givenOut(String value) {
+		for(Object[] g : GIVEN_OUT) if(g != null && g[0] == value) return g;
+		return null;
+	}
+	private static synchronized void gaveOut(String encoded, Object elements) {
+		GIVEN_OUT[givenNext] = new Object[]{encoded, elements};
+		givenNext = (givenNext + 1) % GIVEN_OUT.length;
 	}
 
 	private static LiveNode pixelArray(TalkPixels.Grid grid) {
@@ -160,6 +185,12 @@ final class LiveNode {
 		g.setComputed(numRow*g.w + index-1, d);
 		encoded = null;
 		return true;
+	}
+
+	/** The element's text when it is no collection being worked on (empty when it is not there); null for one that is */
+	String textElement(String key) throws xTalkException {
+		Object v = raw(key);
+		return v instanceof LiveNode ? null : (String)v;
 	}
 
 	/** The element as text */
@@ -355,6 +386,7 @@ final class LiveNode {
 			ArrayList<String> values = new ArrayList<>(items.size());
 			for(Object v : items) values.add(v instanceof LiveNode ? ((LiveNode)v).encode() : (String)v);
 			encoded = TalkCollection.encodeArray(values);
+			gaveOut(encoded, values);
 			TalkPixels.Grid g = pixels;
 			if(g != null && g.plain()) TalkPixels.remember(encoded, g.w, g.h, g.cells().clone()); // arrayToImage / decoded again
 			if(nums != null && nums.plain()) TalkNumbers.remember(encoded, nums, false);
@@ -363,6 +395,7 @@ final class LiveNode {
 			for(Map.Entry<String,Object> e : entries.entrySet())
 				values.put(e.getKey(), e.getValue() instanceof LiveNode ? ((LiveNode)e.getValue()).encode() : (String)e.getValue());
 			encoded = TalkCollection.encodeDictionary(values);
+			gaveOut(encoded, values);
 		}
 		return encoded;
 	}

@@ -85,7 +85,7 @@ final class Fonts68k {
 	private Fonts68k(){}
 
 	/**
-	 * A program's own font substitutions (LauncherStore.AppSettings.fontSubstitutions), as the Font Patchin' control panel made
+	 * A program's own font substitutions (AppSettings.fontSubstitutions), as the Font Patchin' control panel made
 	 * them on a real Mac: text the program sets in one family is drawn and measured in another. The English iTunes 2 draws its
 	 * song list in its own Lucida Grande ('FOND' 1024 + 'sfnt'), a Roman font, so the Shift-JIS titles it makes from Unicode
 	 * tags came out one Roman glyph per byte ("ç˘ÇÃâÃ" for 桜の歌); with Lucida Grande → Osaka they read. The program still sees

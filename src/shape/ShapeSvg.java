@@ -208,9 +208,8 @@ final class ShapeSvg {
 	}}return result;}
 	private static double[] nums(String value){ArrayList<Double> list=new ArrayList<>();Matcher m=NUMBER.matcher(value==null?"":value);while(m.find())try{list.add(Double.parseDouble(m.group()));}catch(Exception ignored){}double[] result=new double[list.size()];for(int i=0;i<result.length;i++)result[i]=list.get(i);return result;}
 	private static double length(String s,double fallback){double[] n=nums(s);return n.length>0?n[0]:fallback;}
-	static Color paint(String value){if(value==null||value.equals("none")||value.startsWith("url("))return null;switch(value.toLowerCase()){
-		case "black":return Color.BLACK;case "white":return Color.WHITE;case "red":return Color.RED;case "green":return Color.GREEN;case "blue":return Color.BLUE;case "yellow":return Color.YELLOW;case "gray":case "grey":return Color.GRAY;case "transparent":return new Color(0,0,0,0);
-	}if(value.startsWith("rgb")){double[] n=nums(value);if(n.length>=3)return new Color(clamp(n[0]),clamp(n[1]),clamp(n[2]));}return OShape.color(value);}
+	/** An SVG paint as a colour (SvgFilter.paint) */
+	static Color paint(String value){return SvgFilter.paint(value);}
 	private static int clamp(double value){return Math.max(0,Math.min(255,(int)Math.round(value)));}
 	private static Color opacity(Color c,String local,String global){if(c==null)return null;double alpha=length(local,1)*length(global,1);return new Color(c.getRed(),c.getGreen(),c.getBlue(),clamp(c.getAlpha()*alpha));}
 }

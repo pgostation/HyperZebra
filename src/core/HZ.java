@@ -47,7 +47,7 @@ final class HZ {
 	// ---- moved from PCARD (the card window): state of the HyperTalk core ----
 	static OStack home;
 	static String AppName = "HyperZebra";
-	static final String longVersion="3.0.4";
+	static final String longVersion="3.0.5";
 	static final String version=longVersion.substring(0, longVersion.lastIndexOf('.'));
 	static boolean useDoubleBuffer = true;//バッファをオフにしてメモリ節約できる？
 	//HyperTalkは専用スレッド、描画はEDTで行うため、両スレッド間で必ず最新値を
@@ -59,6 +59,16 @@ final class HZ {
 	//チェックを無視して普通に描画させる必要がある(そうしないと、視覚効果の後に一部の
 	//部品が真っ白のまま描画されないままになってしまう)。
 	static volatile boolean capturingEffect=false;
+	/**
+	 * The thread painting the card that began while the screen was not locked (MyPanel.paint), or null. A lock set meanwhile
+	 * by the script thread (a game tick's lock screen, 60 a second while a stack has stepFrame) does not take the parts out of
+	 * that paint: before, it drew the background and the 3D space and then left out every part it had not reached yet, and the
+	 * window flickered without its buttons and fields (3D Mix Bug Hunt card 12 with its rain).
+	 */
+	static volatile Thread unlockedPainter;
+	/** Whether a part leaves its drawing out now: the screen is locked, this is not the capture of a picture for it
+	 *  (capturingEffect), nor a card paint that began unlocked (unlockedPainter) */
+	static boolean partsHeld(){ return lockedScreen && !capturingEffect && unlockedPainter!=Thread.currentThread(); }
 	static boolean showGroups=false;
 	static int visual=0;
 	static int toVisual=0; /* to black1 white2 grey3 inverse4 */

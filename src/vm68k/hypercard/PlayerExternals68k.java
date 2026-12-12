@@ -92,9 +92,8 @@ final class PlayerExternals68k implements Externals68k {
 	// the kept VMs' events (P4-5)
 	@Override public boolean hasSessions() { return Xcmd68k.hasSessions(); }
 	@Override public boolean hasWindowSessions() { return Xcmd68k.hasWindowSessions(); }
-	@Override public Xcmd68k.ExternalWindow findWindow(String name) { return Xcmd68k.findWindow(name); }
-	@Override public Xcmd68k.ExternalWindow findWindowById(int id) { return Xcmd68k.findWindowById(id); }
-	@Override public OXWindow newWindow(Xcmd68k.ExternalWindow w) { return new OXWindow(w); }
+	@Override public OXWindow.External findWindow(String name) { return Xcmd68k.findWindow(name); }
+	@Override public OXWindow.External findWindowById(int id) { return Xcmd68k.findWindowById(id); }
 	@Override public boolean takeWindowClick() { return Xcmd68k.hasSessions() && Xcmd68k.takeWindowClick(); }
 	@Override public void pump() { Toolbox68k.PARTS.runDue(); Xcmd68k.pump(); showWindows(); }
 	@Override public void pumpIfDue() { Xcmd68k.pumpIfDue(); showWindows(); }

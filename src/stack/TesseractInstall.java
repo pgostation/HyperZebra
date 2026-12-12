@@ -1,16 +1,8 @@
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.security.MessageDigest;
-import java.time.Duration;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -58,12 +50,6 @@ final class TesseractInstall {
 		+"srp:2099 srp_latn:3204 sun:1337 swa:2116 swe:4069 syr:2155 tam:3162 tat:1047 tel:2704 tgk:2541 tha:1047 tir:369 ton:925 "
 		+"tur:4443 uig:2728 ukr:3735 urd:1365 uzb:6319 uzb_cyrl:1526 vie:518 yid:532 yor:940").split(" ");
 
-	/** What a long download says and asks while it runs (another thread: the callee hands it to the event thread). */
-	interface Progress {
-		/** @param fraction 0-1, or -1 when not known */
-		void report(String text,double fraction);
-		boolean cancelled();
-	}
 
 	static boolean mac(){return System.getProperty("os.name","").toLowerCase(Locale.ROOT).startsWith("mac");}
 	static boolean windows(){return System.getProperty("os.name","").toLowerCase(Locale.ROOT).startsWith("windows");}
@@ -92,14 +78,14 @@ final class TesseractInstall {
 	 * folder. Windows: UB Mannheim's installer is started and this waits for it to finish.
 	 * @return null when it is done, or what went wrong
 	 */
-	static String installProgram(Progress p){
+	static String installProgram(Downloads.Progress p){
 		try{
 			if(mac()){
 				String url=System.getProperty("hz.tesseract.url",MAC_URL);
 				File zip=TempFiles.createFile("tesseract",".zip");
 				try{
-					download(url,zip,International.t("Downloading Tesseract…"),p);
-					if(System.getProperty("hz.tesseract.url")==null&&!MAC_SHA256.isEmpty()&&!MAC_SHA256.equalsIgnoreCase(sha256(zip)))
+					Downloads.download(url,zip,International.t("Downloading Tesseract…"),p);
+					if(System.getProperty("hz.tesseract.url")==null&&!MAC_SHA256.isEmpty()&&!MAC_SHA256.equalsIgnoreCase(Downloads.sha256(zip)))
 						return International.t("The downloaded Tesseract is damaged (its checksum differs).");
 					unpack(zip,folder());
 				}finally{zip.delete();}
@@ -110,20 +96,20 @@ final class TesseractInstall {
 				p.report(International.t("Looking for the Tesseract installer…"),-1);
 				String url=System.getProperty("hz.tesseract.url");
 				if(url==null){
-					String json=text(WINDOWS_RELEASES);
+					String json=Downloads.text(WINDOWS_RELEASES);
 					Matcher m=Pattern.compile("\"browser_download_url\"\\s*:\\s*\"([^\"]*tesseract-ocr-w64-setup-[^\"]*\\.exe)\"").matcher(json);
 					if(!m.find())return International.t("The Tesseract installer was not found.");
 					url=m.group(1);
 				}
 				File dir=TempFiles.createDirectory("tesseract");
 				File setup=new File(dir,url.substring(url.lastIndexOf('/')+1));
-				download(url,setup,International.t("Downloading Tesseract…"),p);
+				Downloads.download(url,setup,International.t("Downloading Tesseract…"),p);
 				if(p.cancelled())return International.t("Cancelled.");
 				p.report(International.t("The Tesseract installer is open: install it, then come back."),-1);
 				// Start-Process: the installer asks for administrator rights itself (ShellExecute), which a direct start cannot
 				Process pr=new ProcessBuilder("powershell","-NoProfile","-NonInteractive","-Command",
 					"Start-Process -FilePath '"+setup.getPath().replace("'","''")+"' -Wait").redirectErrorStream(true).start();
-				pr.getInputStream().transferTo(OutputStream.nullOutputStream());
+				pr.getInputStream().transferTo(java.io.OutputStream.nullOutputStream());
 				pr.waitFor();
 				setup.delete();dir.delete();
 			}else return International.t("Install the tesseract-ocr packages of your system.");
@@ -144,7 +130,7 @@ final class TesseractInstall {
 	}
 
 	/** Downloads languages into the state folder's tessdata. @return null when done, or what went wrong */
-	static String installLanguages(List<String> codes,Progress p){
+	static String installLanguages(List<String> codes,Downloads.Progress p){
 		File dir=PictureOcr.extraTessdata();
 		dir.mkdirs();
 		String base=System.getProperty("hz.tessdata.url",TESSDATA_URL);
@@ -155,7 +141,7 @@ final class TesseractInstall {
 				if(!code.matches("[A-Za-z_]+"))continue;
 				File to=new File(dir,code+".traineddata");
 				File part=new File(dir,code+".traineddata.part");
-				download(base+code+".traineddata",part,International.t("Downloading {0} ({1}/{2})…",languageName(code),String.valueOf(i+1),String.valueOf(codes.size())),p);
+				Downloads.download(base+code+".traineddata",part,International.t("Downloading {0} ({1}/{2})…",languageName(code),String.valueOf(i+1),String.valueOf(codes.size())),p);
 				if(p.cancelled()){part.delete();return International.t("Cancelled.");}
 				Files.move(part.toPath(),to.toPath(),StandardCopyOption.REPLACE_EXISTING);
 			}
@@ -247,53 +233,6 @@ final class TesseractInstall {
 
 	// ---------------------------------------------------------------------------------------------------------------
 
-	private static HttpClient client(){
-		return HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(20)).build();
-	}
-	private static HttpRequest request(String url){
-		return HttpRequest.newBuilder(URI.create(url)).header("User-Agent","HyperZebra/"+HZ.longVersion).timeout(Duration.ofMinutes(10)).GET().build();
-	}
-
-	private static String text(String url) throws IOException,InterruptedException{
-		HttpResponse<String> r=client().send(request(url),HttpResponse.BodyHandlers.ofString());
-		if(r.statusCode()!=200)throw new IOException("HTTP "+r.statusCode()+" "+url);
-		return r.body();
-	}
-
-	/** Downloads {@code url} into {@code to}, reporting how far it is. */
-	static void download(String url,File to,String what,Progress p) throws IOException{
-		p.report(what,-1);
-		HttpResponse<InputStream> r;
-		try{r=client().send(request(url),HttpResponse.BodyHandlers.ofInputStream());}
-		catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException("interrupted");}
-		try(InputStream in=r.body()){
-			if(r.statusCode()!=200)throw new IOException("HTTP "+r.statusCode()+" "+url);
-			long total=r.headers().firstValueAsLong("Content-Length").orElse(-1),done=0;
-			long shown=0;
-			try(OutputStream out=new FileOutputStream(to)){
-				byte[] buf=new byte[65536];
-				for(int n;(n=in.read(buf))>0;){
-					if(p.cancelled())break;
-					out.write(buf,0,n);
-					done+=n;
-					if(done-shown>=256*1024){shown=done;p.report(what,total>0?(double)done/total:-1);}
-				}
-			}
-			if(!p.cancelled()&&total>0&&done!=total)throw new IOException("incomplete download "+url);
-		}
-		if(p.cancelled())to.delete();
-	}
-
-	static String sha256(File f) throws IOException{
-		try(InputStream in=new java.io.FileInputStream(f)){
-			MessageDigest md=MessageDigest.getInstance("SHA-256");
-			byte[] buf=new byte[65536];
-			for(int n;(n=in.read(buf))>0;)md.update(buf,0,n);
-			StringBuilder b=new StringBuilder();
-			for(byte x:md.digest())b.append(String.format("%02x",x&0xff));
-			return b.toString();
-		}catch(java.security.NoSuchAlgorithmException e){throw new IOException(e);}
-	}
 
 	/** Unpacks the ZIP's top folder ("tesseract/…") into {@code into}, replacing what was there. */
 	private static void unpack(File zip,File into) throws IOException{

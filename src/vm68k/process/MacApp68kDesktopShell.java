@@ -9,6 +9,12 @@ final class MacApp68kDesktopShell extends MacApp68kShell {
 	@Override void quitUnexpectedly(MacApp68k app, String details) { app.showQuitAlertLater(details); }
 	@Override void crashed(MacApp68k app) { app.retryIndexedAfterCrash(); }
 	@Override boolean screenSizeFixed() { return MacAppHost.screenSizeFixed(); }
+	@Override int realScreenWidth(VmHost host) {
+		if (!(host instanceof MacAppHost)) return 0;
+		MacAppHost h = (MacAppHost) host;
+		return h.screenRect == null || MacAppHost.virtualScreen != null ? 0 : h.screenWidth;
+	}
+	@Override void paintDump(File folder) { MacAppHost.paintDumpDir = folder; }
 	@Override int powerPcStackSize(ResourceFile68k resources) { return MacApp68k.powerPcStackSizeOf(resources); }
 	@Override void startPowerPc(MacApp68k app) throws M68kCpuException { app.setUpPowerPc(); }
 	@Override void shutDownPowerPc(MacApp68k app) { app.ppc.shutDown(); }

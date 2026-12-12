@@ -82,10 +82,10 @@ final class PortableProgram {
 		for(int i=0; i<n; i++){ String d = props.getProperty("disk."+i); if(d!=null && !d.isEmpty()) r.add(resolve(folder, d)); }
 		return r;
 	}
-	LauncherStore.AppSettings settings(){ return LauncherStore.readSettings(props, "settings"); }
-	void putSettings(LauncherStore.AppSettings s){
+	AppSettings settings(){ return LauncherStore.readSettings(props, "settings"); }
+	void putSettings(AppSettings s){
 		props.keySet().removeIf(k -> k.toString().startsWith("settings."));
-		LauncherStore.AppSettings t = s.copy(); t.grants.clear(); // folders allowed on one computer mean nothing on another
+		AppSettings t = s.copy(); t.grants.clear(); // folders allowed on one computer mean nothing on another
 		LauncherStore.writeSettings(props, "settings", t);
 	}
 	private int intOf(String key){ try{ return Integer.parseInt(props.getProperty(key, "0").trim()); }catch(NumberFormatException e){ return 0; } }
@@ -182,11 +182,11 @@ final class PortableProgram {
 		LauncherStore.addListener(new LauncherStore.Listener(){
 			String last = settingsText(p.settings());
 			public void storeChanged(){
-				LauncherStore.AppSettings s = store.settingsFor(program);
-				String now = settingsText(s==null ? new LauncherStore.AppSettings() : s);
+				AppSettings s = store.settingsFor(program);
+				String now = settingsText(s==null ? new AppSettings() : s);
 				if(now.equals(last)) return;
 				last = now;
-				p.putSettings(s==null ? new LauncherStore.AppSettings() : s);
+				p.putSettings(s==null ? new AppSettings() : s);
 				try{ p.write(); }catch(IOException e){ System.err.println("Portable program: cannot save its settings: "+e.getMessage()); }
 			}
 		});
@@ -200,7 +200,7 @@ final class PortableProgram {
 		});
 		return program.getPath();
 	}
-	private static String settingsText(LauncherStore.AppSettings s){
+	private static String settingsText(AppSettings s){
 		Properties q = new Properties(); LauncherStore.writeSettings(q, "s", s);
 		return new java.util.TreeMap<Object,Object>(q).toString();
 	}

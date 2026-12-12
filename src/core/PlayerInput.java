@@ -14,19 +14,24 @@ final class PlayerInput {
 	/** Gets each key typed on the card as {code, character, modifiers, location} (an external watching the card's keys). */
 	static java.util.function.Consumer<int[]> keyWatcher;
 
+	/** The player's own bindings the page last sent (PlayerHost.PLAYER_ACTIONS); null: as the page gave them at the start */
+	static volatile String playerActions;
 	static void reset() { held.clear(); presses = 0; }
 	static void note(int[] e) {
 		switch (e[0]) {
-			case PlayerHost.DOWN: presses++; break;
+			case PlayerHost.DOWN: presses++; GameLoop.hostActive(true); break;
 			case PlayerHost.KEY_DOWN: {
+				GameLoop.hostActive(true); // (the page has the keyboard again: pauseWhenInactive's game goes on)
+				if (e[4] < 0) break; // (-1: only that, the page is in front again: hzPlayer.setInBack(false))
 				int code = e[4], location = e.length > 6 ? e[6] & 1 : 0;
 				held.put(code, location);
+				GameInput.noteKeys(); // (a tap shorter than a game step still counts)
 				java.util.function.Consumer<int[]> w = keyWatcher;
 				if (w != null) w.accept(new int[] {code, e[5], e[3], location});
 				break;
 			}
 			case PlayerHost.KEY_UP:
-				if (e[4] < 0) held.clear(); else held.remove(e[4]); // -1: the page lost the keyboard
+				if (e[4] < 0) { held.clear(); GameLoop.hostActive(false); } else held.remove(e[4]); // -1: the page lost the keyboard
 				break;
 			default: break;
 		}

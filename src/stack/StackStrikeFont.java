@@ -49,6 +49,8 @@ final class StackStrikeFont {
 		OStack stack = pc==null ? null : pc.stack;
 		Rsrc rsrc = stack==null ? null : stack.rsrc;
 		if(rsrc==null) return null;
+		Font outline = outlineFont(rsrc, name);
+		if(outline!=null) return outline.deriveFont(style, (float)size);
 		Font base = strikeFont(rsrc, name, (int)Math.round(size));
 		if(base==null) return null;
 		//bold is QuickDraw's smear (OField.needsSmear: this font has no bold face); italic Java's slant
@@ -58,6 +60,24 @@ final class StackStrikeFont {
 	/** Drops the fonts made from {@code rsrc}: its strikes changed (an external rewrote a 'FONT'). */
 	static void forget(Rsrc rsrc){
 		synchronized(fonts){ fonts.remove(rsrc); }
+	}
+
+	/** A TrueType/OpenType font the stack keeps (an 'sfnt' resource named after its family, ENGINE-ASSETS-SPEC-ja.md F3), or null */
+	private static Font outlineFont(Rsrc rsrc, String name){
+		String key = "sfnt:"+name.toLowerCase();
+		synchronized(fonts){
+			Map<String,Font> own = fonts.get(rsrc);
+			if(own==null){ own = new java.util.HashMap<String,Font>(); fonts.put(rsrc, own); }
+			if(own.containsKey(key)) return own.get(key);
+			Font f = null;
+			String path = rsrc.getFilePathAll(name, "sfnt");
+			if(path!=null){
+				try{ f = Font.createFont(Font.TRUETYPE_FONT, new java.io.File(path)); }
+				catch(Exception | Error e){ System.err.println("stack font "+name+": "+e); }
+			}
+			own.put(key, f);
+			return f;
+		}
 	}
 
 	private static Font strikeFont(Rsrc rsrc, String name, int size){

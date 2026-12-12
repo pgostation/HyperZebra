@@ -829,6 +829,19 @@ public class PaintTool {
 		return mask;
 	}
 
+	/** The picture inside a rectangle as a selection mask, white that reaches its edge left out (Command-drag with the select
+	 *  tool: HyperCard's "select tightly"); null when there is no picture in it */
+	static BufferedImage tightMaskIn(Rectangle r){
+		BufferedImage s = owner.getSurface();
+		BufferedImage region = newArgb(s.getWidth(), s.getHeight());
+		Graphics2D g = region.createGraphics();
+		g.setColor(Color.BLACK);
+		g.fill(r);
+		g.dispose();
+		BufferedImage mask = tightMask(region);
+		return isAllTransparent(mask) ? null : mask;
+	}
+
 	/** The tool to go back to when a selection made by the Paint menu's Select or Select All ends; null when there is none */
 	static String toolBeforeSelect;
 	/** A press that ended such a selection: it paints nothing (HC J-2.3), its drag and its release are dropped */
@@ -1297,6 +1310,7 @@ public class PaintTool {
 			case 'O': return "Opaque";
 			case 'P': return "Pickup";
 			case 'R': return "Revert";
+			case 'S': return "Select";
 			case 'T': return "Transparent";
 			case 'V': return "Flip Vertical";
 			case 'W': return "pattern:"+PATTERN_WHITE;
@@ -1318,7 +1332,34 @@ public class PaintTool {
 		if(owner.tool instanceof TypeTool && ((TypeTool)owner.tool).area!=null) return false;
 		java.awt.Component focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
 		if(focus instanceof javax.swing.text.JTextComponent) return false;
+		//"with or without the Shift key" (the 1988 manual's table 7-5): Shift-[ is {, Shift-1 is ! (or another sign on a JIS keyboard)
+		if(powerKeyCommand(c)==null && e.isShiftDown()) c = unshifted(e.getKeyCode(), c);
 		return runPowerKey(c);
+	}
+
+	/** The character of the key without Shift for the Power Keys' signs and digits */
+	static char unshifted(int keyCode, char c){
+		if(keyCode==java.awt.event.KeyEvent.VK_OPEN_BRACKET) return '[';
+		if(keyCode==java.awt.event.KeyEvent.VK_CLOSE_BRACKET) return ']';
+		if(keyCode>=java.awt.event.KeyEvent.VK_1 && keyCode<=java.awt.event.KeyEvent.VK_9) return (char)('1'+keyCode-java.awt.event.KeyEvent.VK_1);
+		return c;
+	}
+
+	/**
+	 * HyperCard's Option keys with a paint tool, whether the Power Keys are on or not: Option-F goes into FatBits and out
+	 * (the 1988 manual p. 173), Option-1 to Option-8 the spacing of Draw Multiple before a drag (pp. 137, 138). True when it
+	 * was one (GUI.keyPressed sends no keyDown then).
+	 */
+	static boolean handleOptionKey(java.awt.event.KeyEvent e){
+		if(owner==null || owner.tool==null || AuthTool.tool!=null) return false;
+		if(!e.isAltDown() || e.isMetaDown() || e.isControlDown()) return false;
+		if(owner.tool instanceof TypeTool && ((TypeTool)owner.tool).area!=null) return false;
+		java.awt.Component focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+		if(focus instanceof javax.swing.text.JTextComponent) return false;
+		int code = e.getKeyCode();
+		if(code==java.awt.event.KeyEvent.VK_F){ GMenuPaint.doMenu("FatBits"); return true; }
+		if(code>=java.awt.event.KeyEvent.VK_1 && code<=java.awt.event.KeyEvent.VK_8){ setMultiSpace(code-java.awt.event.KeyEvent.VK_1+1); return true; }
+		return false;
 	}
 
 	//文字cのPower Keyを実行する(テスト用に分離)
@@ -1331,6 +1372,12 @@ public class PaintTool {
 		else if(cmd.startsWith("lineSize:")){
 			lineSize = Integer.parseInt(cmd.substring(9));
 			GToolOptions.changeCursor();
+		}
+		else if(cmd.equals("Select")){
+			//the Paint menu's Select (GMenuBrowse): a selection closes in on the picture in it, with none the lasso closes
+			//in on the last thing painted (the card's picture only)
+			if(floating()!=null) tightenSelection();
+			else if(owner==PCARD.pc) lassoWholePicture();
 		}
 		else{
 			GMenuPaint.doMenu(cmd);
@@ -2949,6 +2996,8 @@ class EraserTool implements toolTabletInterface{
 	boolean shift;
 	float shiftx, shifty;
 	private boolean stroking;
+	/** Command-drag: erase in white (HC, table 5-3), the background picture does not show through */
+	private boolean white;
 
 	public EraserTool(){
 		PaintTool.tabletinit();
@@ -2977,7 +3026,7 @@ class EraserTool implements toolTabletInterface{
 			BufferedImage surface = PaintTool.owner.getSurface();
 			int width = surface.getWidth();
 			int height = surface.getHeight();
-			int erased = PaintTool.owner.opaqueSurface() ? 0xFFFFFFFF : 0x00FFFFFF;
+			int erased = white || PaintTool.owner.opaqueSurface() ? 0xFFFFFFFF : 0x00FFFFFF;
 			int[] src = PaintTool.directPixels(preview);
 			int[] tgt = PaintTool.directPixels(surface);
 			if(src!=null && tgt!=null){
@@ -3013,6 +3062,7 @@ class EraserTool implements toolTabletInterface{
 		GMenuPaint.setUndo();
 		shift = (GUI.key[11]>0);
 		shiftx = x; shifty = y;
+		white = GUI.key[14]>0;
 
 		//消した部分は背景(バックグラウンド編集中は白)が見えるように、
 		//プレビューレイヤーへ背景の絵を描いていく
@@ -3058,7 +3108,7 @@ class EraserTool implements toolTabletInterface{
 		float brushSize = brushSize(PaintTool.owner.bit);
 		g2.setStroke(new BasicStroke(brushSize, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
 
-		if(PaintTool.owner.opaqueSurface() || PaintTool.owner.bgImg==null){
+		if(white || PaintTool.owner.opaqueSurface() || PaintTool.owner.bgImg==null){
 			g2.setColor(Color.WHITE);
 		}else if(PaintTool.owner.isEditingBackground()){
 			//バックグラウンドの追加レイヤー: 下はバックグラウンドピクチャ
@@ -3885,8 +3935,14 @@ class SprayTool implements toolInterface{
 		}
 		GMenuPaint.setUndo();
 		PaintTool.setPattern(GUI.key[14]>0);
+		shift = GUI.key[11]>0;
+		shiftx = x; shifty = y;
 		spraySymmetric(x, y);
 	}
+
+	/** Shift-drag: sprays straight across or down (HC, table 5-3), the way the drag goes first deciding; -1 once that is decided */
+	private boolean shift;
+	private int shiftx, shifty;
 
 	@Override
 	public void mouseUp(int x, int y) {
@@ -3903,6 +3959,11 @@ class SprayTool implements toolInterface{
 	@Override
 	public boolean mouseStillDown(int x, int y) {
 		if(GUI.key[12]>0) return false;
+		if(shift && (x!=shiftx || y!=shifty)){
+			//as the pencil does: the longer way of the first move is the line, the other coordinate stays
+			if(shiftx==-1 || (shifty!=-1 && Math.abs(x-shiftx)>Math.abs(y-shifty))){ shiftx = -1; y = shifty; }
+			else{ shifty = -1; x = shiftx; }
+		}
 		spraySymmetric(x, y);
 		return true;
 	}
@@ -4579,10 +4640,8 @@ class PolyTool extends ShapeToolBase{
 
 	@Override
 	public void mouseDown(int x, int y) {
-		if(GUI.key[12]>0) {
-			PaintTool.spoit(x, y);
-			return;
-		}
+		//Option at the first corner draws with the pattern, as with the other shapes (HC, table 5-3; it took a colour here
+		//before, and the polygon could not be drawn with the pattern)
 		long now = System.currentTimeMillis();
 		boolean isDoubleClick = !points.isEmpty() && (now-lastDownTime)<400 && dist(x,y,lastDownX,lastDownY)<6;
 		boolean nearFirst = points.size()>=2 && dist(x,y,points.get(0).x,points.get(0).y)<6;
@@ -4779,20 +4838,38 @@ class SelectTool implements toolSelectInterface{
 		Rectangle r = setSelection(x,y);
 		srcRect = null;
 		dragRect = null;
+		boolean tightly = tight || GUI.key[14]>0;
+		tight = false;
 		if(r==null || r.width<=0 || r.height<=0){
 			//クリックしただけなら選択解除(追加/削除モードなら今の選択はそのまま)
 			PaintTool.selectCombine = PaintTool.SELECT_REPLACE;
 			PaintTool.repaintOwner();
 			return;
 		}
+		if(tightly){
+			//Command-drag: select tightly (HC, table 5-3): the rectangle closes in on the picture in it, as the lasso does;
+			//round nothing painted nothing is selected
+			BufferedImage mask = PaintTool.tightMaskIn(r);
+			if(mask==null){
+				PaintTool.selectCombine = PaintTool.SELECT_REPLACE;
+				PaintTool.repaintOwner();
+				return;
+			}
+			PaintTool.selectMask(mask);
+			return;
+		}
 		PaintTool.selectRect(r);
 	}
+
+	/** Command was down at the press: the selection closes in on the picture (select tightly) */
+	private boolean tight;
 
 	@Override
 	public void mouseDown(int x, int y) {
 		//新しい選択領域を作る(浮動選択があればPaintTool側で確定済み)
 		srcRect = new Rectangle(x,y,0,0);
 		dragRect = null;
+		tight = GUI.key[14]>0;
 	}
 
 	@Override
@@ -5005,8 +5082,11 @@ class LassoTool implements toolSelectInterface{
 			PaintTool.repaintOwner();
 			return;
 		}
-		//削除(Option)は囲んだ多角形そのもの、それ以外は囲んだ中の絵のある部分
-		BufferedImage mask = PaintTool.selectCombine==PaintTool.SELECT_SUBTRACT ? polygonMask() : makeMask();
+		//削除(Option)は囲んだ多角形そのもの、それ以外は囲んだ中の絵のある部分。Command-drag は lasso everything
+		//(HC, table 5-3): the empty part inside it too
+		boolean everything = this.everything || GUI.key[14]>0;
+		this.everything = false;
+		BufferedImage mask = PaintTool.selectCombine==PaintTool.SELECT_SUBTRACT || everything ? polygonMask() : makeMask();
 		srcPoints = new ArrayList<Point>();
 		PaintTool.selectMask(mask);
 		PaintTool.repaintOwner();
@@ -5031,11 +5111,15 @@ class LassoTool implements toolSelectInterface{
 		return m;
 	}
 
+	/** Command was down at the press: everything inside the lasso is selected (lasso everything) */
+	private boolean everything;
+
 	@Override
 	public void mouseDown(int x, int y) {
 		//新しい選択領域を作る(浮動選択があればPaintTool側で確定済み)
 		srcPoints = new ArrayList<Point>();
 		srcPoints.add(new Point(x,y));
+		everything = GUI.key[14]>0;
 	}
 
 	@Override

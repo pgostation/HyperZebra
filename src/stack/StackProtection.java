@@ -9,20 +9,10 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
-import java.security.SecureRandom;
-import java.text.Normalizer;
 import java.util.Arrays;
 import java.util.Locale;
 
-import javax.crypto.Cipher;
-import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.PBEKeySpec;
-import javax.crypto.spec.SecretKeySpec;
 import javax.imageio.ImageIO;
-import javax.swing.JOptionPane;
-import javax.swing.JPasswordField;
-import javax.swing.SwingUtilities;
 
 /**
  * Stack protection as HyperCard's Protect Stack dialog has it: password, private access and user level limit.
@@ -51,15 +41,9 @@ final class StackProtection {
 		return h & 0x7FFFFFFFL;
 	}
 
-	/** HyperCard ignores case and accents in passwords. */
-	static String normalize(String password){
-		if(password==null) return "";
-		String s = Normalizer.normalize(password, Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
-		return Normalizer.normalize(s.toLowerCase(Locale.ROOT), Normalizer.Form.NFC);
-	}
 
 	static byte[] passwordBytes(String password, StackTextEncoding encoding){
-		String s = normalize(password);
+		String s = StackSeal.normalize(password);
 		return (encoding==null ? StackTextEncoding.ROMAN : encoding).encodeReplacing(s);
 	}
 
@@ -150,16 +134,16 @@ final class StackProtection {
 
 	/** The user level in effect: the user's level, lowered to the limit of the current stack. */
 	static int effectiveUserLevel(){
-		PCARD pc = PCARD.pc;
+		OStack stack = HZ.stack();
 		int level = HZ.userLevel;
-		if(pc!=null) level = Math.min(level, stackLimit(pc.stack));
+		if(stack!=null) level = Math.min(level, stackLimit(stack));
 		return Math.max(1, Math.min(5, level));
 	}
 
 	/** Whether the user may open scripts from the card (peek clicks, Command-Option-C/B/S, Script… buttons). */
 	static boolean canOpenScripts(){
-		PCARD pc = PCARD.pc;
-		return effectiveUserLevel()>=5 && (pc==null || pc.stack==null || !pc.stack.cantPeek);
+		OStack stack = HZ.stack();
+		return effectiveUserLevel()>=5 && (stack==null || !stack.cantPeek);
 	}
 
 	/** Lowest user level at which a tool can be chosen from the Tools menu or tool palette. */
@@ -171,85 +155,12 @@ final class StackProtection {
 		return 3; //paint tools
 	}
 
-	//---- Sealed _stack.xml ----
-
-	static final byte[] MAGIC = "HZBLOCK1".getBytes(StandardCharsets.US_ASCII);
-	static final int MODE_APP = 0, MODE_PASSWORD = 1;
-	private static final int SALT = 16, IV = 12, ITERATIONS = 120000;
-	private static final SecureRandom random = new SecureRandom();
-
-	static boolean isSealed(byte[] data){
-		if(data==null || data.length<MAGIC.length+1+SALT+IV) return false;
-		for(int i=0; i<MAGIC.length; i++) if(data[i]!=MAGIC[i]) return false;
-		return true;
-	}
-
-	static boolean needsPassword(byte[] data){
-		return isSealed(data) && data[MAGIC.length]==MODE_PASSWORD;
-	}
-
-	private static SecretKeySpec key(int mode, byte[] salt, String password) throws GeneralSecurityException {
-		if(mode==MODE_PASSWORD){
-			PBEKeySpec spec = new PBEKeySpec(normalize(password).toCharArray(), salt, ITERATIONS, 256);
-			try {
-				return new SecretKeySpec(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded(), "AES");
-			} finally {
-				spec.clearPassword();
-			}
-		}
-		MessageDigest sha = MessageDigest.getInstance("SHA-256");
-		sha.update("HyperZebra sealed stack v1".getBytes(StandardCharsets.US_ASCII));
-		sha.update(salt);
-		return new SecretKeySpec(sha.digest(), "AES");
-	}
-
-	/** Seals XML bytes; with a password (Private Access) the key comes from it, otherwise from HyperZebra. */
-	static byte[] seal(byte[] plain, String privatePassword) throws GeneralSecurityException {
-		int mode = privatePassword!=null ? MODE_PASSWORD : MODE_APP;
-		byte[] salt = new byte[SALT], iv = new byte[IV];
-		random.nextBytes(salt);
-		random.nextBytes(iv);
-		Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-		cipher.init(Cipher.ENCRYPT_MODE, key(mode, salt, privatePassword), new GCMParameterSpec(128, iv));
-		cipher.updateAAD(MAGIC);
-		byte[] body = cipher.doFinal(plain);
-		ByteArrayOutputStream out = new ByteArrayOutputStream(body.length+64);
-		out.write(MAGIC, 0, MAGIC.length);
-		out.write(mode);
-		out.write(salt, 0, SALT);
-		out.write(iv, 0, IV);
-		out.write(body, 0, body.length);
-		return out.toByteArray();
-	}
-
-	/** Opens sealed bytes; throws when the password is wrong or the data was changed. */
-	static byte[] unseal(byte[] data, String password) throws GeneralSecurityException {
-		int at = MAGIC.length;
-		int mode = data[at++];
-		byte[] salt = Arrays.copyOfRange(data, at, at+SALT); at += SALT;
-		byte[] iv = Arrays.copyOfRange(data, at, at+IV); at += IV;
-		if(mode==MODE_PASSWORD && password==null) throw new GeneralSecurityException("password needed");
-		Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-		cipher.init(Cipher.DECRYPT_MODE, key(mode, salt, password), new GCMParameterSpec(128, iv));
-		cipher.updateAAD(MAGIC);
-		return cipher.doFinal(data, at, data.length-at);
-	}
-
-	/** Whether a stack's _stack.xml is written sealed, and with which password (null: HyperZebra's key). */
-	static boolean sealsXml(OStack stack){
-		return stack!=null && stack.getPasswordHash()!=0;
-	}
-
-	static String sealPassword(OStack stack){
-		return stack.getPrivateAccess() && stack.unlockedPassword!=null ? stack.unlockedPassword : null;
-	}
 
 	//---- Sealed pictures ----
 	//カード・バックグラウンドのピクチャ(BMAP_*.png)、ペイントレイヤー、resource/cdp・bgp も封印する。
 	//鍵はスタックごとの乱数(contentKey)で、封印した_stack.xmlの中にだけ書く。パスワードを変えても絵は
 	//書き直さずに済み、PBKDF2を絵ごとに回さないので速い。
 
-	static final int MODE_CONTENT = 2;
 	/** Content keys of open stacks by folder, so a loader that only has the file finds its key. */
 	private static final java.util.Map<String, byte[]> contentKeys = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -265,10 +176,10 @@ final class StackProtection {
 
 	/** The stack's content key: made when the stack has a password and has none yet; null without a password. */
 	static synchronized byte[] contentKey(OStack stack){
-		if(stack==null || !sealsXml(stack)) return null;
+		if(stack==null || !StackSeal.sealsXml(stack)) return null;
 		if(stack.contentKey==null){
 			stack.contentKey = new byte[32];
-			random.nextBytes(stack.contentKey);
+			StackSeal.random.nextBytes(stack.contentKey);
 			stack.changed = true; //_stack.xmlにも書く
 		}
 		registerContentKey(stack);
@@ -278,7 +189,7 @@ final class StackProtection {
 	/** Makes the key of a stack known to picture loaders (after reading its _stack.xml); forgets it without one. */
 	static void registerContentKey(OStack stack){
 		File folder = folderOf(stack);
-		if(folder!=null) registerContentKey(folder, sealsXml(stack) ? stack.contentKey : null);
+		if(folder!=null) registerContentKey(folder, StackSeal.sealsXml(stack) ? stack.contentKey : null);
 	}
 
 	static void registerContentKey(File folder, byte[] key){
@@ -296,39 +207,13 @@ final class StackProtection {
 		return null;
 	}
 
-	static byte[] sealContent(byte[] plain, byte[] key) throws GeneralSecurityException {
-		byte[] salt = new byte[SALT], iv = new byte[IV];
-		random.nextBytes(iv);
-		Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-		cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, iv));
-		cipher.updateAAD(MAGIC);
-		byte[] body = cipher.doFinal(plain);
-		ByteArrayOutputStream out = new ByteArrayOutputStream(body.length+64);
-		out.write(MAGIC, 0, MAGIC.length);
-		out.write(MODE_CONTENT);
-		out.write(salt, 0, SALT);
-		out.write(iv, 0, IV);
-		out.write(body, 0, body.length);
-		return out.toByteArray();
-	}
-
-	static byte[] unsealContent(byte[] data, byte[] key) throws GeneralSecurityException {
-		if(!isSealed(data) || data[MAGIC.length]!=MODE_CONTENT) throw new GeneralSecurityException("not a sealed picture");
-		int at = MAGIC.length+1+SALT;
-		byte[] iv = Arrays.copyOfRange(data, at, at+IV); at += IV;
-		Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-		cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, iv));
-		cipher.updateAAD(MAGIC);
-		return cipher.doFinal(data, at, data.length-at);
-	}
-
 	/** Reads a picture of a stack folder, sealed or not (a sealed one needs its stack open: null otherwise). */
 	static BufferedImage readImage(File file) throws IOException {
 		byte[] data = Files.readAllBytes(file.toPath());
-		if(isSealed(data)){
+		if(StackSeal.isSealed(data)){
 			byte[] key = keyForFile(file);
 			if(key==null) return null;
-			try { data = unsealContent(data, key); }
+			try { data = StackSeal.unsealContent(data, key); }
 			catch(GeneralSecurityException e){ throw new IOException("sealed picture could not be opened: "+file.getName(), e); }
 		}
 		return ImageIO.read(new ByteArrayInputStream(data));
@@ -340,7 +225,7 @@ final class StackProtection {
 		ByteArrayOutputStream png = new ByteArrayOutputStream();
 		ImageIO.write(image, "png", png);
 		if(key==null) return png.toByteArray();
-		try { return sealContent(png.toByteArray(), key); }
+		try { return StackSeal.sealContent(png.toByteArray(), key); }
 		catch(GeneralSecurityException e){ throw new IOException(e); }
 	}
 
@@ -353,7 +238,7 @@ final class StackProtection {
 		}
 		ByteArrayOutputStream png = new ByteArrayOutputStream();
 		ImageIO.write(image, "png", png);
-		try { Files.write(file.toPath(), sealContent(png.toByteArray(), key)); }
+		try { Files.write(file.toPath(), StackSeal.sealContent(png.toByteArray(), key)); }
 		catch(GeneralSecurityException e){ throw new IOException(e); }
 	}
 
@@ -382,63 +267,21 @@ final class StackProtection {
 	 */
 	static void resealPictures(OStack stack, byte[] key, boolean seal){
 		if(key==null) return;
-		PictureSaver.flush();
+		UiHost.get().pictureSaverFlush();
 		for(File f : pictureFiles(stack)){
 			try {
 				byte[] data = Files.readAllBytes(f.toPath());
-				boolean sealed = isSealed(data);
+				boolean sealed = StackSeal.isSealed(data);
 				if(seal==sealed) continue;
-				byte[] out = seal ? sealContent(data, key) : unsealContent(data, key);
+				byte[] out = seal ? StackSeal.sealContent(data, key) : StackSeal.unsealContent(data, key);
 				XMLwrite.writeAtomically(f, out);
-				PictureCache.invalidate(f);
+				UiHost.get().pictureCacheInvalidate(f);
 			} catch(IOException | GeneralSecurityException e){
 				System.err.println("picture "+f+" could not be "+(seal?"sealed":"opened")+": "+e);
 			}
 		}
 	}
 
-	/**
-	 * A copy of an open stack's folder made plain for the web player (WebExport), which opens no sealed file: the sealed
-	 * _stack.xml (HyperZebra's key, or the Private Access password the stack was opened with) and sealed pictures (the
-	 * stack's content key) are written unsealed, in place.
-	 */
-	static void unsealCopy(File folder, OStack stack) throws IOException { unsealCopy(folder, stack.contentKey, stack.unlockedPassword); }
-
-	/** The same for a copy of a stack that is not open: its sealed _stack.xml opened first (HyperZebra's key, or the
-	 *  password), its pictures with the content key that file holds. */
-	static void unsealCopy(File folder) throws IOException {
-		File xml = new File(folder, "_stack.xml");
-		byte[] data = xml.isFile() ? Files.readAllBytes(xml.toPath()) : null;
-		if (data == null || !isSealed(data)) return;
-		if (needsPassword(data)) throw new IOException("The stack has Private Access: " + folder.getName());
-		try { data = unseal(data, null); } catch (GeneralSecurityException e) { throw new IOException("The stack file could not be opened: " + folder.getName(), e); }
-		Files.write(xml.toPath(), data);
-		java.util.regex.Matcher m = java.util.regex.Pattern.compile("<contentKey>\\s*([A-Za-z0-9+/=]+)\\s*</contentKey>").matcher(new String(data, StandardCharsets.UTF_8));
-		unsealCopy(folder, m.find() ? java.util.Base64.getDecoder().decode(m.group(1)) : null, null);
-	}
-
-	private static void unsealCopy(File folder, byte[] contentKey, String password) throws IOException {
-		java.util.List<Path> files;
-		try (java.util.stream.Stream<Path> walk = Files.walk(folder.toPath())) { files = walk.filter(Files::isRegularFile).collect(java.util.stream.Collectors.toList()); }
-		for (Path p : files) {
-			byte[] head = new byte[MAGIC.length + 1];
-			int n;
-			try (java.io.InputStream in = Files.newInputStream(p)) { n = Platform.readNBytes(in, head, 0, head.length); }
-			if (n < head.length || !Arrays.equals(Arrays.copyOf(head, MAGIC.length), MAGIC)) continue;
-			byte[] data = Files.readAllBytes(p);
-			if (!isSealed(data)) continue;
-			try {
-				byte[] plain;
-				if (data[MAGIC.length] == MODE_CONTENT) {
-					if (contentKey == null) throw new GeneralSecurityException("no content key");
-					plain = unsealContent(data, contentKey);
-				} else plain = unseal(data, data[MAGIC.length] == MODE_PASSWORD ? password : null);
-				Files.write(p, plain);
-			} catch (GeneralSecurityException e) {
-				throw new IOException("The stack's protected file " + folder.toPath().relativize(p) + " could not be opened: " + e.getMessage(), e);
-			}
-		}
-	}
 
 	//---- Password prompt ----
 
@@ -448,30 +291,12 @@ final class StackProtection {
 	/** Asks for a password; null when cancelled. */
 	static String askPassword(String message){
 		if(promptHook!=null) return promptHook.apply(message);
-		if(java.awt.GraphicsEnvironment.isHeadless()) return null;
-		final String[] answer = new String[1];
-		Runnable ask = () -> {
-			JPasswordField field = new JPasswordField(24);
-			field.addAncestorListener(new javax.swing.event.AncestorListener(){
-				public void ancestorAdded(javax.swing.event.AncestorEvent e){ SwingUtilities.invokeLater(field::requestFocusInWindow); }
-				public void ancestorRemoved(javax.swing.event.AncestorEvent e){}
-				public void ancestorMoved(javax.swing.event.AncestorEvent e){}
-			});
-			Object[] content = {message, field};
-			int r = JOptionPane.showConfirmDialog(PCARD.pc!=null && PCARD.pc.isShowing() ? PCARD.pc : null, content,
-				HZ.AppName, JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-			if(r==JOptionPane.OK_OPTION) answer[0] = new String(field.getPassword());
-		};
-		if(SwingUtilities.isEventDispatchThread()) ask.run();
-		else {
-			try { SwingUtilities.invokeAndWait(ask); }
-			catch(Exception e){ return null; }
-		}
-		return answer[0];
+		return UiHost.get().askStackPassword(message);
 	}
 
 	static String text(String english){
-		return PCARD.pc!=null && PCARD.pc.intl!=null ? PCARD.pc.intl.getDialogText(english) : english;
+		International intl = HZ.intl();
+		return intl!=null ? intl.getDialogText(english) : english;
 	}
 
 	/** A stack's name for prompts, without the ".hzb" of its folder. */

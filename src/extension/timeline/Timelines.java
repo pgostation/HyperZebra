@@ -39,9 +39,21 @@ final class Timelines {
 		boolean tick();
 		void preview(Show.Def def, int card, long us);
 		EnumMap<Timeline.Property,Timeline.Key> values(OCard card, Timeline.Target target);
+		/** The values of every target of this type (node3d) the timelines playing move on the card (null: none) */
+		java.util.Map<Timeline.Target,EnumMap<Timeline.Property,Timeline.Key>> valuesOfType(OCard card, String type);
+		/** The expression weights (name: % ) the timelines playing give a 3D node on the card (null: none) */
+		java.util.Map<String,Double> expressions(OCard card, Timeline.Target target);
 		boolean override(OCard card, Timeline.Target target, Timeline.Property property);
 		boolean moves(OCard card);
 		boolean event(String message, OObject receiver, OCard cd);
+		/** A track's level of a timeline (card 0: the stack's) while it plays: get (value null) or set "volume" (0-100) or
+		 *  "pan" (-100..100); set remixes from the time it is at. */
+		String track(Show.Def def, int card, String track, String property, Integer value);
+		/** Where the timeline of the stack (card 0) or of this card is in its tempo, "bar,beat,fraction"; empty when none plays or it has no tempo */
+		String beat(int card);
+		/** What the sound of the timeline playing (or one of its tracks) does now: kind level, onset, or bands (n of them);
+		 *  zeros when none plays, null when one plays but has no such track */
+		String audio(String kind, String track, int n);
 	}
 	interface Runtime {
 		CardPlayer card();
@@ -90,6 +102,13 @@ final class Timelines {
 		public EnumMap<Timeline.Property,Timeline.Key> values(OCard card, Timeline.Target target, long now) { return null; }
 		public boolean override(Timeline.Target target, Timeline.Property property) { return false; }
 	};
+	/** The audio values of no sound: 0, or n zeros for bands */
+	static String silence(String kind, int n) {
+		if (!kind.equals("bands")) return "0";
+		StringBuilder b = new StringBuilder("0");
+		for (int i = 1; i < n; i++) b.append(",0");
+		return b.toString();
+	}
 	static final StackPlayer NO_STACK = new StackPlayer() {
 		public void clear() {}
 		public boolean active() { return false; }
@@ -99,8 +118,13 @@ final class Timelines {
 		public boolean tick() { return false; }
 		public void preview(Show.Def def, int card, long us) {}
 		public EnumMap<Timeline.Property,Timeline.Key> values(OCard card, Timeline.Target target) { return null; }
+		@Override public java.util.Map<Timeline.Target,EnumMap<Timeline.Property,Timeline.Key>> valuesOfType(OCard card, String type) { return null; }
+		@Override public java.util.Map<String,Double> expressions(OCard card, Timeline.Target target) { return null; }
 		public boolean override(OCard card, Timeline.Target target, Timeline.Property property) { return false; }
 		public boolean moves(OCard card) { return false; }
 		public boolean event(String message, OObject receiver, OCard cd) { return false; }
+		public String track(Show.Def def, int card, String track, String property, Integer value) { return property.equals("pan") ? "0" : "100"; }
+		public String beat(int card) { return ""; }
+		public String audio(String kind, String track, int n) { return silence(kind, n); }
 	};
 }

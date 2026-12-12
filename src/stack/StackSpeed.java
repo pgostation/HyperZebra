@@ -81,13 +81,18 @@ final class StackSpeed {
 	static boolean limited(){ return rate()>0; }
 
 	/** The stored speed of a stack: realSpeed=true is the 68040 preset (as programs keep it), mips any other rate, else unlimited. */
-	static double rateOf(LauncherStore.AppSettings s){
+	/** A stack's own speed limit (Individual Stack Settings: Speed) in MIPS, 0 when it has none (the web export's data-mips) */
+	static double limitOf(OStack stack){
+		java.io.File f = StackTranslation.fileOf(stack);
+		return f == null ? 0 : rateOf(StackSettings.of(f));
+	}
+	static double rateOf(AppSettings s){
 		if(s==null) return 0;
 		if(s.mips!=null) return s.mips;
-		return Boolean.TRUE.equals(s.realSpeed) ? Toolbox68k.DEFAULT_MIPS : 0;
+		return Boolean.TRUE.equals(s.realSpeed) ? ClassicMac.DEFAULT_MIPS : 0;
 	}
 	/** The open stack's settings changed (or it closed: null). */
-	static void set(LauncherStore.AppSettings s){
+	static void set(AppSettings s){
 		double r = rateOf(s);
 		if(r!=mips){ mips = r; synchronized(StackSpeed.class){ deadline = 0; } pending.set(0); }
 	}

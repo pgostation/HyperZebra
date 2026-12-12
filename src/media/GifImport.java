@@ -14,6 +14,38 @@ import org.w3c.dom.Node;
 
 /** Desktop GIF normalization. Preserve the original, but play the same composited frames on JVM and Wasm. */
 final class GifImport {
+    /**
+     * Frames drawn elsewhere (Aseprite, sprite sheets, WebP animations; ENGINE-ASSETS-SPEC-ja.md §5.1) as an animation
+     * resource: a GIF made of them kept as the original (its alpha one bit), the frames themselves as PNG (alpha kept).
+     * @param plays 0 = forever
+     */
+    static byte[] fromFrames(java.util.List<int[]> frames,int w,int h,java.util.List<Integer> delaysMs,int plays) throws IOException {
+        if(frames.isEmpty()||w<1||h<1||frames.size()>FrameAnimation.MAX_FRAMES||(long)w*h*frames.size()>FrameAnimation.MAX_PIXELS)
+            throw new IOException("The animation exceeds 2048 frames or 16 million total frame pixels");
+        ByteArrayOutputStream gif=new ByteArrayOutputStream();
+        GifWriter writer=new GifWriter(gif,w,h,plays);
+        long us=0;
+        java.util.List<Integer> delays=new java.util.ArrayList<>();
+        for(int i=0;i<frames.size();i++){
+            int d=delaysMs.get(i)<=0?100:Math.max(20,delaysMs.get(i));
+            delays.add(d);
+            writer.frame(frames.get(i),us);
+            us+=d*1000L;
+        }
+        writer.finish(us);
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();DataOutputStream out=new DataOutputStream(bytes);
+        out.writeInt(FrameAnimation.MAGIC);out.writeInt(w);out.writeInt(h);out.writeInt(frames.size());out.writeInt(plays);
+        byte[] original=gif.toByteArray();out.writeInt(original.length);out.write(original);
+        BufferedImage img=new BufferedImage(w,h,BufferedImage.TYPE_INT_ARGB);
+        for(int i=0;i<frames.size();i++){
+            img.setRGB(0,0,w,h,frames.get(i),0,w);
+            ByteArrayOutputStream png=new ByteArrayOutputStream();ImageIO.write(img,"png",png);
+            out.writeInt(delays.get(i));out.writeInt(png.size());out.write(png.toByteArray());
+            if(bytes.size()>FrameAnimation.MAX_BYTES)throw new IOException("The animation exceeds 64 MB");
+        }
+        out.flush();return bytes.toByteArray();
+    }
+
     static byte[] convert(File file) throws IOException {
         if(!file.isFile()||file.length()>32*1024*1024)throw new IOException("GIF source exceeds 32 MB or is missing");
         try(ImageInputStream stream=ImageIO.createImageInputStream(file)) {

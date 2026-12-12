@@ -15,35 +15,9 @@ import java.util.List;
 final class DocumentOpeners {
 	private DocumentOpeners(){}
 
-	/** Archive file types: StuffIt (SIT!, SITD, SIT5, SIT2), Compact Pro (PACT), LHA (LHA , LHa ), BinHex ('TEXT' with creator BnHq is caught by name). */
-	static final int[] ARCHIVE_TYPES={0x53495421,0x53495444,0x53495435,0x53495432,0x50414354,0x4c484120,0x4c486120};
-	private static final String[] ARCHIVE_SUFFIXES={".sit",".sitx",".cpt",".lzh",".lha",".hqx",".sea"};
-	private static final int BINHEX_CREATOR=0x426e4871; // BnHq
 
-	/** Whether the file is an archive an expander program opens (by file type, or by name when the host knows no type). */
-	static boolean isArchive(File f){
-		if(f==null||!f.isFile())return false;
-		int type=typeOf(f);
-		for(int t:ARCHIVE_TYPES)if(t==type)return true;
-		//a HyperCard stack named like an archive ("Maya Calendar 1.71-1.sea", as an expander renames a stack beside its archive)
-		if(type==0x5354414b||startsWithStak(f))return false;
-		if(isBinHex(f))return true;
-		String name=f.getName().toLowerCase();
-		if(name.endsWith(".bin"))name=name.substring(0,name.length()-4); // "x.sit.bin": a MacBinary wrapper the host reads through
-		for(String s:ARCHIVE_SUFFIXES)if(name.endsWith(s))return true;
-		return false;
-	}
 
-	/** The data fork starts with a HyperCard stack header (size, then "STAK"). */
-	private static boolean startsWithStak(File f){
-		try(java.io.InputStream in=new java.io.FileInputStream(f)){
-			byte[] b=in.readNBytes(8);
-			return b.length==8&&b[4]=='S'&&b[5]=='T'&&b[6]=='A'&&b[7]=='K';
-		}catch(java.io.IOException e){return false;}
-	}
 
-	/** A BinHex file: 'TEXT' of creator BnHq, or named .hqx. */
-	static boolean isBinHex(File f){return f!=null&&f.isFile()&&(FinderInfo68k.creator(f)==BINHEX_CREATOR||f.getName().toLowerCase().endsWith(".hqx"));}
 
 	/** The document's file type (0 when the host knows none and cannot guess one). */
 	static int typeOf(File f){return FinderInfo68k.type(f);}
@@ -63,7 +37,7 @@ final class DocumentOpeners {
 		if(document==null||!document.isFile())return r;
 		int creator=FinderInfo68k.creator(document);
 		int[] types=PictureFile68k.isHostImageType(type)?new int[]{type,PictureFile68k.PICT} // programs see a host picture as a PICT
-			:isBinHex(document)?new int[]{ARCHIVE_TYPES[0],type}:new int[]{type}; // the StuffIt programs decode BinHex (their bundles claim SIT!), before a text editor
+			:MacArchives.isBinHex(document)?new int[]{MacArchives.ARCHIVE_TYPES[0],type}:new int[]{type}; // the StuffIt programs decode BinHex (their bundles claim SIT!), before a text editor
 		LauncherStore store=LauncherStore.get();
 		add(r,type==0?null:store.openerFor(type));
 		add(r,store.openerOf(document));
@@ -79,14 +53,14 @@ final class DocumentOpeners {
 	 *  text editor (BinHex is 'TEXT'). */
 	static File expanderFor(File archive){
 		File found=null;
-		for(File app:candidates(archive)){FinderIcons68k.Bundle b=FinderIcons68k.bundleOf(app);boolean expands=false;for(int t:ARCHIVE_TYPES)if(b.claims(t))expands=true;
+		for(File app:candidates(archive)){FinderIcons68k.Bundle b=FinderIcons68k.bundleOf(app);boolean expands=false;for(int t:MacArchives.ARCHIVE_TYPES)if(b.claims(t))expands=true;
 			if(!expands)continue;if(found!=null)return null;found=app;}
 		return found;
 	}
 	/** Whether a known program expands archives: its bundle claims an archive type. A BinHex file is 'TEXT', so text editors are
 	 *  candidates for it too - they are no expander (the launcher then offers to install one first). */
 	static boolean expanderKnown(){
-		for(File app:knownPrograms(LauncherStore.get())){FinderIcons68k.Bundle b=FinderIcons68k.bundleOf(app);for(int t:ARCHIVE_TYPES)if(b.claims(t))return true;}
+		for(File app:knownPrograms(LauncherStore.get())){FinderIcons68k.Bundle b=FinderIcons68k.bundleOf(app);for(int t:MacArchives.ARCHIVE_TYPES)if(b.claims(t))return true;}
 		return false;
 	}
 
@@ -102,7 +76,7 @@ final class DocumentOpeners {
 		int type=typeOf(document),creator=FinderInfo68k.creator(document);
 		if(bundle.signature!=0&&creator==bundle.signature)return true;
 		if(bundle.claims(FinderIcons68k.ANY_TYPE))return true;
-		int[] types=PictureFile68k.isHostImageType(type)?new int[]{type,PictureFile68k.PICT}:isBinHex(document)?new int[]{ARCHIVE_TYPES[0],type}:new int[]{type};
+		int[] types=PictureFile68k.isHostImageType(type)?new int[]{type,PictureFile68k.PICT}:MacArchives.isBinHex(document)?new int[]{MacArchives.ARCHIVE_TYPES[0],type}:new int[]{type};
 		for(int t:types)if(t!=0&&bundle.claims(t))return true;
 		LauncherStore store=LauncherStore.get();
 		return same(type==0?null:store.openerFor(type),app)||same(store.openerOf(document),app);

@@ -15,6 +15,10 @@ import javax.swing.SwingUtilities;
  * then the stacking the buttons, fields and shapes share); a part behind it is chosen from the info window's part list.
  * Command/Control (make a part) and Option (drag a copy) presses stay with the chosen tool, and the browse and paint tools
  * never switch: their clicks use the card and paint.
+ * <p>
+ * A press with a part tool where no part is but the card's 3D space shows a node chooses that node to edit (the 3D editor,
+ * Objects ▸ Edit 3D Space, starts with it chosen: 3D-BASIC-SPEC-ja.md §10), as HyperCard's tools take what is clicked; a part
+ * put in the 3D space is selected with its own tool. This follows the click whatever the setting.
  */
 final class PartToolSwitch {
 	private PartToolSwitch() {}
@@ -65,14 +69,16 @@ final class PartToolSwitch {
 	 * been clicked with its own tool, so a drag goes on moving it; a shape is selected.
 	 */
 	static boolean redirect(MouseEvent e) {
-		if (!PCARD.autoPartTool || e.getID() != MouseEvent.MOUSE_PRESSED || !SwingUtilities.isLeftMouseButton(e)) return false;
+		if (e.getID() != MouseEvent.MOUSE_PRESSED || !SwingUtilities.isLeftMouseButton(e)) return false;
 		int mods = e.getModifiersEx();
 		if ((mods & (InputEvent.META_DOWN_MASK | InputEvent.CTRL_DOWN_MASK | InputEvent.ALT_DOWN_MASK)) != 0) return false;
 		String kind = toolKind();
 		if (kind == null || PCARD.pc.mainPane == null || !(e.getSource() instanceof Component source)) return false;
 		Point at = SwingUtilities.convertPoint(source, e.getPoint(), PCARD.pc.mainPane);
-		OObject part = frontmostAt(PCARD.toLogical(at.x), PCARD.toLogical(at.y));
-		if (part == null || part.objectType.equals(kind)) return false;
+		int x = PCARD.toLogical(at.x), y = PCARD.toLogical(at.y);
+		OObject part = frontmostAt(x, y);
+		if (part == null) return choose3D(x, y, kind);
+		if (!PCARD.autoPartTool || part.objectType.equals(kind)) return false;
 		if (!TBButtonListener.ChangeTool(toolName(part), null)) return false;
 		if (part instanceof OShape shape) {
 			ShapeTool.select(shape);
@@ -86,6 +92,29 @@ final class PartToolSwitch {
 		MouseEvent press = SwingUtilities.convertMouseEvent(source, e, view);
 		if (part instanceof OButton) ButtonGUI.gui.mousePressed(press); else FieldGUI.gui.mousePressed(press);
 		endWithRelease(part, view);
+		return true;
+	}
+
+	/**
+	 * A press with a part tool on no part: the node of the card's 3D space under it chosen in the 3D editor, or a part put in
+	 * the space selected with its tool. False when the 3D space has nothing there (the tool takes the press as before).
+	 */
+	static boolean choose3D(int x, int y, String kind) {
+		OStack st = PCARD.pc != null ? PCARD.pc.stack : null;
+		if (st == null || st.curCard == null) return false;
+		OObject hit = Scene3DWorld.targetAt(st.curCard, x, y);
+		if (hit instanceof ONode3D node) {
+			// (while the background is edited, only its own nodes: the card's are not in the space being edited)
+			Scene3DPart in = node.part();
+			if (HZ.editBackground && (in == null || !(in.shape.parent instanceof OBackground))) return false;
+			Scene3DCardEdit.start(node); // (it chooses Browse itself: the part tools' frames and clicks are not over it)
+			return true;
+		}
+		if (hit == null || hit.place3d == null || toolName(hit) == null) return false;
+		if (HZ.editBackground && !(hit.parent instanceof OBackground)) return false;
+		if (!hit.objectType.equals(kind) && !TBButtonListener.ChangeTool(toolName(hit), null)) return false;
+		if (hit instanceof OShape shape) { ShapeTool.select(shape); AuthDialog.followSelection(shape); }
+		else select(hit);
 		return true;
 	}
 

@@ -355,11 +355,11 @@ class ResTypeEditor extends JFrame implements IdeHostable {
 	}
 
 	@SuppressWarnings("rawtypes")
-	class DataComparator implements Comparator
+	class DataComparator implements Comparator<Rsrc.rsrcClass>
 	{
 		@Override
-		public int compare(Object o1, Object o2){
-			return ((Rsrc.rsrcClass)o1).id - ((Rsrc.rsrcClass)o2).id;
+		public int compare(Rsrc.rsrcClass o1, Rsrc.rsrcClass o2){
+			return o1.id - o2.id;
 		}
 	}
 

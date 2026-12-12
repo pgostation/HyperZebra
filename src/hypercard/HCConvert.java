@@ -42,7 +42,7 @@ public class HCConvert {
 		useEncoding(stack, StackEncodingDetector.detect(dataFork, resourceFork, null, new File(path).getName(), defaultEncoding()));
 
 		//進捗表示を開始(小さなスタックは出さない)
-		StackProgress.open(stack, new File(path).getName(), "Creating stack folder",
+		UiHost.get().stackProgressOpen(stack, new File(path).getName(), "Creating stack folder",
 			(long)dataFork.length+(resourceFork==null ? 0 : resourceFork.length));
     	
 		//ディレクトリを作成
@@ -102,7 +102,7 @@ public class HCConvert {
 			}
 
 			//進捗表示を開始(小さなスタックは出さない)
-			StackProgress.open(stack, new File(path).getName(), "", dataForkLength+resourceForkLength);
+			UiHost.get().stackProgressOpen(stack, new File(path).getName(), "", dataForkLength+resourceForkLength);
 
 			int dataForkLen = (int)dataForkLength;
 			//データフォーク部分をbyte配列に読み込む
@@ -152,8 +152,7 @@ public class HCConvert {
 				}
 				else{
 					System.out.println("Error occured at reading resource data from MacBinary file.");
-		    		new GDialog(PCARDFrame.pc, HZ.intl().getDialogText("Error occured at reading MacBinary HyperCard stack data."),
-		    				null,"OK",null,null);
+		    		UiHost.get().alert(HZ.intl().getDialogText("Error occured at reading MacBinary HyperCard stack data."));
 				}
 			}
 			else if(cancelled){
@@ -162,8 +161,7 @@ public class HCConvert {
 			}
 			else{
 				System.out.println("Error occured at reading data from MacBinary file.");
-	    		new GDialog(PCARDFrame.pc, HZ.intl().getDialogText("Error occured at reading MacBinary HyperCard stack data."),
-	    				null,"OK",null,null);
+	    		UiHost.get().alert(HZ.intl().getDialogText("Error occured at reading MacBinary HyperCard stack data."));
 			}
 		} catch (IOException e) {
 			System.err.println("Could not read MacBinary stack: "+e.getMessage());
@@ -188,8 +186,8 @@ public class HCConvert {
 
 	/** The encoding of a stack whose text does not tell it: the one of the user's language. */
 	private static StackTextEncoding defaultEncoding() {
-		PCARD pc = PCARD.pc;
-		return pc!=null && pc.lang!=null ? StackTextEncoding.forLegacyLanguageSetting(pc.lang) : HCData.currentEncoding;
+		String lang = Host.get().hasCardWindow() ? UiHost.get().cardWindowLanguage() : null;
+		return lang!=null ? StackTextEncoding.forLegacyLanguageSetting(lang) : HCData.currentEncoding;
 	}
 
 	private static void useEncoding(OStack stack, StackTextEncoding encoding) {
@@ -204,7 +202,7 @@ public class HCConvert {
 	}
 
 	private static void closeProgress(OStack stack) {
-		StackProgress.close(stack);
+		UiHost.get().stackProgressClose(stack);
 	}
 
 	//指定パスのファイルのリソースフォークの生データを取得する。
@@ -244,7 +242,7 @@ public class HCConvert {
 		if(resourceData==null || resourceData.length==0) return false;
 
 		//進捗表示を開始
-		StackProgress.open(stack, new File(path).getName(), "Converting resources", resourceData.length);
+		UiHost.get().stackProgressOpen(stack, new File(path).getName(), "Converting resources", resourceData.length);
 
 		if(!CreateResourceFolder(stack, path)){
 			closeProgress(stack);
@@ -286,8 +284,7 @@ public class HCConvert {
 			i++;
 		}
 		if(!newdir.mkdir()){
-    		new GDialog(PCARDFrame.pc, HZ.intl().getDialogText("Can't create a new folder."),
-    				null,"OK",null,null);
+    		UiHost.get().alert(HZ.intl().getDialogText("Can't create a new folder."));
 			return false;
 		}
 		stack.path = newdir.getPath()+File.separatorChar+"_resources.xml";
@@ -315,8 +312,7 @@ public class HCConvert {
 			if(!java.nio.file.Files.isWritable(packed.getAbsoluteFile().getParentFile().toPath())) throw new IOException("not writable");
 			newdir = StackBundle.create(packed);
 		}catch(IOException e){
-    		new GDialog(PCARDFrame.pc, HZ.intl().getDialogText("Can't create a new folder."),
-    				null,"OK",null,null);
+    		UiHost.get().alert(HZ.intl().getDialogText("Can't create a new folder."));
 			return false;
 		}
 		stack.path = newdir.getPath()+File.separatorChar+"_stack.xml";
@@ -492,8 +488,7 @@ public class HCConvert {
 					foundDataFork = true;
 					if(!HCData.readDataFork(dis, stack)){
 						System.out.println("Error occured at reading data fork from tar file.");
-						if(!cancelled) new GDialog(PCARDFrame.pc, HZ.intl().getDialogText("Error occured at reading HyperCard stack data."),
-								null,"OK",null,null);
+						if(!cancelled) UiHost.get().alert(HZ.intl().getDialogText("Error occured at reading HyperCard stack data."));
 						success = false;
 					}
 					stack.barOffset += 73;

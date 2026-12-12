@@ -99,12 +99,15 @@ class Toolbox68kParts {
 	void runDue() {
 		long now = System.nanoTime();
 		while (!DUE.isEmpty() && DUE.get(0).due <= now) DUE.remove(0).task.run();
+		Platform.get().runDue();
 	}
 
 	// ---- the host's UI (Toolkit, the clipboard, Swing dialogs, the palettes, keys on the card)
 
 	/** SndRecord's dialog (SoundInput68k): 22050 Hz 8-bit mono samples recorded, null when cancelled. Here the page's dialogs:
 	 *  Record opens the microphone (the browser asks the user), Stop ends it; what came meanwhile is the recording. */
+	/** The Color Picker's dialog (GetColor without a host answer): the colour chosen, null when cancelled or without a window */
+	java.awt.Color colorDialog(java.awt.Window owner, String title, java.awt.Color initial) { return null; }
 	byte[] recordWithDialog() {
 		PlayerHost h = PlayerInput.host;
 		if (h == null || !h.microphoneAvailable()) return null;
@@ -175,12 +178,6 @@ class Toolbox68kParts {
 	java.awt.image.BufferedImage loadPict(java.io.File file) { return null; }
 	/** Writes a PNG to a stream (ImageIO); false when it cannot. */
 	boolean writePng(java.awt.image.BufferedImage image, java.io.OutputStream out) throws java.io.IOException { return false; }
-
-	/** A helper program the VM talks to over its standard input and output (ProcessBuilder, its errors discarded). */
-	interface HelperProcess68k { boolean alive(); java.io.OutputStream stdin(); java.io.InputStream stdout(); void destroy(); }
-	HelperProcess68k startProcess(java.io.File program) throws java.io.IOException { throw new java.io.IOException("no programs run here"); }
-	/** File.canExecute. */
-	boolean canExecute(java.io.File f) { return false; }
 
 	/** The parts set before the Toolbox is first used (ClassicPlayer: ClassicParts), else null: found as below */
 	static volatile Toolbox68kParts override;

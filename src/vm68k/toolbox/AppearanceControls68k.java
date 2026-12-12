@@ -158,7 +158,7 @@ class AppearanceControls68k {
 	private boolean active(Def c) throws M68kCpuException {return hilite(c)<254;}
 	private void clampValue(Def c) throws M68kCpuException {int v=value(c),lo=min(c),hi=max(c);if(v<lo||v>hi)memory.writeWord(rec(c)+18,Math.max(lo,Math.min(Math.max(lo,hi),v)));}
 	private void setFields(Def c,int value,int min,int max) throws M68kCpuException {int d=rec(c);memory.writeWord(d+18,value);memory.writeWord(d+20,min);memory.writeWord(d+22,max);}
-	private String title(Def c) throws M68kCpuException {String own=ownTitle(c),t=own.length()<2||tb.translator()==null?null:tb.translated(VMTranslation.Kind.UI,own);return t==null?own:t;}
+	private String title(Def c) throws M68kCpuException {String own=ownTitle(c),t=own.length()<2||tb.translator()==null?null:tb.translated(Translation.Kind.UI,own);return t==null?own:t;}
 	/** The title as the program set it (title() gives its translation when there is one: VMTranslation). */
 	private String ownTitle(Def c) throws M68kCpuException {int d=rec(c);return tb.decodeTitle(memory.readBytes(d+41,memory.readByte(d+40)));}
 	private int ticks() throws M68kCpuException {return memory.readLong(0x16a);}
@@ -430,7 +430,7 @@ class AppearanceControls68k {
 		Font own=font(c,window,0);byte[] style=c.tag(0,T_FONT);int flags=style!=null&&style.length>=24?s16(style,0):0;
 		int back=(flags&0x10)!=0?rgb8(style,18):background(window),ink=!on?INK_OFF:(flags&8)!=0?rgb8(style,12):BLACK,just=(flags&0x40)!=0?s16(style,10):0;
 		byte[] t=c.tag(0,T_TEXT);String s=tb.decode(t==null?new byte[0]:t);int trunc=c.word(T_TRUNC,-1),width=r[3]-r[1];
-		String translation=s.length()<2||tb.translator()==null?null:tb.translated(VMTranslation.Kind.UI,s);
+		String translation=s.length()<2||tb.translator()==null?null:tb.translated(Translation.Kind.UI,s);
 		if(translation!=null){ // a host font, smaller (to 60%) until the lines fit the control
 			int[] spec=fontSpec(c,window,0);s=translation;own=Fonts68k.hostFont(spec[0],spec[1],spec[2]);
 			for(int sz=spec[1]-1,least=Math.max(7,(int)Math.ceil(spec[1]*0.6));sz>=least&&wrap(s,own,width).size()*Fonts68k.metrics(own).getHeight()>r[2]-r[0];sz--)own=Fonts68k.hostFont(spec[0],sz,spec[2]);}

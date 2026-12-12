@@ -67,7 +67,7 @@ class GPreferencesDialog extends JDialog implements ActionListener {
 	static class SettingsForm extends JPanel {
 		private static final long serialVersionUID = 1L;
 		final JComboBox<String> languageCombo, zoomCombo, printDpiCombo;
-		final JCheckBox confirmAccessCheck, talkJitCheck, autoPartToolCheck;
+		final JCheckBox confirmAccessCheck, talkJitCheck, runWarningsCheck, autoPartToolCheck;
 		final JLabel note = new JLabel(" ");
 		/** Told when the language was changed in live mode (the launcher rebuilds itself in the new language). */
 		Runnable languageChanged;
@@ -96,11 +96,18 @@ class GPreferencesDialog extends JDialog implements ActionListener {
 			confirmAccessCheck.setBorder(BorderFactory.createEmptyBorder(8, 16, 0, 16));
 			add(confirmAccessCheck);
 
-			talkJitCheck = new JCheckBox(dialogText("HyperTalk JIT compiler"));
+			talkJitCheck = new JCheckBox(dialogText("HyperZebraTalk JIT compiler"));
 			talkJitCheck.setToolTipText(dialogText("Runs scripts faster. Off: the interpreter only."));
 			talkJitCheck.setSelected(PCARD.talkJit);
 			talkJitCheck.setBorder(BorderFactory.createEmptyBorder(4, 16, 0, 16));
 			add(talkJitCheck);
+
+			// lines that most likely hold a mistake, marked in the Script Editor while scripts run (TalkWarnings)
+			runWarningsCheck = new JCheckBox(dialogText("Mark likely mistakes while scripts run"));
+			runWarningsCheck.setToolTipText(dialogText("The Script Editor marks the line: a global without global, a misspelt variable, a chunk past the end, go to a card that is not there."));
+			runWarningsCheck.setSelected(PCARD.runWarnings);
+			runWarningsCheck.setBorder(BorderFactory.createEmptyBorder(4, 16, 0, 16));
+			add(runWarningsCheck);
 
 			// with the button, field or shape tool, a click on a part of another kind chooses that part's tool (PartToolSwitch)
 			autoPartToolCheck = new JCheckBox(dialogText("Clicking a part while editing parts chooses its tool"));
@@ -115,7 +122,7 @@ class GPreferencesDialog extends JDialog implements ActionListener {
 			printPanel.add(new JLabel(dialogText("Print resolution:")));
 			printDpiCombo = new JComboBox<String>(printDpiNames());
 			int dpiIndex = 0;
-			for(int i=0; i<PCARD.PRINT_DPI_CHOICES.length; i++) if(PCARD.PRINT_DPI_CHOICES[i]==PCARD.printDpi) dpiIndex = i;
+			for(int i=0; i<PrintSettings.PRINT_DPI_CHOICES.length; i++) if(PrintSettings.PRINT_DPI_CHOICES[i]==PrintSettings.printDpi) dpiIndex = i;
 			printDpiCombo.setSelectedIndex(dpiIndex);
 			printDpiCombo.setToolTipText(dialogText("Mac programs can choose up to this resolution."));
 			printPanel.add(printDpiCombo);
@@ -132,7 +139,7 @@ class GPreferencesDialog extends JDialog implements ActionListener {
 					if(language && languageChanged!=null) languageChanged.run();
 				}};
 				languageCombo.addActionListener(now);
-				zoomCombo.addActionListener(now); confirmAccessCheck.addActionListener(now); talkJitCheck.addActionListener(now); autoPartToolCheck.addActionListener(now); printDpiCombo.addActionListener(now);
+				zoomCombo.addActionListener(now); confirmAccessCheck.addActionListener(now); talkJitCheck.addActionListener(now); runWarningsCheck.addActionListener(now); autoPartToolCheck.addActionListener(now); printDpiCombo.addActionListener(now);
 			}
 		}
 
@@ -146,6 +153,8 @@ class GPreferencesDialog extends JDialog implements ActionListener {
 			}
 			//HyperTalkのJITは実行中のスクリプトにもすぐ(次の文で)反映される
 			if(talkJitCheck.isSelected() != PCARD.talkJit) PCARD.setTalkJit(talkJitCheck.isSelected());
+			//実行中の警告: 次に警告が出るところから
+			if(runWarningsCheck.isSelected() != PCARD.runWarnings) PCARD.setRunWarnings(runWarningsCheck.isSelected());
 			//部品のクリックでツールを切り替える: 次のクリックから
 			if(autoPartToolCheck.isSelected() != PCARD.autoPartTool) PCARD.setAutoPartTool(autoPartToolCheck.isSelected());
 			//拡大表示: スタックと68Kアプリのゲーム画面の両方、開いているものにもすぐ反映される
@@ -159,9 +168,9 @@ class GPreferencesDialog extends JDialog implements ActionListener {
 				MacApp68k.zoomChangedAll();
 			}
 			//印刷解像度は次の印刷から反映される
-			int newPrintDpi = PCARD.PRINT_DPI_CHOICES[printDpiCombo.getSelectedIndex()];
-			if(newPrintDpi != PCARD.printDpi){
-				PCARD.setPrintDpi(newPrintDpi);
+			int newPrintDpi = PrintSettings.PRINT_DPI_CHOICES[printDpiCombo.getSelectedIndex()];
+			if(newPrintDpi != PrintSettings.printDpi){
+				PrintSettings.setPrintDpi(newPrintDpi);
 			}
 			if(applyLanguage(languageCombo)) changed = true;
 			return changed;
@@ -191,10 +200,10 @@ class GPreferencesDialog extends JDialog implements ActionListener {
 	static String smoothTip() {
 		return dialogText("How pictures are enlarged when zoomed. If unsure, choose Auto.");
 	}
-	/** The names of the print resolutions in PCARD.PRINT_DPI_CHOICES order. */
+	/** The names of the print resolutions in PrintSettings.PRINT_DPI_CHOICES order. */
 	static String[] printDpiNames() {
-		String[] names = new String[PCARD.PRINT_DPI_CHOICES.length];
-		for(int i=0; i<names.length; i++) names[i] = PCARD.PRINT_DPI_CHOICES[i]+" dpi"+(PCARD.PRINT_DPI_CHOICES[i]==72 ? " "+dialogText("(as on a Macintosh)") : "");
+		String[] names = new String[PrintSettings.PRINT_DPI_CHOICES.length];
+		for(int i=0; i<names.length; i++) names[i] = PrintSettings.PRINT_DPI_CHOICES[i]+" dpi"+(PrintSettings.PRINT_DPI_CHOICES[i]==72 ? " "+dialogText("(as on a Macintosh)") : "");
 		return names;
 	}
 

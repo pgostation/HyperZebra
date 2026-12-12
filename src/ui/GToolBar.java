@@ -396,6 +396,13 @@ class TBButton extends JToggleButton {
 class TBButtonListener implements ActionListener, MouseListener {
 	static String lastcmd = "Browse";
 
+	/** The tools whose double-click toggles Draw Filled (HyperCard, the manual's table 5-2) */
+	static final java.util.Set<String> TOGGLES_FILLED = java.util.Set.of("Rect", "RoundRect", "Oval", "Curve", "Poly");
+	/** The tool's double-click is HyperCard's own, not its options (those come with the right button) */
+	static boolean hyperCardDoubleClick(String eng){
+		return "Eraser".equals(eng) || "PaintBucket".equals(eng) || TOGGLES_FILLED.contains(eng);
+	}
+
 	public void mouseClicked(MouseEvent arg0) {
 		java.awt.Window window = SwingUtilities.getWindowAncestor(arg0.getComponent());
 		if(window instanceof PCARDFrame) PaintTool.owner = (PCARDFrame)window;
@@ -409,10 +416,9 @@ class TBButtonListener implements ActionListener, MouseListener {
 			//(見た目付きのマス目かスライダー)をボタンの下に出す
 			String eng = PCARD.pc.intl.getToolEngText(in_cmd);
 			if("Shape".equals(eng)){ShapeEditor.showKinds(arg0.getComponent());return;}
-			//消しゴムのダブルクリックはHyperCardどおり全消去なので、大きさの
-			//オプションは右クリックだけで出す
-			boolean eraser = "Eraser".equals(eng);
-			if(GToolOptions.hasOptions(eng) && (!eraser || javax.swing.SwingUtilities.isRightMouseButton(arg0))){
+			//a double-click does what HyperCard's does (the manual's table 5-2) on these: the eraser erases all, the bucket shows
+			//or hides the Patterns, the shapes toggle Draw Filled. Their options come with the right button only
+			if(GToolOptions.hasOptions(eng) && (!hyperCardDoubleClick(eng) || javax.swing.SwingUtilities.isRightMouseButton(arg0))){
 				GToolOptions.show(arg0.getComponent(), eng);
 			}
 			if(PCARD.pc.intl.getToolText("Type").equals(cmd)){
@@ -451,6 +457,11 @@ class TBButtonListener implements ActionListener, MouseListener {
 			}
 			if(PCARD.pc.intl.getToolText("Pencil").equals(cmd)){
 				GMenuPaint.doMenu("FatBits");
+			}
+			if(!javax.swing.SwingUtilities.isRightMouseButton(arg0) && PaintTool.owner!=null){
+				String eng = PCARD.pc.intl.getToolEngText(in_cmd);
+				if(TOGGLES_FILLED.contains(eng)) GMenuPaint.doMenu("Draw Filled");
+				else if("PaintBucket".equals(eng)) GUI.togglePatterns(PaintTool.owner, true);
 			}
 			/*if(PCARD.pc.intl.getToolText("Button").equals(cmd)){
 				try {
@@ -996,7 +1007,7 @@ class TBCursor{
 				//ブラウズツールはカード面に自分のカーソルを持たず、ウインドウのカーソル(set cursor・スタックの CURS 128)を見せる
 				frame.mainPane.setCursor(null);
 				//while a handler runs the pointer stays as it is (set cursor); returnToIdle puts the browse cursor back
-				if(frame==PCARD.pc && TTalk.idle) frame.setCursor(TUtil.browseCursor());
+				if(frame==PCARD.pc && TTalk.idle) frame.setCursor(ToolsUI.browseCursor());
 			}
 			else if(AuthTool.tool.getClass()==ButtonTool.class){
 				frame.mainPane.setCursor(Cursor.getPredefinedCursor(Cursor.DEFAULT_CURSOR));

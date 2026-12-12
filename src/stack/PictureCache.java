@@ -38,6 +38,8 @@ final class PictureCache {
 	private static final class Entry {
 		final Object image; //BufferedImage, or NONE when the loader found no picture in the file
 		final long modified, length, bytes;
+		/** When the file was last seen unchanged (RecentFileCheck) */
+		volatile long checked = System.nanoTime();
 		Entry(Object image, long modified, long length) {
 			this.image = image;
 			this.modified = modified;
@@ -76,11 +78,21 @@ final class PictureCache {
 	}
 
 	private static BufferedImage load(File file, String kind, Loader loader) throws IOException {
+		String key = kind+'\0'+file.getAbsolutePath();
+		if(!kind.equals("imageio") || PictureSaver.pending(file)==null){
+			synchronized(PictureCache.class){
+				Entry entry = entries.get(key);
+				if(entry!=null && RecentFileCheck.fresh(entry.checked)) return entry.image instanceof BufferedImage b ? b : null;
+			}
+		}
 		BasicFileAttributes attributes;
+		long start = System.nanoTime();
 		try{
 			attributes = Files.readAttributes(file.toPath(), BasicFileAttributes.class);
 		}catch(IOException | RuntimeException e){
 			return loader.load(file); //無いファイルなどはそのまま読み込み側に任せる(従来どおりの結果・例外)
+		}finally{
+			EdtTrace.fileCheck(Math.max(1, System.nanoTime()-start));
 		}
 		if(!attributes.isRegularFile()) return loader.load(file);
 		if(kind.equals("imageio")){
@@ -89,10 +101,10 @@ final class PictureCache {
 		}
 		long modified = attributes.lastModifiedTime().to(TimeUnit.NANOSECONDS);
 		long length = attributes.size();
-		String key = kind+'\0'+file.getAbsolutePath();
 		synchronized(PictureCache.class){
 			Entry entry = entries.get(key);
 			if(entry!=null && entry.modified==modified && entry.length==length){
+				entry.checked = System.nanoTime();
 				return entry.image instanceof BufferedImage b ? b : null;
 			}
 		}

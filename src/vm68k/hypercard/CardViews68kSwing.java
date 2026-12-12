@@ -67,7 +67,7 @@ final class CardViews68kSwing extends CardViews68k {
 	@Override List<Object> pictureWindows() {
 		List<Object> out = new ArrayList<Object>();
 		List<OWindow> list; synchronized (OWindow.list) { list = new ArrayList<OWindow>(OWindow.list); }
-		for (OWindow w : list) { GPictWindow g = w.gpw;
+		for (OWindow w : list) { GPictWindow g = (GPictWindow) w.gpw;
 			if (g == null || w.movieHandle != null || g.label == null || !g.isDisplayable()) continue;
 			out.add(g); }
 		return out;

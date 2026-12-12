@@ -23,6 +23,18 @@ class MyPanel extends JPanel{
 		super();
 		this.owner = owner;
 	}
+	//VoiceOver/NVDA: the card window's pane is the card ("Card 3 (3 / 12)"); its parts are its children (PartAccess)
+	@Override
+	public javax.accessibility.AccessibleContext getAccessibleContext(){
+		if(accessibleContext==null) accessibleContext = new AccessibleJPanel(){
+			private static final long serialVersionUID = 1L;
+			@Override public String getAccessibleName(){
+				if(owner!=null && owner==PCARD.pc && HZ.stack()!=null){ String n = PartAccess.cardName(HZ.stack()); if(!n.isEmpty()) return n; }
+				return super.getAccessibleName();
+			}
+		};
+		return accessibleContext;
+	}
 
 	//HyperCard leaves the pointer alone while a handler runs: a script's choose tool / drag with a paint tool shows the
 	//tool's cursor only when the handler is over (年表: set the cursor to none, choose brush tool, drag from … to …;
@@ -43,6 +55,20 @@ class MyPanel extends JPanel{
 	void setCursorNow(java.awt.Cursor cursor){
 		super.setCursor(cursor);
 	}
+	/** Brings the pointer's cursor up to date once after a card change (CardPaneLayout: adding the parts no longer asks the
+	 *  native cursor manager for each one). A cursor a handler holds back waits for releaseHeldCursor as before. */
+	void refreshCursor(){
+		//one native cursor query costs ~90 µs on Windows: a script going through cards asks for it once, 30 ms after the last go
+		if(cursorTimer==null){
+			cursorTimer = new javax.swing.Timer(30, e -> {
+				if(cursorHeld) return;
+				super.setCursor(isCursorSet() ? getCursor() : null);
+			});
+			cursorTimer.setRepeats(false);
+		}
+		cursorTimer.restart();
+	}
+	private javax.swing.Timer cursorTimer;
 	/** The cursor a handler asked for, now that it is over (TTalk.returnToIdle). */
 	void releaseHeldCursor(){
 		if(!cursorHeld) return;
@@ -126,7 +152,16 @@ class MyPanel extends JPanel{
 
 	@Override
 	public void paint(Graphics g){
-        PixelEffects.paint(owner==PCARD.pc?HZ.stack():null,()->paintWindow(g));
+        boolean card = owner==PCARD.pc && PCARD.pc!=null && PCARD.pc.mainPane==this;
+        long gs = card ? GameStats.drawStarts() : 0; //(the Game Monitor's drawing phase, SAVE-INSPECT-SPEC-ja.md §4.1)
+        //a paint begun unlocked draws its parts to the end, whatever lock the script thread sets meanwhile (HZ.partsHeld)
+        boolean unlocked = card && HZ.unlockedPainter==null && !HZ.lockedScreen;
+        if(unlocked) HZ.unlockedPainter = Thread.currentThread();
+        try{ PixelEffects.paint(owner==PCARD.pc?HZ.stack():null,()->paintWindow(g)); }
+        finally{ if(unlocked) HZ.unlockedPainter = null; }
+        if(gs!=0) GameStats.drawn(gs);
+        if(card) StatsOverlay.paint(g); //(the stack's showStats: over the card, not in its picture)
+        if(card) RunningObjectsPane.paintSelection(g); //(playing in the IDE: the chosen object framed)
     }
 
     private void paintWindow(Graphics g) {

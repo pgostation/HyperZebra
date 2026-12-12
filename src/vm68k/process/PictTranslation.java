@@ -203,33 +203,33 @@ final class PictTranslation {
 	 * dialog words, longer text as text). No paragraphs without tesseract or its languages for {@code from}.
 	 * @param pictureTexts given the paragraphs read, when not null (drawn, not written as strings: no script or length limit)
 	 */
-	static List<VMTranslation.ProgramText> texts(ResourceFile68k rf,String from,StackTextEncoding encoding,PictureTranslation.Progress progress,Set<String> pictureTexts){
-		List<VMTranslation.ProgramText> out=new ArrayList<VMTranslation.ProgramText>();
+	static List<Translation.ProgramText> texts(ResourceFile68k rf,String from,StackTextEncoding encoding,Translation.PictureProgress progress,Set<String> pictureTexts){
+		List<Translation.ProgramText> out=new ArrayList<Translation.ProgramText>();
 		if(rf==null||"off".equals(System.getProperty("hz.translate.pictures")))return out;
 		String langs=PictureTranslation.ocrLanguages(from);
 		List<ResourceFile68k.Resource> picts=picts(rf);
 		LinkedHashSet<String> runs=new LinkedHashSet<String>(),ui=new LinkedHashSet<String>(),text=new LinkedHashSet<String>();
-		PictureTranslation.Vocabulary vocabulary=vocabulary(rf,encoding);
+		Translation.Vocabulary vocabulary=vocabulary(rf,encoding);
 		for(int i=0;i<picts.size();i++){
 			if(progress!=null)progress.pictures(i,picts.size());
 			Pict p;
 			try{p=read(picts.get(i).originalData());}catch(RuntimeException e){continue;}
 			if(p==null)continue;
-			for(String r:p.runs(encoding))if(VMTranslation.Piece.of(r)!=null)runs.add(r);
+			for(String r:p.runs(encoding))if(Translation.Piece.of(r)!=null)runs.add(r);
 			List<PictureOcr.Block> blocks=langs==null?null:blocks(p,langs,true);
-			if(blocks!=null)for(PictureOcr.Block b:blocks)if(PictureTranslation.worth(b.text(),from))(PictureTranslation.kindOf(b)==VMTranslation.Kind.UI?ui:text).add(vocabulary.snap(b.text()));
+			if(blocks!=null)for(PictureOcr.Block b:blocks)if(PictureTranslation.worth(b.text(),from))(PictureTranslation.kindOf(b)==Translation.Kind.UI?ui:text).add(vocabulary.snap(b.text()));
 		}
 		if(progress!=null)progress.pictures(picts.size(),picts.size());
 		if(pictureTexts!=null){pictureTexts.addAll(ui);pictureTexts.addAll(text);}
-		if(!runs.isEmpty())out.add(new VMTranslation.ProgramText(VMTranslation.Kind.TEXT,new ArrayList<String>(runs),false));
-		if(!ui.isEmpty())out.add(new VMTranslation.ProgramText(VMTranslation.Kind.UI,new ArrayList<String>(ui),false));
-		if(!text.isEmpty())out.add(new VMTranslation.ProgramText(VMTranslation.Kind.TEXT,new ArrayList<String>(text),false));
+		if(!runs.isEmpty())out.add(new Translation.ProgramText(Translation.Kind.TEXT,new ArrayList<String>(runs),false));
+		if(!ui.isEmpty())out.add(new Translation.ProgramText(Translation.Kind.UI,new ArrayList<String>(ui),false));
+		if(!text.isEmpty())out.add(new Translation.ProgramText(Translation.Kind.TEXT,new ArrayList<String>(text),false));
 		return out;
 	}
 
 	/** A program's texts (its resource strings and its pictures' text opcodes), which a misread line in a picture is snapped to. */
-	static PictureTranslation.Vocabulary vocabulary(ResourceFile68k rf,StackTextEncoding encoding){
-		PictureTranslation.Vocabulary v=PictureTranslation.Vocabulary.of(VMTranslation.programTexts(rf,encoding));
+	static Translation.Vocabulary vocabulary(ResourceFile68k rf,StackTextEncoding encoding){
+		Translation.Vocabulary v=Translation.Vocabulary.of(VMTranslation.programTexts(rf,encoding));
 		for(ResourceFile68k.Resource r:picts(rf)){
 			try{Pict p=read(r.originalData());if(p!=null)for(String s:p.runs(encoding))v.add(s);}catch(RuntimeException ignored){}
 		}
@@ -261,14 +261,14 @@ final class PictTranslation {
 	 * @param string a text opcode's string translated and written in the System's script, or null where it stays (ResourceTranslation's rules for strings)
 	 * @return {translated data, number of paragraphs read in its pixels that were translated (strings count as {@code string} counts them)}
 	 */
-	static Object[] translated(byte[] d,VMTranslation.Translator t,StackTextEncoding encoding,PictureTranslation.Vocabulary vocabulary,java.util.function.Function<String,byte[]> string){
+	static Object[] translated(byte[] d,Translation.Translator t,StackTextEncoding encoding,Translation.Vocabulary vocabulary,java.util.function.Function<String,byte[]> string){
 		Pict p=read(d);
 		if(p==null)return null;
 		Map<Op,byte[]> strings=new HashMap<Op,byte[]>();
 		if(p.ops!=null)for(Op o:p.ops){
 			if(o.countAt<0)continue;
 			String run=run(d,o,encoding);
-			if(VMTranslation.Piece.of(run)==null)continue;
+			if(Translation.Piece.of(run)==null)continue;
 			byte[] tr=string.apply(run);
 			if(tr==null)continue;
 			int count=d[o.countAt]&255,kept=count;

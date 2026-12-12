@@ -62,6 +62,14 @@ public class XMLRead {
 	        	return false;
 	        }
 	        fileBytes = encodeRawControlBytes(fileBytes);
+	        //an earlier format brought to the current one first: the readers below know only that (StackMigration)
+	        inStack.migrated = null;
+	        try{
+	        	StackMigration.Result migrated = StackMigration.migrate(fileBytes);
+	        	if(migrated!=null){ fileBytes = migrated.xml; inStack.migrated = migrated.steps; }
+	        }catch(XmlException | RuntimeException ex){
+	        	System.err.println("The stack could not be brought to the current format ("+ex+"): read as it is");
+	        }
 	        stream = new BufferedInputStream(new java.io.ByteArrayInputStream(fileBytes));
 	        
 	        //DOCTYPEでエラーになるため読み飛ばす
@@ -121,10 +129,7 @@ public class XMLRead {
 		            	}else if(elm.equals("palette")){
 		            		reader = inStack.rsrc.readPlteXML(reader);
 		            	}
-		            	else{
-		            		System.out.println("Local Name: " + reader.getLocalName());
-			                System.out.println("Element Text: " + reader.getElementText());
-		            	}
+		            	else inStack.keptTopXml = XmlKeep.add(inStack.keptTopXml, reader); //a later HyperZebra's: kept and written back
 		            }
 		            if (eventType == XmlIn.END_ELEMENT) {
 				    	String elm2 = reader.getLocalName();
@@ -181,6 +186,13 @@ public class XMLRead {
 		if(!inStack.resourceMapOrder){ inStack.rsrc.sortById(); inStack.resourceMapOrder = true; } //resources of an older file: by ID, as before
 		//Home: HyperCard の "User Preferences" と検索パスのカードが無ければ足す(スタックの getHomeInfo が読みに来る)
 		if(result && completeFlag && !partialRead && HomeStack.isHomeFile(xmlfile)) HomeStack.addPreferenceCards(inStack);
+		//a stack saved by a newer HyperZebra with what this one does not understand: never written here (FORMAT-VERSIONING-SPEC-ja.md 2.4)
+		String tooNew = result ? StackFormat.tooNewReason(inStack) : null;
+		if(tooNew!=null){
+			inStack.tooNew = tooNew;
+			inStack.cantModify = true;
+			UiHost.get().readOnlyNotice(inStack, tooNew);
+		}
 		//途中までしか読めなかった場合は開くが、読めなかった分を上書き保存して
 		//失わないよう書き込み禁止にする(以前はXMLStreamExceptionのときしか
 		//cantModifyを立てておらず、欠けた内容で1秒後に保存し直されていた)

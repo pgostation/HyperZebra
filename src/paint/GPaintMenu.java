@@ -290,7 +290,14 @@ class GMenuPaint implements ActionListener {
 		else if(cmd.equalsIgnoreCase("Save as ppm…")){
 			PaintTool.owner.tool.end();
 			PaintTool.owner.tool.clear();
-			PictureFile.saveAsPpm(PaintTool.owner.getSurface(), null);
+			java.awt.image.BufferedImage surface = PaintTool.owner.getSurface();
+			if(surface.getType()==java.awt.image.BufferedImage.TYPE_INT_ARGB || surface.getType()==java.awt.image.BufferedImage.TYPE_INT_RGB){
+				javax.swing.JFileChooser chooser = new javax.swing.JFileChooser(new java.io.File("./"));
+				chooser.setDialogTitle(PCARDFrame.pc.intl.getDialogText("Save File"));
+				chooser.setSelectedFile(new java.io.File("./.ppm"));
+				if(PCARD.showFileChooser(chooser, PCARDFrame.pc, true) == javax.swing.JFileChooser.APPROVE_OPTION)
+					PictureFile.saveAsPpm(surface, chooser.getSelectedFile().getName());
+			}
 		}
 		else if(cmd.equalsIgnoreCase("Background")){
 			if(PaintTool.owner.tool!=null){

@@ -50,7 +50,7 @@ class CardViews68k {
 	/** A view's size in host pixels {width, height}. */
 	int[] viewSize(Object view) {
 		OStack st = HZ.stack();
-		if (view == MESSAGE) return new int[] {GMsg.WIDTH, GMsg.HEIGHT};
+		if (view == MESSAGE) return new int[] {MessageBoxSize.WIDTH, MessageBoxSize.HEIGHT};
 		return view == CARD && st != null ? new int[] {st.width, st.height} : new int[] {0, 0};
 	}
 	/** Whether a view is showing. */
@@ -59,8 +59,8 @@ class CardViews68k {
 	int[] capture(Object view, int scale, int[] size, boolean bare) {
 		if (view == MESSAGE) {
 			if (!UiHost.get().msgVisible()) return null;
-			int[] px = PlayerLoop.messageBoxPixels(GMsg.WIDTH, GMsg.HEIGHT, GMsg.BAR_HEIGHT, GMsg.TEXT_MARGIN);
-			if (px != null) { size[0] = GMsg.WIDTH; size[1] = GMsg.HEIGHT; }
+			int[] px = PlayerLoop.messageBoxPixels(MessageBoxSize.WIDTH, MessageBoxSize.HEIGHT, MessageBoxSize.BAR_HEIGHT, MessageBoxSize.TEXT_MARGIN);
+			if (px != null) { size[0] = MessageBoxSize.WIDTH; size[1] = MessageBoxSize.HEIGHT; }
 			return px;
 		}
 		return view == CARD ? PlayerLoop.cardPixels(!bare, size) : null;

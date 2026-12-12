@@ -146,9 +146,9 @@ class VirusScan68k {
 			:"HyperZebra cannot repair this file. If you open it anyway, changes it tries to make to other programs are still refused.");
 		String cancel=text("Don't Open"),repair=text("Repair and Open"),run=text("Open Anyway");
 		String[] options=found.repairable()?new String[]{cancel,repair,run}:new String[]{cancel,run};
-		int choice=JOptionPane.showOptionDialog(PCARD.pc,message,text("Virus Found"),JOptionPane.DEFAULT_OPTION,JOptionPane.WARNING_MESSAGE,null,options,cancel);
+		int choice=JOptionPane.showOptionDialog((java.awt.Component)UiHost.get().cardWindowFrame(),message,text("Virus Found"),JOptionPane.DEFAULT_OPTION,JOptionPane.WARNING_MESSAGE,null,options,cancel);
 		if(choice<0||choice==0)return Choice.CANCEL;
 		return found.repairable()&&choice==1?Choice.REPAIR:Choice.RUN;
 	}
-	private static String text(String english){return PCARD.pc!=null&&PCARD.pc.intl!=null?PCARD.pc.intl.getDialogText(english):english;}
+	private static String text(String english){International intl=HZ.intl();return intl!=null?intl.getDialogText(english):english;}
 }

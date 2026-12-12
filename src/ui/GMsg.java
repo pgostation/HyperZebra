@@ -17,12 +17,12 @@ public class GMsg extends JDialog {
 	static GMsg msg = null;
 	static JTextField area;
 
-	//実機は幅475・タイトルバー9px・本体35px
-	static final int WIDTH = 480;
-	static final int BAR_HEIGHT = GWindoidBar.HEIGHT;
-	static final int BODY_HEIGHT = 36;
-	static final int HEIGHT = BAR_HEIGHT+BODY_HEIGHT;
-	static final int TEXT_MARGIN = 12; //実機は左13ドット
+	//(MessageBoxSize: the 68K externals draw in it too)
+	static final int WIDTH = MessageBoxSize.WIDTH;
+	static final int BAR_HEIGHT = MessageBoxSize.BAR_HEIGHT;
+	static final int BODY_HEIGHT = MessageBoxSize.BODY_HEIGHT;
+	static final int HEIGHT = MessageBoxSize.HEIGHT;
+	static final int TEXT_MARGIN = MessageBoxSize.TEXT_MARGIN;
 
 	private static final Color DOTS = new Color(0x40,0x40,0x40);
 

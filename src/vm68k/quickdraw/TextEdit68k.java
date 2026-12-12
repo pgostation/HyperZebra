@@ -208,7 +208,7 @@ final class TextEdit68k {
 		State s=records.get(handle);if(s==null||s.editable)return;
 		s.editable=true;
 		if(s.translated&&tb.app!=null){
-			VMTranslation.Translator t=tb.translator();
+			Translation.Translator t=tb.translator();
 			try{if(t!=null)t.eraseOnRedraw(memory.readLong(rec(handle)+IN_PORT));}catch(M68kCpuException ignored){}
 			tb.app.redrawForTranslation();}
 	}
@@ -744,7 +744,7 @@ final class TextEdit68k {
 	}
 	/** TETextBox: the text, translated when the program shows its own text that way (VMTranslation). */
 	void textBox(byte[] text,int box,int just) throws M68kCpuException {
-		textBox(text,box,just,tb.translator()==null?null:tb.translated(VMTranslation.Kind.TEXT,tb.decode(text)));
+		textBox(text,box,just,tb.translator()==null?null:tb.translated(Translation.Kind.TEXT,tb.decode(text)));
 	}
 	/** @param translation what is shown instead of the text (wrapped in the box, smaller when it does not fit), or null */
 	void textBox(byte[] text,int box,int just,String translation) throws M68kCpuException {textBox(text,box,just,translation,true,true);}
@@ -788,7 +788,7 @@ final class TextEdit68k {
 		if(tb.translator()==null||text.length<2)return false;
 		int port=memory.readLong(r+IN_PORT);
 		if(port!=tb.api.currentQuickDrawPort()||tb.translator().editable(port))return false;
-		String translation=tb.translated(VMTranslation.Kind.TEXT,tb.decode(text));
+		String translation=tb.translated(Translation.Kind.TEXT,tb.decode(text));
 		if(translation==null)return false;
 		Font font=font(r);int id=memory.readWord(r+TX_FONT),size=memory.readWord(r+TX_SIZE),face=memory.readByte(r+TX_FACE)&0x7f;
 		if(styleHandle(r)!=0){int e=styleElement(r,0);if(e!=0){id=memory.readWord(e+6);face=memory.readByte(e+8)&0x7f;size=memory.readWord(e+10);}}

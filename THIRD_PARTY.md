@@ -5,11 +5,13 @@ The desktop application jar builds from this repository's Java sources and
 translation catalogs with the JDK alone; no third-party jars are needed for
 that build. The one third-party binary it packs is Box2D's prebuilt
 WebAssembly module (below). The notices below cover incorporated work,
-implementation references, and optional components used by HyperZebra 3.0.4.
+implementation references, and optional components used by the sources in
+this repository.
 
 The Web player, its optional TeaVM compiler, the archive expanders (Peeler.jar,
-jLHA.jar), Tesseract, the Java runtime, and classic Mac runtime data are separate from the application jar. Their licenses
-are not replaced by HyperZebra's MIT License.
+jLHA.jar), wgpu-native, Tesseract, the Java runtime, and classic Mac runtime
+data are separate from the application jar. Their licenses are not replaced by
+HyperZebra's MIT License.
 
 ## HyperCardPreview (Pierre Lorenzi) — MIT License
 
@@ -95,18 +97,91 @@ algorithm. The DART layout was checked against
 [CiderPress II's DART format notes](https://ciderpress2.com/formatdoc/DART-notes.html)
 by Andy McFadden. CiderPress II's code was read as a reference, not copied.
 
+## libwebp (Google) — BSD 3-Clause License (the WebP tables)
+
+[`src/media/WebpTables.java`](src/media/WebpTables.java) holds the fixed
+tables of VP8 (RFC 6386: the default and update probabilities of the
+coefficient tokens, the 4x4 intra mode probabilities, the dequantization
+tables) and the VP8L distance map, generated from libwebp's sources. The WebP
+decoder ([`src/media/WebpDecoder.java`](src/media/WebpDecoder.java)) is
+HyperZebra's own, written after the WebP container, VP8L, and RFC 6386
+specifications; libwebp's decoder was read as a reference for its rounding
+(the inverse transform, the loop filter, the chroma upsampling, and the YUV to
+RGB conversion), so that pictures come out as dwebp shows them.
+
+https://chromium.googlesource.com/webm/libwebp
+
+```
+Copyright (c) 2010, Google Inc. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+  * Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in
+    the documentation and/or other materials provided with the
+    distribution.
+
+  * Neither the name of Google nor the names of its contributors may
+    be used to endorse or promote products derived from this software
+    without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
 ## Box2D 3.1.0 (Erin Catto) — MIT License (in the jar)
 
-The Box2D extension ([`src/extension/Physics2D.java`](src/extension/Physics2D.java),
-the HyperTalk words `b2k…`) runs [Box2D 3.1.0](https://github.com/erincatto/box2d/tree/v3.1.0),
-compiled unchanged to WebAssembly with HyperZebra's own C boundary. The built
-module, [`native/box2d/box2d.wasm`](native/box2d/box2d.wasm), goes into the jar
-as `extensions/box2d.wasm` and is run by
-[`src/extension/WasmVm.java`](src/extension/WasmVm.java). Box2D's license text
-is [`native/box2d/LICENSE-box2d.txt`](native/box2d/LICENSE-box2d.txt)
-(Copyright (c) 2022 Erin Catto). The `b2k…` word names follow the documentation
-of [Box2Dxt's Kit](https://github.com/SethMorrowSoftware/xtalk-suite) (MIT
-License); none of its code is used.
+The Box2D extension
+([`src/extension/box2d/Physics2D.java`](src/extension/box2d/Physics2D.java),
+HyperZebra's own 2D physics words such as `physics`, `push2D`, and
+`collide2D`) runs [Box2D 3.1.0](https://github.com/erincatto/box2d/tree/v3.1.0),
+compiled unchanged to WebAssembly together with HyperZebra's own C boundary
+and small C library. The built module,
+[`native/box2d/box2d.wasm`](native/box2d/box2d.wasm), goes into the jar as
+`extensions/box2d.wasm` and is run by
+[`src/extension/WasmVm.java`](src/extension/WasmVm.java). Export for Web
+copies it, with Box2D's license, only for a stack that declares the extension.
+Box2D's license text is
+[`native/box2d/LICENSE-box2d.txt`](native/box2d/LICENSE-box2d.txt)
+(Copyright (c) 2022 Erin Catto).
+
+Until December 5, 2026, the extension used the `b2k…` word names of Box2Dxt's
+Kit ([xtalk-suite](https://github.com/SethMorrowSoftware/xtalk-suite), MIT
+License, Copyright (c) 2026 Seth Morrow and Box2Dxt contributors). None of
+Box2Dxt's code was ever part of HyperZebra. HyperZebra now recognizes those
+names only to report that they were replaced.
+
+## wgpu-native v29.0.1.1 (the gfx-rs developers) — MIT License or Apache License 2.0 (separate from the source jar)
+
+3D scenes can be drawn on the graphics card with the prebuilt, unchanged
+library of [wgpu-native](https://github.com/gfx-rs/wgpu-native) release
+v29.0.1.1: Vulkan on Windows and Linux, Metal on the Mac. HyperZebra calls it
+through Java's Foreign Function API
+([`src/ffm/Wgpu3dRenderer.java`](src/ffm/Wgpu3dRenderer.java)); without it, 3D
+is drawn in Java. The library is not part of this repository or of
+`HyperZebra.jar`: the release packages carry it in `wgpu/` beside the jar,
+with its license as `wgpu/LICENSE.MIT`. wgpu-native is dual-licensed under the
+MIT License and the Apache License 2.0; HyperZebra uses it under the MIT
+License (Copyright (c) 2021 The gfx-rs developers). Each library also has
+Rust crates (wgpu-core, wgpu-hal, naga and the crates they use) and parts of
+the Rust standard library compiled into it, mostly under the MIT License or
+the Apache License 2.0, a few under the BSD 3-Clause, ISC, zlib, CC0 or
+Unicode licenses. `wgpu/NOTICES.txt` in the release packages lists them and
+gives their license texts.
 
 ## Archive expanders — separate from the source jar
 
@@ -166,8 +241,11 @@ are stored in the `tessdata/` subfolder of HyperZebra's state directory.
 Alexey Andreev and the TeaVM contributors, is used to compile HyperZebra's
 shared HyperTalk core to WebAssembly. TeaVM's
 [Apache License 2.0](https://github.com/konsoletyper/teavm/blob/0.14.1/LICENSE)
-covers its Java class library compiled into `player.wasm` and
-`player-68k.wasm`, its `wasm-gc-runtime.min.js`, and the TeaVM compiler jar.
+covers its Java class library compiled into `player.wasm`,
+`player-68k.wasm`, `player-classic.wasm` (the 68K and PowerPC emulation
+that runs a classic Mac application exported for the browser), and
+`player-classic-3d.wasm` (the same with QuickDraw 3D, RAVE and OpenGL), its
+`wasm-gc-runtime.min.js`, and the TeaVM compiler jar.
 
 The player files and `TeaVM-LICENSE.txt` are distributed separately in
 `Support Files/WebPlayer/`. The optional compiler can be supplied with that
@@ -175,6 +253,16 @@ player or downloaded from a matching `web-compiler-<version>` GitHub release;
 `WebAotBuild.java` checks the ZIP against the SHA-256 in the player's
 `compiler.properties` before installing it. Its `compiler/teavm.jar` also
 retains the upstream license information.
+
+HyperZebra changed some of TeaVM's files; the changed files stay under the
+Apache License 2.0, and `TeaVM-LICENSE.txt` lists the changes. In the
+players, the runtime `wasm-gc-runtime.min.js` skips JavaScript stacks for Java
+exceptions, and TeaVM's `java.io.File` keeps dots at the end of a file name
+(also in the compiler's `classlib.jar`). In the compiler, `tool.jar` holds
+changed copies of TeaVM's `org.teavm.vm.TeaVM` and
+`org.teavm.backend.wasm.generate.methods.WasmGCMethodGenerator` and of HPPC's
+`org.teavm.hppc.HashContainers` (TeaVM's copy), so that the compiler works on
+several methods at once on separate threads.
 
 The Java sources in this repository include web-export integration, but
 `build.sh` and `build.ps1` do not build or bundle TeaVM, the Web player, or
@@ -200,12 +288,23 @@ License.
 
 ## Optional external programs
 
-- **[FFmpeg](https://ffmpeg.org/)**: an optional, separately installed program
-  used as a conversion fallback by `TQTMovie.java` and `MaceFfmpeg.java`.
+- **[FFmpeg](https://ffmpeg.org/) / FFprobe**: optional, separately installed
+  programs, not bundled or linked into the application jar. HyperZebra runs
+  them, when they are installed, for:
+  - **Export MP4…**
+    ([`src/movies/MovieExport.java`](src/movies/MovieExport.java)), which
+    needs an FFmpeg built with libx264. Movie buttons in a GIF export are also
+    sampled through FFmpeg.
+  - MP4 movies in buttons, only where the OS's own decoder helper
+    (`hz-video`, macOS and Windows) is not available
+    ([`src/media/ButtonVideoTools.java`](src/media/ButtonVideoTools.java)).
+  - QuickTime movies and MACE 3:1/6:1 sounds that HyperZebra's own decoders
+    cannot read, as a conversion fallback (`TQTMovie.java`,
+    `MaceFfmpeg.java`).
+
   HyperZebra has its own decoders for supported QuickTime formats, MACE
-  3:1/6:1, and MP3, so those supported formats do not require FFmpeg.
-  FFmpeg is not bundled or linked into the application jar. Its license
-  depends on the selected build components; see
+  3:1/6:1, and MP3, so those supported formats do not require FFmpeg. Its
+  license depends on the selected build components; see
   [FFmpeg's license information](https://ffmpeg.org/legal.html).
 - **User-supplied stacks and classic Mac applications** retain their authors'
   licenses and distribution terms. HyperZebra can also read resources from

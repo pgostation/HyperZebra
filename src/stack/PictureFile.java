@@ -15,7 +15,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.UnsupportedEncodingException;
 
-import javax.swing.JFileChooser;
 
 
 public class PictureFile {
@@ -24,6 +23,7 @@ public class PictureFile {
 	//PPMファイル保存
 	//-------------------------------
 	//保存→読み込みで画像が崩れるので使ってはいけない
+	/** (path: a name in the working folder; GPaintMenu asks for it) */
 	public static void saveAsPpm(BufferedImage img, String path){
 		if(img.getType()==BufferedImage.TYPE_INT_ARGB){
 			//main
@@ -33,17 +33,6 @@ public class PictureFile {
 		}
 		else return;
 		
-		if(path==null){
-			JFileChooser chooser = new JFileChooser(new File("./"));
-			chooser.setDialogTitle(PCARDFrame.pc.intl.getDialogText("Save File"));
-			chooser.setSelectedFile(new File("./.ppm"));
-			int ret = PCARD.showFileChooser(chooser, PCARDFrame.pc, true);
-			if(ret != JFileChooser.APPROVE_OPTION){
-				//保存しない
-				return;
-			}
-			path = chooser.getSelectedFile().getName();
-		}
 		
 		File file = new File(path);
 		if(file.exists()&&!file.canWrite()){
@@ -128,7 +117,7 @@ public class PictureFile {
 	/** loadPbm through PictureCache (card and background pictures read at every card change) */
 	static BufferedImage loadPbmCached(String path){
 		try{
-			return path==null ? null : PictureCache.readShared(new File(path), "pbm", f -> loadPbm(f.getPath()));
+			return path==null ? null : UiHost.get().pictureCacheReadShared(new File(path), "pbm", f -> loadPbm(f.getPath()));
 		}catch(IOException e){
 			return null;
 		}
@@ -629,10 +618,11 @@ public class PictureFile {
 				String s = HCData.currentEncoding.decode(b).replaceAll("[\\x00-\\x1f]", "");
 				if(!quickTimeClipEmpty && !s.isEmpty()){
 					int style = ((textFace&1)!=0 ? Font.BOLD : 0) | ((textFace&2)!=0 ? Font.ITALIC : 0);
-					Font font = new Font(Fonts68k.familyFor(fontId), style, fontsize);
+					Font font = new Font(UiHost.get().fonts68kFamilyFor(fontId), style, fontsize);
 					g.setFont(font);
 					java.awt.RenderingHints.Key aa = java.awt.RenderingHints.KEY_TEXT_ANTIALIASING;
-					g.setRenderingHint(aa, Fonts68k.textAntialiasHint());
+					Object smooth = UiHost.get().fonts68kTextAntialiasHint();
+					if(smooth!=null) g.setRenderingHint(aa, smooth);
 					int x = textX-originX, y = textY-originY;
 					g.drawString(s, x, y);
 					if((textFace&4)!=0){ int w = g.getFontMetrics().stringWidth(s); g.drawLine(x, y+1, x+w-1, y+1); } //underline
@@ -1123,24 +1113,24 @@ public class PictureFile {
 		try{
 			if(length<70) return null;
 			int matrix = 2;
-			int matteSize = MacApp68k.u4(body, matrix+36), maskSize = MacApp68k.u4(body, matrix+62);
+			int matteSize = ResourceFile68k.u4(body, matrix+36), maskSize = ResourceFile68k.u4(body, matrix+62);
 			int cursor = matrix+66;
 			if(matteSize>0) cursor += matteSize;
 			if(maskSize>0) cursor += maskSize;
 			if(cursor+86>length) return null;
-			int idSize = MacApp68k.u4(body, cursor);
+			int idSize = ResourceFile68k.u4(body, cursor);
 			if(idSize<86 || cursor+idSize>length) return null;
 			byte[] description = java.util.Arrays.copyOfRange(body, cursor, cursor+idSize);
-			int dataSize = MacApp68k.u4(description, 44);
+			int dataSize = ResourceFile68k.u4(description, 44);
 			int imageData = cursor+idSize;
 			if(dataSize<=0 || imageData+dataSize>length) dataSize = length-imageData;
 			if(dataSize<=0) return null;
-			int[] argb = QuickTimeImage68k.decode(description, java.util.Arrays.copyOfRange(body, imageData, imageData+dataSize));
+			int[] argb = HzQtImage.decode(description, java.util.Arrays.copyOfRange(body, imageData, imageData+dataSize), PictureFile::hostDecode);
 			if(argb==null){
-				System.out.println("PICT QuickTime data: codec "+QuickTimeImage68k.codecName(description)+" not decoded");
+				System.out.println("PICT QuickTime data: codec "+HzQtImage.codecName(description)+" not decoded");
 				return null;
 			}
-			int width = MacApp68k.u2(description,32), height = MacApp68k.u2(description,34);
+			int width = ResourceFile68k.u2(description,32), height = ResourceFile68k.u2(description,34);
 			BufferedImage bi = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
 			bi.setRGB(0, 0, width, height, argb, 0, width);
 			return bi;
@@ -1152,7 +1142,7 @@ public class PictureFile {
 	/** QuickTime画像オプコードの行列が置く左上(tx,ty)。読めなければnull */
 	private static int[] quickTimeOrigin(byte[] body){
 		if(body.length<2+36) return null;
-		double tx = MacApp68k.u4(body, 2+24)/65536.0, ty = MacApp68k.u4(body, 2+28)/65536.0;
+		double tx = ResourceFile68k.u4(body, 2+24)/65536.0, ty = ResourceFile68k.u4(body, 2+28)/65536.0;
 		return new int[]{(int)Math.round(tx), (int)Math.round(ty)};
 	}
 
@@ -1244,5 +1234,16 @@ public class PictureFile {
 		if(version==1) iop = (opcode[0])&0xff;
 		else if(version==2) iop = ((opcode[0]&0xff)<<8)+(opcode[1]&0xff);
 		return iop;
+	}
+
+	/** The QuickTime codecs the core does not decode (JPEG, PNG, GIF, TIFF): ARGB rows from ImageIO, white past the image */
+	private static int[] hostDecode(byte[] data,int width,int height){
+		try{
+			BufferedImage image=javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(data));if(image==null)return null;
+			int[] argb=new int[width*height];int w=Math.min(width,image.getWidth()),h=Math.min(height,image.getHeight());
+			java.util.Arrays.fill(argb,0xffffffff);
+			for(int y=0;y<h;y++)for(int x=0;x<w;x++)argb[y*width+x]=image.getRGB(x,y)|0xff000000;
+			return argb;
+		}catch(IOException|RuntimeException e){return null;}
 	}
 }

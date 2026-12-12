@@ -77,13 +77,15 @@ public class GDialog extends JDialog implements ActionListener {
 			defaultButton = btn3;
 		}
 
+		buttonRow = btmPanel;
+		int w = answerWidth();
 		int h = answerHeight();
 		java.awt.Rectangle anchor = GLauncher.dialogArea(owner);
 		if(anchor!=null){
-			setBounds(anchor.x+anchor.width/2-200,anchor.y+anchor.height/2-h/2,400,h+48);
+			setBounds(anchor.x+anchor.width/2-w/2,anchor.y+anchor.height/2-h/2,w,h+48);
 		}
 		else{
-			setBounds(0,0,400,h+48);
+			setBounds(0,0,w,h+48);
 			setLocationRelativeTo(null);
 		}
 		placeForScript(OHcWindow.answer);
@@ -156,10 +158,19 @@ public class GDialog extends JDialog implements ActionListener {
 	}
 
 	/** The height of answer's prompt (at most 500), the area sized for it. */
+	/** The answer dialog's buttons, in one row */
+	private JPanel buttonRow;
+	/**
+	 * The answer dialog's width: 400, or wider when its buttons need more (three long names, as some languages have them,
+	 * were wrapped onto a second row the dialog had no room for, and the default button was not shown: 2026-12-08)
+	 */
+	private int answerWidth(){
+		return buttonRow==null ? 400 : Math.max(400, buttonRow.getPreferredSize().width+16);
+	}
 	private int answerHeight(){
 		String text2 = promptArea.getText();
 		String[] texts = text2.split("\n");
-		promptArea.setSize(380, 18+18*texts.length);
+		promptArea.setSize(answerWidth()-20, 18+18*texts.length);
 		int h = promptArea.getPreferredSize().height;
 		if(h>500)h=500;
 		if(inputArea!=null) h+= inputArea.getPreferredSize().height;
@@ -185,9 +196,9 @@ public class GDialog extends JDialog implements ActionListener {
 		}
 		if(!answerLines(shown).equals(promptArea.getText())){ promptArea.setText(answerLines(shown)); changed = true; }
 		if(!changed) return;
-		int h = answerHeight();
+		int w = answerWidth(), h = answerHeight();
 		java.awt.Rectangle r = getBounds();
-		setBounds(r.x, r.y+r.height/2-(h+48)/2, 400, h+48);
+		setBounds(r.x+r.width/2-w/2, r.y+r.height/2-(h+48)/2, w, h+48);
 		getContentPane().revalidate();
 		repaint();
 	}

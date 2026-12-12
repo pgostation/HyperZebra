@@ -153,6 +153,16 @@ final class TalkImage {
 	}
 
 	/** imageCreate(width, height [, colour]): clear unless a colour is given */
+	/** imageFilter, imageCombine, imageCreate or imageSize (UiHost.talkImage of the app and of the command line) */
+	static String function(String function, String[] params) throws xTalkException {
+		switch (function) {
+			case "imageFilter": return imageFilter(params);
+			case "imageCombine": return imageCombine(params);
+			case "imageCreate": return imageCreate(params);
+			default: return imageSize(params[0]);
+		}
+	}
+
 	static String imageCreate(String[] params) throws xTalkException {
 		if(params == null || params.length < 2 || params.length > 3) throw new xTalkException("Wrong number of arguments for {0}: {1}", "imageCreate", "imageCreate(width, height [, \"#FF0000\"])");
 		int w = whole(params[0], "imageCreate"), h = whole(params[1], "imageCreate");

@@ -1,7 +1,7 @@
 /**
  * A sampled sound as 16-bit samples without the JDK's sound classes (the browser player): a stack's 'snd ' resource as
  * the Sound Manager reads it (format 1 or 2; the standard, extended and compressed sound headers; MACE 3:1 and 6:1, IMA 4:1
- * and plain PCM), an AIFF or AIFF-C file, a WAV file. With the base note and loop that notes are played from (TSound's
+ * and plain PCM), an AIFF or AIFF-C file, a WAV file, an Ogg Vorbis file (VorbisDecoder). With the base note and loop that notes are played from (TSound's
  * rules: the header's baseFrequency and loop, AIFF's INST chunk).
  */
 final class HzSound {
@@ -13,6 +13,30 @@ final class HzSound {
 	/** whether the file said its base note (a 'snd ' header, AIFF's INST chunk): HyperCard's own sounds exported as plain
 	 *  AIFF (Home's SND_128.aiff Harpsichord) do not, and take their notes from builtIn by name */
 	boolean noteKnown;
+
+	/** the playLoudness (LiveCode's word): how loud, 0-100, the sounds play starts from now on are; the ones playing keep theirs */
+	static volatile int playLoudness = 100;
+
+	/** What the sound says for sound data playing */
+	static final String DATA_NAME = "data";
+
+	/**
+	 * Sound data given in place of a sound's name (play): the bytes of a WAV, AIFF or Ogg Vorbis file as a text of bytes
+	 * (URL "binfile:…", binaryEncode); null when the text is not one.
+	 */
+	static byte[] dataOf(String s) {
+		if (!isData(s)) return null;
+		byte[] b = new byte[s.length()];
+		for (int i = 0; i < b.length; i++) { char c = s.charAt(i); if (c > 255) return null; b[i] = (byte) c; }
+		return b;
+	}
+
+	/** Whether a text begins as a WAV, AIFF or Ogg file does (dataOf) */
+	static boolean isData(String s) {
+		if (s == null || s.length() < 12) return false;
+		return s.startsWith("RIFF") && s.startsWith("WAVE", 8) || s.startsWith("FORM") && (s.startsWith("AIFF", 8) || s.startsWith("AIFC", 8))
+			|| s.startsWith("OggS");
+	}
 
 	HzSound(short[] left, short[] right, double rate) { this.left = left; this.right = right == null ? left : right; this.rate = rate; }
 
@@ -42,6 +66,10 @@ final class HzSound {
 		try {
 			if (b[0] == 'F' && b[1] == 'O' && b[2] == 'R' && b[3] == 'M') return aiff(b);
 			if (b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F') return wav(b);
+			if (VorbisDecoder.looksLikeVorbis(b)) {
+				VorbisDecoder.Pcm p = VorbisDecoder.decode(b);
+				return new HzSound(p.samples[0], p.channels > 1 ? p.samples[1] : null, p.rate);
+			}
 			return snd(b);
 		} catch (RuntimeException e) {
 			return null;

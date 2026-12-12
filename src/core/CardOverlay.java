@@ -19,6 +19,11 @@ final class CardOverlay {
 
 	static HzImage drawn() { Source s = source; return s == null ? null : s.drawn(); }
 	static java.util.List<Window> windows() { Source s = source; return s == null ? java.util.Collections.emptyList() : s.windows(); }
+	/** What the externals did takes the card as one picture: a held screen, or gamma ramps put through its pixels */
+	static boolean wholeScreen() { Source s = source; return held != null || s != null && s.gamma() != null; }
+	/** The externals have something on the screen: that, their drawing or their windows. (The 68K player has a source from
+	 *  its start, so whether there is one says nothing: asked so, no card's 3D was composed in that player) */
+	static boolean shown() { return wholeScreen() || drawn() != null || !windows().isEmpty(); }
 	/** An external's modal dialog is on show: it covers the Palette windows (Sedit3.1's About, UxAnswer: the Tool palette
 	 *  floated over the page hid the dialog's OK button, so the dialog could not be closed by a click) */
 	static boolean modalShown() { for (Window w : windows()) if (w.modal) return true; return false; }

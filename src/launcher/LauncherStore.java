@@ -48,7 +48,7 @@ final class LauncherStore {
 		/** The program a document was opened with, or null for a program or stack. */
 		File appFile(){return app==null?null:new File(app);}
 		/** The name shown: a folder stack (.hzb) by its folder name without the extension. */
-		String name(){return displayName(file());}
+		String name(){return StackFiles.displayName(file());}
 		/** The file is there - or it is a stack just converted (or saved as a new .hzb) whose file the autosave has not written yet. */
 		boolean exists(){File f=file();return f.exists()||StackBundle.folderOf(f)!=null;}
 	}
@@ -56,77 +56,6 @@ final class LauncherStore {
 	/** One program's overrides of the VM preferences. */
 	/** A MIPS rate as written in launcher.properties and shown to the user: "2", "12.5" (no trailing ".0"). */
 	static String mipsText(double mips){double r=Math.round(mips*10)/10.0;return r==Math.rint(r)?Long.toString((long)r):Double.toString(r);}
-	static final class AppSettings {
-		/** 1, 4, 8, 16 or 32; null follows the VM setting. */
-		Integer depth;
-		/** "" for the largest screen of the time, "display" for the whole display, "640x480" ...; null follows the VM setting. */
-		String screenSize;
-		/** 1 or 2; null follows the VM setting. */
-		Integer screenScale;
-		/** A game screen (a chosen size smaller than the display) at the display's top left (true) or centre (false); null follows the VM setting. */
-		Boolean screenTopLeft;
-		/** The smooth zoom (SmoothZoom.OFF/BRESENHAM/BICUBIC/SCALE2X/AUTO); null follows the Mac application settings. */
-		Integer smoothZoom;
-		Boolean wideDialogs;
-		/** Control-arrow and the other system shortcuts go to the program while Control is held (macOS); null follows the preference. */
-		Boolean controlKeys;
-		Boolean realSpeed;
-		/** A fixed instruction rate in MIPS, 0.1 or more (a machine of the time from GAppSettingsDialog.SPEED_MIPS, e.g. 2 =
-		 *  "Classic Macintosh", a 68000 at 8 MHz for programs that pace themselves by busy loops, Seven Dice; or a rate the
-		 *  user typed); null follows realSpeed. */
-		Double mips;
-		/** The program's own game controller bindings (GamepadHost.Mapping.format()); null follows the preference. */
-		String gamepadMapping;
-		/** A fat program (68K and PowerPC code): true runs its PowerPC code; null follows the default (PowerPC, -Dhzppc.fat=false for 68K). */
-		Boolean powerPC;
-		/** PowerPC code through the JIT compiler (PpcJit: true) or the interpreter alone (false); null follows the Mac application settings. */
-		Boolean ppcJit;
-		/** The host keys that stand for Command, Option and Control in this program (ModifierKeys.format()); null follows the default. */
-		String modifierKeys;
-		/** The System version the program sees (Gestalt sysv, SysVersion), 0x0755 or 0x0922; null follows the standard (Mac OS 9.2.2). */
-		Integer systemVersion;
-		/** The language of the System the program sees (Toolbox68k.applicationEncoding): "English" (a U.S. System) or "Japanese"
-		 *  (KanjiTalk: Shift-JIS, Osaka, itl region verJapan); null follows HyperZebra's language. The U.S. QuarkXPress 3.31
-		 *  refuses a Japanese System ("can't be run on this System. [4]"). */
-		String language;
-		/** Access outside the program's folders (Sandbox): "ask", "allow" (always) or "deny" (always); null follows the preference. */
-		String accessPolicy;
-		/** The program changes nothing outside HyperZebra HD but what the user picks in its Save dialog (Sandbox); null = no. */
-		Boolean readOnly;
-		/** Translation of what the program shows (VMTranslation): on/off, the target and source languages ("auto" source:
-		 *  found from the program's texts) and the engine; null follows the Mac application settings (source: auto). */
-		Boolean translate;String translateTo,translateFrom,translateEngine;
-		/** Its translated resources (ResourceTranslation, made by "Resource Translation…"): false = run with its own resources;
-		 *  null = use them when there are some for the language it is translated into. */
-		Boolean translatedResources;
-		/** A stack: false = the text in its pictures is not translated (PictureTranslation); null = it is, when the stack is. */
-		Boolean translatePictures;
-		/** Folders the user allowed the program to use ("Allow Its Folder and Below"), as "level\tpath" (Sandbox.Level). */
-		final List<String> grants=new ArrayList<String>();
-		/** Its font substitutions (Fonts68k.Substitution, as Font Patchin' made them), as "original\treplacement" family names:
-		 *  the program's text in the first is drawn in the second (an English iTunes's Lucida Grande in Osaka). */
-		final List<String> fontSubstitutions=new ArrayList<String>();
-		/** A copy of these settings (another program file gets them: a working copy, a moved program). */
-		AppSettings copy(){
-			AppSettings c=new AppSettings();c.depth=depth;c.screenSize=screenSize;c.screenScale=screenScale;c.screenTopLeft=screenTopLeft;c.smoothZoom=smoothZoom;c.wideDialogs=wideDialogs;c.controlKeys=controlKeys;
-			c.realSpeed=realSpeed;c.mips=mips;c.gamepadMapping=gamepadMapping;c.powerPC=powerPC;c.ppcJit=ppcJit;c.modifierKeys=modifierKeys;c.systemVersion=systemVersion;c.language=language;
-			c.accessPolicy=accessPolicy;c.readOnly=readOnly;c.grants.addAll(grants);c.fontSubstitutions.addAll(fontSubstitutions);
-			c.translate=translate;c.translateTo=translateTo;c.translateFrom=translateFrom;c.translateEngine=translateEngine;c.translatedResources=translatedResources;c.translatePictures=translatePictures;return c;
-		}
-		/** Takes what this program has not set from {@code other} (a moved program's old settings onto the new place's). */
-		void fillFrom(AppSettings o){
-			if(depth==null)depth=o.depth;if(screenSize==null)screenSize=o.screenSize;if(screenScale==null)screenScale=o.screenScale;if(screenTopLeft==null)screenTopLeft=o.screenTopLeft;if(smoothZoom==null)smoothZoom=o.smoothZoom;if(wideDialogs==null)wideDialogs=o.wideDialogs;
-			if(controlKeys==null)controlKeys=o.controlKeys;if(realSpeed==null&&mips==null){realSpeed=o.realSpeed;mips=o.mips;}if(gamepadMapping==null)gamepadMapping=o.gamepadMapping;
-			if(powerPC==null)powerPC=o.powerPC;if(ppcJit==null)ppcJit=o.ppcJit;if(modifierKeys==null)modifierKeys=o.modifierKeys;if(systemVersion==null)systemVersion=o.systemVersion;if(language==null)language=o.language;
-			if(accessPolicy==null)accessPolicy=o.accessPolicy;if(readOnly==null)readOnly=o.readOnly;
-			if(translate==null)translate=o.translate;if(translateTo==null)translateTo=o.translateTo;if(translateFrom==null)translateFrom=o.translateFrom;if(translateEngine==null)translateEngine=o.translateEngine;
-			if(translatedResources==null)translatedResources=o.translatedResources;
-			if(translatePictures==null)translatePictures=o.translatePictures;
-			for(String g:o.grants)if(!grants.contains(g))grants.add(g);
-			if(fontSubstitutions.isEmpty())fontSubstitutions.addAll(o.fontSubstitutions);
-		}
-		boolean isEmpty(){return accessPolicy==null&&readOnly==null&&grants.isEmpty()&&fontSubstitutions.isEmpty()&& depth==null&&screenSize==null&&screenScale==null&&screenTopLeft==null&&smoothZoom==null&&wideDialogs==null&&controlKeys==null&&realSpeed==null&&mips==null&&gamepadMapping==null&&powerPC==null&&ppcJit==null&&modifierKeys==null&&systemVersion==null&&language==null&&translate==null&&translateTo==null&&translateFrom==null&&translateEngine==null&&translatedResources==null&&translatePictures==null;}
-	}
 
 	/** A tab of the dock (DragThing's tabs): a name (null = the first tab's default name), a colour (RGB, null = none) and its items' identity paths. */
 	static final class DockTab {
@@ -176,20 +105,6 @@ final class LauncherStore {
 		f=StackBundle.host(f); // a stack file (.hzb ZIP) by its file, not its working folder
 		if(f.getName().equals("_stack.xml")||f.getName().equals("toc.xml")){File p=f.getParentFile();if(p!=null)f=p;}
 		try{return f.getCanonicalPath();}catch(IOException e){return f.getAbsolutePath();}
-	}
-	static String displayName(File f){
-		if(f==null)return "";
-		f=StackBundle.host(f);
-		if(f.getName().equals("_stack.xml")||f.getName().equals("toc.xml")){File p=f.getParentFile();if(p!=null)f=p;}
-		String n=f.getName();
-		if(n.toLowerCase(java.util.Locale.ROOT).endsWith(".hzb"))n=n.substring(0,n.length()-4);
-		return composed(n);
-	}
-	/** A file name as it should be drawn: Mac disks hand out decomposed names, where a handakuten is its own combining mark, and
-	 *  Windows draws the pair as two glyphs ("ウルティメイトスペル"). Composed, it is the one character the name means.
-	 *  Only the label changes: the name on disk is left as it is. */
-	static String composed(String name){
-		return name==null?null:Normalizer.normalize(name,Normalizer.Form.NFC);
 	}
 	/** Whether this file would be a stack in the history (anything that is not a 68K program). */
 	static String kindOf(File f){f=MacApp68k.programOf(f);return f.isFile()&&(MacApp68k.isApplication(f)||MacApp68k.isDeskAccessory(f)||MacApp68k.isControlPanel(f))?KIND_APP:KIND_STACK;}
@@ -377,6 +292,15 @@ final class LauncherStore {
 
 	/** This program's settings, or null when it has none. */
 	synchronized AppSettings settingsFor(File app){String id=identity(app);return id==null?null:apps.get(id);}
+	/** The stack last exported for Godot to this folder (its settings' godotFolder), or null (GodotOpen) */
+	synchronized File stackExportedTo(File folder){
+		String want=identity(folder);
+		for(Map.Entry<String,AppSettings> e:apps.entrySet()){
+			String g=e.getValue().godotFolder;
+			if(g!=null&&identity(new File(g)).equals(want))return new File(e.getKey());
+		}
+		return null;
+	}
 	/** The access policy ("ask", "allow", "deny") stored for the program with this identity path, or null. */
 	synchronized String accessPolicyOf(String id){AppSettings s=id==null?null:apps.get(id);return s==null?null:s.accessPolicy;}
 	/** Stores only the access policy of a program (the dialog's "always" checkbox), keeping its other settings. */
@@ -582,6 +506,12 @@ final class LauncherStore {
 		v=p.getProperty(k+".smooth");if(v!=null){int c=SmoothZoom.parse(v,-1);if(c>=0)s.smoothZoom=c;}
 		v=p.getProperty(k+".wide");if(v!=null)s.wideDialogs=Boolean.valueOf(v);
 		v=p.getProperty(k+".ctrlkeys");if(v!=null)s.controlKeys=Boolean.valueOf(v);
+		v=p.getProperty(k+".gamepadkeys");if(v!=null)s.gamepadKeys=Boolean.valueOf(v);
+		v=p.getProperty(k+".noshake");if(v!=null)s.noShake=Boolean.valueOf(v);
+		v=p.getProperty(k+".instanttext");if(v!=null)s.instantText=Boolean.valueOf(v);
+		v=p.getProperty(k+".calmeffects");if(v!=null)s.calmEffects=Boolean.valueOf(v);
+		v=p.getProperty(k+".actions");if(v!=null&&!v.isEmpty())s.playerActions=v;
+		v=p.getProperty(k+".godot");if(v!=null&&!v.isEmpty())s.godotFolder=v;
 		v=p.getProperty(k+".speed");if(v!=null)s.realSpeed=Boolean.valueOf(v);
 		v=p.getProperty(k+".mips");if(v!=null)try{double m=Double.parseDouble(v);if(m>0&&m<Double.POSITIVE_INFINITY)s.mips=m;}catch(NumberFormatException ignored){}
 		s.gamepadMapping=p.getProperty(k+".gamepad");
@@ -611,6 +541,12 @@ final class LauncherStore {
 		if(s.smoothZoom!=null)p.setProperty(k+".smooth",s.smoothZoom.toString());
 		if(s.wideDialogs!=null)p.setProperty(k+".wide",s.wideDialogs.toString());
 		if(s.controlKeys!=null)p.setProperty(k+".ctrlkeys",s.controlKeys.toString());
+		if(s.gamepadKeys!=null)p.setProperty(k+".gamepadkeys",s.gamepadKeys.toString());
+		if(s.noShake!=null)p.setProperty(k+".noshake",s.noShake.toString());
+		if(s.instantText!=null)p.setProperty(k+".instanttext",s.instantText.toString());
+		if(s.calmEffects!=null)p.setProperty(k+".calmeffects",s.calmEffects.toString());
+		if(s.playerActions!=null)p.setProperty(k+".actions",s.playerActions);
+		if(s.godotFolder!=null)p.setProperty(k+".godot",s.godotFolder);
 		if(s.realSpeed!=null)p.setProperty(k+".speed",s.realSpeed.toString());
 		if(s.mips!=null)p.setProperty(k+".mips",mipsText(s.mips));
 		if(s.gamepadMapping!=null)p.setProperty(k+".gamepad",s.gamepadMapping);

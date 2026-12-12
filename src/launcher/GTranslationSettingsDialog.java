@@ -33,7 +33,7 @@ final class GTranslationSettingsDialog extends JDialog {
 	static final String FOLLOW_TRANSLATION = "Follow the translation settings";
 	private final File file;
 	private final boolean stack;
-	private final LauncherStore.AppSettings current;
+	private final AppSettings current;
 	/** A stack's "Show translation" and "Text in pictures" (null for a program). */
 	private JComboBox<String> showCombo, picturesCombo;
 	private final JComboBox<String> toCombo, fromCombo, engineCombo;
@@ -41,12 +41,12 @@ final class GTranslationSettingsDialog extends JDialog {
 	private JComboBox<String> resourcesCombo;
 	private boolean ok, ahead, chat;
 
-	private GTranslationSettingsDialog(Window owner, File file, LauncherStore.AppSettings current) {
-		super(owner, GPreferencesDialog.dialogText("Translation Settings")+" - "+LauncherStore.displayName(file), ModalityType.APPLICATION_MODAL);
+	private GTranslationSettingsDialog(Window owner, File file, AppSettings current) {
+		super(owner, GPreferencesDialog.dialogText("Translation Settings")+" - "+StackFiles.displayName(file), ModalityType.APPLICATION_MODAL);
 		this.file = file; this.current = current;
 		stack = StackTranslation.isStackFile(file) || !MacApp68k.isApplication(file);
-		String unavailable = VMTranslation.unavailableReason();
-		boolean mac = VMTranslation.osHasTranslators(); // elsewhere the engine and Resource Translation… are not shown at all
+		String unavailable = Translation.unavailableReason();
+		boolean mac = Translation.osHasTranslators(); // elsewhere the engine and Resource Translation… are not shown at all
 		getContentPane().setLayout(new BorderLayout());
 		JPanel grid = new JPanel(new GridBagLayout());
 		grid.setBorder(BorderFactory.createEmptyBorder(16, 16, 8, 16));
@@ -83,18 +83,18 @@ final class GTranslationSettingsDialog extends JDialog {
 			}, "Tesseract status");
 			t.setDaemon(true); t.start();
 		}
-		String[] targetNames = new String[VMTranslation.TARGETS.length];
-		for(int k=0; k<targetNames.length; k++) targetNames[k] = VMTranslation.languageName(VMTranslation.TARGETS[k]);
-		java.util.List<String> targets = java.util.Arrays.asList(VMTranslation.TARGETS), engines = java.util.Arrays.asList(VMTranslation.ENGINES);
-		toCombo = GAppSettingsDialog.followCombo(FOLLOW_TRANSLATION, targetNames, VMTranslation.languageName(PCARD.translateTo68k),
+		String[] targetNames = new String[Translation.TARGETS.length];
+		for(int k=0; k<targetNames.length; k++) targetNames[k] = Translation.languageName(Translation.TARGETS[k]);
+		java.util.List<String> targets = java.util.Arrays.asList(Translation.TARGETS), engines = java.util.Arrays.asList(Translation.ENGINES);
+		toCombo = GAppSettingsDialog.followCombo(FOLLOW_TRANSLATION, targetNames, Translation.languageName(TranslationSettings.translateTo68k),
 			current.translateTo==null ? -1 : targets.indexOf(current.translateTo));
 		GAppSettingsDialog.addRow(grid, c, "Translate into:", toCombo, null);
 		fromCombo = GAppSettingsDialog.followCombo(stack ? "Automatic (the stack's language)" : "Automatic (the program's language)", targetNames, null,
-			current.translateFrom==null || VMTranslation.AUTO.equals(current.translateFrom) ? -1 : targets.indexOf(current.translateFrom));
+			current.translateFrom==null || Translation.AUTO.equals(current.translateFrom) ? -1 : targets.indexOf(current.translateFrom));
 		GAppSettingsDialog.addRow(grid, c, "From:", fromCombo, null);
-		String[] engineNames = new String[VMTranslation.ENGINES.length];
-		for(int k=0; k<engineNames.length; k++) engineNames[k] = VMTranslation.engineLabel(VMTranslation.ENGINES[k]);
-		engineCombo = GAppSettingsDialog.followCombo(FOLLOW_TRANSLATION, engineNames, VMTranslation.engineLabel(PCARD.translateEngine68k),
+		String[] engineNames = new String[Translation.ENGINES.length];
+		for(int k=0; k<engineNames.length; k++) engineNames[k] = GTranslationForm.engineLabel(Translation.ENGINES[k]);
+		engineCombo = GAppSettingsDialog.followCombo(FOLLOW_TRANSLATION, engineNames, GTranslationForm.engineLabel(TranslationSettings.translateEngine68k),
 			current.translateEngine==null ? -1 : engines.indexOf(current.translateEngine));
 		if(mac) GAppSettingsDialog.addRow(grid, c, "Engine:", engineCombo, null);
 		if(!mac) engineCombo.setEnabled(false); // not stored
@@ -102,7 +102,7 @@ final class GTranslationSettingsDialog extends JDialog {
 			//選んだ方式(「翻訳設定に従う」ならその方式)をいつ選ぶか
 			JLabel engineHelp = GAppSettingsDialog.note("");
 			Runnable showHelp = () -> { int k = engineCombo.getSelectedIndex();
-				engineHelp.setText(GPreferencesDialog.wrap(VMTranslation.engineHelp(k==0 ? PCARD.translateEngine68k : VMTranslation.ENGINES[k-1]))); };
+				engineHelp.setText(GPreferencesDialog.wrap(GTranslationForm.engineHelp(k==0 ? TranslationSettings.translateEngine68k : Translation.ENGINES[k-1]))); };
 			showHelp.run(); engineCombo.addActionListener(e -> showHelp.run());
 			c.gridx = 1; grid.add(engineHelp, c); c.gridy++;
 		}else{
@@ -123,7 +123,7 @@ final class GTranslationSettingsDialog extends JDialog {
 				JPanel resourcesRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
 				resourcesRow.add(resourcesCombo); resourcesRow.add(javax.swing.Box.createHorizontalStrut(8)); resourcesRow.add(delete);
 				StringBuilder names = new StringBuilder();
-				for(String language: translatedInto) names.append(names.length()>0 ? ", " : "").append(VMTranslation.languageName(language));
+				for(String language: translatedInto) names.append(names.length()>0 ? ", " : "").append(Translation.languageName(language));
 				JLabel n = GAppSettingsDialog.addRow(grid, c, "Translated resources:", resourcesRow,
 					GPreferencesDialog.dialogText("({0}; from the next launch; the program file is never changed)").replace("{0}", names));
 				delete.addActionListener(e -> {
@@ -174,10 +174,10 @@ final class GTranslationSettingsDialog extends JDialog {
 	/** Stores the dialog's choices (OK or Resource Translation…) and lets a running program or the open stack follow them. */
 	private void store() {
 		LauncherStore store = LauncherStore.get();
-		LauncherStore.AppSettings s = current.copy();
-		int i = toCombo.getSelectedIndex(); s.translateTo = i==0 ? null : VMTranslation.TARGETS[i-1];
-		i = fromCombo.getSelectedIndex(); s.translateFrom = i==0 ? null : VMTranslation.TARGETS[i-1];
-		if(engineCombo.isEnabled()){ i = engineCombo.getSelectedIndex(); s.translateEngine = i==0 ? null : VMTranslation.ENGINES[i-1]; }
+		AppSettings s = current.copy();
+		int i = toCombo.getSelectedIndex(); s.translateTo = i==0 ? null : Translation.TARGETS[i-1];
+		i = fromCombo.getSelectedIndex(); s.translateFrom = i==0 ? null : Translation.TARGETS[i-1];
+		if(engineCombo.isEnabled()){ i = engineCombo.getSelectedIndex(); s.translateEngine = i==0 ? null : Translation.ENGINES[i-1]; }
 		if(showCombo!=null) s.translate = showCombo.getSelectedIndex()==1 ? Boolean.TRUE : null;
 		if(picturesCombo!=null) s.translatePictures = picturesCombo.getSelectedIndex()==1 ? Boolean.FALSE : null;
 		if(resourcesCombo!=null && resourcesCombo.isEnabled()) s.translatedResources = resourcesCombo.getSelectedIndex()==1 ? Boolean.FALSE : null;
@@ -189,8 +189,8 @@ final class GTranslationSettingsDialog extends JDialog {
 	/** Shows the translation settings of a program or a stack (its folder or file); OK stores them. */
 	static void show(Window owner, File file) {
 		if(file==null) return;
-		LauncherStore.AppSettings current = LauncherStore.get().settingsFor(file);
-		if(current==null) current = new LauncherStore.AppSettings();
+		AppSettings current = LauncherStore.get().settingsFor(file);
+		if(current==null) current = new AppSettings();
 		GTranslationSettingsDialog dialog = new GTranslationSettingsDialog(owner, file, current);
 		if(!dialog.ok) return;
 		dialog.store();

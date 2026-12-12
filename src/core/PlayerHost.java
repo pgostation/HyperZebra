@@ -6,6 +6,8 @@
  */
 interface PlayerHost {
 	default ButtonVideo openButtonVideo(OStack stack,ButtonMedia media) throws java.io.IOException { throw new java.io.IOException("MP4 playback is unavailable in this host"); }
+	/** A 3D board's video (UiHost.openVideoTexture) */
+	default ButtonVideo openVideoTexture(OStack stack,ButtonMedia media) throws java.io.IOException { return openButtonVideo(stack,media); }
 	default TimelineAudio openTimelineAudio(OStack stack,Timeline.Audio audio) throws java.io.IOException { throw new java.io.IOException("Timeline audio output is unavailable."); }
 	/** A timeline's mixed sound (ShowMix: a whole 16-bit PCM WAV in memory) on the output's own clock. */
 	default TimelineAudio openTimelineWave(OStack stack,TimelineAudio.Wave wave) throws java.io.IOException { throw new java.io.IOException("Timeline audio output is unavailable."); }
@@ -22,6 +24,16 @@ interface PlayerHost {
 	 *  (NET_OK…), character the HTTP status, extra the body's length. NET_PIECE: keyCode where the piece starts in the body,
 	 *  character its length, extra the Content-Type's length (the piece and the Content-Type are in the net buffer). */
 	int NET = 12;
+	/** A VR pointer (the browser's xr.js: a headset's controller, hand or gaze): x the phase (RAY_PRESS…), then six words, the
+	 *  ray's origin xyz and direction xyz in the shown scene's world as float bits (the event has 8 words). While it is there
+	 *  it is the pointer: no part on the screen is seen, clicks and mouseWithin go where it points (Scene3DPart.pointerRay). */
+	int RAY = 13;
+	/** The player's own bindings changed on the page (its Controls panel, INPUT-TOUCH-PWA-SPEC-ja.md §3.5): the text is their lines */
+	int PLAYER_ACTIONS = 14;
+	/** The page says how the stack is shown in space (the Apple app, REALITYKIT-SPEC-ja.md §3): the text is "the styles this
+	 *  device can show (a comma list)\nthe style shown now" (SpaceStyle3D.shown) */
+	int SPACE_STYLE = 20;
+	int RAY_PRESS = 1, RAY_RELEASE = 2, RAY_MOVE = 3, RAY_GONE = 4;
 	int NET_DONE = 1, NET_PIECE = 2;
 	/** start task function's end (PlayerNet): keyCode the failure (TaskFunction.OK …, 15 the page could not run it) | its line << 4,
 	 *  character and extra the high and low words of the f64 (the result, or the failure's value) */
@@ -58,6 +70,46 @@ interface PlayerHost {
 	int mouseY();
 	boolean mouseIsDown();
 	int modifiers();
+	/** The game controllers (UiHost.padButtonsNow / padAxesNow): the buttons held as bits (the hat's as 32-35), the axes */
+	default long padButtons() { return 0; }
+	/** The fingers on the card (INPUT-TOUCH-PWA-SPEC-ja.md §4.1): id, h, v each, card coordinates (none: empty) */
+	default int[] touches() { return new int[0]; }
+	/** The touch controls (§4.2): {the version of the list they show, the buttons held as bits, the stick x, y x 10000} */
+	default int[] touchControls() { return new int[4]; }
+	/** Save data apart from the stack (SAVE-INSPECT-SPEC-ja.md §3.2): files here (a headless player, the CLI); the browser's
+	 *  IndexedDB in the web player (WebHost) */
+	default String readSaveSlot(String saveId, String slot) { return SaveData.Files.read(saveId, slot); }
+	default boolean writeSaveSlot(String saveId, String slot, String json) { return SaveData.Files.write(saveId, slot, json); }
+	default boolean deleteSaveSlot(String saveId, String slot) { return SaveData.Files.delete(saveId, slot); }
+	default String[] saveSlotNames(String saveId) { return SaveData.Files.names(saveId); }
+	/** A stack started to use its save data (the page's Save button) */
+	default void saveDataUsed(String saveId) {}
+	/** The page's Save panel: a slot imported from a file (text "slot\njson") or deleted (text: the slot) */
+	int SAVE_IMPORT = 15, SAVE_DELETE = 16;
+	/** The player's "don't shake the screen" on the page (its Controls panel, TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §5.2): x 1 on, 0 off */
+	int NO_SHAKE = 17;
+	/** The stack shook the screen (its first shake): the page shows its Controls panel's "don't shake" */
+	default void shakes() {}
+	/** "Show text at once" from the page (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.4): x 1 on, 0 off */
+	int INSTANT_TEXT = 18;
+	/** A field revealed its text (its first reveal): the page shows its Controls panel's "show text at once" */
+	default void reveals() {}
+	/** "Tone down flashy effects" from the page (PARTICLE-3D-SPEC-ja.md §7.3, Emitter3D.calm): x 1 on, 0 off */
+	int CALM_EFFECTS = 19;
+	/** The card showed 3D particles (the first time): the page shows its Controls panel's "tone down flashy effects" */
+	default void particles() {}
+	/** File > Save Data… (SAVE-INSPECT-SPEC-ja.md §3.3): the page's Save panel for the stack's save id */
+	default void showSavePanel(String saveId) {}
+	/** File > Game Controls… (a stack's own button: doMenu "Game Controls…"): the page's Controls panel (INPUT-TOUCH-PWA-SPEC-ja.md §3.5) */
+	default void showControlsPanel() {}
+	/** The player's own bindings for the stack's actions (§3.5): the page keeps them (localStorage) */
+	default String playerActions() { return ""; }
+	default void savePlayerActions(String text) {}
+	/** The stack's actions for the page's Controls panel (§3.5): the author's lines, the player's, the names the scripts read */
+	default void showActions(String author, String player, String read) {}
+	/** The touch controls to show: the list's version and its text (TouchInput.syncControls; empty: none) */
+	default void showTouchControls(int version, String text) {}
+	default float[] padAxes() { return new float[8]; }
 	/** Whether Command-period was pressed since the last call. */
 	boolean takeAbort();
 	/** The text that came with an event (its extra is the length): a message box line, a menu item. */
@@ -82,6 +134,16 @@ interface PlayerHost {
 	/** The same for a frame drawn whole (every pixel of the canvas: the classic player's screen): the canvas need not keep it
 	 *  for the next frame to draw over (the browser's worker copied each frame back into its canvas) */
 	default void presentWhole() { present(); }
+	/**
+	 * The page composes the card's 3D space with the graphics card (3D-BASIC-SPEC-ja.md §9): a frame is then drawn as two
+	 * layers, canvas() under the 3D and overCanvas() over it, and presentComposed shows them with the 3D between.
+	 */
+	default boolean canCompose3D() { return false; }
+	/** The layer over the 3D, the size of canvas(); null when there is none */
+	default Gfx overCanvas(int width, int height) { return null; }
+	/** A composed frame (the views the renderer was handed: Renderer3D.post); layers: the two layers were drawn this time
+	 *  (false: only the 3D changed, they stay as they are) */
+	default void presentComposed(boolean layers) { present(); }
 	/** The screen wants the card drawn again though nothing changed (the browser's page shows it at another size) */
 	default boolean redrawWanted() { return false; }
 	/** How the host draws the card again while a dialog waits (redrawWanted then: the page fitted the card to the window
@@ -104,6 +166,19 @@ interface PlayerHost {
 	void playNote(int id, double pitch, double seconds, int loopStart, int loopEnd, double gain);
 	/** play stop: the playing note fades out, the queued ones are dropped. */
 	void stopSound();
+	/** A sound played from a 3D node (Scene3DSound): the voice's number (from 1), the sound (as soundData gave it), looping,
+	 *  its gains left and right; it plays beside the notes, not after them. */
+	default void voice3D(int voice, int sound, boolean loop, double left, double right) {}
+	/** a 3D voice's gains as its node and the camera move (a short glide, no clicks) */
+	default void voice3DGains(int voice, double left, double right) {}
+	/** a 3D voice stopped (a short fade) */
+	default void voice3DStop(int voice) {}
+	/** where a 3D voice's node is in its scene, its soundVolume (0-100) and soundRange (m): the Apple app plays it from there */
+	default void voice3DPlace(int voice, double x, double y, double z, double volume, double range) {}
+	/** set the spaceStyle3D: the page asks the Apple app to show the stack that way */
+	default void spaceStyleRequest(String style) {}
+	/** the stack's space styles (SpaceStyle3D.poll): "allowed\nfirst\nvolume size", to the Apple app */
+	default void spaceStyles(String text) {}
 	/** The next stretch of a stream of sound (P4: the 68K VM's mix): frames of interleaved 16-bit stereo at rate, played after
 	 *  the stretch before without a gap; a gap in the stream (nothing sent for a while) starts it again. */
 	default void audio(short[] interleaved, int frames, int rate) {}

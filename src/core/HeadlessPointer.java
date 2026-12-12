@@ -62,18 +62,32 @@ final class HeadlessPointer {
 		OStack stack = HZ.stack();
 		if (stack == null || stack.curCard == null) return null;
 		OCard cd = stack.curCard;
+		// a VR pointer (PlayerHost.RAY): the screen's parts are not seen, the ray picks in the scene the headset shows
+		if (Scene3DPart.pointerRay != null) return Scene3DPart.pointerTarget(cd, x, y);
 		for (OCardBase layer : new OCardBase[]{cd, cd.bg}) {
 			if (layer == null || layer.partsList == null) continue;
 			// the parts and the shapes as they lie (a shape is not in partsList: OCardBase.stacking), the front one first
 			java.util.List<OObject> parts = layer.stacking();
-			for (int i = parts.size() - 1; i >= 0; i--) {
+			// the sprite layer among the card's parts (SPRITE-GAMELOOP-SPEC-ja.md §3.2, §3.4): over the first spriteLayer of them
+			boolean sprites = layer == cd && SpriteLayer.any(cd);
+			for (int i = parts.size() - 1; i >= -1; i--) {
+				if (sprites && i < cd.spriteLayer) {
+					sprites = false;
+					OSprite s = SpriteLayer.at(cd, x, y);
+					if (s != null) return s;
+				}
+				if (i < 0) break;
 				OObject p = parts.get(i);
+				if (p.place3d != null) continue; // (a part put in the 3D space: a ray hits it there)
 				if (!stack.animations.pose(p,cd).hits(p,x,y)) continue;
 				if (p instanceof OButton && !((OButton) p).enabled) { absorbed[0] = true; return null; }
+				// a 3D scene: the node under the point, as a ray from its camera picks it (3D-BASIC-SPEC-ja.md §5)
+				if (p instanceof OShape && ((OShape) p).scene3d != null) return Scene3DPart.pointTarget((OShape) p, x, y);
 				return p;
 			}
 		}
-		return null;
+		// the card's 3D space under its parts: the node a ray from its camera hits, else the card (3D-BASIC-SPEC-ja.md §5)
+		return Scene3DWorld.targetAt(cd, x, y);
 	}
 
 	static void click(int x, int y) throws xTalkException {
@@ -81,6 +95,9 @@ final class HeadlessPointer {
 		boolean[] absorbed = {false};
 		OObject obj = partAt(x, y, absorbed);
 		if (absorbed[0]) return;
+		Scene3DPart.noteClick(obj, x, y);
+		SpriteLayer.noteClick(obj);
+		if (obj != null && obj.place3d != null && Scene3DWorld.lastBoardPoint != null) { x = Scene3DWorld.lastBoardPoint[0]; y = Scene3DWorld.lastBoardPoint[1]; }
 		if (obj == null && (stack == null || x < 0 || y < 0 || x >= stack.width || y >= stack.height)) return;
 		HeadlessProps.set("clickh", Integer.toString(x));
 		HeadlessProps.set("clickv", Integer.toString(y));

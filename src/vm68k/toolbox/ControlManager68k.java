@@ -867,7 +867,7 @@ final class ControlManager68k {
 	/** A control's title in the user's language (VMTranslation), or null to show it as it is. */
 	private String translatedTitle(String title){
 		if(title.length()<2||tb.translator()==null)return null;
-		return tb.translated(VMTranslation.Kind.UI,title);
+		return tb.translated(Translation.Kind.UI,title);
 	}
 	/** A host font of the family for a translated title: the size, or smaller (to 60%, 7 points at least) until it is {@code room} wide. */
 	static Font fitFont(int fontId,int size,String text,int room){

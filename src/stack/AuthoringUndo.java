@@ -10,19 +10,23 @@ import java.util.Objects;
 
 /** Part editing history. Stores model values, never Swing components or compiled scripts.
  * Changes are applied to the original objects so open inspectors and background data keep
- * their references. Only values changed by the edit are restored. */
+ * their references. Only values changed by the edit are restored. The editor's side (Undo/Redo from the menu, the
+ * selection taken back, the menu items) is AuthoringUndoView's; here it is reached through UiHost. */
 final class AuthoringUndo {
     private static final int LIMIT = 100;
     private final ArrayDeque<Edit> undo = new ArrayDeque<>();
     private final ArrayDeque<Edit> redo = new ArrayDeque<>();
     private OCard context;
     private boolean restoring;
-    private OObject restoredSelection;
+    /** The part selected after the edit restored last (AuthoringUndoView selects it again) */
+    OObject restoredSelection;
 
-    private static AuthoringUndo current() {
-        if (PCARD.pc == null || PCARD.pc.stack == null) return null;
-        AuthoringUndo history = PCARD.pc.stack.authoringUndo;
-        history.context(PCARD.pc.stack.curCard);
+    /** The history of the stack in the card window, for its current card (null when there is none) */
+    static AuthoringUndo current() {
+        OStack stack = HZ.stack();
+        if (stack == null || stack.authoringUndo == null) return null;
+        AuthoringUndo history = stack.authoringUndo;
+        history.context(stack.curCard);
         return history;
     }
 
@@ -45,6 +49,21 @@ final class AuthoringUndo {
 
     static void commit(Snapshot before) { commit(before, null); }
 
+    /** An edit that is not a set of field values (the tile editor's cells: TileEdit.Change): it takes itself back and does itself again */
+    interface Step { void undo(); void redo(); }
+
+    /** A step done on the card being edited is the newest to undo */
+    static void commitStep(Step step) {
+        if (step == null) return;
+        AuthoringUndo h = current();
+        if (h == null || h.restoring) return;
+        h.typing = null;
+        h.undo.push(new Edit(List.of(), null, null, step));
+        while (h.undo.size() > LIMIT) h.undo.removeLast();
+        h.redo.clear();
+        updateMenus();
+    }
+
     /**
      * An edit made while typing in a text field of an info window or the inspector ({@code field}): the keystrokes in a row
      * in the same field are one step to undo (the name as it was before the typing), not one per character.
@@ -53,7 +72,8 @@ final class AuthoringUndo {
 
     /** The typing in {@code field} ended (it lost the focus): the next keystroke there starts a new step. */
     static void endTyping(Object field) {
-        AuthoringUndo h = PCARD.pc == null || PCARD.pc.stack == null ? null : PCARD.pc.stack.authoringUndo;
+        OStack stack = HZ.stack();
+        AuthoringUndo h = stack == null ? null : stack.authoringUndo;
         if (h != null && h.typing == field) h.typing = null;
     }
 
@@ -89,17 +109,20 @@ final class AuthoringUndo {
                 else merged.set(at, new Change(c.key, merged.get(at).before, c.after));
             }
             merged.removeIf(c -> Objects.equals(c.before, c.after));
-            if (!merged.isEmpty()) undo.push(new Edit(merged, top.beforeSelection, after.selection));
+            if (!merged.isEmpty()) undo.push(new Edit(merged, top.beforeSelection, after.selection, null));
             else typing = null; // typed back to what it was: no step
             markChanged(changes);
             return;
         }
         typing = field;
-        undo.push(new Edit(changes, before.selection, after.selection));
+        undo.push(new Edit(changes, before.selection, after.selection, null));
         while (undo.size() > LIMIT) undo.removeLast();
         redo.clear();
         markChanged(changes);
     }
+
+    /** The edit restored last was a Step (nothing to build again) */
+    boolean lastWasStep;
 
     boolean canUndo() { return !undo.isEmpty(); }
     boolean canRedo() { return !redo.isEmpty(); }
@@ -111,6 +134,8 @@ final class AuthoringUndo {
         typing = null;
         restoring = true;
         try {
+            lastWasStep = edit.step != null;
+            if (edit.step != null) { if (forward) edit.step.redo(); else edit.step.undo(); }
             for (Change c : edit.changes) c.key.set(forward ? c.after : c.before);
             markChanged(edit.changes);
             restoredSelection = forward ? edit.afterSelection : edit.beforeSelection;
@@ -130,66 +155,23 @@ final class AuthoringUndo {
                 ((OCardBase) ((OObject) target).parent).changed = true;
             else if (target instanceof OBgFieldData) ((OBgFieldData) target).card.changed = true;
             else if (target instanceof OBgButtonData) ((OBgButtonData) target).card.changed = true;
+            if (target instanceof OTileLayer tl) tl.changedAll(); // (a tile layer's look: drawn again)
+            else if (target instanceof OTileset ts) ts.changed();
         }
     }
 
-    static void perform(boolean forward) {
-        if (!javax.swing.SwingUtilities.isEventDispatchThread()) {
-            try { javax.swing.SwingUtilities.invokeAndWait(() -> perform(forward)); }
-            catch (Exception e) { throw new IllegalStateException(e); }
-            return;
-        }
-        AuthoringUndo h = current();
-        if (h == null || ButtonGUI.gui.isMouseDown || FieldGUI.gui.isMouseDown
-            || (AuthTool.tool instanceof ShapeTool tool && tool.dragging())) return;
-        if (h.restore(forward)) {
-            // Rebuild widgets and reconnect selection to the surviving model objects.
-            OButton button = h.restoredSelection instanceof OButton ? (OButton) h.restoredSelection : ButtonGUI.gui.tgtOBtn;
-            OField field = h.restoredSelection instanceof OField ? (OField) h.restoredSelection : FieldGUI.gui.tgtOFld;
-            OCard.reloadCurrentCard();
-            ButtonGUI.gui.tgtOBtn = attached(button) ? button : null;
-            ButtonGUI.gui.target = attached(button) ? button.getComponent() : null;
-            FieldGUI.gui.tgtOFld = attached(field) ? field : null;
-            FieldGUI.gui.target = attached(field) ? field.getComponent() : null;
-			if(h.restoredSelection instanceof OShape && attached(h.restoredSelection))ShapeEditor.selected=(OShape)h.restoredSelection;
-			else if(!attached(ShapeEditor.selected))ShapeEditor.selected=null;
-			ShapeTool.refresh();
-            if (AuthDialog.authDialog != null) {
-                OObject object = AuthDialog.object;
-                if (attached(object)) AuthDialog.openAuthDialog(PCARD.pc, object.objectType, object);
-                else { AuthDialog.authDialog.dispose(); AuthDialog.authDialog = null; }
-            }
-            PCARD.pc.mainPane.repaint();
-        }
-        updateMenus();
-    }
 
-    private static boolean attached(OObject object) {
+    static boolean attached(OObject object) {
         return object != null && object.parent instanceof OCardBase
             && (((OCardBase) object.parent).partsList.contains(object)
 				|| (object instanceof OShape && ((OCardBase)object.parent).shapeList.contains(object))
 				|| (object instanceof OPanel && ((OCardBase)object.parent).panelList.contains(object)));
     }
 
-    static void updateMenus() {
-        if (!javax.swing.SwingUtilities.isEventDispatchThread()) { javax.swing.SwingUtilities.invokeLater(AuthoringUndo::updateMenus); return; } //(a script's edit)
-        AuthoringUndo h = current();
-        if (PCARD.pc == null || PCARD.pc.getJMenuBar() == null) return;
-        GMenu.changeEnabled("Edit", "Undo", h != null && h.canUndo());
-        GMenu.changeEnabled("Edit", "Redo", h != null && h.canRedo());
-        if (PCARD.pc.menu != null) {
-            javax.swing.JMenuItem undoItem = GMenu.searchMenuItem(PCARD.pc.menu.mb, "Edit", "Undo");
-            javax.swing.JMenuItem redoItem = GMenu.searchMenuItem(PCARD.pc.menu.mb, "Edit", "Redo");
-            if (undoItem != null) undoItem.setEnabled(h != null && h.canUndo());
-            if (redoItem != null) redoItem.setEnabled(h != null && h.canRedo());
-        }
-    }
 
-    static boolean editKeyDown() {
-        return GUI.key[20] > 0 || GUI.key[21] > 0 || GUI.key[0] > 0 || GUI.key[1] > 0
-            || GUI.key[2] > 0 || GUI.key[3] > 0
-            || (GUI.key[14] > 0 && (GUI.key['+'] > 0 || GUI.key['-'] > 0));
-    }
+
+    /** The Undo and Redo menu items enabled as the history allows (the desktop's menus) */
+    static void updateMenus() { UiHost.get().authoringUndoUpdateMenus(); }
 
     static boolean editsParts(String command) {
         return Arrays.asList("new button", "new field", "new panel", "delete button", "delete field",
@@ -205,11 +187,11 @@ final class AuthoringUndo {
         Snapshot(AuthoringUndo history, OCard card) {
             this.history = history;
             this.card = card;
-            selection = ShapeTool.active() ? ShapeEditor.selected : AuthTool.tool instanceof ButtonTool ? ButtonGUI.gui.tgtOBtn
-                : AuthTool.tool instanceof FieldTool ? FieldGUI.gui.tgtOFld : null;
+            selection = UiHost.get().authoringUndoSelection();
             if (card == null) return;
             fields(card.stack,OObject.class,"effects");
-            fields(card.stack,OStack.class,"shows pixelEffects behaviors panelTemplates lastPanelTemplateId");
+            fields(card.stack,OStack.class,"shows pixelEffects behaviors panelTemplates lastPanelTemplateId actions tilesets2d");
+            for (OTileset t : card.stack.tilesets2d) { fields(t, OObject.class, "name"); fields(t, OTileset.class, "picture tileW tileH spacing margin tiles terrains"); }
             for (OBehavior b : card.stack.behaviors) fields(b, OObject.class, "name scriptList");
             fields(card,OCard.class,"timelines shows");
             layer(card);
@@ -223,25 +205,32 @@ final class AuthoringUndo {
                 for (OBgFieldData f : cd.bgfldList) fields(f, OBgFieldData.class, "text styleList");
             }
         }
+        private static final String EMITTER_FIELDS = "x y depth emitRate duration cycle warmUp deleteWhenDone shape shapeA shapeB shapeC shapeD lifeMin lifeMax speedMin speedMax direction spread gravityX gravityY drag sizeStart sizeEnd sizeMiddle colorStart colorEnd colorMiddle opacityStart opacityEnd opacityMiddle spinMin spinMax angleMin angleMax particle tint blend attachTo offsetX offsetY space maxParticles seed emitting preset";
         private void layer(OCardBase layer) {
             layer.normalizeLayers();
             fields(layer,OObject.class,"effects");
             fields(layer,OCardBase.class,"pictureEffects");
-            fields(layer, OCardBase.class, "partsList btnList fldList shapeList layeredParts panelList");
+            fields(layer, OCardBase.class, "partsList btnList fldList shapeList layeredParts panelList tileLayers emitters");
+            // particle emitters (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §4.4: the particle window's changes are undo steps)
+            for (OEmitter em : layer.emitters) { fields(em, OObject.class, "name visible"); fields(em, OEmitter.class, EMITTER_FIELDS); }
+            for (OTileLayer tl : layer.tileLayers) { fields(tl, OObject.class, "name visible"); fields(tl, OTileLayer.class, "tilesetId originX originY depth opacity locked"); }
             for (OObject part : layer.partsList) {
                 fields(part, OObject.class, "effects name panelId behaviorId text visible enabled left top width height scriptList checkpoints");
                 if (part instanceof OButton)
                     fields(part, OButton.class, "color bgColor hiliteColor group check_hilite autoHilite hilite icon iconURI media sharedHilite showName style textAlign textFont textHeight textSize textStyle titleWidth selectedLine scaleIcon iconAspect blendMode blendLevel");
                 else if (part instanceof OField)
-                    fields(part, OField.class, "autoTab autoSelect dontSearch dontWrap color bgColor fixedLineHeight scroll sharedText showLines style textAlign textFont textHeight textSize textStyle wideMargins selectedLine selectedStart selectedEnd multipleLines hilite styleList");
+                    fields(part, OField.class, "autoTab autoSelect dontSearch dontWrap color bgColor fixedLineHeight scroll sharedText showLines style textAlign textFont textHeight textSize textStyle wideMargins textOutlineWidth textOutlineColor selectedLine selectedStart selectedEnd multipleLines hilite styleList");
             }
             for (OPanel panel : layer.panelList) {
                 fields(panel, OObject.class, "effects name behaviorId text visible scriptList checkpoints");
                 fields(panel, OPanel.class, "values");
             }
+            // 3D scenes (their nodes, emitters and settings) as their XML: one taken back whole when it changed
+            if (layer.world3d != null && layer.world3d.scene3d != null) fields(layer.world3d, OShape.class, "scene3d");
             if(layer.shapeList!=null) for(OShape shape:layer.shapeList){
+                if (shape.scene3d != null) fields(shape, OShape.class, "scene3d");
                 fields(shape,OObject.class,"effects name panelId behaviorId visible left top width height scriptList checkpoints");
-                fields(shape,OShape.class,"layer opacity rotation kind pathData pathGuide text fontFamily fontSize bold sides fillColor strokeColor strokeWidth gradientStart gradientEnd radialGradient gradientX1 gradientY1 gradientX2 gradientY2 texturePng stretchTexture outlines shadows svgFilter");
+                fields(shape,OShape.class,"layer opacity blendMode rotation kind pathData pathGuide text fontFamily fontSize bold sides fillColor strokeColor strokeWidth gradientStart gradientEnd radialGradient gradientX1 gradientY1 gradientX2 gradientY2 texturePng stretchTexture outlines shadows svgFilter");
             }
         }
         private void fields(Object target, Class<?> type, String names) {
@@ -264,7 +253,13 @@ final class AuthoringUndo {
         if (value instanceof java.util.TreeSet<?>) return new java.util.TreeSet<>((java.util.TreeSet<?>) value);
         if (value instanceof byte[]) return new BinaryValue(Base64.getEncoder().encodeToString((byte[])value));
         if (value instanceof OShape.Outline o) return new OShape.Outline(o.width,o.color);
-        if (value instanceof java.util.LinkedHashMap<?,?> m) return new java.util.LinkedHashMap<>(m);
+        if (value instanceof java.util.LinkedHashMap<?,?> m) {
+            // (a map of maps, a tileset's tiles: the inner ones copied too, they are changed in place)
+            java.util.LinkedHashMap<Object,Object> r = new java.util.LinkedHashMap<>();
+            for (Map.Entry<?,?> e : m.entrySet()) r.put(e.getKey(), copy(e.getValue()));
+            return r;
+        }
+        if (value instanceof Scene3DPart p) return new SceneValue(Scene3DPart.xmlOf(p), p.world);
         if (value instanceof OShape.Shadow s) return new OShape.Shadow(s.dx,s.dy,s.blur,s.spread,s.color);
         if (value instanceof styleClass) {
             styleClass s = (styleClass) value;
@@ -287,6 +282,8 @@ final class AuthoringUndo {
     }
     private record StyleValue(int position, int id) {}
     private record BinaryValue(String data) {}
+    /** A 3D scene as its XML (Scene3DPart.xmlOf); made a part again for its shape when restored */
+    private record SceneValue(String xml, boolean world) {}
     private static final class Key {
         final Object target;
         final Field field;
@@ -301,6 +298,10 @@ final class AuthoringUndo {
         }
         void set(Object value) {
             try {
+				if(target instanceof OShape shape && value instanceof SceneValue sv){
+					shape.scene3d=Scene3DPart.fromXml(sv.xml(),shape,sv.world());
+					return;
+				}
 				if(target instanceof OShape && (field.getName().equals("outlines")||field.getName().equals("shadows"))){
 					@SuppressWarnings("unchecked") List<Object> current=(List<Object>)field.get(target);
 					current.clear();current.addAll((List<?>)live(value));return;
@@ -323,5 +324,5 @@ final class AuthoringUndo {
         public int hashCode() { return System.identityHashCode(target) * 31 + field.hashCode(); }
     }
     private record Change(Key key, Object before, Object after) {}
-    private record Edit(List<Change> changes, OObject beforeSelection, OObject afterSelection) {}
+    private record Edit(List<Change> changes, OObject beforeSelection, OObject afterSelection, Step step) {}
 }

@@ -18,7 +18,7 @@ import javax.swing.Timer;
 
 /**
  * "Resource Translation…" of a program (the launcher's dock and history menus): its resource strings are translated before it
- * runs (VMTranslation.Ahead), with a progress bar and the time left, and then written as its translated resources
+ * runs (Translation.Ahead), with a progress bar and the time left, and then written as its translated resources
  * (ResourceTranslation: menus, dialogs and strings in the target language, dialogs made larger where needed, kept apart
  * from the program file), which it runs with from its next launch. Not modal: the launcher can be used meanwhile; one
  * window per program. Closing or Stop keeps what was translated so far (and writes the resources from it).
@@ -39,7 +39,7 @@ final class GTranslateAheadDialog extends JDialog {
 	private final JButton button = new JButton(text("Stop"));
 	/** Shown when macOS's fast translation model is not downloaded (it then translates with its slow high-fidelity one). */
 	private final JButton fastButton = new JButton(text("Download the Fast Model…"));
-	private volatile VMTranslation.Ahead ahead;
+	private volatile Translation.Ahead ahead;
 	private volatile boolean stopped;
 	/** A program's translated resources are being written. */
 	private volatile boolean writing;
@@ -55,7 +55,7 @@ final class GTranslateAheadDialog extends JDialog {
 	}
 
 	private GTranslateAheadDialog(Frame owner, final File app, String id) {
-		super(owner, text("Resource Translation")+" - "+LauncherStore.displayName(app), false);
+		super(owner, text("Resource Translation")+" - "+StackFiles.displayName(app), false);
 		this.id = id; this.app = app; this.stack = StackTranslation.isStackFile(app) || StackTranslation.openStack(app)!=null;
 		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		JPanel body = new JPanel();
@@ -82,12 +82,12 @@ final class GTranslateAheadDialog extends JDialog {
 		setResizable(false);
 		if(owner!=null && owner.isShowing()) setLocationRelativeTo(owner); else setLocationRelativeTo(null);
 
-		String reason = VMTranslation.unavailableReason();
+		String reason = Translation.unavailableReason();
 		if(reason!=null){ end(text("Not available:")+" "+text(reason), null); return; }
 		Thread t = new Thread(() -> {
 			try{
-				PictureTranslation.Progress pictures = (done, total) -> SwingUtilities.invokeLater(() -> readingPictures(done, total));
-				VMTranslation.Ahead a = stack ? StackTranslation.ahead(app, pictures) : VMTranslation.Ahead.start(app, pictures);
+				Translation.PictureProgress pictures = (done, total) -> SwingUtilities.invokeLater(() -> readingPictures(done, total));
+				Translation.Ahead a = stack ? StackTranslation.ahead(app, pictures) : VMTranslation.ahead(app, pictures);
 				SwingUtilities.invokeLater(() -> begin(a));
 			}catch(Exception ex){
 				SwingUtilities.invokeLater(() -> end(text(stack ? "The stack cannot be read." : "The program's resources cannot be read."), stack ? null : ex.getMessage()));
@@ -107,14 +107,14 @@ final class GTranslateAheadDialog extends JDialog {
 		bar.setString(done+" / "+total);
 	}
 
-	private void begin(VMTranslation.Ahead a) {
+	private void begin(Translation.Ahead a) {
 		if(stopped){ a.translator.closed = true; return; }
 		ahead = a;
-		String into = text("Translating into {0} ({1})").replace("{0}", VMTranslation.languageName(a.to)).replace("{1}", VMTranslation.engineShortName(a.engine));
-		if(a.sameLanguage()){ end(text(stack ? "The stack is already in {0}." : "The program is already in {0}.").replace("{0}", VMTranslation.languageName(a.to)), null); return; }
+		String into = text("Translating into {0} ({1})").replace("{0}", Translation.languageName(a.to)).replace("{1}", GTranslationForm.engineShortName(a.engine));
+		if(a.sameLanguage()){ end(text(stack ? "The stack is already in {0}." : "The program is already in {0}.").replace("{0}", Translation.languageName(a.to)), null); return; }
 		if(!stack && !ResourceTranslation.supports(a.to)){ // translated only through its resources (no translation as it is shown)
 			a.translator.closed = true;
-			end(text("{0} cannot be written into a program's resources.").replace("{0}", VMTranslation.languageName(a.to)), null); return; }
+			end(text("{0} cannot be written into a program's resources.").replace("{0}", Translation.languageName(a.to)), null); return; }
 		if(a.sent==0){
 			if(!stack){ finishProgram(a, 0, false); return; }
 			stackDone(); end(text("All texts are translated already."), text("{0} texts").replace("{0}", String.valueOf(a.texts))+"  "+text(SHOWN)); return; }
@@ -130,15 +130,15 @@ final class GTranslateAheadDialog extends JDialog {
 
 	/** Many times faster with macOS's low-latency model: when it can be downloaded and is not, a button asks macOS for it (the
 	 *  texts still to go are translated with it once it is there). */
-	private void offerFastModel(VMTranslation.Ahead a) {
+	private void offerFastModel(Translation.Ahead a) {
 		Thread t = new Thread(() -> {
-			VMTranslation.Status st = VMTranslation.status(a.from, a.to);
+			Translation.Status st = Translation.status(a.from, a.to);
 			if(st==null || !st.fastMissing()) return;
 			SwingUtilities.invokeLater(() -> {
 				if(finished() || writing) return;
 				fastButton.setToolTipText(text("The rest is translated many times faster once it is downloaded."));
 				for(java.awt.event.ActionListener l: fastButton.getActionListeners()) fastButton.removeActionListener(l);
-				fastButton.addActionListener(e -> { VMTranslation.prepare(a.from, a.to); fastButton.setEnabled(false); });
+				fastButton.addActionListener(e -> { Translation.prepare(a.from, a.to); fastButton.setEnabled(false); });
 				fastButton.setVisible(true);
 				pack();
 			});
@@ -148,14 +148,14 @@ final class GTranslateAheadDialog extends JDialog {
 	}
 
 	private void progress() {
-		VMTranslation.Ahead a = ahead;
+		Translation.Ahead a = ahead;
 		if(a==null) return;
 		int done = Math.max(0, a.sent-a.translator.waiting());
 		bar.setValue(done);
 		bar.setString(done+" / "+a.sent);
 		if(done>=a.sent){
 			int failed = a.translator.failures.get();
-			VMTranslation.saveNow();
+			Translation.saveNow();
 			MacApp68k running = stack ? null : MacApp68k.runningFrom(app);
 			if(running!=null) running.translationChanged(); // a running copy shows the new translations
 			if(failed>=a.sent && (stack || a.sent==a.texts)) end(text("Nothing could be translated. Try again later."), text("The translator in macOS did not answer."));
@@ -200,15 +200,15 @@ final class GTranslateAheadDialog extends JDialog {
 	private void stop() {
 		if(finished() && ahead==null || writing) return;
 		stopped = true;
-		VMTranslation.Ahead a = ahead;
+		Translation.Ahead a = ahead;
 		if(a==null && !finished() && isDisplayable()){ end(text("Stopped."), null); return; }
 		if(a!=null && !finished()){
 			a.translator.closed = true;
-			VMTranslation.later(0, VMTranslation::saveNow);
+			Translation.later(0, Translation::saveNow);
 			int done = Math.max(0, a.sent-a.translator.waiting());
 			if(!stack){
 				if(isDisplayable()) finishProgram(a, 0, true);
-				else VMTranslation.later(0, () -> { try{ if(a.makeResources().file!=null) ResourceTranslation.use(app); }catch(java.io.IOException|RuntimeException ignored){} }); // closed: written all the same
+				else Translation.later(0, () -> { try{ if(VMTranslation.makeResources(a).file!=null) ResourceTranslation.use(app); }catch(java.io.IOException|RuntimeException ignored){} }); // closed: written all the same
 				return;
 			}
 			if(isDisplayable()){
@@ -221,7 +221,7 @@ final class GTranslateAheadDialog extends JDialog {
 	 * A program's texts are translated (or as many as were before Stop): its translated resources are written from them on
 	 * another thread, and the program is set to run with them.
 	 */
-	private void finishProgram(VMTranslation.Ahead a, int failed, boolean stoppedEarly) {
+	private void finishProgram(Translation.Ahead a, int failed, boolean stoppedEarly) {
 		if(timer!=null) timer.stop();
 		writing = true; ahead = null;
 		heading.setText(text("Writing the translated resources…"));
@@ -229,7 +229,7 @@ final class GTranslateAheadDialog extends JDialog {
 		button.setEnabled(false);
 		Thread t = new Thread(() -> {
 			ResourceTranslation.Built built = null; String error = null;
-			try{ VMTranslation.saveNow(); built = a.makeResources(); }
+			try{ Translation.saveNow(); built = VMTranslation.makeResources(a); }
 			catch(java.io.IOException|RuntimeException ex){ error = ex.getMessage()==null ? ex.toString() : ex.getMessage(); }
 			final ResourceTranslation.Built b = built; final String e = error;
 			SwingUtilities.invokeLater(() -> programDone(a, b, e, failed, stoppedEarly));
@@ -238,14 +238,14 @@ final class GTranslateAheadDialog extends JDialog {
 		t.start();
 	}
 
-	private void programDone(VMTranslation.Ahead a, ResourceTranslation.Built b, String error, int failed, boolean stoppedEarly) {
+	private void programDone(Translation.Ahead a, ResourceTranslation.Built b, String error, int failed, boolean stoppedEarly) {
 		button.setEnabled(true);
 		writing = false;
 		if(error!=null){ end(text("The translated resources could not be written."), error); return; }
 		java.util.List<String> notes = new java.util.ArrayList<String>();
 		String heading;
 		if(b.unsupported!=null){
-			heading = text("{0} cannot be written into a program's resources.").replace("{0}", VMTranslation.languageName(b.unsupported));
+			heading = text("{0} cannot be written into a program's resources.").replace("{0}", Translation.languageName(b.unsupported));
 		}else if(b.file==null){
 			heading = text("There was nothing to translate into its resources.");
 		}else{

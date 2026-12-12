@@ -7,6 +7,11 @@ public class HyperZebra{
 
 	public static void main(String[] args) throws Exception {
 		StartupTrace.mark("main");
+		//the command line (hz run / hz test, HzCli): no window, from any folder, so before anything else starts
+		if(HzCli.isCommand(args)){
+			HzCli.main(args);
+			return;
+		}
 		if(relaunchWithCorrectWorkingDirectoryIfNeeded(args)){
 			return;//子プロセス側で本体が動くので、ここでは何もしない
 		}

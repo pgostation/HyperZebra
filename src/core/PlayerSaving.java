@@ -32,6 +32,7 @@ final class PlayerSaving {
 	static void idle(PlayerHost host, long now, boolean busy) {
 		if (now - lastCheck < CHECK_NANOS) return;
 		lastCheck = now;
+		SaveData.flushIfDue(); // (the save data: a second after a change, SAVE-INSPECT-SPEC-ja.md §3.2)
 		boolean any = false;
 		for (OStack s : HeadlessStacks.openedStacks()) if (due(s)) { any = true; break; }
 		if (!any) { unsavedSince = 0; return; }
@@ -46,6 +47,7 @@ final class PlayerSaving {
 
 	/** Writes every stack with changes now (the page is hidden or closing) */
 	static void flush(PlayerHost host) {
+		SaveData.closing(null); // (the save data first: the page is hidden or closing)
 		long started = host.nanoTime();
 		boolean wrote = false;
 		for (OStack s : HeadlessStacks.openedStacks()) if (due(s)) wrote |= save(host, s);
@@ -57,6 +59,7 @@ final class PlayerSaving {
 	private static boolean due(OStack s) {
 		if (s == null || s.cdCacheList == null || HeadlessStacks.originOf(s) == null) return false;
 		if (s.cantModify && !s.userEdited) return false;
+		if (!s.keepChanges && !s.userEdited) return false; // (SAVE-INSPECT-SPEC-ja.md §3.4)
 		return StackXml.needsSave(s) || HzPaint.hasUnsaved(s);
 	}
 
@@ -64,12 +67,14 @@ final class PlayerSaving {
 	static boolean saveNow(PlayerHost host, OStack s) {
 		if (s == null || HeadlessStacks.originOf(s) == null) return false;
 		if (s.cantModify && !s.userEdited) return true;
+		if (!s.keepChanges) s.userEdited = true; // (save stack: written, a stack that keeps no changes of itself too)
 		return save(host, s);
 	}
 
 	private static boolean save(PlayerHost host, OStack s) {
 		HeadlessStacks.Origin o = HeadlessStacks.originOf(s);
 		if (host == null || o == null) return false;
+		if (s.tooNew != null) return true; // a newer HyperZebra's stack: never written here (StackFormat)
 		boolean userEdits = s.userEdited;
 		s.userEdited = false;
 		java.util.ArrayList<OCardBase> cleared = new java.util.ArrayList<>();
@@ -122,7 +127,8 @@ final class PlayerSaving {
 		try {
 			HzPaint.flush(s);
 			source = HeadlessStacks.sourceOf(s);
-			byte[] xml = StackXml.write(s, new java.util.ArrayList<>());
+			// a newer HyperZebra's stack (StackFormat): its file as it is, never written by this one
+			byte[] xml = s.tooNew != null ? source.read("_stack.xml") : StackXml.write(s, new java.util.ArrayList<>());
 			s.changed = true; // (the copy is not the kept stack: its changes are still to be kept)
 			files.put("mimetype", "application/x-hyperzebra-stack".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
 			files.put("_stack.xml", xml);

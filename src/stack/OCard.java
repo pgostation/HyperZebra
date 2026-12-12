@@ -21,6 +21,8 @@ public class OCard extends OCardBase {
 
 	ArrayList<OBgButtonData> bgbtnList;
 	ArrayList<OBgFieldData> bgfldList;
+	/** This card's own values for the nodes of its background's 3D scenes (3D-BASIC-SPEC-ja.md §8), or null */
+	Scene3DCardData scene3dCard;
 	
 	//プロパティ
 	Boolean cantDelete=false;
@@ -122,6 +124,9 @@ public class OCard extends OCardBase {
 	            	else if(elm.equals("bitmap")){ bitmapName = reader.getElementText(); }
 	            	else if(elm.equals("paintLayer")){ { PaintLayer layer = UiHost.get().readPaintLayer(reader); if(layer!=null) layers.add(layer); } }
 				else if(elm.equals("shape")){ shapeList.add(OShape.readXML(reader,this)); }
+				else if(elm.equals("world3d")){ Scene3DWorld.readXML(reader,this); }
+				else if(elm.equals("sprites")){ OSprite.readLayer(reader,this); } //(SPRITE-GAMELOOP-SPEC-ja.md §7.1)
+				else if(elm.equals("touchControls")){ touchControls = reader.getElementText().trim(); } //(INPUT-TOUCH-PWA-SPEC-ja.md §4.2)
 				else if(elm.equals("panel")){ readPanel(reader); }
 	            	else if(elm.equals("cantDelete")){ cantDelete = XMLRead.bool(reader);reader.next(); }
 	            	else if(elm.equals("cantModify")){ cantModify = XMLRead.bool(reader);reader.next(); }
@@ -137,6 +142,7 @@ public class OCard extends OCardBase {
 	            	}
 	            	else if(elm.equals("osaScript")) osaScript = UiHost.get().readOsaScript(reader);
 	            	else if(elm.equals("userProps")) readUserProps(reader);
+	            	else if(elm.equals("scene3dCard")) scene3dCard = Scene3DCardData.readXML(reader);
 	            	else if(elm.equals("script"))
 	            	{
 	            		String scrStr = reader.getElementText();
@@ -169,7 +175,7 @@ public class OCard extends OCardBase {
 	    		            			fldList.add(fld);
 	    		            			partsList.add(fld);
 	    		            		}
-	    		            		else System.out.println("Part_Type: " + type);
+	    		            		else keptXml = XmlKeep.add(keptXml, XmlKeep.readRest(reader, "part", XmlKeep.leaf("id", Integer.toString(partid)), XmlKeep.leaf("type", type))); //a part type of a later HyperZebra: kept whole
     		    	            	break;
 	    		            	}
 	    		            	else
@@ -191,6 +197,7 @@ public class OCard extends OCardBase {
 			OField contentField = null;
 			OBgFieldData contentBgField = null;
 			ArrayList<styleClass> contentStyles = new ArrayList<styleClass>();
+			ArrayList<Ruby> contentRubies = new ArrayList<Ruby>();
 		            while(reader.hasNext()){
 			int eventType2 = reader.next();
 			if (eventType2 == XmlIn.START_ELEMENT) {
@@ -244,6 +251,7 @@ public class OCard extends OCardBase {
 					            }
 				            }
 				}
+				else if(elm2.equals("ruby")){ Ruby r = OField.readRuby(reader); if(r!=null) contentRubies.add(r); } //(its readings: TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §7)
 				else
 				{
 					System.out.println("Local Name: " + reader.getLocalName());
@@ -257,6 +265,8 @@ public class OCard extends OCardBase {
 					contentField.styleList = new ArrayList<styleClass>(contentStyles);
 				if(contentBgField!=null && !contentStyles.isEmpty())
 					contentBgField.styleList = new ArrayList<styleClass>(contentStyles);
+				if(contentField!=null && !contentRubies.isEmpty()) contentField.rubyList = new ArrayList<Ruby>(contentRubies);
+				if(contentBgField!=null && !contentRubies.isEmpty()) contentBgField.rubyList = new ArrayList<Ruby>(contentRubies);
 				break;
 				}
 			            }
@@ -264,10 +274,7 @@ public class OCard extends OCardBase {
 	            	}
 	            	else if(elm.equals("true")); //dummy 
 	            	else if(elm.equals("false")); //dummy 
-	            	else{
-	            		System.out.println("Local Name: " + reader.getLocalName());
-	            		System.out.println("Element Text: " + reader.getElementText());
-	            	}
+	            	else keptXml = XmlKeep.add(keptXml, reader); //written by a later HyperZebra: kept and written back (FORMAT-VERSIONING-SPEC-ja.md)
 	            }
 	            if (eventType == XmlIn.END_ELEMENT) {
 	            	String elm = reader.getLocalName();
@@ -342,6 +349,7 @@ public class OCard extends OCardBase {
         
         for(int i=0; i<partsList.size(); i++){
             OObject part = partsList.get(i);
+            if(part.spawned) continue; //(made by spawn: not kept, SPRITE-GAMELOOP-SPEC-ja.md §4.4)
             if(part.getClass()==OButton.class){
             	((OButton)part).writeXML(writer);
             }
@@ -349,12 +357,17 @@ public class OCard extends OCardBase {
             	((OField)part).writeXML(writer);
             }
         }
-		if(shapeList!=null) for(OShape shape:shapeList){shape.writeXML(writer);writer.writeCharacters("\n\t\t");}
+		if(shapeList!=null) for(OShape shape:shapeList){if(shape.spawned)continue;shape.writeXML(writer);writer.writeCharacters("\n\t\t");}
+		Scene3DWorld.writeXML(this,writer); //the card's or background's 3D space (3D-BASIC-SPEC-ja.md §4.1)
+		OSprite.writeLayer(this,writer); //its sprites (SPRITE-GAMELOOP-SPEC-ja.md §7.1)
+		if(touchControls!=null && !touchControls.isEmpty()){ //its own touch controls (INPUT-TOUCH-PWA-SPEC-ja.md §4.2; an addition an older reader may ignore)
+			writer.writeStartElement("touchControls"); writer.writeCharacters(touchControls); writer.writeEndElement(); writer.writeCharacters("\n\t\t");
+		}
 		writePanels(writer);
 
         for(int i=0; i<partsList.size(); i++){
             OObject part = partsList.get(i);
-        	if(part.getText().length()>0){
+        	if(!part.spawned && part.getText().length()>0){
                 writer.writeStartElement("content");
                 writer.writeCharacters("\n\t\t\t");
                 {
@@ -395,6 +408,7 @@ public class OCard extends OCardBase {
 	                        writer.writeCharacters("\n\t\t");
                     	}
                     }
+                    if(part instanceof OField && Ruby.any(((OField)part).rubyList)) OField.writeRubies(writer, ((OField)part).rubyList, "\n\t\t\t"); //(its readings: §7)
                 }
                 writer.writeEndElement();
                 writer.writeCharacters("\n\t\t");
@@ -443,6 +457,7 @@ public class OCard extends OCardBase {
     	                        writer.writeCharacters("\n\t\t");
                         	}
                         }
+                    if(Ruby.any(part.rubyList)) OField.writeRubies(writer, part.rubyList, "\n\t\t\t"); //(its readings on this card: §7)
                 }
                 writer.writeEndElement();
                 writer.writeCharacters("\n\t\t");
@@ -486,6 +501,7 @@ public class OCard extends OCardBase {
         writer.writeCharacters("\n\t\t");
         
         writeUserProps(writer);
+        if(scene3dCard!=null && !scene3dCard.isEmpty()){ scene3dCard.writeXML(writer); writer.writeCharacters("\n\t\t"); } //the card's own values for its background's 3D scenes
         writer.writeStartElement("script");
         for(int i=0; i<scriptList.size(); i++){
         	writer.writeCharacters(scriptList.get(i));
@@ -498,16 +514,17 @@ public class OCard extends OCardBase {
         
         if(osaScript!=null) UiHost.get().writeOsaScript(osaScript, writer, "\n\t"); //HyperCard 2.2+ compiled AppleScript, kept as is (OsaScript)
 
+        XmlKeep.write(writer, keptXml, "\n\t\t"); //what a later HyperZebra wrote here (XmlKeep)
         writer.writeEndElement();
         writer.writeCharacters("\n\t");
 	}
 
 
-	//HCのスタックを変換
-	@SuppressWarnings("unchecked")
 	/** The largest card or background block read: a sanity bound only (64 MB), the block walk has checked the size already. */
 	static final int MAX_BLOCK_SIZE = 64<<20;
 
+	//HCのスタックを変換
+	@SuppressWarnings("unchecked")
 	public boolean readCardBlock(DataInputStream dis, int blockSize){
 		//System.out.println("====readCardBlock====");
 
@@ -747,7 +764,7 @@ public class OCard extends OCardBase {
 		BufferedImage dst = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
 	
 		Graphics2D g=src.createGraphics();
-		g.drawImage(in, 0, 0, PCARD.pc.mainPane);
+		g.drawImage(in, 0, 0, null);
 		
 		DataBuffer srcb = src.getRaster().getDataBuffer();
 		DataBuffer dstb = dst.getRaster().getDataBuffer();
@@ -799,6 +816,15 @@ class MyLabel extends JLabel {
 	static MyLabel cdlabel = null;
 	static MyLabel bglabel = null;
 	OCardBase cd;
+	//VoiceOver/NVDA: "Card picture"/"Background picture", not a nameless image
+	@Override
+	public javax.accessibility.AccessibleContext getAccessibleContext(){
+		if(accessibleContext==null) accessibleContext = new AccessibleJLabel(){
+			private static final long serialVersionUID = 1L;
+			@Override public String getAccessibleName(){ return PartAccess.pictureName(cd); }
+		};
+		return accessibleContext;
+	}
 	
 	static MyLabel getMyCdLabel(OCardBase in_cd){
 		if(cdlabel==null) cdlabel = new MyLabel();

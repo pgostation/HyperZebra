@@ -18,7 +18,12 @@ final class HzImages {
 		if (st == null || name == null || name.isEmpty()) return null;
 		StackSource src = HeadlessStacks.sourceOf(st);
 		try {
-			if (src != null) return src.read(name.replace(File.separatorChar, '/'));
+			if (src != null) {
+				byte[] b = src.read(name.replace(File.separatorChar, '/'));
+				// a file written while the stack runs (a 3D model or texture: Scene3DAssets.store) is in the stack's folder, not
+				// in the source it was opened from (a packed .hzb read into memory, its folder made by unpack: hz mcp, the 68K player)
+				if (b != null || st.file == null || st.file.getParentFile() == null || !st.file.getParentFile().isDirectory()) return b;
+			}
 			if (st.file == null) return null;
 			File f = new File(st.file.getParentFile(), name);
 			return f.isFile() ? Platform.get().readAllBytes(f) : null;

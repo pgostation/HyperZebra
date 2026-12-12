@@ -9,7 +9,7 @@ import javax.swing.SwingUtilities;
  * open printing … close printing の間の print はページとして溜め、close printing で1つのジョブとして印刷する。
  * open printing 無しの print は単独のジョブになる。
  * ページはカードの画像(print card / print N cards)か、テキスト(print field / print <式>)。
- * カードは印刷解像度の設定(PCARD.printDpi: 72〜288dpi)に合わせて論理座標の pixelsPerPoint() 倍で描き、紙には 72dpi の大きさで置く。
+ * カードは印刷解像度の設定(PrintSettings.printDpi: 72〜288dpi)に合わせて論理座標の pixelsPerPoint() 倍で描き、紙には 72dpi の大きさで置く。
  */
 class Printing {
 	/** 1ページ分 */
@@ -109,7 +109,7 @@ class Printing {
 
 	/** 印刷解像度(dpi)を、カード1ポイントあたりの画素数にする(72dpi = 1)。2倍表示中は絵の画素が割り切れるよう偶数にそろえる */
 	static int pixelsPerPoint(){
-		int k = Math.max(1, Math.round(PCARD.printDpi/72f));
+		int k = Math.max(1, Math.round(PrintSettings.printDpi/72f));
 		//(拡大率が整数でない(最大125%など)ときは絵が補間されるので、そろえない)
 		double scale = PCARD.scale();
 		int screen = (int)scale;
@@ -117,7 +117,7 @@ class Printing {
 		return k;
 	}
 
-	/** 表示中のカードの画像(rect が非nullならその部分)。印刷解像度(PCARD.printDpi)に合わせ、論理座標の pixelsPerPoint() 倍で描く */
+	/** 表示中のカードの画像(rect が非nullならその部分)。印刷解像度(PrintSettings.printDpi)に合わせ、論理座標の pixelsPerPoint() 倍で描く */
 	static BufferedImage captureCurrentCard(Rectangle rect){
 		return captureCurrentCard(rect, pixelsPerPoint());
 	}

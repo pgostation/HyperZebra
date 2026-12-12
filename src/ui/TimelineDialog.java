@@ -43,7 +43,7 @@ final class TimelineDialog extends JDialog {
     private final JLabel scriptHint = new JLabel();
     private final JComboBox<Part> source = new JComboBox<>();
     private final JComboBox<Part> target = new JComboBox<>();
-    private final JComboBox<Timeline.Property> property = combo(java.util.Arrays.stream(Timeline.Property.values()).filter(p->!p.colour()).toArray(Timeline.Property[]::new));
+    private final JComboBox<Timeline.Property> property = combo(java.util.Arrays.stream(Timeline.Property.values()).filter(p->!p.colour()&&!p.in3D()&&!p.added()).toArray(Timeline.Property[]::new));
     private final DefaultListModel<DraftTrack> tracks = new DefaultListModel<>();
     private final JList<DraftTrack> trackList = new JList<>(tracks);
     private final KeyTable keys = new KeyTable();
@@ -138,7 +138,7 @@ final class TimelineDialog extends JDialog {
 
         JPanel keysPane = new JPanel(new BorderLayout(4,4));
         table.putClientProperty("terminateEditOnFocusLost",true);
-        table.getColumnModel().getColumn(3).setCellEditor(new DefaultCellEditor(combo(Timeline.Curve.values())));
+        table.getColumnModel().getColumn(3).setCellEditor(new DefaultCellEditor(combo(java.util.Arrays.stream(Timeline.Curve.values()).filter(c->c!=Timeline.Curve.OVERSHOOT).toArray(Timeline.Curve[]::new))));
         table.getColumnModel().getColumn(3).setCellRenderer(new DefaultTableCellRenderer(){
             @Override protected void setValue(Object value) { super.setValue(label(value)); }
         });
@@ -490,7 +490,7 @@ final class TimelineDialog extends JDialog {
             case POSITION -> International.tc("shape","Position"); case ROTATION -> t("Rotation (degrees)"); case SCALE -> t("Scale (%)");
             case OPACITY -> t("Opacity (%)"); case VISIBLE -> t("Visible (0 / 1)");
             case PATH -> t("Path progress (%)");
-            case FILL, STROKE -> TimelineEditor.propertyName(p);
+            default -> TimelineEditor.propertyName(p);
         };
         if (value instanceof Timeline.Trigger event) return switch(event) {
             case SCRIPT -> t("From a script"); case OPEN_CARD -> t("On first openCard");
@@ -505,6 +505,7 @@ final class TimelineDialog extends JDialog {
         return switch(curve) {
             case HOLD -> t("Hold"); case LINEAR -> International.tc("menu","Linear"); case EASE -> t("Ease in and out");
             case EASE_IN -> t("Ease in (speed up)"); case EASE_OUT -> t("Ease out (slow down)");
+            case OVERSHOOT -> t("Overshoot and settle");
         };
     }
     private static <T> JComboBox<T> combo(T[] values) {

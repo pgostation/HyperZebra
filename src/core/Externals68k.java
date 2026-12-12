@@ -39,10 +39,8 @@ interface Externals68k {
 	/** Whether a VM has external windows (or is in the first call of one that may make them): Xcmd68k.hasWindowSessions. */
 	default boolean hasWindowSessions() { return false; }
 	/** An external window by its title, by its id (window "…" / window id … of a script). */
-	default Xcmd68k.ExternalWindow findWindow(String name) { return null; }
-	default Xcmd68k.ExternalWindow findWindowById(int id) { return null; }
-	/** The script's object for an external window (its properties, send, close). */
-	default OXWindow newWindow(Xcmd68k.ExternalWindow w) { return null; }
+	default OXWindow.External findWindow(String name) { return null; }
+	default OXWindow.External findWindowById(int id) { return null; }
 	/** the mouseClick: a click queued for an external window is taken (it reaches no window). */
 	default boolean takeWindowClick() { return false; }
 	/** At idle: the kept VMs' windows get their events, null events included (Xcmd68k.pump), and timer tasks that are due run. */

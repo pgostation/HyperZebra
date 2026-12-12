@@ -8,7 +8,22 @@
  * </ul>
  */
 class PlayerUiHost extends UiHost {
+	@Override void shakeStarted() { PlayerHost h = PlayerInput.host; if (h != null) h.shakes(); }
+	@Override void revealStarted() { PlayerHost h = PlayerInput.host; if (h != null) h.reveals(); }
+	@Override long padButtonsNow() { PlayerHost h = PlayerInput.host; return h == null ? 0 : h.padButtons(); }
+	@Override int[] touchesNow() { PlayerHost h = PlayerInput.host; return h == null ? new int[0] : h.touches(); }
+	@Override int[] touchControlsNow() { PlayerHost h = PlayerInput.host; return h == null ? new int[4] : h.touchControls(); }
+	@Override void showTouchControls(int version, String text) { PlayerHost h = PlayerInput.host; if (h != null) h.showTouchControls(version, text); }
+	@Override void saveDataUsed(String id) { PlayerHost h = PlayerInput.host; if (h != null) h.saveDataUsed(id); }
+	@Override String readSaveSlot(String id, String slot) { PlayerHost h = PlayerInput.host; return h == null ? SaveData.Files.read(id, slot) : h.readSaveSlot(id, slot); }
+	@Override boolean writeSaveSlot(String id, String slot, String json) { PlayerHost h = PlayerInput.host; return h == null ? SaveData.Files.write(id, slot, json) : h.writeSaveSlot(id, slot, json); }
+	@Override boolean deleteSaveSlot(String id, String slot) { PlayerHost h = PlayerInput.host; return h == null ? SaveData.Files.delete(id, slot) : h.deleteSaveSlot(id, slot); }
+	@Override String[] saveSlotNames(String id) { PlayerHost h = PlayerInput.host; return h == null ? SaveData.Files.names(id) : h.saveSlotNames(id); }
+	@Override String playerActions(OStack st) { String sent = PlayerInput.playerActions; if (sent != null) return sent; PlayerHost h = PlayerInput.host; return h == null ? "" : h.playerActions(); }
+	@Override void savePlayerActions(OStack st, String text) { PlayerInput.playerActions = text; PlayerHost h = PlayerInput.host; if (h != null) h.savePlayerActions(text); }
+	@Override float[] padAxesNow() { PlayerHost h = PlayerInput.host; return h == null ? new float[8] : h.padAxes(); }
 	@Override ButtonVideo openButtonVideo(OStack stack,ButtonMedia media) throws java.io.IOException { return loop.host.openButtonVideo(stack,media); }
+	@Override ButtonVideo openVideoTexture(OStack stack,ButtonMedia media) throws java.io.IOException { return loop.host.openVideoTexture(stack,media); }
 	@Override TimelineAudio openTimelineAudio(OStack stack,Timeline.Audio audio) throws java.io.IOException { return loop.host.openTimelineAudio(stack,audio); }
 	@Override TimelineAudio openTimelineWave(OStack stack,TimelineAudio.Wave wave) throws java.io.IOException { return loop.host.openTimelineWave(stack,wave); }
 	@Override void animationChanged(OStack stack) { loop.markDirty(); }
@@ -30,8 +45,7 @@ class PlayerUiHost extends UiHost {
 	 *  repeat) and its first line went by itself after one blink. */
 	@Override void gUIForgetClicks() { mouseClicked = false; }
 
-	/** the selectedLine and selectedField of a field's selection (FieldsUI.selectionFunctions on the desktop): the line it starts
-	 *  on, the field, also for an insertion point that select put there; the selectedLoc stays empty here */
+	/** the selectedLoc from the drawn text (the selectedLine and selectedField are UiHost's, shared with hz run / hz mcp) */
 	@Override boolean selectionFunctions(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException {
 		if (message.equals("selectedloc")) {
 			// the left and the bottom of the selection's start (card coordinates; FieldsUI's on the desktop)
@@ -45,18 +59,7 @@ class PlayerUiHost extends UiHost {
 			result.theResult = (field.left + at[0]) + "," + (field.top + at[1]);
 			return true;
 		}
-		if (!message.equals("selectedline") && !message.equals("selectedfield")) return super.selectionFunctions(message, params, target, memData, isFunc, result);
-		result.theResult = "";
-		OField field = TUtil.selectionField();
-		if (field == null) return true;
-		int start = field.view().getSelectionStart(), end = field.view().getSelectionEnd();
-		if (end <= start && field != HZ.clickField) return true;
-		if (message.equals("selectedfield")) { result.theResult = TUtil.fieldNumberRef(field); return true; }
-		String text = field.getText() == null ? "" : field.getText();
-		int line = 1;
-		for (int i = 0; i < text.length() && i < start; i++) if (text.charAt(i) == '\n') line++;
-		result.theResult = "line " + line + " of " + TUtil.fieldNumberRef(field);
-		return true;
+		return super.selectionFunctions(message, params, target, memData, isFunc, result);
 	}
 
 	/** click at into an unlocked field: the insertion point where a click there puts it (PlayerLoop's press) */
@@ -81,7 +84,7 @@ class PlayerUiHost extends UiHost {
 				// a click queued for a 68K external's window counts too, and that window does not get it (PointerUI: Myst Preview's
 				// PlayLogo loop ends on the mouseClick while the movie window is clicked)
 				Externals68k x = Externals68k.Runner.current;
-				v = Boolean.toString(mouseClicked || x != null && x.takeWindowClick()); mouseClicked = false; break;
+				v = Boolean.toString(mouseClicked || x != null && x.takeWindowClick()); if (mouseClicked) PlayerLoop.pressTaken(); mouseClicked = false; break;
 			}
 			case "shiftkey": v = (h.modifiers() & PlayerHost.SHIFT) != 0 ? "down" : "up"; break;
 			case "optionkey": v = (h.modifiers() & PlayerHost.OPTION) != 0 ? "down" : "up"; break;
@@ -240,13 +243,6 @@ class PlayerUiHost extends UiHost {
 		loop.host.post("msgCaret", "6");
 	}
 
-	/** select <button|field>: the part Delete Button / Delete Field (doMenu) remove, with its tool chosen (SwingUiHost's) */
-	@Override void selectPart(OObject obj) {
-		HeadlessMenus.selected = obj;
-		try { TTalk.doScriptforMenu(obj instanceof OButton ? "choose button tool" : obj instanceof OField ? "choose field tool" : "choose browse tool"); }
-		catch (xTalkException e) { /* the tool stays */ }
-	}
-
 	/** FontExists(name[, size]) (HyperCard 2.4 Home's XFCN, answered by the desktop from its Font menu): the fonts the player shows */
 	/** save [this] stack: kept now (PlayerSaving: the page keeps it); save … as …: the browser writes no files: the result
 	 *  says so (File > Save a Copy… downloads one) */
@@ -278,7 +274,7 @@ class PlayerUiHost extends UiHost {
 		String boot = appPathsBootVolumeDirectory().getAbsolutePath().replace('\\', '/');
 		if (page != null && (p.equals(STACKS) || p.startsWith(STACKS + "/"))) { volume = page; p = p.substring(STACKS.length()); }
 		// the 68K VM's startup disk, as its File Manager names it (SysDir: "HyperZebra HD:System Folder:")
-		else if (p.equals(boot) || p.startsWith(boot + "/")) { volume = FileSystem68k.BOOT_VOLUME_NAME; p = p.substring(boot.length()); }
+		else if (p.equals(boot) || p.startsWith(boot + "/")) { volume = ClassicMac.BOOT_VOLUME_NAME; p = p.substring(boot.length()); }
 		StringBuilder out = new StringBuilder(volume);
 		for (String part : p.split("/")) if (!part.isEmpty()) out.append(':').append(part.replace(':', '/'));
 		if (out.length() == volume.length()) out.append(':');
@@ -288,7 +284,7 @@ class PlayerUiHost extends UiHost {
 		if (VOLUME.equalsIgnoreCase(name)) return new java.io.File("/");
 		// the 68K VM's startup disk (an external's SysDir gives "HyperZebra HD:System Folder:": Cosmic Osmo keeps its saved game
 		// there, "Copy of CO.Hard Disk")
-		if (FileSystem68k.BOOT_VOLUME_NAME.equalsIgnoreCase(name)) return appPathsBootVolumeDirectory();
+		if (ClassicMac.BOOT_VOLUME_NAME.equalsIgnoreCase(name)) return appPathsBootVolumeDirectory();
 		return mountedDiskFolder(name);
 	}
 
@@ -342,8 +338,8 @@ class PlayerUiHost extends UiHost {
 
 	/** A script error: HyperCard's dialog, with OK only (the page has no script editor or debugger; it was silent before,
 	 *  the handler just stopped), and the text to the page's console */
-	@Override int showScriptErrorDialog(String errorMessage, String statement, int line, OObject object, boolean hasScript, boolean canDebug) {
-		String text = TTalk.scriptErrorText(errorMessage, statement, line, object);
+	@Override int showScriptErrorDialog(String errorMessage, ErrorHelp.Help help, String statement, int line, OObject object, boolean hasScript, boolean canDebug) {
+		String text = TTalk.scriptErrorText(errorMessage, help, statement, line, object);
 		loop.host.post("scripterror", text);
 		loop.draw();
 		loop.host.dialog("answer", text, new String[]{"OK"}, null, new String[1]);
@@ -527,9 +523,9 @@ class PlayerUiHost extends UiHost {
 	@Override void externalsAtStackClose(OStack stack) { MovieWindows.stackClosing(); PictureWindows.stackClosing(); Externals68k x = Externals68k.Runner.current; if (x != null) x.stackClosing(stack); }
 	@Override boolean xcmd68kHasSessions() { Externals68k x = Externals68k.Runner.current; return x != null && x.hasSessions(); }
 	@Override boolean xcmd68kHasWindowSessions() { Externals68k x = Externals68k.Runner.current; return x != null && x.hasWindowSessions(); }
-	@Override Xcmd68k.ExternalWindow xcmd68kFindWindow(String name) { Externals68k x = Externals68k.Runner.current; return x == null ? null : x.findWindow(name); }
-	@Override Xcmd68k.ExternalWindow xcmd68kFindWindowById(int id) { Externals68k x = Externals68k.Runner.current; return x == null ? null : x.findWindowById(id); }
-	@Override OXWindow newXWindow(Xcmd68k.ExternalWindow w) { Externals68k x = Externals68k.Runner.current; return x == null ? null : x.newWindow(w); }
+	@Override OXWindow.External xcmd68kFindWindow(String name) { Externals68k x = Externals68k.Runner.current; return x == null ? null : x.findWindow(name); }
+	@Override OXWindow.External xcmd68kFindWindowById(int id) { Externals68k x = Externals68k.Runner.current; return x == null ? null : x.findWindowById(id); }
+	@Override void xcmd68kPump() { Externals68k x = Externals68k.Runner.current; if (x != null) x.pump(); }
 	@Override void xcmd68kPumpIfDue() { Externals68k x = Externals68k.Runner.current; if (x != null) x.pumpIfDue(); }
 	@Override void xcmd68kPumpWhileWaiting() { Externals68k x = Externals68k.Runner.current; if (x != null) x.pumpWhileWaiting(); }
 	/** XWindowsUI.partRedrawnByExternal: a part of the card on show, an external drawing the card window at every copy of the card */
@@ -689,6 +685,7 @@ class PlayerUiHost extends UiHost {
 	}
 
 	// ---- import paint from <image data> | file <path> (the desktop's EditorsUI "import"): HzPaint.importPicture
+	@Override Gfx exportCanvas(int width, int height) { return PlayerLoop.offscreen(width, height); }
 	@Override boolean editorsAndPictures(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException {
 		if (!str.equals("import")) return super.editorsAndPictures(self, stringList, typeAry, object, target, memData, result, str);
 		int next = 1;
@@ -1282,6 +1279,15 @@ class PlayerUiHost extends UiHost {
 	// play, play stop, the sound (PlayerSound: TSound's rules, the samples played by the host)
 	@Override boolean playNotes(OStack s, String sound, String[] notes, int tempo, int volume) throws xTalkException { return loop.sound.play(s != null ? s : HZ.stack(), sound, notes, tempo, volume); }
 	@Override void playStop() { loop.sound.stop(); }
+	@Override boolean playLooping(OStack s, String sound) { return loop.sound.playLooping(s != null ? s : HZ.stack(), sound); }
+	@Override void playStopLooping() { loop.sound.stopLooping(); }
+	@Override Object sound3DStart(OStack s, String name, boolean looping) { return loop.sound.start3D(s, name, looping); }
+	@Override void sound3DGains(Object voice, float left, float right) { if (voice instanceof Integer v) loop.sound.gains3D(v, left, right); }
+	@Override void sound3DPlace(Object voice, float x, float y, float z, float volume, float range) { if (voice instanceof Integer v) loop.host.voice3DPlace(v, x, y, z, volume, range); }
+	@Override void spaceStyleRequest(String style) { loop.host.spaceStyleRequest(style); }
+	@Override void spaceStylesOf(String text) { loop.host.spaceStyles(text); }
+	@Override void sound3DStop(Object voice) { if (voice instanceof Integer v) loop.sound.stop3D(v); }
+	@Override boolean sound3DPlaying(Object voice) { return voice instanceof Integer v && loop.sound.playing3D(v); }
 	@Override String soundLastError() { return loop.sound.lastError; }
 	@Override boolean soundFunction(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException {
 		// (UiHost's answers any property HeadlessProps keeps: "the tool" is toolFunction's, in HyperCard's words)

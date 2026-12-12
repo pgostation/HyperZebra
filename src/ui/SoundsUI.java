@@ -55,7 +55,7 @@ final class SoundsUI {
 	// from TTalk (instance)
 	/** Lines of TTalk.CommandExec13 (the core calls this in their place). */
 	static void stopSound(TTalk self, ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException {
-				self.sound().PlayStop();
+				sound().PlayStop();
 	}
 
 	// from TTalk (instance)
@@ -89,7 +89,7 @@ final class SoundsUI {
 	/** Branches of TUtil.CallSystemFunction2 (the chain asks this in their place): true when one of them matched. */
 	static boolean soundFunction(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException {
 		if(0==message.compareTo("sound")){
-			String name = TTalk.sound().name;
+			String name = sound().name;
 			if(name.equals("")) name = "done";
 			result.theResult = name;
 		}
@@ -97,22 +97,29 @@ final class SoundsUI {
 		return true;
 	}
 
-	// from TTalk
+	/** HyperTalk's sound queue (channel 1: play, play stop, the sound) */
+    static TSound tsound = new TSound();
+	/** the soundChannel(HyperCard 2.3以降)ごとの再生キュー。チャンネル1は tsound。
+	 *  play / play stop / the sound は現在のチャンネルにだけ効くので、効果音用のチャンネルを
+	 *  play stop しても別チャンネルのBGMは止まらない。 */
+    static final java.util.HashMap<Integer,TSound> soundChannels = new java.util.HashMap<Integer,TSound>();
+
+	/** The current soundChannel's queue */
     static TSound sound(){
     	int channel = TTalk.soundChannel();
-    	if(channel<=1) return TTalk.tsound;
-    	synchronized(TTalk.soundChannels){
-    		TSound s = TTalk.soundChannels.get(channel);
-    		if(s==null){ s = new TSound(); TTalk.soundChannels.put(channel, s); }
+    	if(channel<=1) return tsound;
+    	synchronized(soundChannels){
+    		TSound s = soundChannels.get(channel);
+    		if(s==null){ s = new TSound(); soundChannels.put(channel, s); }
     		return s;
     	}
     }
 
 	// from TTalk
     static void stopAllSounds(){
-    	TTalk.tsound.PlayStop(true);
+    	tsound.PlayStop(true);
     	java.util.ArrayList<TSound> others;
-    	synchronized(TTalk.soundChannels){ others = new java.util.ArrayList<TSound>(TTalk.soundChannels.values()); }
+    	synchronized(soundChannels){ others = new java.util.ArrayList<TSound>(soundChannels.values()); }
     	for(TSound s: others) s.PlayStop(true);
     }
 }

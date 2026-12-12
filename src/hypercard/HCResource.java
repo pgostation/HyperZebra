@@ -532,7 +532,7 @@ public class HCResource {
 		//PNG形式に変換してファイルに保存
 		File ofile=new File(parentPath+File.separatorChar+"ICON_"+id+".png");
 		try {
-			Toolbox68k.PARTS.writePng(bi, ofile);
+			Platform.get().writePng(bi, ofile);
 		} catch (IOException e) {
 			e.printStackTrace();
 		}
@@ -787,7 +787,7 @@ public class HCResource {
 		//PNG形式に変換してファイルに保存
 		File ofile=new File(parentPath+File.separatorChar+"cicn_"+id+".png");
 		try {
-			Toolbox68k.PARTS.writePng(bi, ofile);
+			Platform.get().writePng(bi, ofile);
 		} catch (IOException e) {
 			e.printStackTrace();
 		}
@@ -843,7 +843,7 @@ public class HCResource {
 
 		File ofile=new File(parentPath+File.separatorChar+"PAT#_"+id+".png");
 		try {
-			Toolbox68k.PARTS.writePng(bi, ofile);
+			Platform.get().writePng(bi, ofile);
 		} catch (IOException e) {
 			e.printStackTrace();
 		}
@@ -980,7 +980,7 @@ public class HCResource {
 
 		File ofile=new File(parentPath+File.separatorChar+"ppat_"+id+".png");
 		try {
-			Toolbox68k.PARTS.writePng(bi, ofile);
+			Platform.get().writePng(bi, ofile);
 		} catch (IOException e) {
 			e.printStackTrace();
 		}
@@ -1496,7 +1496,7 @@ public class HCResource {
 		//PNG形式に変換してファイルに保存
 		File ofile=new File(parentPath+File.separatorChar+"CURS_"+id+".png");
 		try {
-			Toolbox68k.PARTS.writePng(bi, ofile);
+			Platform.get().writePng(bi, ofile);
 		} catch (IOException e) {
 			e.printStackTrace();
 		}
@@ -1794,7 +1794,7 @@ public class HCResource {
 		//PNG形式に変換してファイルに保存
 		File ofile=new File(parentPath+File.separatorChar+"FONT_"+id+".png");
 		try {
-			Toolbox68k.PARTS.writePng(bi, ofile);
+			Platform.get().writePng(bi, ofile);
 		} catch (IOException e) {
 			e.printStackTrace();
 		}

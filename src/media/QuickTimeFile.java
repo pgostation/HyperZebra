@@ -601,7 +601,7 @@ final class QuickTimeFile {
 		for(int p=0x96;p+4<=a.length;){
 			int tag=(short)u2(a,p),len=u2(a,p+2);if(tag==-1)break;
 			if(p+4+len>a.length)break;
-			if(tag==FileSystem68k.ALIAS_HOST_PATH_RECORD)hostPath=new String(a,p+4,len,StandardCharsets.UTF_8);
+			if(tag==HostMacFiles.ALIAS_HOST_PATH_RECORD)hostPath=new String(a,p+4,len,StandardCharsets.UTF_8);
 			else if(tag==2)macPath=Arrays.copyOfRange(a,p+4,p+4+len);
 			else if(tag==14){ // Unicode file name (HFS+ aliases): length-prefixed UTF-16
 				int chars=u2(a,p+4);if(chars*2+2<=len){String s=new String(a,p+6,chars*2,StandardCharsets.UTF_16BE);File f=new File(dir,s);if(f.isFile())return f;}

@@ -348,7 +348,7 @@ class QuickTimeMusic68k {
 		for(int i=0;i<DRUM_KIT_PROGRAMS.length;i++){numbers.add(FIRST_DRUM_KIT+1+DRUM_KIT_PROGRAMS[i]);labels.add((FIRST_DRUM_KIT+1+DRUM_KIT_PROGRAMS[i])+"  "+DRUM_KIT_NAMES[i]);}
 		javax.swing.JComboBox<String> box=new javax.swing.JComboBox<String>(labels.toArray(new String[0]));
 		int at=numbers.indexOf(current);box.setSelectedIndex(at<0?0:at);box.setMaximumRowCount(20);
-		java.awt.Component parent=tb.app==null?PCARD.pc:null; // an external's dialog over the card window
+		java.awt.Component parent=tb.app==null?(java.awt.Component)UiHost.get().cardWindowFrame():null; // an external's dialog over the card window
 		// the external's prompt is the title; the list holds instrument names only; the buttons are HyperZebra's own Cancel/OK
 		// (JOptionPane's OK_CANCEL_OPTION labels them with the JDK's texts, 取消 in Japanese), OK the default as on a Mac
 		String cancel=International.t("Cancel"),ok="OK";

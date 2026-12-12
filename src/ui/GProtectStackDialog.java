@@ -149,11 +149,11 @@ class GProtectStackDialog extends JDialog {
 	/** Applies protection settings and saves the stack; {@code password} null keeps the current one, "" removes it. */
 	static void applyTo(OStack stack, boolean cantModify, boolean cantDelete, boolean cantAbort, boolean cantPeek,
 			boolean privateAccess, int level, String password){
-		boolean wasSealed = StackProtection.sealsXml(stack);
+		boolean wasSealed = StackSeal.sealsXml(stack);
 		byte[] oldKey = stack.contentKey;
 		if(password!=null) stack.setPassword(password);
 		stack.setPrivateAccess(privateAccess);
-		boolean sealed = StackProtection.sealsXml(stack);
+		boolean sealed = StackSeal.sealsXml(stack);
 		//パスワードを外す: 絵を先に元へ戻す(鍵を捨てる前に)
 		if(wasSealed && !sealed){
 			StackProtection.resealPictures(stack, oldKey, false);

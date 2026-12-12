@@ -14,6 +14,10 @@ final class LiveCardTransition {
     private long previousWall, elapsed;
     private boolean presented;
 
+    /** The transition last begun (on any thread): what goes on now while it is valid() and not done (VR export: its progress) */
+    static volatile LiveCardTransition current;
+    private final long total;
+
     static boolean supports(OStack stack, List<CardVisualEffect> effects) {
         return !effects.isEmpty() && stack.width > 0 && stack.height > 0
             && (long) stack.width * stack.height <= FrameAnimation.MAX_PIXELS
@@ -33,6 +37,31 @@ final class LiveCardTransition {
         addColor = UiHost.get().snapshotAddColor(stack);
         previousTarget = stack.animations.takeInterruptedFrame(from);
         previousWall = now;
+        long sum = 0;
+        for (CardVisualEffect e : effects) sum += e.durationMillis() * 1000;
+        total = sum;
+        current = this;
+    }
+
+    /** The card it goes away from, and to */
+    OCard from() { return from; }
+    OCard to() { return to; }
+    /** Whether it has drawn its last stage */
+    boolean done() { return index >= effects.size(); }
+    /** The stage going on, how far into it (0–1, and seconds), and the target the stage before went to (-1: the first) */
+    CardVisualEffect stage() { return effects.get(Math.min(index, effects.size() - 1)); }
+    double stageProgress() {
+        long d = stage().durationMillis() * 1000;
+        return done() ? 1 : d <= 0 ? 1 : Math.max(0, Math.min(1, (double) elapsed / d));
+    }
+    double stageSeconds() { return done() ? stage().durationMillis() / 1000.0 : elapsed / 1_000_000.0; }
+    int previousTarget() { int i = Math.min(index, effects.size() - 1); return i > 0 ? effects.get(i - 1).target() : -1; }
+    /** How far it is, 0–1, over all its stages (as of the last frame drawn) */
+    double progress() {
+        if (total <= 0 || done()) return 1;
+        long passed = elapsed;
+        for (int i = 0; i < index; i++) passed += effects.get(i).durationMillis() * 1000;
+        return Math.max(0, Math.min(1, (double) passed / total));
     }
 
     boolean valid() {

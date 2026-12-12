@@ -17,8 +17,6 @@ import java.util.Set;
 final class ProgramGuard68k {
 	private ProgramGuard68k(){}
 
-	/** Resource types that run. 'CODE' includes CODE 0, the jump table viruses redirect. */
-	private static final Set<Integer> CODE_TYPES=fourccs("CODE","INIT","cdev","DRVR","WDEF","MDEF","CDEF","MBDF","LDEF","PACK","PTCH","ptch","FKEY","RDEV","XCMD","XFCN","dcmp","ADBS","cfrg","thng");
 	/** File types the Mac runs or loads: what these files hold is not the user's data. */
 	private static final Set<Integer> PROGRAM_TYPES=fourccs("APPL","APPC","APPD","APPE","appe","INIT","cdev","RDEV","adev","thng","scri","shlb","FNDR","zsys","ZSYS","dfil","DRVR","PRER","PRES","gbly");
 	private static Set<Integer> fourccs(String... names){
@@ -27,7 +25,8 @@ final class ProgramGuard68k {
 		return set;
 	}
 
-	static boolean isCode(int type){return CODE_TYPES.contains(type);}
+	/** Resource types that run (ResourceFile68k's list) */
+	static boolean isCode(int type){return ResourceFile68k.isCodeType(type);}
 
 	/** Whether {@code file} is a program, a part of the system or an extension: by its file type, or by its code when it has none. */
 	static boolean isProgram(File file){

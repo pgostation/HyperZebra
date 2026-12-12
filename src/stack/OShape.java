@@ -38,6 +38,8 @@ public class OShape extends OObject {
 	float strokeWidth=2;
 	/** Opacity of the whole shape, 0–1 (its effects and filters included). */
 	float opacity=1;
+	/** How it goes over what is under it: BlendModes' copy, or a mode drawn over it (add, multiply, screen …) */
+	int blendMode;
 	/** Rotation in degrees, clockwise about the centre of the shape's rectangle (left/top/width/height are the unrotated frame). */
 	float rotation=0;
 	/**
@@ -51,6 +53,8 @@ public class OShape extends OObject {
 	final ArrayList<Shadow> shadows=new ArrayList<>();
 	SvgFilter svgFilter;
 	transient ShapeView view;
+	/** A 3D scene part (kind "scene3d", 3D-BASIC-SPEC-ja.md): its nodes and settings; null for every other kind */
+	Scene3DPart scene3d;
 	/** Made by a script for the time the card is shown (the Box2D extension's spawned parts and sprites): never saved */
 	transient boolean temporary;
 	/** A picture drawn over the whole rectangle in place of the fill (a Box2D sprite's frame), or null */
@@ -97,15 +101,17 @@ public class OShape extends OObject {
 		OShape d=new OShape(null,id);
 		d.effects=effects;d.name=name;d.kind=kind;d.pathData=pathData;d.pathGuide=pathGuide;d.text=text;d.fontFamily=fontFamily;d.fontSize=fontSize;d.bold=bold;d.sides=sides;d.roundRadius=roundRadius;
 		d.fillColor=fillColor;d.strokeColor=strokeColor;d.gradientStart=gradientStart;d.gradientEnd=gradientEnd;d.rampPos=rampPos;d.rampColors=rampColors;d.radialGradient=radialGradient;
-		d.gradientX1=gradientX1;d.gradientY1=gradientY1;d.gradientX2=gradientX2;d.gradientY2=gradientY2;d.strokeWidth=strokeWidth;d.opacity=opacity;d.rotation=rotation;
+		d.gradientX1=gradientX1;d.gradientY1=gradientY1;d.gradientX2=gradientX2;d.gradientY2=gradientY2;d.strokeWidth=strokeWidth;d.opacity=opacity;d.blendMode=blendMode;d.rotation=rotation;
 		d.texturePng=texturePng;d.stretchTexture=stretchTexture;d.svgFilter=svgFilter;
 		for(Outline o:outlines)d.outlines.add(new Outline(o.width,o.color));
 		for(Shadow s:shadows)d.shadows.add(new Shadow(s.dx,s.dy,s.blur,s.spread,s.color));
+		d.scene3d=scene3d;
 		d.left=left;d.top=top;d.width=width;d.height=height;d.setVisible(getVisible());
 		return d;
 	}
 	int getNumber(){return ((OCardBase)parent).shapeList.indexOf(this)+1;}
 	Shape geometry(){
+		if(scene3d!=null)return new Rectangle2D.Double(0,0,width,height);
 		if(kind.equals("rectangle"))return roundRadius>0?new java.awt.geom.RoundRectangle2D.Double(0,0,width,height,2*roundRadius,2*roundRadius):new Rectangle2D.Double(0,0,width,height);
 		if(kind.equals("line")){if(!pathData.isEmpty())return parsedPath();Path2D.Double p=new Path2D.Double();p.moveTo(0,0);p.lineTo(width,height);return p;}
 		if(kind.equals("ellipse")) return new Ellipse2D.Double(0,0,width,height);
@@ -114,15 +120,47 @@ public class OShape extends OObject {
 			for(int i=0;i<n;i++){double a=-Math.PI/2+i*2*Math.PI/n,x=width/2.0+width/2.0*Math.cos(a),y=height/2.0+height/2.0*Math.sin(a);if(i==0)p.moveTo(x,y);else p.lineTo(x,y);}p.closePath();return p;
 		}
 		if(kind.equals("text")){
-			Font font=OObject.stackFont(fontFamily,bold?Font.BOLD:Font.PLAIN,Math.max(1,fontSize));
-			FontRenderContext frc=new FontRenderContext(null,true,true);
-			Shape glyph=font.createGlyphVector(frc,text).getOutline();Rectangle2D b=glyph.getBounds2D();
+			Shape glyph=glyphs(text,false);Rectangle2D b=glyph.getBounds2D();
 			if(b.isEmpty()) return new Path2D.Double();
 			AffineTransform t=new AffineTransform();t.translate(-b.getX(),-b.getY());glyph=t.createTransformedShape(glyph);
 			if(width>0&&height>0){t=new AffineTransform();t.scale(width/b.getWidth(),height/b.getHeight());glyph=t.createTransformedShape(glyph);}
 			return glyph;
 		}
 		return parsedPath();
+	}
+	/** The lettering of a text at the shape's font and size (0,0 on the baseline at the start). fallback: in SansSerif when the
+	 *  shape's font has no glyphs for some of its letters (a stack's Latin title font and a Japanese translation). */
+	private Shape glyphs(String s,boolean fallback){
+		int style=bold?Font.BOLD:Font.PLAIN,size=Math.max(1,fontSize);
+		Font font=OObject.stackFont(fontFamily,style,size);
+		if(fallback&&font.canDisplayUpTo(s)>=0)font=new Font(Font.SANS_SERIF,style,size);
+		return font.createGlyphVector(new FontRenderContext(null,true,true),s).getOutline();
+	}
+	/**
+	 * The outline drawn: geometry(), except for a text shape whose text the stack's own translations have in HyperZebra's
+	 * language (StackShown.shapeText: Languages/&lt;tag&gt;.po, line by line as a field's). Only the drawing changes, as for a
+	 * field: the shape keeps its text and its rectangle, and geometry() stays its own lettering (converted to a path, made
+	 * a 3D model or a physics body, edited) as it is in every language. The translation is lettered at the original's size
+	 * and stretch (the scale that makes the original's glyphs fill the rectangle), smaller to fit inside the rectangle when
+	 * it is longer or taller, and centred in it: it never reaches beyond the rectangle, so the view, its padding and the
+	 * hits (the whole rectangle) stay the shape's.
+	 */
+	Shape drawnGeometry(){
+		String shown=kind.equals("text")&&scene3d==null?StackShown.shapeText(this):null;
+		if(shown==null)return geometry();
+		Shape glyph=glyphs(shown,true);Rectangle2D b=glyph.getBounds2D();
+		if(b.isEmpty())return new Path2D.Double();
+		Rectangle2D own=glyphs(text,false).getBounds2D();
+		AffineTransform t=new AffineTransform();
+		if(width>0&&height>0&&!own.isEmpty()){
+			double sx=width/own.getWidth(),sy=height/own.getHeight();
+			double fit=Math.min(1,Math.min(width/(b.getWidth()*sx),height/(b.getHeight()*sy)));
+			sx*=fit;sy*=fit;
+			t.translate((width-b.getWidth()*sx)/2,(height-b.getHeight()*sy)/2);
+			t.scale(sx,sy);
+		}
+		t.translate(-b.getX(),-b.getY());
+		return t.createTransformedShape(glyph);
 	}
 	private Shape parsedPath(){
 		//移動・回転・ヒットテストでは経路の文字列は変わらない。
@@ -133,10 +171,7 @@ public class OShape extends OObject {
 		}
 		return parsedPath;
 	}
-	Rectangle2D naturalTextBounds(){
-		Font font=OObject.stackFont(fontFamily,bold?Font.BOLD:Font.PLAIN,Math.max(1,fontSize));
-		return font.createGlyphVector(new FontRenderContext(null,true,true),text).getOutline().getBounds2D();
-	}
+	Rectangle2D naturalTextBounds(){return glyphs(text,false).getBounds2D();}
 	void convertTextToBezier(){ UiHost.get().convertTextToBezier(this); }
 	void setPath(Shape path){pathData=ShapePath.serialize(path);if(!kind.equals("motionPath"))kind="bezier";changed();repaintView();}
 	/** OpenXTalk the fillGradient of a graphic: the whole array, or one key ("fillgradient[ramp]"): type, ramp, from, to. */
@@ -233,7 +268,7 @@ public class OShape extends OObject {
 	private static int clamp255(String s){return Math.max(0,Math.min(255,Math.round(Float.parseFloat(s))));}
 	/** OpenXTalk imageData (4 bytes a pixel: 0, red, green, blue) or alphaData (1 byte a pixel) of the picture, as a byte string. */
 	String imagePixels(boolean alpha){
-		BufferedImage img=texturePng==null?null:TalkBinary.image(texturePng);
+		BufferedImage img=scene3d!=null?scene3d.drawnPicture():texturePng==null?null:TalkBinary.image(texturePng); // (a scene3D: the picture it draws now)
 		if(img==null)return "";
 		int w=img.getWidth(),h=img.getHeight(),n=alpha?1:4;
 		byte[] out=new byte[w*h*n];
@@ -288,7 +323,7 @@ public class OShape extends OObject {
 	@Override public void setVisible(boolean visible){super.setVisible(visible);if(view!=null)UiHost.get().shapeViewVisible(this);}
 	/** Its panel was shown or hidden, or it joined or left one. */
 	@Override void applyShown(){ UiHost.get().applyShown(this); }
-	void changed(){revision++;if(parent instanceof OCardBase)((OCardBase)parent).changed=true;}
+	void changed(){revision++;partChanged();}
 	/** Counts the changes of the shape (changed, updateView): ShapeView.picture is good while it stays. */
 	transient int revision;
 	/** An angle in degrees as -180 (exclusive) to 180. */
@@ -302,13 +337,27 @@ public class OShape extends OObject {
 		if(rotation%360!=0)pad+=(float)((Math.hypot(width,height)-Math.min(width,height))/2);for(Outline o:outlines)pad=Math.max(pad,o.width);for(Shadow s:shadows)pad=Math.max(pad,Math.max(Math.abs(s.dx),Math.abs(s.dy))+Math.max(0,s.spread)+s.blur*3+8);pad+=UiHost.get().svgFilterPadding(svgFilter);return Math.max(12,(int)Math.ceil(pad));}
 	void build(){ UiHost.get().build(this); }
 	/** After a change of the drawing: the view's bounds and its cached picture. */
-	void updateView(){revision++;if(view==null)return;UiHost.get().shapeViewUpdated(this);}
+	void updateView(){
+		revision++;
+		if(view==null)return;
+		if(scene3d!=null){
+			// a 3D scene changes with every node a script moves (hundreds a frame when a script moves many cubes): one redraw on the
+			// event thread for all of them, not a picture dropped, a setBounds and a repaint from the script's thread each
+			// time (that flickered and left parts white)
+			Host.get().runOnEDTSoon(this,Host.EDT_PICTURE,()->{ if(view!=null)UiHost.get().shapeViewUpdated(this); });
+			return;
+		}
+		UiHost.get().shapeViewUpdated(this);
+	}
 	void moveView(){ UiHost.get().moveView(this); }
 	void repaintView(){updateView();}
 	/** The fill and stroke a timeline gives the shape now ({fill, stroke} ARGB, -1 = its own), or null. */
 	long[] animatedColours(){return parent==null?null:AnimationSession.colours(this);}
 	/** What the shape's picture depends on beyond its own properties: the timeline's colours ("" when none). */
 	String animatedColourKey(){long[] c=animatedColours();return c==null?"":c[0]+","+c[1];}
+	/** What the shape's picture depends on beyond its own properties and revision: the timeline's colours and, for a text shape,
+	 *  the translation it draws (StackShown.shapeText: the language, the stack's catalogs or the tool chosen changed). */
+	String lookKey(){String c=animatedColourKey();String shown=kind.equals("text")?StackShown.shapeText(this):null;return shown==null?c:c+"|"+shown;}
 	private Paint fillPaint(){return fillPaint(null);}
 	private Paint fillPaint(long[] animated){
 		// A timeline's fill colour takes the place of the shape's fill, gradient and texture alike.
@@ -350,7 +399,7 @@ public class OShape extends OObject {
 	void renderOpaque(Graphics2D g){
 		if(UiHost.get().svgFilterActive(svgFilter)){
 			// Rotated before filtering, so filter shadows and offsets keep their direction on the card.
-			Rectangle2D bounds=rotationTransform().createTransformedShape(geometry().getBounds2D()).getBounds2D();int pad=padding();
+			Rectangle2D bounds=rotationTransform().createTransformedShape(drawnGeometry().getBounds2D()).getBounds2D();int pad=padding();
 			int x=Math.min(0,(int)Math.floor(bounds.getX()))-pad,y=Math.min(0,(int)Math.floor(bounds.getY()))-pad;
 			int w=Math.max(width,(int)Math.ceil(bounds.getMaxX()))-x+pad,h=Math.max(height,(int)Math.ceil(bounds.getMaxY()))-y+pad;
 			if(w>0&&h>0&&(long)w*h<=12_000_000){
@@ -363,7 +412,8 @@ public class OShape extends OObject {
 	private void renderPlain(Graphics2D g){
 		BufferedImage frame=spriteFrame;
 		if(frame!=null){g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);g.drawImage(frame,0,0,width,height,null);return;}
-		Shape shape=geometry();
+		if(scene3d!=null){scene3d.paint(g);return;}
+		Shape shape=drawnGeometry();
 		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
 		// Shadows fall the same way on the card whatever the rotation: their offset is turned back into shape coordinates.
 		double r=Math.toRadians(rotation),cos=Math.cos(r),sin=Math.sin(r);
@@ -407,7 +457,7 @@ public class OShape extends OObject {
 	boolean hitsCard(int x,int y){return !pathGuide&&isShown()&&hits(x-left,y-top);}
 	static final class ShapeView extends JComponent {
 		final OShape shape;
-		ShapeView(OShape shape){this.shape=shape;setOpaque(false);addMouseListener(GShape.gui);addMouseMotionListener(GShape.gui);}
+		ShapeView(OShape shape){this.shape=shape;setOpaque(false);addMouseListener(GShape.gui);addMouseMotionListener(GShape.gui);addMouseWheelListener(GShape.gui::wheel);}
 		// Authoring input belongs to ShapeTool (its overlay lies above every shape) and painting to the paint tools. With the browse
 		// tool a shape is a part that takes the clicks on what it paints; elsewhere they reach the card and parts beneath it.
 		@Override public boolean contains(int x,int y){
@@ -415,22 +465,48 @@ public class OShape extends OObject {
 			double scale=Host.get().scale();int pad=shape.padding();
 			return shape.hits(x/scale-pad,y/scale-pad);
 		}
+		/**
+		 * What a 3D scene's picture depends on beyond the shape's revision (which only scripts and the editors bump): a playing
+		 * timeline that moves its camera, its nodes or its look where they are drawn (Scene3DPart.revisionNow: Camera3DTrack and
+		 * Node3DTrack.liveKey) and an asynchronous renderer's new pictures (frameGeneration). 0 for every other shape. The
+		 * view's kept pictures are for this too: else a camera flown by a timeline stood still on the desktop (MUSIC-VIDEO-
+		 * SAMPLE-SPEC-ja.md 段階 5), drawn again only when a script touched the scene.
+		 */
+		private long live(){ return shape.scene3d==null?0:(long)shape.scene3d.revisionNow()*31+Scene3DPart.frameGeneration; }
 		/** The drawn shape for costly() shapes; OShape.updateView drops it. */
 		BufferedImage cache;
 		private String cacheColours="";
+		private long cacheLive;
 		/** True when the shape is costly only because it is translucent: its picture is kept opaque and faded as it is drawn, so a fade needs no redraw. */
 		boolean fadeOnly(){
 			if(shape.opacity>=1||shape.svgFilter!=null&&!shape.svgFilter.primitives.isEmpty())return false;
 			for(Shadow s:shape.shadows)if(s.blur>0)return false;
 			return true;
 		}
+		/** Painting the shape alone into its picture for its blendingMode */
+		private boolean blendPass;
 		@Override protected void paintComponent(Graphics g){
 			if(shape.pathGuide&&!ShapeTool.active())return;
+			// its blendingMode over the card (add, multiply, screen …): the shape painted whole into a picture, then put over what
+			// is under it pixel by pixel (BlendComposite: the same as the card renderer, an exported movie and the browser)
+			if(!blendPass&&BlendModes.drawn(shape.blendMode)&&getWidth()>0&&getHeight()>0&&g instanceof Graphics2D g2){
+				double density=Math.max(1,Math.abs(g2.getTransform().getScaleX()));
+				int w=getWidth(),h=getHeight();
+				BufferedImage picture=new BufferedImage((int)Math.ceil(w*density),(int)Math.ceil(h*density),BufferedImage.TYPE_INT_ARGB);
+				Graphics2D pg=picture.createGraphics();
+				pg.scale(density,density);
+				blendPass=true;
+				try{paintComponent(pg);}finally{blendPass=false;pg.dispose();}
+				Graphics2D bg=(Graphics2D)g.create();
+				try{bg.setComposite(new BlendComposite(shape.blendMode,1f));bg.drawImage(picture,0,0,w,h,null);}finally{bg.dispose();}
+				return;
+			}
 			if(!shape.costly()){cache=null;paintKept((Graphics2D)g);return;}
 			boolean fade=fadeOnly();
-			String colours=shape.animatedColourKey();
-			if(cache==null||cache.getWidth()!=getWidth()||cache.getHeight()!=getHeight()||!colours.equals(cacheColours)){
-				cacheColours=colours;
+			String colours=shape.lookKey();
+			long live=live();
+			if(cache==null||cache.getWidth()!=getWidth()||cache.getHeight()!=getHeight()||!colours.equals(cacheColours)||cacheLive!=live){
+				cacheColours=colours;cacheLive=live;
 				if(getWidth()<=0||getHeight()<=0)return;
 				cache=new BufferedImage(getWidth(),getHeight(),BufferedImage.TYPE_INT_ARGB);
 				Graphics2D cg=cache.createGraphics();paintShape(cg,fade);cg.dispose();
@@ -450,12 +526,14 @@ public class OShape extends OObject {
 		private boolean pictureGuide;
 		private int pictureW=-1,pictureH=-1,pictureRevision;
 		private String pictureColours="";
+		private long pictureLive;
 		BufferedImage picture(){
 			boolean guide=ShapeTool.active();
 			int w=getWidth(),h=getHeight();
-			String colours=shape.animatedColourKey();
-			if(pictureW!=w||pictureH!=h||pictureGuide!=guide||pictureRevision!=shape.revision||!colours.equals(pictureColours)){
-				pictureW=w;pictureH=h;pictureGuide=guide;pictureRevision=shape.revision;pictureColours=colours;picture=null;pictureX=pictureY=0;
+			String colours=shape.lookKey();
+			long live=live();
+			if(pictureW!=w||pictureH!=h||pictureGuide!=guide||pictureRevision!=shape.revision||!colours.equals(pictureColours)||pictureLive!=live){
+				pictureW=w;pictureH=h;pictureGuide=guide;pictureRevision=shape.revision;pictureColours=colours;pictureLive=live;picture=null;pictureX=pictureY=0;
 				if(w<=0||h<=0){pictureW=-1;return null;}
 				BufferedImage full=new BufferedImage(w,h,BufferedImage.TYPE_INT_ARGB);
 				Graphics2D pg=full.createGraphics();try{paint(pg);}finally{pg.dispose();}
@@ -483,7 +561,7 @@ public class OShape extends OObject {
 		private int keptRevision=-1,keptW,keptH,drawnRevision=-1;
 		private double keptSx,keptSy;
 		private String keptColours="";
-		private long drawnNanos;
+		private long drawnNanos,keptLive,drawnLive;
 		/** -Dhz.shape.keep=false: always drawn */
 		static final boolean KEEP=!"false".equals(System.getProperty("hz.shape.keep"));
 		static final long KEEP_AFTER_NANOS=Long.getLong("hz.shape.keepafter",0)*1000; //µs a drawing must take to be kept (-Dhz.shape.keepafter)
@@ -492,10 +570,11 @@ public class OShape extends OObject {
 			java.awt.geom.AffineTransform t=g.getTransform();
 			double sx=t.getScaleX(),sy=t.getScaleY();
 			int w=getWidth(),h=getHeight();
-			String colours=shape.animatedColourKey();
+			String colours=shape.lookKey();
 			boolean plain=t.getShearX()==0&&t.getShearY()==0&&sx>0&&sy>0;
+			long live=live();
 			BufferedImage picture=kept==null?null:kept.get();
-			if(picture!=null&&plain&&keptRevision==shape.revision&&keptW==w&&keptH==h&&keptSx==sx&&keptSy==sy&&colours.equals(keptColours)){
+			if(picture!=null&&plain&&keptRevision==shape.revision&&keptLive==live&&keptW==w&&keptH==h&&keptSx==sx&&keptSy==sy&&colours.equals(keptColours)){
 				Graphics2D pg=(Graphics2D)g.create();
 				try{pg.scale(1/sx,1/sy);pg.drawImage(picture,0,0,null);}finally{pg.dispose();}
 				return;
@@ -503,12 +582,12 @@ public class OShape extends OObject {
 			kept=null;
 			long pw=(long)Math.ceil(w*sx),ph=(long)Math.ceil(h*sy);
 			//drawn the same as last time, and slowly: keep a picture this time
-			if(KEEP&&plain&&drawnRevision==shape.revision&&drawnNanos>=KEEP_AFTER_NANOS&&pw>0&&ph>0&&pw*ph<=KEEP_MAX_PIXELS){
+			if(KEEP&&plain&&drawnRevision==shape.revision&&drawnLive==live&&drawnNanos>=KEEP_AFTER_NANOS&&pw>0&&ph>0&&pw*ph<=KEEP_MAX_PIXELS){
 				picture=new BufferedImage((int)pw,(int)ph,BufferedImage.TYPE_INT_ARGB_PRE);
 				Graphics2D cg=picture.createGraphics();
 				try{cg.scale(sx,sy);paintShape(cg,false);}finally{cg.dispose();}
 				kept=new java.lang.ref.SoftReference<BufferedImage>(picture);
-				keptRevision=shape.revision;keptW=w;keptH=h;keptSx=sx;keptSy=sy;keptColours=colours;
+				keptRevision=shape.revision;keptLive=live;keptW=w;keptH=h;keptSx=sx;keptSy=sy;keptColours=colours;
 				Graphics2D pg=(Graphics2D)g.create();
 				try{pg.scale(1/sx,1/sy);pg.drawImage(picture,0,0,null);}finally{pg.dispose();}
 				return;
@@ -516,13 +595,13 @@ public class OShape extends OObject {
 			long t0=System.nanoTime();
 			paintShape(g,false);
 			drawnNanos=System.nanoTime()-t0;
-			drawnRevision=shape.revision;
+			drawnRevision=shape.revision;drawnLive=live;
 		}
 		/** Forget picture() (the shape or its fade changed). */
 		void dropPicture(){picture=null;pictureW=pictureH=-1;}
 		private void paintShape(Graphics2D g,boolean unfaded){Graphics2D g2=(Graphics2D)g.create();double scale=Host.get().scale();int pad=shape.padding();g2.scale(scale,scale);g2.translate(pad,pad);if(unfaded)shape.renderOpaque(g2);else shape.render(g2);g2.dispose();}
 	}
-	private static String hex(Color c){return c==null?"none":String.format("#%08X",c.getRGB());}
+	static String hex(Color c){return c==null?"none":String.format("#%08X",c.getRGB());}
 	static Color color(String s){if(s==null||s.isBlank()||s.equalsIgnoreCase("none"))return null;try{
 		switch(s.toLowerCase()){
 			case "black":return Color.BLACK;case "white":return Color.WHITE;case "red":return Color.RED;
@@ -654,26 +733,38 @@ public class OShape extends OObject {
 	}
 	private static String[] items(String line){String[] parts=line.split(",",-1);for(int i=0;i<parts.length;i++)parts[i]=parts[i].trim();return parts;}
 	private static ArrayList<String> lines(String text){ArrayList<String> out=new ArrayList<>();for(String line:text.split("\r\n|\r|\n"))if(!line.isBlank())out.add(line);return out;}
-	void writeXML(XmlOut w) throws XmlException {
+	void writeXML(XmlOut out) throws XmlException {
 		if(temporary)return; // (a script's part for the time the card is shown)
+		XmlOut w=scene3d!=null?new LinedXmlOut(out):out; // (a 3D scene: one child a line, its nodes JSON in the git text form)
 		w.writeStartElement("shape");
 		attr(w,"id",id);attr(w,"name",name);if(panelId!=0)attr(w,"panel",panelId);if(behaviorId!=0)attr(w,"behavior",behaviorId);attr(w,"kind",kind);attr(w,"x",left);attr(w,"y",top);attr(w,"width",width);attr(w,"height",height);
 		attr(w,"visible",getVisible());if(pathGuide)attr(w,"pathGuide",true);attr(w,"path",pathData);attr(w,"text",text);attr(w,"font",fontFamily);attr(w,"fontSize",fontSize);attr(w,"bold",bold);attr(w,"sides",sides);if(roundRadius>0)attr(w,"radius",roundRadius);
 		attr(w,"fill",hex(fillColor));attr(w,"stroke",hex(strokeColor));attr(w,"strokeWidth",strokeWidth);
 		attr(w,"stretchTexture",stretchTexture);
 		if(opacity<1)attr(w,"opacity",opacity);
+		if(blendMode!=BlendModes.COPY)attr(w,"blendingMode",BlendModes.name(blendMode));
 		if(rotation!=0)attr(w,"rotation",rotation);
 		if(parent instanceof OCardBase owner){owner.normalizeLayers();attr(w,"layer",layer);}
 		if(gradientStart!=null&&gradientEnd!=null){attr(w,"gradientStart",hex(gradientStart));attr(w,"gradientEnd",hex(gradientEnd));attr(w,"gradientRadial",radialGradient);attr(w,"gradientX1",gradientX1);attr(w,"gradientY1",gradientY1);attr(w,"gradientX2",gradientX2);attr(w,"gradientY2",gradientY2);}
+		XmlKeep.writeAttributes(w,keptAttrs);
 		effects.writeXML(w,"effects");
 		if(texturePng!=null){w.writeStartElement("texture");w.writeCharacters(Base64.getEncoder().encodeToString(texturePng));w.writeEndElement();}
 		for(Outline o:outlines){w.writeEmptyElement("outline");attr(w,"width",o.width);attr(w,"color",hex(o.color));}
 		for(Shadow s:shadows){w.writeEmptyElement("shadow");attr(w,"dx",s.dx);attr(w,"dy",s.dy);attr(w,"blur",s.blur);if(s.spread!=0)attr(w,"spread",s.spread);attr(w,"color",hex(s.color));}
 		if(svgFilter!=null)UiHost.get().writeSvgFilter(svgFilter,w);
+		if(scene3d!=null)scene3d.writeXML(w);
 		writeUserProps(w);
+		Part3DPlace.writeXML(this,w);
 		if(scriptList!=null&&!String.join("",scriptList).isEmpty()){w.writeStartElement("script");w.writeCharacters(String.join("\n",scriptList));w.writeEndElement();}
+		XmlKeep.write(w,keptXml,null);
 		w.writeEndElement();
 	}
+	/** The attributes readXML reads: any other (a later HyperZebra's) goes into keptAttrs and back on save. */
+	private static final java.util.Set<String> KNOWN_ATTRIBUTES=java.util.Set.of("id","name","panel","behavior","kind","x","y","width","height",
+		"visible","pathGuide","path","text","font","fontSize","bold","sides","radius","fill","stroke","strokeWidth","stretchTexture","opacity",
+		"blendingMode","rotation","layer","gradientStart","gradientEnd","gradientRadial","gradientX1","gradientY1","gradientX2","gradientY2");
+	/** Attributes a later HyperZebra wrote on this shape (XmlKeep), written back as they were. */
+	java.util.List<String[]> keptAttrs;
 	private static void attr(XmlOut w,String key,Object value) throws XmlException {w.writeAttribute(key,String.valueOf(value==null?"":value));}
 	static OShape readXML(XmlIn r,OCardBase owner){
 		OShape s=new OShape(owner,integer(r,"id",0));s.name=string(r,"name","");s.panelId=XMLRead.panelId(string(r,"panel","0"));s.behaviorId=XMLRead.panelId(string(r,"behavior","0"));s.kind=string(r,"kind","line");
@@ -681,20 +772,25 @@ public class OShape extends OObject {
 		s.pathGuide=Boolean.parseBoolean(string(r,"pathGuide","false"));s.pathData=string(r,"path","");s.text=string(r,"text","");s.fontFamily=string(r,"font","SansSerif");s.fontSize=integer(r,"fontSize",64);s.bold=Boolean.parseBoolean(string(r,"bold","true"));s.sides=integer(r,"sides",5);s.roundRadius=decimal(r,"radius",0);
 		s.fillColor=color(string(r,"fill","#FFFFFFFF"));s.strokeColor=color(string(r,"stroke","#FF000000"));s.strokeWidth=decimal(r,"strokeWidth",2);
 		s.stretchTexture=Boolean.parseBoolean(string(r,"stretchTexture","false"));
-		s.opacity=Math.max(0,Math.min(1,decimal(r,"opacity",1)));s.layer=integer(r,"layer",Integer.MAX_VALUE);s.rotation=decimal(r,"rotation",0);
+		s.opacity=Math.max(0,Math.min(1,decimal(r,"opacity",1)));s.blendMode=BlendModes.read(string(r,"blendingMode","copy"));s.layer=integer(r,"layer",Integer.MAX_VALUE);s.rotation=decimal(r,"rotation",0);
 		s.gradientStart=color(string(r,"gradientStart","none"));s.gradientEnd=color(string(r,"gradientEnd","none"));s.radialGradient=Boolean.parseBoolean(string(r,"gradientRadial","false"));
 		s.gradientX1=decimal(r,"gradientX1",0);s.gradientY1=decimal(r,"gradientY1",0);s.gradientX2=decimal(r,"gradientX2",1);s.gradientY2=decimal(r,"gradientY2",0);
 		boolean visible=Boolean.parseBoolean(string(r,"visible","true"));
+		s.keptAttrs=XmlKeep.unknownAttributes(r,KNOWN_ATTRIBUTES);
 		try{while(r.hasNext()){int event=r.next();if(event==XmlIn.START_ELEMENT){
 			if(r.getLocalName().equals("effects"))s.effects=VisualEffects.readXML(r);
 			else if(r.getLocalName().equals("texture"))s.texturePng=Base64.getDecoder().decode(r.getElementText());
 			else if(r.getLocalName().equals("outline"))s.outlines.add(new Outline(decimal(r,"width",2),color(string(r,"color","#FF000000"))));
 			else if(r.getLocalName().equals("shadow"))s.shadows.add(new Shadow(decimal(r,"dx",2),decimal(r,"dy",2),decimal(r,"blur",0),decimal(r,"spread",0),color(string(r,"color","#80000000"))));
 			else if(r.getLocalName().equals("svgFilter"))s.svgFilter=UiHost.get().readSvgFilter(r);
+			else if(r.getLocalName().equals("scene3d"))s.scene3d=Scene3DPart.readXML(r,s);
 			else if(r.getLocalName().equals("userProps"))s.readUserProps(r);
+			else if(r.getLocalName().equals("place3d"))s.place3d=Part3DPlace.readXML(r);
 			else if(r.getLocalName().equals("script"))s.readScript(r.getElementText());
+			else if(!r.getLocalName().equals("outline")&&!r.getLocalName().equals("shadow"))s.keptXml=XmlKeep.add(s.keptXml,r); // a later HyperZebra's: kept
 		}else if(event==XmlIn.END_ELEMENT&&r.getLocalName().equals("shape"))break;}}
 		catch(Exception ignored){}
+		if(s.kind.equals("scene3d")&&s.scene3d==null)s.scene3d=new Scene3DPart(s);
 		s.setVisible(visible);return s;
 	}
 	@SuppressWarnings("unchecked")

@@ -107,7 +107,7 @@ final class ScriptCompletion {
 
 	/** The world around the script being edited (ScriptCompletionScope reads it from the stack) */
 	interface Scope {
-		/** kind: "cardButton", "bgButton", "cardField", "bgField", "card", "background", "stack", "shape" */
+		/** kind: "cardButton", "bgButton", "cardField", "bgField", "card", "background", "stack", "shape", "action" */
 		List<ObjectRef> objects(String kind);
 		/** the handlers of the other scripts of the stack, the stacks in use and Home */
 		List<HandlerInfo> handlers();
@@ -799,6 +799,8 @@ final class ScriptCompletion {
 
 	//---- in a string: names
 
+	static final Set<String> ACTION_FUNCTIONS = Set.of("actionheld", "actionpressed", "actionreleased", "actionaxis", "actionvector");
+
 	private static Result inString(Ctx ctx, List<Token> toks, Token str){
 		String typed = str.content();
 		int start = str.start+1;
@@ -822,6 +824,23 @@ final class ScriptCompletion {
 		default: break;
 		}
 		if(w1.equals("of") || w1.equals("on")) kind = null;
+		//actionHeld("|"), actionPressed, actionReleased, actionAxis: the stack's action names; actionVector: the pairs (x and y)
+		if(kind==null && k>=2 && toks.get(k-1).type==PUNCT && toks.get(k-1).text.equals("(") && toks.get(k-2).type==WORD){
+			String f = canon(toks.get(k-2).text);
+			if(ACTION_FUNCTIONS.contains(f)){
+				Set<String> seen = new HashSet<String>();
+				for(ObjectRef o : ctx.scope.objects("action")){
+					String n = o.name;
+					if(f.equals("actionvector")){
+						String low = n.toLowerCase(Locale.ROOT);
+						if(!low.endsWith(" x") && !low.endsWith(" y")) continue;
+						n = n.substring(0, n.length()-2);
+					}
+					if(seen.add(n.toLowerCase(Locale.ROOT))) items.add(new Item(n, n+close, o.where, KIND_NAME, false, false));
+				}
+				return new Result(start, end, typed, filterSort(items, typed), null);
+			}
+		}
 		if("message".equals(kind)){
 			messageItems(ctx, items, close, true);
 		}

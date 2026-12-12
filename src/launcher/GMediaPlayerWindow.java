@@ -114,7 +114,7 @@ final class GMediaPlayerWindow extends JFrame {
 	private final Timer ticker = new Timer(15, e -> tick());
 
 	private GMediaPlayerWindow(File file, MediaDocument.Kind kind){
-		super(LauncherStore.displayName(file));
+		super(StackFiles.displayName(file));
 		this.file = file;
 		this.kind = kind;
 		sounds = kind==MediaDocument.Kind.SOUND_RESOURCES ? MediaDocument.sounds(file) : java.util.Collections.<MediaDocument.Sound>emptyList();
@@ -266,7 +266,7 @@ final class GMediaPlayerWindow extends JFrame {
 			setLocationRelativeTo(PCARD.pc!=null && PCARD.pc.isShowing() ? PCARD.pc : null);
 		}
 		else{
-			message.setText(LauncherStore.displayName(file)+(sounds.size()>1 ? " — "+soundMenu.getSelectedItem() : ""));
+			message.setText(StackFiles.displayName(file)+(sounds.size()>1 ? " — "+soundMenu.getSelectedItem() : ""));
 			message.setIcon(new ImageIcon(GLauncher.documentIconOf(file, 32)));
 			message.setIconTextGap(10);
 		}
@@ -419,7 +419,7 @@ final class GMediaPlayerWindow extends JFrame {
 		FileDialog dialog = new FileDialog(this, title, FileDialog.SAVE);
 		File dir = file.getAbsoluteFile().getParentFile();
 		if(dir!=null) dialog.setDirectory(dir.getPath());
-		String name = LauncherStore.displayName(file);
+		String name = StackFiles.displayName(file);
 		if(sounds.size()>1 && soundMenu.getSelectedItem()!=null) name += " "+soundMenu.getSelectedItem();
 		int dot = name.lastIndexOf('.');
 		if(dot>0 && name.length()-dot<=5) name = name.substring(0, dot);

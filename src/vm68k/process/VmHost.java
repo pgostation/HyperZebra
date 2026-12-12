@@ -15,6 +15,13 @@ import java.awt.event.KeyEvent;
  * or the browser player's. Toolbox68k.host() gives it.
  */
 interface VmHost {
+	/** The height of the program's menu bar (MBarHeight) */
+	int MENU_BAR_HEIGHT=20;
+	/** Global coordinates used for synthetic menu-bar mouse events (a host menu choice, a host close box): a point IN the menu
+	 *  bar, as a real click there has. Flash 4's Windows layer turns inMenuBar into WM_NCLBUTTONDOWN/HTMENU and only calls
+	 *  MenuSelect when the point is in the bar; at -30000,-30000 no menu command ever reached it. The made-up events are told
+	 *  from real clicks by their menuId (EventManager68k.Event), not by this point. */
+	int MENU_EVENT_V=1,MENU_EVENT_H=1;
 	/** a host that keeps windows in memory only (tests, VMs without a display) */
 	boolean headless();
 	/** the host of a HyperCard external (its screen is HyperCard's) */

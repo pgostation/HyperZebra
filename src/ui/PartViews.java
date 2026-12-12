@@ -122,7 +122,7 @@ final class PartViews {
 		if(obtn.style==7) obtn.btn = new RoundButton(obtn, obtn.name);
 		
 		if(obtn.style<=7) {
-			obtn.addListener();
+			addListener(obtn);
 			obtn.btn.setFocusPainted(false);
 			obtn.btn.setForeground(obtn.color);
 			obtn.btn.setBackground(obtn.bgColor);
@@ -247,12 +247,12 @@ final class PartViews {
 			obtn.popup.setMaximumRowCount(20);
 			PCARD.pc.mainPane.add(obtn.popup);
 			obtn.popup.setVisible(obtn.isShown());
-			obtn.addListener();
+			addListener(obtn);
 		}
 		else if(obtn.style==9) {
 			obtn.chkbox = new MyCheck(obtn, obtn.name);
 			ClassicToggleIcon.install(obtn.chkbox, obtn, false);
-			obtn.addListener();
+			addListener(obtn);
 			obtn.chkbox.setFocusPainted(false);
 			obtn.chkbox.setForeground(obtn.color);
 			obtn.chkbox.setBackground(obtn.bgColor);
@@ -275,12 +275,12 @@ final class PartViews {
 			obtn.scrollbar.setVisible(obtn.isShown());
 			PCARD.pc.mainPane.add(obtn.scrollbar);
 			obtn.syncScrollbar();
-			obtn.addListener();
+			addListener(obtn);
 		}
 		else if(obtn.style==10) {
 			obtn.radio = new MyRadio(obtn, obtn.name);
 			ClassicToggleIcon.install(obtn.radio, obtn, true);
-			obtn.addListener();
+			addListener(obtn);
 			obtn.radio.setFocusPainted(false);
 			obtn.radio.setForeground(obtn.color);
 			obtn.radio.setBackground(obtn.bgColor);
@@ -312,7 +312,7 @@ final class PartViews {
 		ofld.fld = new MyTextArea(ofld.getText());
 
 		ofld.fld.fldData = ofld;
-		ofld.addListener();
+		addListener(ofld);
 
 		//上のnew MyTextArea(ofld.getText())で既にテキストは設定済みであり、ここでの
 		//setTextは本来不要な二重設定だった。しかしこの時点では直前のaddListener()で
@@ -478,7 +478,10 @@ final class PartViews {
 		//ピクチャ読み込み
 		File file=new File(cd.stack.file.getParent()+"/resource/cdp"+cd.id+".png");
 		try {
-			if(file.exists()) {
+			if(!RecentFileCheck.directoryExists(new File(cd.stack.file.getParent(), "resource"))) {
+				//old-style resource/cdpN pictures: none without the folder (a go asked for both files on every card)
+			}
+			else if(file.exists()) {
 				//System.out.println(cd.stack.file.getParent()+"/resource/cdp"+cd.id+".png");
 				cd.pict = PictureCache.readShared(file, "imageio", StackProtection::readImage);
 				cd.label = MyLabel.getMyCdLabel(cd/*new ImageIcon(stack.file.getParent()+"/resource/cdp"+this.id+".png")*/);
@@ -525,9 +528,12 @@ final class PartViews {
 		//bgの場合はピクチャがなくても白で必ず描画しなくてはいけない
 		bg.label = MyLabel.getMyBgLabel(bg);
 		bg.label.setBounds(0,0,bg.stack.width,bg.stack.height);
+		addWorldView(bg.viewCard!=null ? bg.viewCard : bg.stack.curCard); //the card's 3D space: over the background's picture
 		PCARD.pc.mainPane.add(bg.label);
 		
 		//ピクチャ読み込み(pbm)
+		//<bitmap></bitmap> (no picture) reads back as an empty name: the path was the stack's folder, checked five times per go
+		if(bg.bitmapName!=null && bg.bitmapName.isEmpty()) return bg;
 		if(bg.bitmapName!=null){
 			String path = (bg.stack.file.getParent()+File.separatorChar+bg.bitmapName);
 			bg.pict = PictureFile.loadPbmCached(path);
@@ -782,7 +788,7 @@ final class PartViews {
 		self.mainPane = pc==null ? null : pc.mainPane;
 
     	if(self.mainPane!=null){
-    		self.mainPane.setLayout(null);
+    		self.mainPane.setLayout(new CardPaneLayout()); //placed like a null layout, without a native cursor query per add
     		self.mainPane.setBackground(Color.WHITE);
     	}
 	}
@@ -792,6 +798,8 @@ final class PartViews {
 	static void iconOnView(OButton self, int in, boolean noupdate) {
 		if(self.btn!=null)
 		{
+			//the icon shown: its own, or the one a timeline playing gives it (AnimationDesktop: ICON tracks)
+			int shownIcon = self.shownIcon();
 			//アイコンの読み込み(ファイルI/O)は従来通りここでTTalkスレッド上で
 			//行い、その結果をbtn.setIcon()へ反映する処理だけを最後にひとつの
 			//EDTタスクへまとめて同期実行する。コンポーネントの状態変更(アイコン
@@ -808,19 +816,19 @@ final class PartViews {
 				newIcon = self.makeButtonIcon(new ImageIcon(provisional));
 			}
 			//negative IDs other than -1 are ICON resources too (Teka PIM's TCHome: ICON -15743 "person", -16491 "SoundToggle")
-			else if(self.icon>0 || self.icon<-1){
+			else if(shownIcon>0 || shownIcon<-1){
 				//見つからないIDへ変更した場合に、拡大・blend用の旧画像を残さない。
 				self.imageForScale = null;
 				//表示用画像はRsrcの小さな共有キャッシュから取得する。
 				//cicn優先と生データのデコードもここで行う。
-				BufferedImage rawIconBi = self.findIconImage(self.icon);
+				BufferedImage rawIconBi = self.findIconImage(shownIcon);
 				self.missingIconUsing = rawIconBi==null ? self.usingKey() : self.ICON_FOUND;
 				if(rawIconBi!=null){
 					if(self.scaleIcon || self.blendMode!=0) self.imageForScale = rawIconBi;
 					newIcon = self.makeButtonIcon(new ImageIcon(rawIconBi));
 				}
 			}
-			else if(self.icon==-1){
+			else if(shownIcon==-1){
 				//-1 is HyperCard's PICT button convention: resolve the picture by the
 				//button name. Resolve by resource identity rather than looking its ID up
 				//again, since a using stack may contain the named PICT with an ID that is
@@ -876,7 +884,7 @@ final class PartViews {
 				//btn.setIcon(new ImageIcon(card.stack.file.getParent()+"/resource/pict"+name+".png"));
 				clearText = true;
 			}
-			else if(self.icon==0){
+			else if(shownIcon==0){
 				newIcon = null;
 				self.imageForScale = null;
 			}
@@ -884,7 +892,7 @@ final class PartViews {
 			final Icon fNewIcon = newIcon;
 			final boolean fClearText = clearText;
 			final boolean fShowName = self.btn.btnData.showName;
-			final int fIcon = self.icon;
+			final int fIcon = shownIcon;
 			Runnable apply = () -> {
 				//the card may have been left (and the component dropped) before this runs: the icon number stays in
 				//this object and the next card build shows it (New Features "topics" sets an icon and goes away)
@@ -975,6 +983,208 @@ final class PartViews {
 		}
 	}
 
+	/**
+	 * The card the card pane's views were last built for (addWorldView, as its background is built): only its 3D view goes in.
+	 * A go builds the new card's views before it becomes the current card; a redraw asked meanwhile for the card being left (a
+	 * torch's flame playing, a model its last frame moved: Scene3DPart.repaint → worldView) put that card's 3D view back into
+	 * the emptied pane, where it stayed over the new card until the next go (Starwell, going back and forth between rooms: the
+	 * room left, seen from the new room's camera, over the hearts; or the title's village round the hero).
+	 */
+	private static volatile OCard paneCard;
+
+	/** The card's 3D space (Scene3DWorld) as a view right over the background's picture, under every part (3D-BASIC-SPEC-ja.md §9) */
+	private static void addWorldView(OCard cd) {
+		OShape w = Scene3DWorld.shownShape(cd);
+		if(PCARD.pc==null || PCARD.pc.mainPane==null){ paneCard = cd; return; }
+		java.awt.Container pane = PCARD.pc.mainPane;
+		synchronized(pane.getTreeLock()){
+			paneCard = cd;
+			//another card's 3D view that a late redraw put in since the pane was emptied
+			for(java.awt.Component c : pane.getComponents())
+				if(c instanceof OShape.ShapeView v && v.shape!=w && Scene3DWorld.is(v.shape)) pane.remove(c);
+		}
+		if(w==null) return;
+		if(w.view!=null && w.view.getParent()!=null) w.view.getParent().remove(w.view);
+		w.view = new OShape.ShapeView(w); w.updateView(); PCARD.pc.mainPane.add(w.view);
+		SwingUtilities.invokeLater(() -> sinkBoards(cd)); //(after the background's picture is in)
+	}
+	/** Whether a card or background has parts put in the 3D space (boards, which sinkBoards keeps in front) */
+	private static boolean hasBoards(OCardBase layer) {
+		if(layer==null) return false;
+		if(layer.partsList!=null) for(OObject o : layer.partsList) if(o.place3d!=null) return true;
+		if(layer.shapeList!=null) for(OShape o : layer.shapeList) if(o.place3d!=null) return true;
+		return false;
+	}
+	/** sinkBoards after worldView's picture updates from a script thread: posted once for all of them, for the card last asked */
+	private static final java.util.concurrent.atomic.AtomicBoolean sinkPosted = new java.util.concurrent.atomic.AtomicBoolean();
+	private static volatile OCard sinkCard;
+
+	/** A card's 3D space changed: its view is put in when it has none yet (it got its first node), else drawn again */
+	static void worldView(OCard cd) {
+		if(cd==null) return;
+		if(!SwingUtilities.isEventDispatchThread()){
+			// its view is in the pane already (each change after the first node): the picture is updated from this thread as
+			// any part's (merged, and under lock screen kept for the unlock). Through the event thread every node set was a task
+			// of its own, and one that ran while a game's tick held the screen locked made the event thread take a picture of the
+			// whole card for an effect the unlock never played (VEffect.captureBeforeChange: the 3D drawn twice a frame, and the
+			// script waiting for the event thread at each unlock)
+			// The view is the card's own world's (Scene3DWorld.shown makes it the card's whenever anything is shown), read from
+			// the field: shownShape copies every node to see whether there are any, a node set at a time
+			PCARD pc = PCARD.pc;
+			OCard built = paneCard;
+			OShape w = pc==null || pc.mainPane==null || pc.stack==null || pc.stack.curCard!=cd || built!=null && built!=cd ? null : cd.world3d;
+			OShape.ShapeView v = w==null ? null : w.view;
+			if(v!=null && v.getParent()==pc.mainPane){
+				//(mostly asked already: Scene3DPart.repaint updates this shape before it tells the host; the picture is made when
+				//it is painted, so an update still queued shows this change too)
+				if((w.queuedEdt & Host.EDT_PICTURE)==0) w.updateView();
+				if(hasBoards(cd) || hasBoards(cd.bg)){
+					sinkCard = cd;
+					if(sinkPosted.compareAndSet(false, true)) SwingUtilities.invokeLater(() -> { sinkPosted.set(false); sinkBoards(sinkCard); });
+				}
+				return;
+			}
+		}
+		Runnable run = () -> {
+			PCARD pc = PCARD.pc;
+			if(pc==null || pc.mainPane==null || pc.stack==null || pc.stack.curCard!=cd) return;
+			OCard built = paneCard;
+			if(built!=null && built!=cd) return; //(a go is building another card's views: this one is being left)
+			OShape w = Scene3DWorld.shownShape(cd);
+			if(w==null) return;
+			if(w.view!=null && w.view.getParent()==pc.mainPane){ w.updateView(); sinkBoards(cd); return; }
+			if(w.view!=null && w.view.getParent()!=null) w.view.getParent().remove(w.view);
+			w.view = new OShape.ShapeView(w); w.updateView();
+			synchronized(pc.mainPane.getTreeLock()){
+				if(paneCard!=null && paneCard!=cd) return; //(the go began building the next card just now)
+				java.awt.Component label = cd.bg!=null ? cd.bg.label : null;
+				int at = label!=null && label.getParent()==pc.mainPane ? pc.mainPane.getComponentZOrder(label) : pc.mainPane.getComponentCount();
+				pc.mainPane.add(w.view, at); //just in front of the background's picture
+			}
+			sinkBoards(cd);
+			pc.mainPane.repaint();
+		};
+		if(SwingUtilities.isEventDispatchThread()) run.run(); else SwingUtilities.invokeLater(run);
+	}
+
+	/**
+	 * A part made on the card shown (SPRITE-GAMELOOP-SPEC-ja.md §4.4): a card part out of any panel, the card not being edited
+	 * as its background, gets its view in front of the others (a new part is the top one) - the card is not built again, which
+	 * cost a whole card's views per create. Else the card is built again, as before.
+	 */
+	static void partAdded(OObject part) {
+		PCARD pc = PCARD.pc;
+		OCard cd = HZ.stack()==null ? null : HZ.stack().curCard;
+		if(cd==null || pc==null || pc.mainPane==null) return;
+		if(part.parent!=cd || HZ.editBackground || part.panel()!=null){ OCard.reloadCurrentCard(); return; }
+		if(part instanceof OShape sh) build(sh);
+		else if(part instanceof OButton b) buildOButton(b);
+		else if(part instanceof OField f) buildOField(f);
+		Runnable front = () -> {
+			for(JComponent c : views3D(part)){
+				java.awt.Component top = c;
+				while(top.getParent()!=null && top.getParent()!=pc.mainPane) top = top.getParent();
+				if(top.getParent()==pc.mainPane) pc.mainPane.setComponentZOrder(top, 0);
+			}
+			pc.mainPane.repaint();
+		};
+		if(SwingUtilities.isEventDispatchThread()) front.run(); else SwingUtilities.invokeLater(front);
+	}
+
+	/** The Swing views of a part (a field's scroll pane round it) */
+	private static java.util.List<JComponent> views3D(OObject o) {
+		java.util.List<JComponent> out = new java.util.ArrayList<>();
+		if(o instanceof OButton b && b.getComponent()!=null) out.add(b.getComponent());
+		else if(o instanceof OField f){ if(f.scrollPane!=null) out.add(f.scrollPane); else if(f.getComponent()!=null) out.add(f.getComponent()); }
+		else if(o instanceof OShape s && s.view!=null) out.add(s.view);
+		return out;
+	}
+	static java.util.List<JComponent> views3DOf(OObject o) { return views3D(o); }
+	/**
+	 * The views of the parts put in the card's 3D space go behind the background's picture: still showing (a field there takes
+	 * the focus and the typing, Board3DInput), not seen at their rects (their boards are drawn in the 3D space)
+	 */
+	static void sinkBoards(OCard cd) {
+		PCARD pc = PCARD.pc;
+		if(cd==null || pc==null || pc.mainPane==null || pc.stack==null || pc.stack.curCard!=cd) return;
+		java.awt.Container pane = pc.mainPane;
+		java.util.List<java.awt.Component> tops = new java.util.ArrayList<>();
+		for(OObject o : Board3DInput.boards(cd)) for(JComponent c : views3D(o)){
+			java.awt.Component top = c;
+			while(top.getParent()!=null && top.getParent()!=pane) top = top.getParent(); //(a field's scroll pane)
+			if(top.getParent()==pane) tops.add(top);
+		}
+		if(tops.isEmpty()) return;
+		// the order the moves below leave: when the pane has it already they are skipped. Each move reorders the window's
+		// views (Container.setComponentZOrder), and every redraw of the 3D space moved each board to the back again, the
+		// first ones round behind the last (3D Feature Lab's 24 boards: most of the event thread's time)
+		java.util.List<java.awt.Component> now = java.util.Arrays.asList(pane.getComponents());
+		java.util.List<java.awt.Component> after = new java.util.ArrayList<>(now);
+		for(java.awt.Component top : tops){
+			int i = after.indexOf(top);
+			if(i>=0 && i!=after.size()-1){ after.remove(i); after.add(top); }
+		}
+		if(after.equals(now)) return;
+		for(java.awt.Component top : tops)
+			if(top.getParent()==pane && pane.getComponentZOrder(top)!=pane.getComponentCount()-1)
+				pane.setComponentZOrder(top, pane.getComponentCount()-1);
+	}
+	/** A part went into the card's 3D space (its view goes behind the background's picture) or came back to the screen */
+	static void part3DSpaceChanged(OObject o) {
+		Runnable run = () -> {
+			OCard cd = Part3DPlace.cardOf(o);
+			if(o.place3d==null){ OCard.reloadCurrentCard(); return; } //(back on the screen: in its place among the parts again)
+			if(cd!=null){ worldView(cd); sinkBoards(cd); }
+			if(PCARD.pc!=null && PCARD.pc.mainPane!=null) PCARD.pc.mainPane.repaint();
+		};
+		if(SwingUtilities.isEventDispatchThread()) run.run(); else SwingUtilities.invokeLater(run);
+	}
+	/** The pictures of the parts put in a card's 3D space: each part's view painted as on the card (logical pixels) */
+	static void boards3DPictures(Scene3DPart world) {
+		boolean changed = false;
+		for(OObject o : world.boards()){
+			java.util.List<JComponent> views = views3D(o);
+			if(views.isEmpty()) continue;
+			JComponent c = views.get(0);
+			int w = Math.max(1, o.width), h = Math.max(1, o.height);
+			if(c.getWidth()<=0 || c.getHeight()<=0 || (long)w*h>4_000_000L) continue;
+			BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+			Graphics2D g = img.createGraphics();
+			g.scale(w/(double)c.getWidth(), h/(double)c.getHeight());
+			paintOffscreen(c, g);
+			g.dispose();
+			//its pixels as they are (ARGB, not premultiplied: what getRGB gives for this image, without a colour-model call per
+			//pixel - most of Prism Isles' map on the event thread, every board at every paint); the picture is not used again
+			int[] px = ((java.awt.image.DataBufferInt) img.getRaster().getDataBuffer()).getData();
+			if(o.place3d.picture(px, w, h)) changed = true;
+		}
+		if(changed) world.revision++;
+		// a board showing a movie: its picture is taken again while the movie is there (about 30 a second)
+		boolean movie = false;
+		for(OObject o : world.boards()) if(o instanceof OButton b && b.media!=null && b.media.active() && b.media.video()) movie = true;
+		if(movie && !boardMovieTimer.isRunning()){ boardWorld = world; boardMovieTimer.restart(); }
+	}
+	/**
+	 * A view painted into a picture only. Not c.paint(g) with Swing's double buffer on: that paints into the window's back
+	 * buffer and then shows that region of it, so the part (kept behind the background's picture) appeared on the card at its
+	 * old rect, over the parts above it
+	 */
+	static void paintOffscreen(JComponent c, Graphics2D g) {
+		javax.swing.RepaintManager rm = javax.swing.RepaintManager.currentManager(c);
+		boolean buffered = rm.isDoubleBufferingEnabled();
+		rm.setDoubleBufferingEnabled(false);
+		try{ c.paint(g); }catch(RuntimeException ignored){}
+		finally{ rm.setDoubleBufferingEnabled(buffered); }
+	}
+	private static Scene3DPart boardWorld;
+	private static final javax.swing.Timer boardMovieTimer = new javax.swing.Timer(33, e -> {
+		Scene3DPart w = boardWorld;
+		boardWorld = null;
+		if(w==null || w.shape.view==null || w.shape.view.getParent()==null) return; //(another card: it stops)
+		w.revision++; w.shape.view.repaint(); //(boards3DPictures sets it going again while a movie is there)
+	});
+	static { boardMovieTimer.setRepeats(false); }
+
 	// from OShape (instance)
 	static void build(OShape self) {
 		if(PCARD.pc==null||PCARD.pc.mainPane==null)return;
@@ -1029,6 +1239,7 @@ final class PartViews {
 
 	// from OButton (instance)
 	/** Lines of OButton.setText (the core calls this in their place). */
+	@SuppressWarnings("unchecked") //(MyPopup is a JComboBox of any item: its renderer takes the translated text)
 	static void setTextView356(OButton self, String in) {
 		if(self.popup!=null){
 			final String[] values = in.split("\n");
@@ -1072,7 +1283,8 @@ final class PartViews {
 			//text): a game's score line each frame was an EDT round trip, and under a lock without a picture the picture of the
 			//whole card first (VEffect.captureBeforeChange). Whoever reads the component first gets it then (OField.syncView)
 			if(!self.isShown()) Host.get().runOnEDTDeferred(self, Host.EDT_TEXT, updateAndRepaint);
-			else Host.get().runOnEDTWhenShown(self, Host.EDT_TEXT, updateAndRepaint, updateAndRepaint);
+			//shown: applied by the EDT right after without the script waiting for it (runOnEDTSoon; locked: at the unlock)
+			else Host.get().runOnEDTSoon(self, Host.EDT_TEXT, updateAndRepaint);
 		}
 	}
 
@@ -1114,7 +1326,7 @@ final class PartViews {
 				}
 			}, self::applyBounds);
 			if(!HZ.lockedScreen) {
-				if(TTalk.wait>0 && HZ.stack().createdByVersion.startsWith("2")){
+				if(TTalk.wait>0 && HZ.stack().compat()==StackCompat.HC2){
 					try {
 						Platform.get().sleep(3*TTalk.wait);
 					} catch (InterruptedException e) {
@@ -1148,7 +1360,7 @@ final class PartViews {
 				}
 			}, self::applyBounds);
 			if(!HZ.lockedScreen) {
-				if(TTalk.wait>0 && HZ.stack().createdByVersion.startsWith("2")){
+				if(TTalk.wait>0 && HZ.stack().compat()==StackCompat.HC2){
 					try {
 						Platform.get().sleep(3*TTalk.wait);
 					} catch (InterruptedException e) {
@@ -1269,8 +1481,11 @@ final class PartViews {
             PCARDFrame.pc.mainPane.removeAll();
         };
         if (SwingUtilities.isEventDispatchThread()) clear.run();
+        //go clears for the card and then for its background: the second finds the pane emptied by the first (that hop's
+        //invokeAndWait made the removal visible here), so it does not wait for the EDT again (a wake-up costs on Windows)
+        else if (PCARDFrame.pc.mainPane.getComponentCount()==0) return;
         else {
-            try { SwingUtilities.invokeAndWait(clear); }
+            try { EdtTrace.invokeAndWait(EdtTrace.CLEAR, clear); }
             catch (Exception e) { PCARDFrame.pc.mainPane.removeAll(); }
         }
     }
@@ -1327,12 +1542,12 @@ final class PartViews {
 			java.awt.Container pane = old.getParent();
 			int z = pane==null ? -1 : pane.getComponentZOrder(old);
 			if(pane!=null) pane.remove(old);
-			FieldTable table = self.table();
+			FieldTable table = PartViews.table(self);
 			if(table!=null) table.dispose();
-			FieldOutline outline = self.outline();
+			FieldOutline outline = PartViews.outline(self);
 			if(outline!=null) outline.dispose();
 			if(self.scrollPane!=null && self.card!=null && self.card.paneList!=null) self.card.paneList.remove(self.scrollPane);
-			self.removeListener();
+			removeListener(self);
 			self.fld.fldData = null;
 			self.fld = null;
 			self.scrollPane = null;
@@ -1373,9 +1588,9 @@ final class PartViews {
 		self.fld.setFocusable(editable);
 		//表・アウトラインはテキスト欄を画面に出さないので、部品の方にも入力の可否を知らせる
 		//(フィールドツールで作り直された部品は、ブラウズツールに戻っても入力できないままだった)
-		FieldTable table = self.table();
+		FieldTable table = PartViews.table(self);
 		if(table!=null) Host.get().runOnEDT(table::editableChanged);
-		FieldOutline outline = self.outline();
+		FieldOutline outline = PartViews.outline(self);
 		if(outline!=null) Host.get().runOnEDT(outline::editableChanged);
 	}
 
@@ -1400,9 +1615,9 @@ final class PartViews {
 
 	// from OField (instance)
 	static void refreshTable(OField self) {
-		FieldTable table = self.table();
+		FieldTable table = PartViews.table(self);
 		if(table!=null) Host.get().runOnEDT(() -> { table.applyAppearance(); table.reload(); });
-		FieldOutline outline = self.outline();
+		FieldOutline outline = PartViews.outline(self);
 		if(outline!=null) Host.get().runOnEDT(() -> { outline.applyAppearance(); outline.reload(); });
 	}
 
@@ -1411,4 +1626,84 @@ final class PartViews {
 
 	// from OShape (instance)
 	static void moveView(OShape self) {if(self.view==null)return;int pad=self.padding();self.view.setBounds(Host.get().toPhysical(self.left-pad,self.top-pad,self.width+2*pad,self.height+2*pad));}
+
+	//---- moved from OButton and OField: the parts' listeners on their views ----
+	/** OButton's listeners on its view (GButton & co.): a part made again while a tool is chosen gets them when the Browse tool comes back */
+	static void addListener(OButton self){
+    	if(self.card==null) return;
+		//二重登録を防ぐ。新規作成時はbuildOButtonが、ブラウズツールへ戻ったときは
+		//GUI.addAllListenerが、それぞれこのメソッドを呼ぶため、外さずに追加すると
+		//作ったばかりのボタンだけリスナーが2つ付き、mouseUpが2回実行されてしまう
+		//(カードを移動して戻るとボタンが作り直されて1つに戻るので気づきにくい)。
+		removeListener(self);
+		//ツール中に作り直したボタン(カード移動・ボタン情報・Option-ドラッグの複製など)は、ブラウズツールへ戻るときに付け直す
+		if(GUI.editingTool()) return;
+		if(self.btn!=null) {
+			self.btn.addMouseListener(self.card.stack.GUI_btn);
+			self.btn.addMouseMotionListener(self.card.stack.GUI_btn);
+			self.btn.addActionListener(self.card.stack.GUI_btn);
+		}
+		else if(self.popup!=null) {
+			self.popup.addPopupMenuListener(self.card.stack.GUI_popup);
+			self.popup.addActionListener(self.card.stack.GUI_popup);
+		}
+		else if(self.chkbox!=null) {
+			self.chkbox.addMouseListener(self.card.stack.GUI_check);
+			self.chkbox.addMouseMotionListener(self.card.stack.GUI_check);
+			self.chkbox.addActionListener(self.card.stack.GUI_check);
+		}
+		else if(self.radio!=null) {
+			self.radio.addMouseListener(self.card.stack.GUI_radio);
+			self.radio.addMouseMotionListener(self.card.stack.GUI_radio);
+			self.radio.addActionListener(self.card.stack.GUI_radio);
+		}
+		else if(self.scrollbar!=null) {
+			UiHost.get().listenScrollbar(self, self.scrollbar, true);
+		}
+	}
+	static void removeListener(OButton self){
+		if(self.card==null) return;
+		if(self.btn!=null) {
+			self.btn.removeMouseListener(self.card.stack.GUI_btn);
+			self.btn.removeMouseMotionListener(self.card.stack.GUI_btn);
+			self.btn.removeActionListener(self.card.stack.GUI_btn);
+		}
+		else if(self.popup!=null) {
+			self.popup.removePopupMenuListener(self.card.stack.GUI_popup);
+			self.popup.removeActionListener(self.card.stack.GUI_popup);
+		}
+		else if(self.chkbox!=null) {
+			self.chkbox.removeMouseListener(self.card.stack.GUI_check);
+			self.chkbox.removeMouseMotionListener(self.card.stack.GUI_check);
+			self.chkbox.removeActionListener(self.card.stack.GUI_check);
+		}
+		else if(self.radio!=null) {
+			self.radio.removeMouseListener(self.card.stack.GUI_radio);
+			self.radio.removeMouseMotionListener(self.card.stack.GUI_radio);
+			self.radio.removeActionListener(self.card.stack.GUI_radio);
+		}
+		else if(self.scrollbar!=null) {
+			UiHost.get().listenScrollbar(self, self.scrollbar, false);
+		}
+	}
+	/** OField's listeners on its text view (GField, the document's GUI_fldDocument) */
+	static void addListener(OField self){
+		//ボタンと同様、生成時とブラウズツールへの復帰時の両方から呼ばれるため、
+		//外さずに追加すると同じリスナーが二重に付いてしまう
+		removeListener(self);
+		if(GUI.editingTool()) return; //ツール中はブラウズツールへ戻るときに付け直す
+		self.fld.addMouseListener(self.card.stack.GUI_fld);
+		self.fld.addMouseMotionListener(self.card.stack.GUI_fld);
+		self.docListener = new GUI_fldDocument(self);
+		self.fld.getDocument().addDocumentListener((GUI_fldDocument)self.docListener);
+	}
+	static void removeListener(OField self){
+		if(self.fld==null || self.card==null) return; //a field of a card still being built
+		self.fld.removeMouseListener(self.card.stack.GUI_fld);
+		//ここはremoveでなければならない。addになっていたため、ツールを切り替える
+		//たびにモーションリスナーが増え続けていた
+		self.fld.removeMouseMotionListener(self.card.stack.GUI_fld);
+		self.fld.getDocument().removeDocumentListener((GUI_fldDocument)self.docListener);
+		self.docListener = null;
+	}
 }

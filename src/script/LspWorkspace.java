@@ -22,6 +22,8 @@ import java.util.Set;
  */
 final class LspWorkspace {
 	static final String MANIFEST = "hzscripts.json";
+	/** the manifest in a stack in the text form for git (ScriptFolder): hidden, as it is not part of the stack */
+	static final String HIDDEN_MANIFEST = ".hzscripts.json";
 	/** script file name endings the server reads from disk */
 	static final String[] SCRIPT_EXTENSIONS = { ".hts", ".hypertalk" };
 	private static final int MAX_FILES = 20000;
@@ -87,7 +89,7 @@ final class LspWorkspace {
 	/** Reads (again) a file's handlers; a file that went away is forgotten */
 	void refresh(Path f){
 		f = f.toAbsolutePath().normalize();
-		if(f.getFileName()!=null && f.getFileName().toString().equals(MANIFEST)){ manifests.clear(); return; }
+		if(f.getFileName()!=null && (f.getFileName().toString().equals(MANIFEST) || f.getFileName().toString().equals(HIDDEN_MANIFEST))){ manifests.clear(); return; }
 		if(!isScriptFile(f)) return;
 		try{
 			if(!Files.isRegularFile(f)){ files.remove(f); return; }
@@ -217,6 +219,8 @@ final class LspWorkspace {
 		while(dir!=null){
 			Path m = dir.resolve(MANIFEST);
 			if(Files.isRegularFile(m)) return manifest(dir, m);
+			m = dir.resolve(HIDDEN_MANIFEST);
+			if(Files.isRegularFile(m)) return manifest(dir, m);
 			if(roots.contains(dir)) break;
 			dir = dir.getParent();
 		}
@@ -255,6 +259,7 @@ final class LspWorkspace {
 		Manifest m = manifestFor(f);
 		if(m==null) return null;
 		ScriptLint.Names names = new ScriptLint.Names();
+		names.oxt = m.json instanceof Map && Boolean.TRUE.equals(((Map<?,?>)m.json).get("oxtOrigin")); //(ScriptFolder writes it)
 		for(Path p : neighbours(f, m)) for(Handler h : handlersOf(p)) (h.function ? names.functions : names.commands).add(h.name.toLowerCase(Locale.ROOT));
 		Map<String,Object> ext = LspJson.map(m.json, "externals");
 		for(Object o : LspJson.list(ext, "commands")) if(o instanceof String) names.commands.add(((String)o).toLowerCase(Locale.ROOT));

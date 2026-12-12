@@ -22,32 +22,56 @@ final class SwingMediaGfx implements Gfx {
 
     private final java.util.List<SwingMediaGfx> frameLayers;
 
+    /** Image pixels a card pixel takes (1: the card's own size). Drawn larger, text and shapes stay sharp: the card's 2D
+     *  in VR, where it may take more pixels than the card has (ImmersiveExport.screenScale). */
+    private final int scale;
+
 	SwingMediaGfx(BufferedImage image) { this(image,null); }
-    SwingMediaGfx(BufferedImage image,java.util.List<SwingMediaGfx> frameLayers) {
+    SwingMediaGfx(BufferedImage image,java.util.List<SwingMediaGfx> frameLayers) { this(image,frameLayers,1); }
+    /** A card's drawing into image, which is scale times the card's size each way */
+    SwingMediaGfx(BufferedImage image,java.util.List<SwingMediaGfx> frameLayers,int scale) {
 		this.image = image;
         this.frameLayers=frameLayers;
+        this.scale=Math.max(1,scale);
 		g = image.createGraphics();
 		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
 		g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        if (this.scale>1) {
+            g.scale(this.scale,this.scale);
+            // (the card's pictures drawn larger: smoothly; lines and text are drawn at the larger size)
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+        }
 	}
+    @Override public double pixelScale() { return scale; }
 	public Gfx offscreen(int w,int h) {
-        SwingMediaGfx layer=new SwingMediaGfx(new BufferedImage(w,h,BufferedImage.TYPE_INT_ARGB),frameLayers);
+        SwingMediaGfx layer=new SwingMediaGfx(new BufferedImage(w*scale,h*scale,BufferedImage.TYPE_INT_ARGB),frameLayers,scale);
         if (frameLayers!=null) frameLayers.add(layer);
         return layer;
     }
 
 	void dispose() { g.dispose(); }
-	public int width() { return image.getWidth(); }
-	public int height() { return image.getHeight(); }
+	public int width() { return image.getWidth()/scale; }
+	public int height() { return image.getHeight()/scale; }
 	public void save() { saved.push(g); savedT.push(new int[]{tx, ty}); g = (Graphics2D) g.create(); }
 	public void restore() { g.dispose(); g = saved.pop(); int[] t = savedT.pop(); tx = t[0]; ty = t[1]; }
 	public void clip(int x, int y, int w, int h) { g.clipRect(x, y, w, h); }
 	public void translate(int dx, int dy) { g.translate(dx, dy); tx += dx; ty += dy; }
 	public void transform(PartTransform t) { g.transform(new java.awt.geom.AffineTransform(t.a(),t.b(),t.c(),t.d(),t.x(),t.y())); }
-	public void setAlpha(float a) { g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, a)); }
+	public void setAlpha(float a) {
+		// (a blend set before stays: a shape's or a sprite's mode, then its opacity; the canvas keeps them apart the same way)
+		g.setComposite(g.getComposite() instanceof BlendComposite bc ? new BlendComposite(bc.mode, a) : AlphaComposite.getInstance(AlphaComposite.SRC_OVER, a));
+	}
+	@Override public void setBlendMode(int mode) {
+		java.awt.Composite c = g.getComposite();
+		float a = c instanceof AlphaComposite ac ? ac.getAlpha() : c instanceof BlendComposite bc ? bc.alpha : 1;
+		g.setComposite(BlendModes.drawn(mode) ? new BlendComposite(mode, a) : AlphaComposite.getInstance(AlphaComposite.SRC_OVER, a));
+	}
 	private int color = 0xFF000000;
 	private HzStrikeFont strike;
-	public void setColor(int c) { color = c; g.setPaintMode(); g.setColor(new Color(c, true)); }
+	// (the opacity and the blend set before stay, as on the page's canvas: setPaintMode would put SRC_OVER back; xor() leaves
+	// the paint mode itself)
+	public void setColor(int c) { color = c; g.setColor(new Color(c, true)); }
 	public void fillRect(int x, int y, int w, int h) { g.fillRect(x, y, w, h); }
 	public void fillRoundRect(int x, int y, int w, int h, int arc) { g.fill(new RoundRectangle2D.Float(x, y, w, h, arc, arc)); }
 	public void fillOval(int x, int y, int w, int h) { g.fillOval(x, y, w, h); }
@@ -116,9 +140,28 @@ final class SwingMediaGfx implements Gfx {
 	public int descent() { return strike != null ? strike.descent() : fm().getDescent(); }
 	public int leading() { return strike != null ? strike.leading() : fm().getLeading(); }
 	public void drawText(String s, int x, int y) { if (strike != null) strike.draw(this, s, x, y, color); else g.drawString(s, x, y); }
+	@Override public void drawTextOutline(String s, int x, int y, float width) {
+		if (s == null || s.isEmpty() || width <= 0) return;
+		if (strike != null) { strike.outline(this, s, x, y, color, width); return; }
+		java.awt.Shape shape = ClassicGlyphs.textOutline(g, s, x, y); // (the letters where drawString puts them, fallback fonts too)
+		java.awt.Graphics2D o = (java.awt.Graphics2D) g.create();
+		try {
+			o.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+			o.setStroke(new java.awt.BasicStroke(width * 2, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+			o.draw(shape); o.fill(shape);
+		} finally { o.dispose(); }
+	}
 	/** BufferedImage.getRGB/setRGB convert every pixel through the colour model (3-4x slower than a raster copy); an int-packed
 	 *  ARGB or RGB image already holds the pixels in the form Gfx wants, so the raster copies them in bulk. */
 	public int[] getPixels(int x, int y, int w, int h) {
+		if (scale>1) { // (card pixels: the middle of each scale x scale block)
+			int[] px = new int[Math.max(0,w*h)];
+			for (int j=0;j<h;j++) for (int i=0;i<w;i++) {
+				int sx=Math.min(image.getWidth()-1,Math.max(0,(x+tx+i)*scale+scale/2)), sy=Math.min(image.getHeight()-1,Math.max(0,(y+ty+j)*scale+scale/2));
+				px[j*w+i]=image.getRGB(sx,sy);
+			}
+			return px;
+		}
 		int type = image.getType();
 		if ((type == BufferedImage.TYPE_INT_ARGB || type == BufferedImage.TYPE_INT_RGB) && w > 0 && h > 0) {
 			int[] px = (int[]) image.getRaster().getDataElements(x + tx, y + ty, w, h, null);
@@ -128,6 +171,16 @@ final class SwingMediaGfx implements Gfx {
 		return image.getRGB(x + tx, y + ty, w, h, null, 0, w);
 	}
 	public void putPixels(int[] argb, int x, int y, int w, int h) {
+		if (scale>1) { // (card pixels: drawn scale times larger)
+			if (w<=0 || h<=0) return;
+			BufferedImage b = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+			b.getRaster().setDataElements(0, 0, w, h, argb);
+			java.awt.Composite c = g.getComposite();
+			g.setComposite(AlphaComposite.Src);
+			g.drawImage(b, x, y, null);
+			g.setComposite(c);
+			return;
+		}
 		int type = image.getType();
 		if (type == BufferedImage.TYPE_INT_ARGB && w > 0 && h > 0 && argb.length >= w * h) { image.getRaster().setDataElements(x + tx, y + ty, w, h, argb); return; }
 		image.setRGB(x + tx, y + ty, w, h, argb, 0, w);

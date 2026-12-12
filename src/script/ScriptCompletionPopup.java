@@ -100,6 +100,9 @@ final class ScriptCompletionPopup {
 		});
 	}
 
+	/** The input method is composing text, or its Return just committed some (the key is the input method's) */
+	boolean inputMethodBusy(){ return composing || justCommitted; }
+
 	static ScriptCompletionPopup of(ScriptArea area){
 		if(area==null) return null;
 		Object p = area.getClientProperty(KEY);

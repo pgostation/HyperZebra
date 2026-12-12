@@ -6,7 +6,8 @@ import java.util.WeakHashMap;
 /**
  * The browser player's view of a stack in HyperZebra's language (StackTranslation on the desktop, without its machine
  * translator): the stack's own translations (StackLanguages: Languages/<tag>.po in the stack, also inside its .hzb) for the
- * names buttons show, pop-up choices, the lines of fields and the texts and buttons of answer and ask. Only the drawing
+ * names buttons show, pop-up choices, the lines of fields, the lettering of text shapes and the texts and buttons of answer
+ * and ask (the desktop draws text shapes through here too: OShape.drawnGeometry). Only the drawing
  * changes: a button keeps its name for the scripts, a field holds and saves its own text, the open field (being typed in)
  * and table and outline fields show their own text, a dialog's button answers with its own name.
  */
@@ -50,6 +51,26 @@ final class StackShown {
 		TranslatedLines shown = TranslatedLines.of(line -> StackLanguages.lookup(own, line), text, f.styleList);
 		memo.put(f, new Object[]{text, f.styleList, own, shown == null ? NOTHING : shown});
 		return shown;
+	}
+
+	/** The last text worked out for each text shape: {text, catalog, the text shown or NOTHING}. Shapes are drawn often. */
+	private static final Map<OShape, Object[]> shapeMemo = Collections.synchronizedMap(new WeakHashMap<OShape, Object[]>());
+
+	/**
+	 * The text a text shape draws (line by line, as a field's), or null when it draws its own: nothing in it translated, not a
+	 * text shape, or one without an owner (Shape Info's draft). Its text, size and outline stay its own (OShape.geometry, for
+	 * scripts, saving, the editors, physics and 3D); only OShape.drawnGeometry draws this.
+	 */
+	static String shapeText(OShape s) {
+		if (s == null || !"text".equals(s.kind) || s.text == null || s.text.isEmpty() || !(s.parent instanceof OCardBase base)) return null;
+		Map<String, String> own = own(stackOf(base, null));
+		if (own == null) return null;
+		String text = s.text;
+		Object[] m = shapeMemo.get(s);
+		if (m != null && m[0].equals(text) && m[1] == own) return m[2] == NOTHING ? null : (String) m[2];
+		TranslatedLines t = TranslatedLines.of(line -> StackLanguages.lookup(own, line), text, null);
+		shapeMemo.put(s, new Object[]{text, own, t == null ? NOTHING : t.text});
+		return t == null ? null : t.text;
 	}
 
 	/** A dialog's prompt as shown (line by line, as a field's text) */

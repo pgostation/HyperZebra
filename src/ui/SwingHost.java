@@ -5,10 +5,12 @@ final class SwingHost extends Host {
 	@Override void runOnEDTWhenShown(OObject part, int kind, Runnable now, Runnable latest) { PCARD.runOnEDTWhenShown(part, kind, now, latest); }
 	@Override void runOnEDTDeferred(OObject part, int kind, Runnable latest) { PCARD.runOnEDTDeferred(part, kind, latest); }
 	@Override void runDeferred() { PCARD.runDeferred(); }
+	@Override void runOnEDTSoon(OObject part, int kind, Runnable latest) { PCARD.runOnEDTSoon(part, kind, latest); }
 	@Override void batchOnEDT(Runnable body) { PCARD.batchOnEDT(body); }
 
 	@Override boolean paintToolActive() { return PCARD.pc!=null && PCARD.pc.tool!=null; }
 	@Override boolean authToolActive() { return AuthTool.tool!=null; }
+	@Override boolean editing3D() { return Scene3DCardEdit.view()!=null; }
 	@Override boolean hasCardWindow() { return PCARD.pc!=null; }
 
 	@Override void repaintLogicalRect(int left, int top, int width, int height) { PCARD.repaintLogicalRect(left, top, width, height); }

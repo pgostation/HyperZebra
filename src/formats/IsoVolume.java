@@ -204,7 +204,7 @@ final class IsoVolume extends DiskImage.Volume {
 	private static int macDate(int year,int month,int day,int hour,int minute,int second,int quarterHours){
 		try{
 			long unix=LocalTime68k.epochSecond(year,month,day,hour,minute,second,Math.max(-48,Math.min(52,quarterHours))*900);
-			return (int)(unix+2_082_844_800L+Toolbox68k.localOffsetSeconds());
+			return (int)(unix+2_082_844_800L+LocalTime68k.localOffsetSeconds());
 		}catch(RuntimeException e){return 0;}
 	}
 }

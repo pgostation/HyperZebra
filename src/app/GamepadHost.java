@@ -252,6 +252,9 @@ final class GamepadHost {
 		private final Map<Binding,Integer> holders=new HashMap<Binding,Integer>();
 		private final State state=new State();
 		private long lastTick=-1;
+		/** The pads as they are (all of them together: a button down on any, the axis furthest from rest, the first hat), for
+		 *  the game loop's padHeld / padAxis (SPRITE-GAMELOOP-SPEC-ja.md §5.4), whatever the controls are bound to */
+		volatile long rawButtons; volatile int rawHat=-1; volatile float[] rawAxes=new float[AXES];
 		private boolean wasActive;
 		/** The bindings editor is open: controls reach the listeners but nothing is pressed. */
 		private volatile boolean captureOnly;
@@ -266,7 +269,8 @@ final class GamepadHost {
 		synchronized void tick(List<Device> devices){
 			long now=clock.now();float dt=lastTick<0?0f:(now-lastTick)/1000f;lastTick=now;
 			boolean active=injector.active();
-			if(!active){if(wasActive)releaseAll();wasActive=false;return;}
+			if(!active){if(wasActive)releaseAll();wasActive=false;rawButtons=0;rawHat=-1;rawAxes=new float[AXES];return;}
+			long rb=0;int rh=-1;float[] ra=new float[AXES];
 			wasActive=true;
 			Mapping current=injector.mapping();if(current==null)current=Mapping.defaults();
 			float mouseDx=0,mouseDy=0;
@@ -277,7 +281,9 @@ final class GamepadHost {
 				seen.add(d);
 				Map<String,Binding> was=down.get(d);if(was==null){was=new LinkedHashMap<String,Binding>();down.put(d,was);}
 				List<String> is=new ArrayList<String>();
-				for(int i=0;i<MAX_BUTTONS;i++)if(state.buttons[i])is.add("button "+(i+1));
+				for(int i=0;i<MAX_BUTTONS;i++)if(state.buttons[i]){is.add("button "+(i+1));rb|=1L<<i;}
+				if(rh<0&&state.hat>=0)rh=state.hat&7;
+				for(int a=0;a<AXES;a++)if(Math.abs(state.axes[a])>Math.abs(ra[a]))ra[a]=state.axes[a];
 				if(state.hat>=0){int h=state.hat&7;if(h==7||h==0||h==1)is.add("hat up");if(h>=1&&h<=3)is.add("hat right");if(h>=3&&h<=5)is.add("hat down");if(h>=5&&h<=7)is.add("hat left");}
 				for(int a=0;a<AXES;a++){
 					float v=state.axes[a];
@@ -303,6 +309,7 @@ final class GamepadHost {
 				}
 				down.put(d,next);
 			}
+			rawButtons=rb;rawHat=rh;rawAxes=ra;
 			// devices that went away release what they held
 			for(Device d:new ArrayList<Device>(down.keySet()))if(!seen.contains(d)){for(Binding b:down.remove(d).values())released(b);}
 			if((mouseDx!=0||mouseDy!=0)&&!captureOnly)injector.moveMouse(mouseDx,mouseDy);
@@ -342,15 +349,21 @@ final class GamepadHost {
 		private float mouseRemX,mouseRemY;
 		@Override public boolean active(){return KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow()!=null;}
 		private String appMappingText;private Mapping appMapping;
+		private static final Mapping NONE=Mapping.parse("");
 		@Override public Mapping mapping(){
 			Window w=KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
 			MacApp68k app=w==null?null:MacApp68k.applicationOf(w);
 			String own=null;
 			if(app!=null&&LauncherStore.enabled){
-				LauncherStore.AppSettings s=LauncherStore.get().settingsFor(app.file);
+				AppSettings s=LauncherStore.get().settingsFor(app.file);
 				if(s!=null)own=s.gamepadMapping;
 			}
-			else if(w!=null&&PCARD.pc!=null&&(w==PCARD.pc||w.getOwner()==PCARD.pc))own=StackSettings.gamepadMapping(); // the card window (or its palettes): the open stack's own
+			else if(w!=null&&PCARD.pc!=null&&(w==PCARD.pc||w.getOwner()==PCARD.pc)){
+				// a stack that reads the controller through its action names: no keys and mouse besides (INPUT-TOUCH-PWA-SPEC-ja.md §3.4;
+				// its padHeld and actions still see the controller: the engine keeps the raw values)
+				if(InputActions.readsPad(PCARD.pc.stack)&&!StackSettings.gamepadKeysWithActions())return NONE;
+				own=StackSettings.gamepadMapping(); // the card window (or its palettes): the open stack's own
+			}
 			if(own!=null){
 				if(!own.equals(appMappingText)){appMappingText=own;appMapping=Mapping.parse(appMappingText);}
 				return appMapping;

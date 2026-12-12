@@ -223,7 +223,7 @@ final class PpcCarbon {
 		l.register(null,"GetWindowContentColor",(r,c)->{memory.copy(arg(0)+42,arg(1),6);ret(0);}); // the port's background, which SetWindowContentColor sets
 		// HideMenuBar: MBarHeight 0, as full-screen games of the time hid it (the host's overlaid bars step aside, see MacAppHost.updateOverlayBars)
 		l.register(null,"HideMenuBar",(r,c)->memory.writeWord(0xbaa,0));
-		l.register(null,"ShowMenuBar",(r,c)->{if(memory.readWord(0xbaa)==0){memory.writeWord(0xbaa,MacAppHost.MENU_BAR_HEIGHT);rt.toolbox("DrawMenuBar");}});
+		l.register(null,"ShowMenuBar",(r,c)->{if(memory.readWord(0xbaa)==0){memory.writeWord(0xbaa,VmHost.MENU_BAR_HEIGHT);rt.toolbox("DrawMenuBar");}});
 		l.register(null,"IsMenuBarVisible",(r,c)->ret(memory.readWord(0xbaa)!=0?1:0));
 		l.register(null,"GetPortHiliteColor",(r,c)->{memory.copy(0xda0,arg(1),6);ret(arg(1));}); // HiliteRGB
 		l.register(null,"CheckEventQueueForUserCancel",(r,c)->ret(0));
@@ -424,7 +424,7 @@ final class PpcCarbon {
 			String t=rt.libraries.textServices.cfText(arg(0));if(t==null){ret(-50);return;}
 			byte[] b=rt.libraries.textServices.systemBytes(t);
 			int saved=r.allocate(8,2);saveFont(saved);applyThemeFont(arg(1)&0xffff);
-			Toolbox68k tb=rt.toolbox;String translation=tb.translator()==null?null:tb.translated(VMTranslation.Kind.TEXT,tb.decode(b));
+			Toolbox68k tb=rt.toolbox;String translation=tb.translator()==null?null:tb.translated(Translation.Kind.TEXT,tb.decode(b));
 			tb.textEdit.textBox(b,arg(4),(short)arg(5),translation,false,(arg(3)&0xff)!=0); // over the background, as Appearance draws theme text
 			restoreFont(saved);memory.free(saved);ret(0);});
 		l.register(null,"GetThemeTextDimensions",(r,c)->{ // (CFString, fontID, state, wrapToWidth, *ioBounds (Point: width limit in), *baseline)

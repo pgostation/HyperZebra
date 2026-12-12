@@ -43,69 +43,7 @@ public class TUtil {
 		CLASSIC_MAC_CURSOR_IDS.put(4, Cursor.WAIT_CURSOR);      //watch
 	}
 
-	//set the cursor のカスタムカーソルは、同じ画像(Rsrc の共有キャッシュの BufferedImage)とホットスポットなら同じ Cursor を返す。
-	//毎回 createCustomCursor すると別物の Cursor になり、macOS では設定のたびに NSCursor の作成と設定がメインスレッドへ
-	//積まれる。勇者の石は歩くループで毎周 set the cursor to (mouseLoc is within …) (Usha Items の CURS "true"/"false") を
-	//実行し、毎秒1万回積まれてレインボーカーソルになっていた
-	//(Cursor が画像を持つので弱参照の表にはできない。BufferedImage は同一性で比べるので、古いものから捨てる小さな表にする)
-	private static final java.util.LinkedHashMap<BufferedImage,Object[]> customCursors = new java.util.LinkedHashMap<>(16, 0.75f, true){
-		@Override protected boolean removeEldestEntry(java.util.Map.Entry<BufferedImage,Object[]> e){ return size()>64; }
-	};
-	static Cursor noneCursor;
 
-	static synchronized Cursor customCursor(BufferedImage bi, Point hotSpot){
-		Object[] c = customCursors.get(bi);
-		if(c!=null && hotSpot.equals(c[0])) return (Cursor)c[1];
-		//a CURS hot spot may lie outside its 16x16 image (JHUG Image of HCPower: set cursor in mouseEnter); the host refuses
-		//one outside the image (IndexOutOfBoundsException "invalid hotSpot"), so it is moved to the nearest pixel
-		Point at = new Point(Math.max(0, Math.min(bi.getWidth()-1, hotSpot.x)), Math.max(0, Math.min(bi.getHeight()-1, hotSpot.y)));
-		BufferedImage img = bi;
-		//Windows (and X11) cursors have one fixed size (32x32 at 100%) and the host stretches a 16x16 CURS to it: the cursor was
-		//twice its size. Here it keeps its own size times the screen scale, in the top left of a transparent cursor-sized image
-		//(as MacAppHost's VM cursors); macOS takes any size and gets the image as it is
-		Dimension best = Toolkit.getDefaultToolkit().getBestCursorSize(bi.getWidth(), bi.getHeight());
-		if(best.width>0 && best.height>0 && (best.width!=bi.getWidth() || best.height!=bi.getHeight())){
-			double s = screenScale();
-			s = Math.min(s, Math.min(best.width/(double)bi.getWidth(), best.height/(double)bi.getHeight()));
-			int w = Math.max(1, (int)Math.round(bi.getWidth()*s)), h = Math.max(1, (int)Math.round(bi.getHeight()*s));
-			img = new BufferedImage(Math.max(w, best.width), Math.max(h, best.height), BufferedImage.TYPE_INT_ARGB);
-			java.awt.Graphics2D g = img.createGraphics();
-			g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-			g.drawImage(bi, 0, 0, w, h, null);
-			g.dispose();
-			//the hot spot pixel's middle in the scaled image (the same pixel at 100%)
-			at = new Point(Math.min(w-1, (int)((at.x+0.5)*s)), Math.min(h-1, (int)((at.y+0.5)*s)));
-		}
-		Cursor cr;
-		try{ cr = RecordedCursor.create(Toolkit.getDefaultToolkit(),img, at, "none-cursor"); }
-		catch(IndexOutOfBoundsException e){ cr = RecordedCursor.create(Toolkit.getDefaultToolkit(),img, new Point(0, 0), "none-cursor"); }
-		customCursors.put(bi, new Object[]{new Point(hotSpot), cr});
-		return cr;
-	}
-
-	/** The pixels per point of the screen of the card window (Windows 150% = 1.5), 1 when unknown. */
-	private static double screenScale(){
-		try{
-			java.awt.GraphicsConfiguration gc = PCARD.pc!=null ? PCARD.pc.getGraphicsConfiguration() : null;
-			if(gc==null) gc = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
-			return Math.max(1, gc.getDefaultTransform().getScaleX());
-		}catch(Exception e){ return 1; }
-	}
-
-	/**
-	 * A HyperCard built-in cursor by its CURS ID (hand 128, ibeam 1, cross 2, plus 3, watch 4): the stack's own CURS of that ID
-	 * when it has one (PUGO_GT's arrow-shaped "Hand" 128 and "wait" 4 show in the real HyperCard for the browse tool and
-	 * set cursor to watch), otherwise the host cursor {@code predefined}.
-	 */
-	static Cursor hyperCardCursor(int id, int predefined){
-		OStack stack = !Host.get().hasCardWindow() ? null : HZ.stack();
-		Object[] c = stack==null || stack.rsrc==null ? null : stack.rsrc.stackCursor(id);
-		if(c==null) return Cursor.getPredefinedCursor(predefined);
-		return customCursor((BufferedImage)c[0], (Point)c[1]);
-	}
-
-	/** The browse tool's cursor (CURS 128 of the stack, else the host hand). */
-	static Cursor browseCursor(){ return hyperCardCursor(128, Cursor.HAND_CURSOR); }
 
 	static final HashMap<String,String> compatibilityProperties = new HashMap<String,String>();
 	/** reset printing: the print properties back to HyperCard's defaults (大福帳 resets them before it prints). */
@@ -120,7 +58,7 @@ public class TUtil {
 	static {
 		//the address: zone:computer:program, HyperCard's network address for program-to-program messages (HC 2.2 measured in the VM:
 		//"*:HyperZebra:HyperCard" with the computer name of the VM's Sharing Setup; Rinaldi's PPCList demo reads its defaults from it)
-		compatibilityProperties.put("address", "*:"+Toolbox68k.COMPUTER_NAME+":HyperCard");
+		compatibilityProperties.put("address", "*:"+ClassicMac.COMPUTER_NAME+":HyperCard");
 		compatibilityProperties.put("blindtyping", "false");
 		compatibilityProperties.put("brush", "8"); //HyperCard の既定のブラシ(丸)
 		compatibilityProperties.put("centered", "false");
@@ -147,7 +85,7 @@ public class TUtil {
 		compatibilityProperties.put("textheight", "16"); //HyperCard の既定(ペイントの文字の行の高さ)
 		compatibilityProperties.put("textarrows", "false"); //HyperCardの既定値
 		compatibilityProperties.put("navigationarrows", "true"); //OpenXTalk: the arrows of the stack window (accepted, not drawn)
-		compatibilityProperties.put("randomseed", "0"); //OpenXTalk: accepted, random() is not seeded
+		compatibilityProperties.put("randomseed", "0"); //OpenXTalk: random() and any go by it once set (HzRandom)
 		compatibilityProperties.put("usesystemdate", "false"); //OpenXTalk: accepted, dates are always the system's
 		compatibilityProperties.put("defaultfolder", "");
 		compatibilityProperties.put("dialogdata", ""); //OpenXTalk: the answer of the last dialog, kept
@@ -309,43 +247,11 @@ public class TUtil {
 		return new java.awt.Rectangle(left, top, Host.get().toPhysical(r.x+r.width)-left, Host.get().toPhysical(r.y+r.height)-top);
 	}
 
-	/** set the loc/topLeft of window "Message" (ぺいんと+ puts its palettes back) or of another of HyperZebra's windows: its top
-	 *  left at (h, v) of the card window, the message box as "set the loc of msg" places it */
-	static void placeDialogWindow(java.awt.Window w, int h, int v) {
-		Point o = w==GMsg.msg ? getCardOriginOnScreen() : windowOrigin();
-		w.setLocation(o.x+Host.get().toPhysical(h), o.y+Host.get().toPhysical(v));
-	}
-
 	/** set loc of the tool window が位置を決めた直後の show では既定の位置へ戻さない */
 	static boolean toolWindowPlaced;
 
 	/** Screen point of the card window's content (below the title bar and, on Windows/Linux, the in-window
 	 *  menu bar): the origin of the card-window coordinates picture/movie/external windows are placed in. */
-	/** The usable area (without menu bar and Dock) of the display the card window is on, null when it is not shown */
-	static java.awt.Rectangle cardWindowScreenArea() {
-		if(PCARD.pc==null || !PCARD.pc.isShowing()) return null;
-		java.awt.GraphicsConfiguration gc = PCARD.pc.getGraphicsConfiguration();
-		if(gc==null) return null;
-		java.awt.Rectangle b = gc.getBounds();
-		java.awt.Insets in = Toolkit.getDefaultToolkit().getScreenInsets(gc);
-		return new java.awt.Rectangle(b.x+in.left, b.y+in.top, b.width-in.left-in.right, b.height-in.top-in.bottom);
-	}
-
-	/** A picture window's globalRect as the host can show it: macOS keeps windows below its menu bar (a window set at the top
-	 *  of the screen is pushed down whole), so one reaching under it starts below it and keeps its bottom. GG REMIX hides the
-	 *  menu bar and puts a black window from the screen top to the card window's top; pushed down, it covered the card. */
-	static java.awt.Rectangle belowHostMenuBar(java.awt.Rectangle r) {
-		if(!GMenu.isMacOSX()) return r;
-		for(java.awt.GraphicsDevice gd : java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()){
-			java.awt.GraphicsConfiguration gc = gd.getDefaultConfiguration();
-			java.awt.Rectangle b = gc.getBounds();
-			if(r.x+r.width<=b.x || r.x>=b.x+b.width || r.y+r.height<=b.y || r.y>=b.y+b.height) continue;
-			int top = b.y+Toolkit.getDefaultToolkit().getScreenInsets(gc).top;
-			if(r.y<top && r.y+r.height>top) return new java.awt.Rectangle(r.x, top, r.width, r.y+r.height-top);
-		}
-		return r;
-	}
-
 	static Point windowOrigin() { return UiHost.get().windowOrigin(); }
 
 	/** スタックを移動したときの初期化: userModify は別のスタックへ行くと false に戻る(HyperCard) */
@@ -357,6 +263,14 @@ public class TUtil {
 		if(value.equalsIgnoreCase("true")) return true;
 		if(value.equalsIgnoreCase("false")) return false;
 		throw new xTalkException("{0} requires true or false", name);
+	}
+
+	static double propertyNumber(String name, String value) throws xTalkException {
+		try{
+			return Double.parseDouble(value.trim());
+		}catch(NumberFormatException|NullPointerException err){
+			throw new xTalkException("Specify a number for {0}", name);
+		}
 	}
 
 	static int propertyInteger(String name, String value) throws xTalkException {
@@ -422,13 +336,6 @@ public class TUtil {
 	//クリック位置の語の範囲[start,end)。クリックした文字がGroupスタイルなら、
 	//空白をまたいでもGroupスタイルが続く範囲全体(HyperCardのclickText/clickChunk)
 	static final int GROUP_STYLE = 128;
-	/** The clicked word of the last field click as {start, end} (end exclusive); a click on a space outside a Group run gives that space as {pos, pos+1, 1}
-	 *  ("char 8 to 8", empty clickText), null only when nothing was hit. A click to the
-	 *  right of a line's last character (also below the text) gives that line's return, or the place after the last
-	 *  character, as {pos, pos+1, 1}: HyperCard J-2.3 / 2.4 answer "char 12 to 12 of card field 1" and an empty clickText. */
-	static int[] clickedTextRange(OField field) throws Exception {
-		return clickedTextRange(field, field.view().getText(), OField.hitTestClick(field, GUI.clickFieldLocalX, GUI.clickFieldLocalY), Host.get().hasCardWindow());
-	}
 	/** clickedTextRange for a hit already made ({character, right of it, lines below}, OField.hitTestClick's form: the browser
 	 *  player's comes from CardRenderer.hitClick); jpWords: a Japanese stack's words also end where 1- and 2-byte characters meet */
 	static int[] clickedTextRange(OField field, String text, int[] hit, boolean jpWords) {
@@ -461,12 +368,6 @@ public class TUtil {
 		return c!='　' && Character.isWhitespace(c);
 	}
 
-	/** the clickLine of a plain field: the line of the clicked character; below the text HyperCard J-2.3 / 2.4 go on counting
-	 *  lines of the field's line height ("line 4" under two lines), a list field (autoSelect) stays on its last line. */
-	static String clickedLineRef(OField field){
-		return clickedLineRef(field, field.view().getText(), OField.hitTestClick(field, GUI.clickFieldLocalX, GUI.clickFieldLocalY),
-			GUI.clickByScript, Host.get().toLogical(GUI.clickFieldLocalY));
-	}
 	/** clickedLineRef for a hit already made (clickedTextRange's); localY: the click below the field's top, card pixels */
 	static String clickedLineRef(OField field, String text, int[] hit, boolean byScript, int localY){
 		int line = 1;
@@ -731,7 +632,7 @@ public class TUtil {
 
 	/** math functions that read their arguments as numbers (TTalk.rawArgsFor) */
 	private static final java.util.Set<String> RAW_NUMBER_ARGS = new java.util.HashSet<String>(java.util.Arrays.asList(
-		"abs","atan","cos","exp","exp1","exp2","ln","ln1","log2","round","sin","sqrt","tan","trunc","annuity","compound",
+		"abs","atan","acos","asin","cos","exp","exp1","exp2","ln","ln1","log2","round","sin","sqrt","tan","trunc","annuity","compound",
 		"average","max","min","sum"));
 
 	/** one-number math functions whose empty argument is 0 (HyperCard J-2.3: ln(empty) = -INF, exp(empty) = 1, abs(empty) = 0) */
@@ -741,6 +642,12 @@ public class TUtil {
 	/** trunc/round of SANE's NAN/INF: HyperCard converts them to a 32-bit integer (NAN = 0 in J-2.3), null for other values */
 	/** trunc/round give a 32-bit integer: beyond it the value saturates (HC J-2.3 probes D Nan Int / E MathInf, Oct 13 2026:
 	 *  trunc(3000000000) = 2147483647, trunc(3000000000.5) too; NAN = -2147483648, as the PowerPC/SANE conversions do) */
+	/** round(v, places): v to that many decimal places (negative: to tens, hundreds...), halves away from zero. Through the
+	 *  decimal text, so that 1.005 or 2.675 written in a script round as they read (1.01, 2.68), not by their binary value */
+	static double roundPlaces(double v,int places){
+		if(Double.isNaN(v)||Double.isInfinite(v))return v;
+		return new java.math.BigDecimal(Double.toString(v)).setScale(places,java.math.RoundingMode.HALF_UP).doubleValue();
+	}
 	static String int32Saturated(double whole){
 		if(whole>2147483647d) return "2147483647";
 		if(whole<-2147483648d) return "-2147483648";
@@ -768,6 +675,19 @@ public class TUtil {
 		if(message!=null) BuiltinCommandMessage.noteProperty(message.toLowerCase(java.util.Locale.ROOT));
 		//a closure as a built-in's argument would be read as text (length(c), c's chars…): TalkClosure
 		if(params!=null) for(String p : params) if(p!=null && p.length()>0 && p.charAt(0)=='\u001f' && TalkClosure.isToken(p)) throw TalkClosure.asText();
+		//the clickNode3D / clickPoint3D / clickNormal3D (3D-BASIC-SPEC-ja.md §4.4), the shaders3D: the 3D functions read with "the"
+		if(message!=null && isFunc && (params==null || params.length==0) && message.equalsIgnoreCase("clicksprite")){
+			Result rs = new Result();
+			rs.theResult = SpriteLayer.clickSprite();
+			rs.ret = 0;
+			return rs;
+		}
+		if(message!=null && isFunc && (params==null || params.length==0) && (message.toLowerCase(java.util.Locale.ROOT).startsWith("click") || message.equalsIgnoreCase("shaders3d")) && Scene3DWords.handles(message, true)){
+			Result r3 = new Result();
+			r3.theResult = Scene3DWords.run(message, params==null ? new String[0] : params);
+			r3.ret = 0;
+			return r3;
+		}
 		String[] raw = TTalk.rawArgsFor(params);
 		if(raw!=null && message!=null && RAW_NUMBER_ARGS.contains(message.toLowerCase(java.util.Locale.ROOT))){
 			//math functions take a computed argument at full precision (HyperCard: round(cos(pi/2)*1000000000) = 0)
@@ -888,6 +808,17 @@ public class TUtil {
 			result.ret=0;
 			return result;
 		}
+		//exists(<object>) (OpenXTalk / LiveCode): whether the object its value names is there (a long id in a variable). A stack
+		//from OpenXTalk reads the brackets as the object itself before this (TTalk.evalExistsCalls: exists(button "OK"))
+		if(isFunc && message.equals("exists")) {
+			arguments("exists", params, 1, 1, "exists(object)");
+			boolean there;
+			try{ there = TTalk.isObjectDescriptor(params[0]) && TTalk.getObject(params[0], memData, target)!=null; }
+			catch(xTalkException e){ there = false; }
+			result.theResult = there ? "true" : "false";
+			result.ret=0;
+			return result;
+		}
 		if(message.equals("jsonvalue")) {
 			if(params==null || params.length!=2) throw new xTalkException("JSONValue requires two arguments: a JSON string and a key");
 			result.theResult=TalkJson.value(params[0], params[1]);
@@ -919,6 +850,21 @@ public class TUtil {
 		//binary data (LiveCode's functions; TalkBinary). Not in TTalk.funcSet: a stack's own handler of the name comes first
 		Result binary = binaryFunction(message, params);
 		if(binary != null) return binary;
+		//JSON both ways (LiveCode's names and arguments; TalkJson). Not in TTalk.funcSet either: a stack's own handler of the
+		//name (an older JSON library in a LiveCode stack) comes first
+		if(isFunc && message.equals("jsontoarray")) {
+			arguments("JSONToArray", params, 1, 1, "JSONToArray(json)");
+			result.theResult=TalkJson.toValue(params[0]);
+			result.ret=0;
+			return result;
+		}
+		if(isFunc && message.equals("arraytojson")) {
+			arguments("ArrayToJSON", params, 1, 3, "ArrayToJSON(value [, \"object\"|\"array\" [, true]])");
+			boolean pretty = params.length>2 && !params[2].isEmpty() && propertyBoolean("ArrayToJSON", params[2].trim());
+			result.theResult=TalkJson.write(params[0], params.length>1 ? params[1] : "", pretty);
+			result.ret=0;
+			return result;
+		}
 		if(message.equals("replacetext")) {
 			if(params==null || params.length!=3) throw new xTalkException("replaceText requires three arguments: a string, a regular expression and replacement text");
 			result.theResult=TalkRegex.replaceText(params[0], params[1], params[2]);
@@ -953,6 +899,16 @@ public class TUtil {
 			catch(Exception e) { 
 				if(params[0].equals("∞")) v = Double.MAX_VALUE;
 				else throw new xTalkException("A number is required here");
+			}
+			if(params.length>=2){
+				//round(number, places): LiveCode's form (HyperCard's round takes one): to that many decimal places (negative:
+				//tens, hundreds...), halves away from zero as LiveCode rounds them
+				double places;
+				try{places=Double.valueOf(params[1].trim());}
+				catch(Exception e) { throw new xTalkException("A number is required here"); }
+				result.theResult = Platform.get().doubleToString(roundPlaces(v, (int)Math.max(-308, Math.min(308, Math.rint(places)))));
+				result.ret = 0;
+				return result;
 			}
 			result.theResult = int32Saturated(HzMath.rint(v));
 			result.ret = 0;
@@ -1083,7 +1039,7 @@ public class TUtil {
 			//(以前は (int)(v*random+0.999999) で 0 や n+1 が出ることがあった)
 			long n = (long)Math.floor(v);
 			if(n<1) result.theResult = "1"; //HyperCard J-2.3/2.4: random(0), random(-3), random(empty) = 1
-			else result.theResult = Long.toString(1+(long)(Math.random()*n));
+			else result.theResult = Long.toString(1+(long)(HzRandom.next()*n));
 			result.ret = 0;
 		}
 		else if(0==message.compareTo("sqrt")){
@@ -1139,6 +1095,14 @@ public class TUtil {
 				else throw new xTalkException("A number is required here");
 			}
 			result.theResult = Platform.get().doubleToString((Math.atan(v)));
+			result.ret = 0;
+		}
+		else if(0==message.compareTo("acos") || 0==message.compareTo("asin")){
+			//OpenXTalk / LiveCode: in radians; outside -1..1 NAN
+			if(params.length<1) throw new xTalkException("An argument is required");
+			double v;
+			try{ v=Double.valueOf(params[0].trim()); }catch(Exception e){ throw new xTalkException("A number is required here"); }
+			result.theResult = Platform.get().doubleToString(message.equals("acos") ? Math.acos(v) : Math.asin(v));
 			result.ret = 0;
 		}
 		else if(0==message.compareTo("chartonum")){
@@ -1348,10 +1312,15 @@ public class TUtil {
 				if(m.end()==m.start()) break;
 				starts.add(m.end()); at = m.end();
 			}
-			int from = starts.get(Math.min(skip, starts.size()-1));
-			int idx = needle.isEmpty() ? -1 : TTalk.foldCase(hay.substring(from)).indexOf(TTalk.foldCase(needle));
+			//skip: that many first are passed over and the number counts from the one after them, as offset's skip and
+			//OpenXTalk's (it counted from the start: lineOffset("b", "a"&cr&"b"&cr&"b", 2) was 3, OpenXTalk's 1)
+			skip = Math.max(0, skip);
 			int found = 0;
-			if(idx>=0) for(int k=0;k<starts.size();k++) if(starts.get(k)<=from+idx) found = k+1;
+			if(skip<starts.size()){
+				int from = starts.get(skip);
+				int idx = needle.isEmpty() ? -1 : TTalk.foldCase(hay.substring(from)).indexOf(TTalk.foldCase(needle));
+				if(idx>=0) for(int k=0;k<starts.size();k++) if(starts.get(k)<=from+idx) found = k+1-skip;
+			}
 			result.theResult = Integer.toString(found);
 			result.ret = 0;
 		}
@@ -1399,13 +1368,20 @@ public class TUtil {
 			result.theResult = UiHost.get().screenRects(message.startsWith("working")); //(the desktop's screens)
 			result.ret = 0;
 		}
+		else if(0==message.compareTo("workingscreenrect")){
+			//OpenXTalk: the main screen's rect without the menu bar and dock (the first of the working screenRects)
+			String rects = UiHost.get().screenRects(true);
+			int nl = rects.indexOf('\n');
+			result.theResult = nl<0 ? rects : rects.substring(0, nl);
+			result.ret = 0;
+		}
 		else if(0==message.compareTo("fontnames")){
 			//OpenXTalk: the font families of the host, one a line
 			result.theResult = String.join("\n", java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames());
 			result.ret = 0;
 		}
 		else if(0==message.compareTo("pendingmessages")){
-			result.theResult = ""; //OpenXTalk: the messages waiting to be sent (send … in time); HyperZebra keeps none to list
+			result.theResult = TTalk.pendingMessages(); //OpenXTalk: the messages send … in is holding (it gave empty always)
 			result.ret = 0;
 		}
 		else if(0==message.compareTo("urlencode") || 0==message.compareTo("urldecode")){
@@ -1483,9 +1459,12 @@ public class TUtil {
 			result.theResult = TTalk.formatRawNumber(Platform.get().nanoTime() / (double)TICK_NANOS);
 		}
 		else if(0==message.compareTo("milliseconds")){
-			//the milliseconds: a finer clock than the ticks (same origin); 3 decimals = microseconds
+			//the milliseconds: a finer clock than the ticks (same origin); 3 decimals = microseconds. A converted stack from the
+			//MetaCard family gets whole milliseconds as MetaCard gives them (its scripts print them as they are)
 			long nanos = System.nanoTime();
-			result.theResult = (nanos/1_000_000L) + "." + String.format("%03d", (nanos/1000L)%1000L);
+			OStack st = HZ.stack();
+			if(st!=null && st.oxtOrigin) result.theResult = Long.toString(nanos/1_000_000L);
+			else result.theResult = (nanos/1_000_000L) + "." + String.format("%03d", (nanos/1000L)%1000L);
 		}
 		else if(UiHost.get().speechFunctions(message, params, target, memData, isFunc, result)){}
 		else if(0==message.compareTo("seconds") || 0==message.compareTo("secs")){
@@ -1503,6 +1482,12 @@ public class TUtil {
 		}
 		else if(0==message.compareTo("systemname")){
 			result.theResult = System.getProperty("os.name");
+		}
+		else if(0==message.compareTo("displaylanguage")){
+			//HyperZebra's display language as a BCP 47 tag ("ja", "en", "pt-BR"): the language localizedText and the stack's
+			//Languages/<tag>.po use (Preferences > Language, the browser's language on the web, hz --lang). Not `the language`,
+			//which is HyperCard's script language and always "English".
+			result.theResult = International.language();
 		}
 		else if(0==message.compareTo("globalnames") && HZ.stack()!=null && HZ.stack().oxtOrigin){
 			//OpenXTalk: the names of the global variables, comma separated
@@ -1522,7 +1507,7 @@ public class TUtil {
 			// HyperCard asks for the emulated Macintosh System version, not the host JVM/OS version, written as one number - the
 			// minor and bug-fix digits after the point (HC J-2.3 on Mac OS 9.2.2: "9.22"), so `the systemVersion < 10` compares
 			// numerically (Rinaldi's demos took their Mac OS X branch with "7.5.5"). The System externals see: 7.5.5 → "7.55".
-			int v = Toolbox68k.SYSTEM_VERSION;
+			int v = ClassicMac.SYSTEM_VERSION;
 			result.theResult = Integer.toHexString((v>>8)&0xff)+"."+String.format("%02x", v&0xff);
 		}
 		else if(0==message.compareTo("javaversion")){
@@ -1534,6 +1519,9 @@ public class TUtil {
 		else if(0==message.compareTo("keysdown")){
 			result.theResult = keysDown(UiHost.get().heldKeys(KEYS_DOWN_QUERY));
 		}
+		else if((result.theResult = GameInput.function(message, params))!=null){}
+		else if((result.theResult = SaveData.function(message, params))!=null){}
+		else if((result.theResult = TimelineWords.function(message, params))!=null){} //a timeline's sound now (MUSIC-VIDEO-SAMPLE-SPEC-ja.md §4.3) //save data (SAVE-INSPECT-SPEC-ja.md §3.1) //the game loop's input and counts (SPRITE-GAMELOOP-SPEC-ja.md §5.4)
 		else if(UiHost.get().inputFunctions(message, params, target, memData, isFunc, result)){}
 		else if(0==message.compareTo("heapspace")){
 			long freesize = Platform.get().maxMemory()-(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory());
@@ -1600,7 +1588,14 @@ public class TUtil {
 			}
 			else result.theResult = "";
 		}
-		else if(0==message.compareTo("itemdelimiter")){
+		else if(0==message.compareTo("columndelimiter") || 0==message.compareTo("columndel")){
+			result.theResult = TalkTable.col(); //(OpenXTalk; a tab unless set: TalkTable)
+		}
+		else if(0==message.compareTo("rowdelimiter") || 0==message.compareTo("rowdel")){
+			result.theResult = TalkTable.row(); //(OpenXTalk; a return unless set: TalkTable)
+		}
+		else if(0==message.compareTo("itemdelimiter") || 0==message.compareTo("itemdel")){
+			//(the itemDel, OpenXTalk's short name: only set the itemDel worked, reading it was "Cannot interpret itemdel")
 			result.theResult = TTalk.itemDelimiter;
 		}
 		else if(0==message.compareTo("tolower") || 0==message.compareTo("toupper")){
@@ -1901,6 +1896,14 @@ public class TUtil {
 			result.theResult = Integer.toString(TTalk.dragspeed);
 			result.ret = 0;
 		}
+		else if(message.equals("playloudness")){ //LiveCode: how loud the sounds play starts are, 0-100
+			result.theResult = Integer.toString(HzSound.playLoudness);
+			result.ret = 0;
+		}
+		else if(0==message.compareTo("spacestyle3d")){ //how the stack is shown in space now (REALITYKIT-SPEC-ja.md §3.3)
+			result.theResult = SpaceStyle3D.current();
+			result.ret = 0;
+		}
 		else if(UiHost.get().paintFunctions(message, params, target, memData, isFunc, result)){}
 		else return CallSystemFunction4(message, params, target, memData, isFunc, result);
 		result.ret = 0;
@@ -1953,6 +1956,10 @@ public class TUtil {
 			result.ret = 0;
 		}
 		else if(UiHost.get().paintTextFunctions(message, params, target, memData, isFunc, result)){}
+		else if(message.equals("randomseed")){
+			result.theResult = HzRandom.seedText(); //(the seed random() goes by: HzRandom)
+			result.ret = 0;
+		}
 		else if(compatibilityProperties.containsKey(message)){
 			result.theResult = compatibilityProperties.get(message);
 			result.ret = 0;
@@ -1974,16 +1981,29 @@ public class TUtil {
 
 	
 	
+	/** Commands and functions of a host's own that come at the end of the message path, after every handler and before
+	 *  HyperCard's (the command line's test runner: HzTest). A Result to take the message, null to let it go on. */
+	interface SystemMessageHook { Result call(String message, String[] params, OObject target, MemoryData memData, boolean isFunc) throws xTalkException; }
+	static volatile SystemMessageHook systemMessageHook;
+
 	//システムメッセージおよびXCMD,XFCN
 	public static Result CallSystemMessage(String message, String[] params, OObject target, MemoryData memData, boolean isFunc)
 		throws xTalkException 
 	{
+		SystemMessageHook hook = systemMessageHook;
+		if(hook!=null){
+			Result taken = hook.call(message, params, target, memData, isFunc);
+			if(taken!=null) return taken;
+		}
 		Result result = new Result();
 		result.ret = 1;//見つからなければ1
 
 		//下のメッセージ名のどれでもなければ(関数呼び出しなど)、名前を順に比べずに XCMD/組み込み関数の処理へ進む。
 		//compareToIgnoreCase は ı(U+0131) のような文字も ASCII の文字と同じとみなすので、ASCII の名前のときだけ省く
-		if(isAscii(message) && !SYSTEM_MESSAGE_NAMES.contains(message.toLowerCase(java.util.Locale.ROOT))){
+		//(HyperZebra's quiet messages go on too: one only in QUIET_MESSAGE_NAMES - spaceStyleChanged3D - was an unknown command
+		//here and stopped the player when the Apple app's space opened, 2026-12-04)
+		if(isAscii(message) && !SYSTEM_MESSAGE_NAMES.contains(message.toLowerCase(java.util.Locale.ROOT))
+				&& !QUIET_MESSAGE_NAMES.contains(message.toLowerCase(java.util.Locale.ROOT))){
 			return callExternalOrFunction(message, params, target, memData, isFunc, result);
 		}
 		//a function call is never one of HyperCard's messages: Palette("Install",…) is the stack's own XFCN (PaletteXFCN's
@@ -2030,8 +2050,14 @@ public class TUtil {
 				//HyperCard's own messages with nothing more to do when a script passes them (Graph Maker: on exitField … pass exitField)
 				message.equalsIgnoreCase("exitField") || message.equalsIgnoreCase("openField") ||
 				message.equalsIgnoreCase("resumeStack") || message.equalsIgnoreCase("suspendStack") ||
-				message.equalsIgnoreCase("resume") || message.equalsIgnoreCase("suspend") ||
+				message.equalsIgnoreCase("suspend") ||
 				message.equalsIgnoreCase("moveWindow") || message.equalsIgnoreCase("errorDialog")){
+			result.ret = 0;
+		}
+		else if(message.equalsIgnoreCase("resume")){
+			//HyperCard's resume (the application came to the front): nothing more. resume game (SPRITE-GAMELOOP-SPEC-ja.md §5.3) is
+			//this message with "game": a script's own on resume gets it first, as any command
+			if(params!=null && params.length==1 && params[0].trim().equalsIgnoreCase("game")) GameLoop.setPaused(false);
 			result.ret = 0;
 		}
 		else if(message.equalsIgnoreCase("mouseUpInPicture") ||
@@ -2083,7 +2109,21 @@ public class TUtil {
 				message.equalsIgnoreCase("newButton") || message.equalsIgnoreCase("newField") ||
 				message.equalsIgnoreCase("deleteButton") || message.equalsIgnoreCase("deleteField") ||
 				message.equalsIgnoreCase("newPanel") || message.equalsIgnoreCase("deletePanel") ||
-				message.equalsIgnoreCase("newStack") || message.equalsIgnoreCase("mouseStillDown")){
+				message.equalsIgnoreCase("newStack") || message.equalsIgnoreCase("mouseStillDown") ||
+				message.equalsIgnoreCase("mouseMove") || //(OpenXTalk's mouseMove, sent to a converted stack: passed, it ends here)
+				message.equalsIgnoreCase("collide3D") || message.equalsIgnoreCase("endCollide3D") || message.equalsIgnoreCase("breakJoint3D") || //(3D physics' touches and broken joints, §14.1)
+				//3D game time, triggers and clips (§7, §4.4): stepFrames already queued when their handler was taken away, a trigger
+				//and the models and cameras in it that have no script, a clip played once to its end
+				message.equalsIgnoreCase("stepFrame") || message.equalsIgnoreCase("enterTrigger3D") ||
+				message.equalsIgnoreCase("exitTrigger3D") || message.equalsIgnoreCase("animationEnd3D") ||
+				message.equalsIgnoreCase("emitterDone3D") || //(an emitter3D's last particle gone: PARTICLE-3D-SPEC-ja.md §4.4)
+				message.equalsIgnoreCase("walkEnd3D") || //(a walk's end: 3D-RPG-SAMPLE-SPEC-ja.md §4.1)
+				message.equalsIgnoreCase("cooldownEnd") || //(a button's wait after a press is over: §4.5)
+				message.equalsIgnoreCase("revealDone") || //(a field's reveal has shown all its text: TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md)
+				//the game loop's pause game and resume game (SPRITE-GAMELOOP-SPEC-ja.md §5.3)
+				message.equalsIgnoreCase("gamePaused") || message.equalsIgnoreCase("gameResumed") ||
+				//sprites made and gone, touches (§4.1, §5.2 ⑥)
+				message.equalsIgnoreCase("spawned") || message.equalsIgnoreCase("despawned") || message.equalsIgnoreCase("spriteHit") || message.equalsIgnoreCase("spriteHitEnd")){
 			result.ret = 0;
 		}
 		else if(message.equalsIgnoreCase("idle")){
@@ -2094,6 +2134,7 @@ public class TUtil {
 			result.ret = 0;
 		}
 		else if(message.equalsIgnoreCase("commandkeydown")){
+			TTalk.commandKeyLeftThePath();
 			result.ret = 0;
 		}
 		else if(0==message.compareTo("doMenu")){
@@ -2106,13 +2147,15 @@ public class TUtil {
 			//textArrows が true でフィールド編集中なら Swing 側が挿入ポイントを動かすので何もしない
 			OField caret = findFocusedOrClickedField();
 			boolean textArrows = compatibilityProperty("textArrows").equalsIgnoreCase("true");
-			if(textArrows && caret!=null && caret.fld!=null && caret.view().isFocusOwner()){
+			if(textArrows && caret!=null && caret.hasView() && caret.view().isFocusOwner()){
 				//(the desktop: Swing has moved it)
-			}else if(textArrows && caret!=null && caret.fld==null && caret==TTalk.openField && UiHost.get().fieldHasView(caret)){
+			}else if(textArrows && caret!=null && !caret.hasView() && caret==TTalk.openField && UiHost.get().fieldHasView(caret)){
 				//the browser player has no Swing view: the open field's insertion point moves here (Sedit3.1's set textArrows
 				//to true: the arrows went to the card, go next, and the selection was lost)
 				UiHost.get().moveCaretInView(null, message, params[0], memData, caret);
-			}else if(!Physics2D.keyboardArmed()){ //(the Box2D extension's keyboard reads the arrows: they do not go to other cards)
+			}else if(TTalk.arrowStays()){
+				//an arrow the game reads as an action (INPUT-TOUCH-PWA-SPEC-ja.md §3.7): no card move
+			}else{
 				TTalk.arrowKeyNavigation(params[0]);
 			}
 			result.ret = 0;
@@ -2122,6 +2165,12 @@ public class TUtil {
 				message.equalsIgnoreCase("returninfield") || message.equalsIgnoreCase("enterinfield") ||
 				message.equalsIgnoreCase("tabkey")){
 			//キーボードコマンドが最後まで届いた: 組み込み動作はコマンド側(TTalk.keyboardCommand)で行う
+			result.ret = 0;
+		}
+		else if(!isFunc && QUIET_MESSAGE_NAMES.contains(message.toLowerCase(java.util.Locale.ROOT))){
+			//HyperZebra's own messages with nothing built in (the fingers, the game loop, 3D events): no handler took it, nothing
+			//happens (touchStart reached here as an unknown command: every touch on the web player stopped it with an error,
+			//2026-12-03 Vision Pro check)
 			result.ret = 0;
 		}
 		else if(message.equalsIgnoreCase("picture")){ return UiHost.get().pictureCommand(message, params, target, memData, isFunc, result); }
@@ -2146,7 +2195,30 @@ public class TUtil {
 		"opencard", "openmovie", "openpalette", "openstack", "palette", "picture",
 		"returninfield", "returnkey", "sorttable", "startup", "tabkey",
 		"exitfield", "openfield", "resumestack", "suspendstack", "resume", "suspend", "movewindow", "errordialog",
-		"taskcompleted", "taskfailed", "taskcancelled");
+		"taskcompleted", "taskfailed", "taskcancelled", "mousemove", "collide3d", "endcollide3d", "breakjoint3d",
+		"stepframe", "entertrigger3d", "exittrigger3d", "animationend3d", "emitterdone3d", "walkend3d", "cooldownend", "revealdone",
+		"gamepaused", "gameresumed", "spawned", "despawned", "spritehit", "spritehitend", "spritehittile", "touchstart", "touchmove", "touchend");
+
+	/** HyperZebra's own messages that do nothing when no handler takes them */
+	private static final java.util.Set<String> QUIET_MESSAGE_NAMES = java.util.Set.of(
+		"mousemove", "collide3d", "endcollide3d", "breakjoint3d", "stepframe", "entertrigger3d", "exittrigger3d", "animationend3d",
+		"emitterdone3d", "walkend3d", "cooldownend", "revealdone", "gamepaused", "gameresumed", "spawned", "despawned", "spritehit", "spritehitend", "spritehittile",
+		"touchstart", "touchmove", "touchend", "taskcompleted", "taskfailed", "taskcancelled", "spacestylechanged3d");
+
+	/** touchControls: auto, none or action names (each one of the stack's): checked, written as given (commas, single spaces) */
+	static String touchControlsValue(String value) throws xTalkException {
+		String v = value==null ? "" : value.trim();
+		if(v.isEmpty() || v.equalsIgnoreCase("auto") || v.equalsIgnoreCase("none")) return v.toLowerCase(java.util.Locale.ROOT);
+		java.util.Map<String, InputActions.Action> table = InputActions.of(HZ.stack());
+		java.util.List<String> names = new java.util.ArrayList<String>();
+		for(String n : v.split(",")){
+			String k = InputActions.key(n);
+			if(k.isEmpty()) continue;
+			if(!table.containsKey(k) && !(k.equals("move") && table.containsKey("move x"))) throw new xTalkException("No such action: {0}", n.trim());
+			names.add(n.trim().replaceAll("\\s+", " "));
+		}
+		return String.join(", ", names);
+	}
 
 	/** palette <name>: the name of a PLTE resource of the stack or an open palette (HyperCard's own palette command) */
 	private static boolean namesPlteResource(String[] params) {
@@ -2173,14 +2245,43 @@ public class TUtil {
 		{
 			return UiHost.get().tXcmdCallExternalCommand(message,params, target, memData, isFunc, result);
 		}
-		else if(!isFunc && Physics2D.isNotification(message)){
-			result.ret = 0; //b2kContact/b2kEndContact/b2kFrame no handler took: Box2Dxt dispatches them, unhandled is fine
+		else if(isFunc && StackExtensions.running()!=null && (result.theResult = StackExtensions.ownFunction(message.toLowerCase(java.util.Locale.ROOT), params))!=null){
+			result.ret = 0; //moduleCall/moduleText/extensionFile in a third-party extension's own handler
+			return result;
 		}
-		else if(Extensions.forWord(message)==Extensions.BOX2D && Physics2D.handles(message, isFunc)){
-			//the Box2D extension's words (b2kSetup, b2kAddBall, b2kPosition()…): after the stack's own externals, as an XCMD
+		else if(StackExtensions.owner(message, isFunc)!=null){
+			//a third-party extension's word the stack declares: after the stack's own externals, as an XCMD (StackExtensions)
+			return StackExtensions.call(StackExtensions.owner(message, isFunc), message, params, target, memData, isFunc);
+		}
+		else if(SpriteWords.handles(message, isFunc)){
+			//the sprite functions (spritesAt(…), spriteHits(…)…, SPRITE-GAMELOOP-SPEC-ja.md §3.5): after the stack's own externals
+			result.theResult = SpriteWords.run(message, params);
+			result.ret = 0;
+			return result;
+		}
+		else if(TileWords.handles(message, isFunc) && TTalk.spritesOn()){
+			//the tile functions (tileAt(…), cellAt(…)…, TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §3.4)
+			result.theResult = TileWords.run(message, params);
+			result.ret = 0;
+			return result;
+		}
+		else if(Scene3DWords.handles(message, isFunc)){
+			//the 3D functions (clickNode3D(), screenLoc3D(…), rayCast3D(…)…): after the stack's own externals
+			result.theResult = Scene3DWords.run(message, params);
+			result.ret = 0;
+			return result;
+		}
+		else if(!isFunc && Physics2D.isNotification(message)){
+			result.ret = 0; //collide2D, enterTrigger2D … no handler took: the world sends them whether or not one does
+		}
+		else if(Physics2D.handles(message, isFunc)){
+			//the 2D physics' commands and functions (grab2D, rayCastBody2D()…, BOX2D-ja.md): after the stack's own externals
 			result.theResult = Physics2D.run(message, params, target, memData);
 			result.ret = 0;
 			return result;
+		}
+		else if(Physics2D.isOldWord(message)){
+			throw new xTalkException("{0}: the b2k… words were replaced by HyperZebra's own physics words (BOX2D-ja.md)", message);
 		}
 		else if(!isFunc && (message.equalsIgnoreCase("addcolor") || message.equalsIgnoreCase("movie"))){
 			//AddColor は HyperCard 2.2 以降、Movie は HyperCard 2.4 が自前で持つ XCMD(スタック側にリソースは無い): 組み込みの実装へ
@@ -2196,6 +2297,8 @@ public class TUtil {
 			result = CallSystemFunction(message.toLowerCase(), params, target, memData, isFunc);
 			if(result.ret!=0){
 				System.out.println("未定義の関数:"+message);
+				String missing = StackExtensions.missingNote(); //(the stack uses an extension that is not here: say so)
+				if(missing!=null) throw new xTalkException("{0} ({1})", UiHost.get().osaScriptCantUnderstand(message, target), missing);
 				throw new xTalkException(UiHost.get().osaScriptCantUnderstand(message, target));
 			}
 		}
@@ -2297,18 +2400,6 @@ public class TUtil {
 		try { TTalk.doScriptforMenu(message); } catch (xTalkException e) {}
 	}
 	
-	class SendMsgListener implements ActionListener
-	{
-		@Override
-		public void actionPerformed(ActionEvent e) {
-			String msg = ((JComponent)e.getSource()).getName();
-			try {
-				TTalk.doScriptforMenu(msg);
-			} catch (xTalkException e1) {
-			}
-		}
-	}
-	
 	//偶数丸め
 	/** SANE(HyperCard)と同じ「.5は偶数側へ」の丸め。負数や2^31を超える値でも正しく丸める */
 	static long IEEE_Round(double v){
@@ -2327,7 +2418,7 @@ public class TUtil {
 	 *  or an absolute path. null when there is no such disk */
 	static File diskFolder(String name){
 		if(name==null || name.isEmpty()) return null;
-		if(name.equalsIgnoreCase(FileSystem68k.BOOT_VOLUME_NAME)) return UiHost.get().quickTimeServiceSystemFolder().getParentFile();
+		if(name.equalsIgnoreCase(ClassicMac.BOOT_VOLUME_NAME)) return UiHost.get().quickTimeServiceSystemFolder().getParentFile();
 		if(name.equalsIgnoreCase("Home")) return new File(System.getProperty("user.home"));
 		if(name.equalsIgnoreCase("Macintosh HD")) return new File(File.listRoots()!=null && File.listRoots().length>0 ? File.listRoots()[0].getPath() : "/");
 		File mountedDisk = UiHost.get().mountedDiskFolder(name); if(mountedDisk!=null) return mountedDisk;
@@ -2339,12 +2430,6 @@ public class TUtil {
 
 	/** picture <file>,file / open picture: a PICT file or one Java reads (PNG, JPEG, GIF…). null when the file is neither */
 	static BufferedImage loadPictureFile(String path){ return UiHost.get().loadPictureFile(path); }
-
-	/** カードウインドウ基準の論理座標で見た、picture/paletteウインドウの位置 */
-	static java.awt.Rectangle pictureWindowRect(GPictWindow gpw){
-		Point origin = gpw.isPaletteWindow() ? getCardOriginOnScreen() : windowOrigin();
-		return new java.awt.Rectangle(Host.get().toLogical(gpw.getX()-origin.x), Host.get().toLogical(gpw.getY()-origin.y), Host.get().toLogicalLength(gpw.getWidth()), Host.get().toLogicalLength(gpw.getHeight()));
-	}
 
 	/** The message box in the card-window coordinates "set the loc of msg" uses. */
 	static java.awt.Rectangle messageBoxRect(){ return UiHost.get().messageBoxRect(); }
@@ -2395,7 +2480,7 @@ public class TUtil {
 	}
 
 	/** picture/paletteウインドウのプロパティ。該当しなければnull */
-	static String getPictureWindowProperty(GPictWindow gpw, String prpty){ return UiHost.get().getPictureWindowProperty(gpw, prpty); }
+	static String getPictureWindowProperty(Object gpw, String prpty){ return UiHost.get().getPictureWindowProperty(gpw, prpty); }
 
 	//---- pattern Nのプロパティ(画像オブジェクト風の語彙) ----
 	// width/height … ドット数(ppatの規則で8/16/32/64)
@@ -2408,25 +2493,47 @@ public class TUtil {
 	static void setPatternProperty(OPattern op, String prpty, String value) throws xTalkException { UiHost.get().setPatternProperty(op, prpty, value); }
 
 	//ペイントの色(brushColor/penColor=前景色、brushBackColor/penBackColor=背景色)。
-	//値はHyperZebraの他の色プロパティと同じ16bitのr,g,b。背景色は"transparent"で透明になる。
+	//値は他の色プロパティと同じ 0〜255 の r,g,b。背景色は"transparent"で透明になる。
 	static String paintColorText(Color col){
 		if(col==null) return "";
 		if(col.getAlpha()==0) return "transparent";
-		return col.getRed()*256+","+col.getGreen()*256+","+col.getBlue()*256;
+		return colorText(col);
 	}
 	static Color paintColorValue(String name, String value, boolean allowTransparent) throws xTalkException {
 		String v = value.trim();
 		if(allowTransparent && (v.equalsIgnoreCase("transparent") || v.equalsIgnoreCase("none") || v.isEmpty())) return new Color(0,0,0,0);
+		return colorValue(name, v);
+	}
+
+	/** A part's or the paint's colour as script text: "r,g,b" of 0-255 each */
+	static String colorText(Color col){
+		return col.getRed()+","+col.getGreen()+","+col.getBlue();
+	}
+
+	/** "r,g,b" of 0-255 each (or a colour name, #RRGGBB) as a colour. A number over 255 marks the older 16-bit form
+	 *  (65535,0,0 is red), so scripts written for HyperZebra's former 0-65535 colours still give the same colour. */
+	static Color colorValue(String name, String value) throws xTalkException {
+		String v = value==null ? "" : value.trim();
+		if(!v.isEmpty() && v.indexOf(',')<0){
+			Color named = OShape.color(v);
+			if(named!=null && named.getAlpha()!=0) return named;
+		}
 		String[] strs = v.split(",");
-		if(strs.length!=3) throw new xTalkException("{0} must be specified as r,g,b", name);
-		int r,g,b;
+		int[] c = new int[3];
 		try{
-			r = Integer.parseInt(strs[0].trim()); g = Integer.parseInt(strs[1].trim()); b = Integer.parseInt(strs[2].trim());
+			if(strs.length!=3) throw new NumberFormatException();
+			for(int i=0; i<3; i++) c[i] = Integer.parseInt(strs[i].trim());
 		}catch(NumberFormatException e){
+			if(name.equals("Color")) throw new xTalkException("Color must be specified as r,g,b");
 			throw new xTalkException("{0} must be specified as r,g,b", name);
 		}
-		if(r<0||r>65535 || g<0||g>65535 || b<0||b>65535) throw new xTalkException("Color components must be between 0 and 65535");
-		return new Color(r/256, g/256, b/256);
+		int max = 0;
+		for(int x : c){
+			if(x<0 || x>65535) throw new xTalkException("Color components must be between 0 and 255");
+			max = Math.max(max, x);
+		}
+		if(max>255) return new Color(c[0]/256, c[1]/256, c[2]/256); //the older 16-bit form
+		return new Color(c[0], c[1], c[2]);
 	}
 
 	/** The object is in a stack made from an OpenXTalk stack (its names and ids read as OpenXTalk's) */
@@ -2459,12 +2566,71 @@ public class TUtil {
 	{
 		String prpty=inProperty.toLowerCase();
 		if(obj!=null){ String viaHandler = TTalk.runGetProp(obj, inProperty); if(viaHandler!=null) return viaHandler; }
+		if(obj instanceof ONode3D n3){ String v3 = n3.property(prpty); if(v3!=null) return v3; }
+		//2D physics (BOX2D-ja.md): a part's physics, mass, velocity …, the card's gravity2D, walls2D
+		if(obj!=null && obj.userProp(prpty)==null){ String v2 = Physics2D.get(obj, prpty); if(v2!=null) return v2; }
+		if(obj instanceof OSprite sp && sp.userProp(prpty)==null){ String vs = sp.property(prpty); if(vs!=null) return vs; } //(SPRITE-GAMELOOP-SPEC-ja.md §3.1)
+		//tile layers, tilesets, cells and tiles (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §3)
+		if(obj instanceof OTileLayer tl && tl.userProp(prpty)==null){ String vs = tl.property(prpty); if(vs!=null) return vs; }
+		if(obj instanceof OPictureLayer pl && pl.userProp(prpty)==null){ String vs = pl.property(prpty); if(vs!=null) return vs; } //(§5.3)
+		if(obj instanceof OEmitter em && em.userProp(prpty)==null){ String vs = em.property(prpty); if(vs!=null) return vs; } //(particle emitters: §4)
+		if(obj instanceof OTileset tset && tset.userProp(prpty)==null){ String vs = tset.property(prpty); if(vs!=null) return vs; }
+		if(obj instanceof OTileCell tc){ String vs = tc.property(prpty); if(vs!=null) return vs; throw new xTalkException("Unknown property {0} of {1}", inProperty, "cell"); }
+		if(obj instanceof OTile tile) return tile.property(prpty);
+		if(obj instanceof OMaterial3D m3){ String v3 = m3.property(prpty); if(v3!=null) return v3; }
+		if(obj instanceof OShape s3 && s3.scene3d!=null){ String v3 = s3.scene3d.property(prpty); if(v3!=null) return v3; }
+		//a card's or background's 3D space (3D-BASIC-SPEC-ja.md §4.1): its settings, unless the card has a custom property of that name
+		if(obj instanceof OCardBase cbs && cbs.userProp(prpty)==null){ String vs = SpriteLayer.property(cbs, prpty); if(vs!=null) return vs; } //(SPRITE-GAMELOOP-SPEC-ja.md §3.2)
+		if(obj instanceof OCardBase cb3 && cb3.userProp(prpty)==null){ String v3 = Scene3DWorld.property(cb3, prpty); if(v3!=null) return v3; }
+		//the stack's look of its 3D (SHADER-SPEC-ja.md §11), unless the stack has a custom property of that name
+		if(obj instanceof OStack st3 && st3.userProp(prpty)==null){ String v3 = Scene3DLook.property(st3, prpty); if(v3!=null) return v3; }
+		if(obj instanceof OStack stp && prpty.equals("pausewheninactive")) return Boolean.toString(stp.pauseWhenInactive); //(SPRITE-GAMELOOP-SPEC-ja.md §5.3)
+		if(obj instanceof OStack stt && prpty.equals("touchcontrols")) return stt.touchControls==null || stt.touchControls.isEmpty() ? "auto" : stt.touchControls; //(INPUT-TOUCH-PWA-SPEC-ja.md §4.2)
+		if(obj instanceof OCard cdt && prpty.equals("touchcontrols")) return cdt.touchControls==null ? "" : cdt.touchControls; //(empty: the stack's)
+		if(obj instanceof OStack stf && prpty.equals("touchfeedback")) return Boolean.toString(stf.touchFeedback);
+		if(obj instanceof OStack svi && prpty.equals("saveid")) return SaveData.saveId(svi); //(SAVE-INSPECT-SPEC-ja.md §3.1)
+		if(obj instanceof OStack svv && prpty.equals("saveversion")) return Integer.toString(SaveData.saveVersion(svv));
+		if(obj instanceof OStack skc && prpty.equals("keepchanges")) return Boolean.toString(skc.keepChanges); //(§3.4)
+		if(obj instanceof OStack sss && prpty.equals("showstats")) return Boolean.toString(sss.showStats); //(§4.3)
+		if(obj instanceof OStack sts && prpty.equals("spacestyles3d")) return String.join(",", SpaceStyle3D.allowed(sts)); //(REALITYKIT-SPEC-ja.md §3.3)
+		if(obj instanceof OStack sts && prpty.equals("defaultspacestyle3d")) return SpaceStyle3D.first(sts);
+		if(obj instanceof OStack sts && prpty.equals("volumesize3d")){ float[] v = SpaceStyle3D.volume(sts); return ONode3D.num(v[0])+","+ONode3D.num(v[1])+","+ONode3D.num(v[2]); }
+		if(obj instanceof OStack sto && prpty.equals("orientation")) return sto.orientation==null || sto.orientation.isEmpty() ? "any" : sto.orientation; //(INPUT-TOUCH-PWA-SPEC-ja.md §5.4)
+		if(obj instanceof OStack stw && prpty.equals("webdisplay")) return stw.webDisplay==null || stw.webDisplay.isEmpty() ? "fullscreen" : stw.webDisplay;
+		if(obj instanceof OStack stp && prpty.equals("playeractions")) return InputActions.playerText(stp); //(INPUT-TOUCH-PWA-SPEC-ja.md §3.5)
+		if(obj instanceof OStack sta && prpty.equals("actions")) return InputActions.text(sta); //(INPUT-TOUCH-PWA-SPEC-ja.md §3.1: its own lines, then the standard ones)
+		if(obj instanceof OStack stl && prpty.equals("spawnlimit")) return Integer.toString(stl.spawnLimit>0 ? stl.spawnLimit : SpriteLayer.MAX_SPAWNED); //(§4.1)
+		{ String v3 = Part3DPlace.property(obj, prpty); if(v3!=null) return v3; } //a part put in the card's 3D space (§4.6)
 		if(prpty.equals("itemdel")){ prpty="itemdelimiter"; inProperty=prpty; } //OpenXTalk abbreviation
+		if(prpty.equals("columndel")){ prpty="columndelimiter"; inProperty=prpty; } //OpenXTalk abbreviation
+		if(prpty.equals("rowdel")){ prpty="rowdelimiter"; inProperty=prpty; } //OpenXTalk abbreviation
 		if(prpty.equals("menuhistory") && obj instanceof OButton) return Integer.toString(((OButton)obj).getSelectedLine());
-		if(prpty.equals("htmltext") && obj instanceof OField) return htmlOfText(((OField)obj).getText()); //OpenXTalk: the text as HTML paragraphs
+		//a button's wait after each press and what is left of it (Cooldowns: 3D-RPG-SAMPLE-SPEC-ja.md §4.5)
+		if(prpty.equals("cooldown") && obj instanceof OButton cb) return OButton.number(cb.cooldown);
+		if(prpty.equals("cooldownleft") && obj instanceof OButton cb) return OButton.number(Math.round(Cooldowns.left(cb)*1000)/1000.0);
+		if(prpty.equals("htmltext") && obj instanceof OField){ //OpenXTalk: the text as HTML paragraphs; its readings as <ruby> (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.3)
+			OField hf=(OField)obj;
+			return hf.hasRubies() ? Ruby.toHtml(hf.getText(), hf.rubiesNow()) : htmlOfText(hf.getText());
+		}
+		if(obj instanceof OField rf && TTalk.spritesOn()){
+			//the readings and the typewriter (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.3, §6.4)
+			switch(prpty){
+				case "rubytext": return Ruby.toNotation(rf.getText(), rf.rubiesNow());
+				case "shownchars": return Integer.toString(Reveals.shown(rf));
+				case "revealing": return Boolean.toString(Reveals.revealing(rf));
+				case "revealspeed": return OSprite.num(rf.revealSpeed);
+				case "revealpause": return rf.revealPause==null ? "" : rf.revealPause;
+				case "revealsound": return rf.revealSound==null ? "" : rf.revealSound;
+				//the outline round its letters: card pixels past their edge (0 none), its colour
+				case "textoutlinewidth": return OSprite.num(rf.textOutlineWidth);
+				case "textoutlinecolor": return colorText(rf.textOutlineColor);
+				default: break;
+			}
+		}
 		if(prpty.equals("blendlevel") && !(obj instanceof OShape)) prpty="blendinglevel"; //OpenXTalk's name
 		if(EffectProperties.supports(obj) && EffectProperties.isProperty(prpty)) return EffectProperties.get(obj,prpty);
 		if(AnimationProperties.supports(obj) && AnimationProperties.isProperty(prpty)) return AnimationProperties.get(obj,prpty);
+		if(prpty.equals("beat") && (obj instanceof OStack || obj instanceof OCard)) return TimelineWords.beat(obj); //(MUSIC-VIDEO-SAMPLE-SPEC-ja.md §4.2)
 		String presented=AnimationProperties.presented(obj,prpty);if(presented!=null)return presented;
 
 		//the short/long number of an object is its number (HyperCard J-2.3; 地雷ゲーム: short number of the target + …)
@@ -2495,6 +2661,14 @@ public class TUtil {
 			if(fromOpenXTalk(obj)) return kept==null ? "" : kept;
 		}
 		if((obj instanceof OField || obj instanceof OButton) && prpty.equals("text")) return obj.getText(); //OpenXTalk: the text of a field or button
+		if((obj instanceof OField || obj instanceof OButton) && oxtColorProperty(prpty)!=null){
+			//OpenXTalk: the foregroundColor / backgroundColor of a button or field: "red,green,blue" of 0-255; empty for one an
+			//OpenXTalk stack never set (left to the system's: black words on white)
+			boolean fore = "color".equals(oxtColorProperty(prpty));
+			Color c = obj instanceof OField f ? (fore ? f.color : f.bgColor) : (fore ? ((OButton)obj).color : ((OButton)obj).bgColor);
+			if(c==null || (fromOpenXTalk(obj) && c.equals(fore ? Color.BLACK : Color.WHITE))) return "";
+			return c.getRed()+","+c.getGreen()+","+c.getBlue();
+		}
 		if(obj instanceof OField && (prpty.equals("formattedheight") || prpty.equals("formattedwidth"))) return formattedSize((OField)obj, prpty.equals("formattedheight"));
 		//HyperCard 2.2+: the language of an object's script; a compiled AppleScript (OSA) one is kept but never run (OsaScript)
 		if(prpty.equals("scriptinglanguage") && hasScriptingLanguage(obj)) return obj.osaScript==null ? "HyperTalk" : UiHost.get().osaLanguage(obj.osaScript);
@@ -2513,7 +2687,21 @@ public class TUtil {
 			if(prpty.equals("stroke"))return shape.strokeColor==null?"none":String.format("#%08X",shape.strokeColor.getRGB());
 			if(prpty.equals("strokewidth"))return Float.toString(shape.strokeWidth);
 			if(prpty.equals("opacity"))return Integer.toString(Math.round(shape.opacity*100));
+			if(prpty.equals("blendingmode"))return BlendModes.name(shape.blendMode);
 			if(prpty.equals("rotation"))return OShape.num(shape.rotation);
+			//OpenXTalk: the style of a graphic, the name set the style takes (Easing Demo's dots are ovals, its tracks lines)
+			if(prpty.equals("style") && fromOpenXTalk(obj)){
+				switch(shape.kind){
+					case "rectangle": return shape.roundRadius>0 ? "roundrect" : "rectangle";
+					case "ellipse": return "oval";
+					case "regularPolygon": return "regular";
+					case "bezier": case "freehand": return "curve";
+					default: return shape.kind;
+				}
+			}
+			//OpenXTalk: whether a graphic is filled, and its lineSize (what set filled / set the lineSize give it)
+			if(prpty.equals("filled")) return shape.fillColor!=null ? "true" : "false";
+			if(prpty.equals("linesize")) return Integer.toString(Math.round(shape.strokeWidth));
 			String value=shape.scriptProperty(prpty);if(value!=null)return value;
 		}
 		if(obj instanceof OButton && ((OButton)obj).style==11){ //OpenXTalk scrollbar
@@ -3078,6 +3266,11 @@ public class TUtil {
 		else if(0==prpty.compareTo("cantpeek")){
 			return obj instanceof OStack ? Boolean.toString(((OStack)obj).cantPeek) : "";
 		}
+		else if(0==prpty.compareTo("assetcredits") && obj instanceof OStack){
+			//the credit lines the stack's assets taken in from packages want (ENGINE-ASSETS-SPEC-ja.md §7.4), one a line
+			AssetLedger ledger = AssetLedger.of((OStack)obj, false);
+			return ledger==null ? "" : ledger.credits();
+		}
 		else if(0==prpty.compareTo("scroll")){
 			//only a scrolling field has a scroll: HyperCard J-2.3 stops the handler for any other one (probe Arc28 Scroll Get;
 			//Real-Time Messages' message log)
@@ -3089,7 +3282,7 @@ public class TUtil {
 				return s.x+","+s.y;
 			}
 			if(obj instanceof OWindow && ((OWindow)obj).gpw!=null){
-				GPictWindow gpw = ((OWindow)obj).gpw;
+				Object gpw = ((OWindow)obj).gpw;
 				return UiHost.get().pictureScroll(gpw);
 			}
 			if(obj instanceof OWindow && ((OWindow)obj).pict!=null) return ((OWindow)obj).pict.property("scroll");
@@ -3103,15 +3296,13 @@ public class TUtil {
 			if(obj instanceof OWindow){
 				OWindow window=(OWindow)obj;
 				if(window.movieHandle!=null) return Integer.toString(UiHost.get().tQTMovieRate(window.movieHandle));
-				if(window.mp3!=null) return UiHost.get().mp3Playing(window.mp3)?"1":"0";
 			}
 			return "";
 		}
 		else if(0==prpty.compareTo("blendingmode")){
 			if(obj.objectType.equals("button")){
-				if (((OButton)obj).blendMode==0) return "copy";
-				else if (((OButton)obj).blendMode==1) return "blend";
-				else return "";
+				int mode=((OButton)obj).blendMode;
+				return mode>=0 && mode<BlendModes.NAMES.length ? BlendModes.NAMES[mode] : "";
 			}
 			else System.out.println("このオブジェクトにプロパティ"+prpty+"はありません");
 		}
@@ -3124,11 +3315,11 @@ public class TUtil {
 		else if(0==prpty.compareTo("color")){
 			if(obj.objectType.equals("button")){
 				Color col = ((OButton)obj).color;
-				return col.getRed()*256+","+col.getGreen()*256+","+col.getBlue()*256;
+				return colorText(col);
 			}
 			if(obj.objectType.equals("field")){
 				Color col = ((OField)obj).color;
-				return col.getRed()*256+","+col.getGreen()*256+","+col.getBlue()*256;
+				return colorText(col);
 			}
 			else System.out.println("このオブジェクトにプロパティ"+prpty+"はありません");
 		}
@@ -3136,19 +3327,18 @@ public class TUtil {
 			if(obj.objectType.equals("button")){
 				Color col = ((OButton)obj).hiliteColor;
 				if(col==null) return ""; //空 = HyperCardと同じ反転
-				if(fromOpenXTalk(obj)) return col.getRed()+","+col.getGreen()+","+col.getBlue(); //OpenXTalk: 0-255
-				return col.getRed()*256+","+col.getGreen()*256+","+col.getBlue()*256;
+				return colorText(col);
 			}
 			else System.out.println("このオブジェクトにプロパティ"+prpty+"はありません");
 		}
 		else if(0==prpty.compareTo("backcolor")){
 			if(obj.objectType.equals("button")){
 				Color col = ((OButton)obj).bgColor;
-				return col.getRed()*256+","+col.getGreen()*256+","+col.getBlue()*256;
+				return colorText(col);
 			}
 			if(obj.objectType.equals("field")){
 				Color col = ((OField)obj).bgColor;
-				return col.getRed()*256+","+col.getGreen()*256+","+col.getBlue()*256;
+				return colorText(col);
 			}
 			else System.out.println("このオブジェクトにプロパティ"+prpty+"はありません");
 		}
@@ -3202,8 +3392,8 @@ public class TUtil {
 	/** The card window's / message box's id in every form: the WindowPtr externals see (HyperCard J-2.3, measured: the id, short,
 	 *  long and abbr id of card window and of message window are all its address). Null for another object. */
 	private static String hcWindowPointer(OObject obj){
-		if(obj==OWindow.cdwindow || obj instanceof OWindow && UiHost.get().isCardWindow((OWindow)obj)) return Integer.toString(Xcmd68k.CARD_WINDOW_RECORD);
-		if(obj==OMsg.msg || obj==OWindow.msgwindow) return Integer.toString(Xcmd68k.MESSAGE_WINDOW_RECORD);
+		if(obj==OWindow.cdwindow || obj instanceof OWindow && UiHost.get().isCardWindow((OWindow)obj)) return Integer.toString(ClassicMac.CARD_WINDOW_RECORD);
+		if(obj==OMsg.msg || obj==OWindow.msgwindow) return Integer.toString(ClassicMac.MESSAGE_WINDOW_RECORD);
 		return null;
 	}
 
@@ -3389,6 +3579,9 @@ public class TUtil {
 		part.setPanel(p);
 	}
 
+	/** The properties that put a part somewhere (a part with a 2D physics body goes there with it: Physics2D.moved) */
+	private static final java.util.Set<String> PHYSICS_PLACE = java.util.Set.of("loc", "location", "rect", "rectangle", "left", "top",
+		"right", "bottom", "topleft", "bottomright", "rotation");
 	public static void SetProperty(
 			OObject obj, String inProperty, String value)
 	throws xTalkException 
@@ -3398,7 +3591,11 @@ public class TUtil {
 		//a part that moves is copied at its old place too
 		java.awt.Rectangle before = obj instanceof OButton || obj instanceof OField ? new java.awt.Rectangle(obj.left, obj.top, obj.width, obj.height) : null;
 		java.awt.Point windowWas = obj==OWindow.cdwindow ? UiHost.get().cardWindowPlace() : null;
+		//a part spawned while playing is not kept: changing it leaves its card as saved as it was (SPRITE-GAMELOOP-SPEC-ja.md §4.4)
+		OCardBase quiet = obj != null && obj.spawned && obj.parent instanceof OCardBase ow && !ow.changed ? ow : null;
 		setPropertyNow(obj, inProperty, value);
+		if(quiet!=null) quiet.changed = false;
+		if(PHYSICS_PLACE.contains(inProperty.toLowerCase(java.util.Locale.ROOT))) Physics2D.moved(obj, inProperty.toLowerCase(java.util.Locale.ROOT)); //a part with a 2D body goes there
 		AnimationSession.modelPropertyChanged(obj,inProperty.toLowerCase(java.util.Locale.ROOT));
 		if(windowWas!=null && !windowWas.equals(UiHost.get().cardWindowPlace())) TTalk.cardWindowMoved();
 		if(REDRAWN_PART_PROPERTIES.contains(inProperty.toLowerCase(java.util.Locale.ROOT))) partChangedOnScreen(obj, before);
@@ -3426,19 +3623,24 @@ public class TUtil {
 		return obj;
 	}
 
-	/** OpenXTalk's formattedHeight / formattedWidth of a field: the room its text takes, wrapped to the field's width */
+	/** MetaCard's formattedHeight / formattedWidth of a field: the room its text takes, wrapped to the field's width */
 	static String formattedSize(OField field, boolean height){
 		String text = field.getText();
-		java.awt.Font font = new java.awt.Font(field.textFont==null || field.textFont.isEmpty() ? java.awt.Font.SANS_SERIF : field.textFont, java.awt.Font.PLAIN, Math.max(1, field.textSize));
+		//in the field's bold and italic too (a bold label sized to a plain measure cut its words off)
+		int style = ((field.textStyle&1)!=0 ? java.awt.Font.BOLD : 0) | ((field.textStyle&2)!=0 ? java.awt.Font.ITALIC : 0);
+		java.awt.Font font = new java.awt.Font(field.textFont==null || field.textFont.isEmpty() ? java.awt.Font.SANS_SERIF : field.textFont, style, Math.max(1, field.textSize));
 		java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB);
 		java.awt.Graphics2D g = image.createGraphics();
 		try{
 			java.awt.FontMetrics m = g.getFontMetrics(font);
+			//a field that does not wrap: each line is as wide as its text, whatever the field's width (OpenXTalk sizes a field
+			//to its formattedWidth that way); one that wraps: no wider than the room it has
+			boolean wraps = !Boolean.TRUE.equals(field.dontWrap);
 			int room = Math.max(1, field.getWidth()-8), lines = 0, widest = 0;
 			for(String line : text.split("\n", -1)){
 				int w = m.stringWidth(line);
-				widest = Math.max(widest, Math.min(w, room));
-				lines += Math.max(1, (w+room-1)/room);
+				widest = Math.max(widest, wraps ? Math.min(w, room) : w);
+				lines += wraps ? Math.max(1, (w+room-1)/room) : 1;
 			}
 			return Integer.toString(height ? lines*m.getHeight()+4 : widest+8);
 		}finally{ g.dispose(); }
@@ -3477,6 +3679,13 @@ public class TUtil {
 			}
 			return Integer.toString(line*m.getHeight()+2);
 		}finally{ g.dispose(); }
+	}
+
+	/** A field's saved setting changed (revealSpeed and the others): the stack is to be saved; a view's goes to its field */
+	private static void changedField(OField f){
+		OField own = f.viewOf!=null ? f.viewOf : f;
+		if(f!=own){ own.revealSpeed = f.revealSpeed; own.revealPause = f.revealPause; own.revealSound = f.revealSound; }
+		if(own.parent instanceof OCardBase cb) cb.changed = true;
 	}
 
 	/** A field's text as the HTML OpenXTalk's htmlText gives: one paragraph per line, the special characters as entities */
@@ -3535,10 +3744,190 @@ public class TUtil {
 	throws xTalkException 
 	{
 		String prpty=inProperty.toLowerCase();
+		//2D physics (BOX2D-ja.md): a part's physics, mass, velocity …, the card's gravity2D, walls2D
+		if(obj!=null && obj.userProp(prpty)==null && Physics2D.set(obj, prpty, value)) return;
+		//sprites (SPRITE-GAMELOOP-SPEC-ja.md §3.1): their own properties, then a custom one
+		if(obj instanceof OSprite sp){
+			if(sp.userProp(prpty)==null && sp.setProperty(prpty, value)) return;
+			if(prpty.equals("script")){ sp.setScript(value); return; }
+			if(prpty.equals("id")) throw new xTalkException("Can't set the {0} of a {1}", inProperty, "sprite");
+			if(TTalk.CUSTOM_NAME.matcher(prpty).matches()){ sp.setUserProp(prpty, value); sp.changed(); return; } //a custom property
+			throw new xTalkException("Can't set the {0} of a {1}", inProperty, "sprite");
+		}
+		//tile layers and tilesets: their own properties, then a custom one; cells (tile); tiles (any property of the tile)
+		if(obj instanceof OTileLayer tl){
+			if(tl.userProp(prpty)==null && tl.setProperty(prpty, value)) return;
+			if(!prpty.equals("id") && TTalk.CUSTOM_NAME.matcher(prpty).matches() && !OTileLayer.PROPERTIES.contains(prpty)){ tl.setUserProp(prpty, value); tl.stack().changed = true; return; }
+			throw new xTalkException("Can't set the {0} of a {1}", inProperty, "tileLayer2D");
+		}
+		if(obj instanceof OEmitter em){
+			if(em.userProp(prpty)==null && em.setProperty(prpty, value)) return;
+			if(!prpty.equals("id") && !prpty.equals("particlecount") && TTalk.CUSTOM_NAME.matcher(prpty).matches() && !OEmitter.PROPERTIES.contains(prpty)){ em.setUserProp(prpty, value); if(em.stack()!=null && !em.spawned) em.stack().changed = true; return; }
+			throw new xTalkException("Can't set the {0} of a {1}", inProperty, "emitter2D");
+		}
+		if(obj instanceof OPictureLayer pl){
+			if(pl.userProp(prpty)==null && pl.setProperty(prpty, value)) return;
+			if(!prpty.equals("id") && TTalk.CUSTOM_NAME.matcher(prpty).matches() && !OPictureLayer.PROPERTIES.contains(prpty)){ pl.setUserProp(prpty, value); if(pl.stack()!=null) pl.stack().changed = true; return; }
+			throw new xTalkException("Can't set the {0} of a {1}", inProperty, "pictureLayer2D");
+		}
+		if(obj instanceof OTileset tset){
+			if(tset.userProp(prpty)==null && tset.setProperty(prpty, value)) return;
+			if(TTalk.CUSTOM_NAME.matcher(prpty).matches() && !OTileset.PROPERTIES.contains(prpty)){ tset.setUserProp(prpty, value); tset.stack().changed = true; return; }
+			throw new xTalkException("Can't set the {0} of a {1}", inProperty, "tileset2D");
+		}
+		if(obj instanceof OTileCell tc){
+			if(tc.setProperty(prpty, value)) return;
+			throw new xTalkException("Can't set the {0} of a {1}", inProperty, "cell");
+		}
+		if(obj instanceof OTile tile){
+			if(tile.setProperty(prpty, value)) return;
+			throw new xTalkException("Can't set the {0} of a {1}", inProperty, "tile");
+		}
+		//3D scenes and their nodes (3D-BASIC-SPEC-ja.md §4): their own properties first
+		if(obj instanceof ONode3D n3){
+			if(n3.setProperty(prpty, value)) return;
+			if(prpty.equals("script")){ n3.setScript(value); return; }
+			if(!TTalk.propertySet.contains(prpty) && TTalk.CUSTOM_NAME.matcher(prpty).matches()){ n3.setUserProp(prpty, value); n3.changed(); return; } //a custom property
+			throw new xTalkException("Can't set the {0} of a {1}", inProperty, n3.typeName());
+		}
+		if(obj instanceof OShape s3 && s3.scene3d!=null && s3.scene3d.setProperty(prpty, value)) return;
+		if(obj instanceof OCardBase cbs && cbs.userProp(prpty)==null && SpriteLayer.setProperty(cbs, prpty, value)) return;
+		if(obj instanceof OCardBase cb3 && cb3.userProp(prpty)==null && Scene3DWorld.setProperty(cb3, prpty, value)) return;
+		if(obj instanceof OStack st3 && st3.userProp(prpty)==null && Scene3DLook.setProperty(st3, prpty, value)) return;
+		if(obj instanceof OStack stp && prpty.equals("pausewheninactive")){ stp.pauseWhenInactive = propertyBoolean("pauseWhenInactive", value); stp.changed = true; return; }
+		if(obj instanceof OStack stt && prpty.equals("touchcontrols")){ String v = touchControlsValue(value); if(v.equalsIgnoreCase("auto")) v = ""; if(!v.equals(stt.touchControls)){ stt.touchControls = v; stt.changed = true; } return; }
+		if(obj instanceof OCard cdt && prpty.equals("touchcontrols")){ String v = touchControlsValue(value); if(!v.equals(cdt.touchControls==null ? "" : cdt.touchControls)){ cdt.touchControls = v; cdt.changed = true; } return; }
+		if(obj instanceof OStack svi && prpty.equals("saveid")){
+			String v = value==null ? "" : value.trim();
+			if(v.isEmpty() || v.length()>64 || !v.matches("[A-Za-z0-9_-]+")) throw new xTalkException("A save id is 1 to 64 letters, digits, - or _: {0}", v);
+			SaveData.closing(svi); //(the save of the id before is written first)
+			if(!v.equals(svi.saveId)){ svi.saveId = v; svi.changed = true; }
+			return;
+		}
+		if(obj instanceof OStack svv && prpty.equals("saveversion")){
+			int n = propertyInteger("saveVersion", value);
+			if(n<1) throw new xTalkException("saveVersion is 1 or more");
+			if(n!=svv.saveVersion){ svv.saveVersion = n; svv.changed = true; }
+			return;
+		}
+		if(obj instanceof OStack sss && prpty.equals("showstats")){
+			boolean b = propertyBoolean("showStats", value);
+			if(b!=sss.showStats){ sss.showStats = b; sss.changed = true; }
+			GameStats.showStats(b || GameStats.monitorShows());
+			return;
+		}
+		if(obj instanceof OStack skc && prpty.equals("keepchanges")){
+			boolean b = propertyBoolean("keepChanges", value);
+			if(b!=skc.keepChanges){ skc.keepChanges = b; skc.changed = true; skc.userEdited = true; } //(the author's choice: written even when it says not to keep)
+			return;
+		}
+		if(obj instanceof OStack sts && (prpty.equals("spacestyles3d") || prpty.equals("defaultspacestyle3d") || prpty.equals("volumesize3d"))){ //(REALITYKIT-SPEC-ja.md §3.3)
+			String v;
+			if(prpty.equals("spacestyles3d")){
+				v = SpaceStyle3D.list(value);
+				if(v==null) throw new xTalkException("{0} is {1}", "spaceStyles3D", "window, volume, mixed, progressive, full (separated by commas)");
+				if(v.equals("window")) v = "";
+				if(!v.equals(sts.spaceStyles3D)){ sts.spaceStyles3D = v; sts.changed = true; }
+			}else if(prpty.equals("defaultspacestyle3d")){
+				v = value==null ? "" : value.trim().toLowerCase(java.util.Locale.ROOT);
+				if(!v.isEmpty() && !SpaceStyle3D.known(v)) throw new xTalkException("{0} is {1}", "defaultSpaceStyle3D", "window, volume, mixed, progressive, full");
+				if(!v.equals(sts.defaultSpaceStyle3D)){ sts.defaultSpaceStyle3D = v; sts.changed = true; }
+			}else{
+				v = SpaceStyle3D.volumeValue(value);
+				if(v==null) throw new xTalkException("{0} is {1}", "volumeSize3D", "width,height,depth in metres");
+				if(v.equals("1,1,1")) v = "";
+				if(!v.equals(sts.volumeSize3D)){ sts.volumeSize3D = v; sts.changed = true; }
+			}
+			return;
+		}
+		if(obj instanceof OStack sto && prpty.equals("orientation")){
+			String v = value==null ? "" : value.trim().toLowerCase(java.util.Locale.ROOT);
+			if(!v.equals("any") && !v.equals("landscape") && !v.equals("portrait")) throw new xTalkException("{0} is {1}", "orientation", "any, landscape, portrait");
+			if(v.equals("any")) v = "";
+			if(!v.equals(sto.orientation)){ sto.orientation = v; sto.changed = true; } return;
+		}
+		if(obj instanceof OStack stw && prpty.equals("webdisplay")){
+			String v = value==null ? "" : value.trim().toLowerCase(java.util.Locale.ROOT);
+			if(!v.equals("fullscreen") && !v.equals("standalone")) throw new xTalkException("{0} is {1}", "webDisplay", "fullscreen, standalone");
+			if(v.equals("fullscreen")) v = "";
+			if(!v.equals(stw.webDisplay)){ stw.webDisplay = v; stw.changed = true; } return;
+		}
+		if(obj instanceof OStack stf && prpty.equals("touchfeedback")){ boolean b = propertyBoolean("touchFeedback", value); if(b!=stf.touchFeedback){ stf.touchFeedback = b; stf.changed = true; } return; }
+		if(obj instanceof OStack stp && prpty.equals("playeractions")){ InputActions.setPlayerText(stp, value==null ? "" : value); return; }
+		if(obj instanceof OStack sta && prpty.equals("actions")){ String own = InputActions.ownText(value); if(!own.equals(sta.actions)){ sta.actions = own; sta.changed = true; } return; }
+		if(obj instanceof OStack stl && prpty.equals("spawnlimit")){
+			int n = propertyInteger("spawnLimit", value);
+			if(n<1 || n>1_000_000) throw new xTalkException("spawnLimit is 1 to 1000000");
+			stl.spawnLimit = n==SpriteLayer.MAX_SPAWNED ? 0 : n; stl.changed = true; return;
+		}
+		if(Part3DPlace.setProperty(obj, prpty, value)) return;
+		if(obj instanceof OMaterial3D m3){
+			if(m3.setProperty(prpty, value)) return;
+			throw new xTalkException("Can't set the {0} of a {1}", inProperty, "material3D");
+		}
 		if(prpty.equals("itemdel")){ prpty="itemdelimiter"; inProperty=prpty; } //OpenXTalk abbreviation
+		if(prpty.equals("columndel")){ prpty="columndelimiter"; inProperty=prpty; } //OpenXTalk abbreviation
+		if(prpty.equals("rowdel")){ prpty="rowdelimiter"; inProperty=prpty; } //OpenXTalk abbreviation
 		if(prpty.equals("htmltext") && obj instanceof OField){
-			//OpenXTalk: set the htmlText of fld: the text of the HTML (tags dropped, paragraphs and breaks as lines)
+			//OpenXTalk: set the htmlText of fld: the text of the HTML (tags dropped, paragraphs and breaks as lines); <ruby> as
+			//the field's readings (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.3)
+			if(value!=null && value.toLowerCase(java.util.Locale.ROOT).contains("<ruby") && TTalk.spritesOn()){
+				Object[] tr = Ruby.fromHtml(value, TUtil::textOfHtml);
+				@SuppressWarnings("unchecked") ArrayList<Ruby> rs = (ArrayList<Ruby>)tr[1];
+				((OField)obj).setTextWithRubies((String)tr[0], rs);
+				return;
+			}
 			((OField)obj).setText(textOfHtml(value));
+			return;
+		}
+		if(obj instanceof OField rf && TTalk.spritesOn()){
+			switch(prpty){
+				case "rubytext": {
+					Object[] tr = Ruby.fromNotation(value);
+					@SuppressWarnings("unchecked") ArrayList<Ruby> rs = (ArrayList<Ruby>)tr[1];
+					rf.setTextWithRubies((String)tr[0], rs);
+					return;
+				}
+				case "shownchars": {
+					double n = propertyNumber("shownChars", value);
+					Reveals.setShown(rf, n<0 ? -1 : (int)Math.round(n));
+					return;
+				}
+				case "revealing": throw new xTalkException("Can't set the {0} of a {1}", inProperty, "field");
+				case "revealspeed": {
+					double n = propertyNumber("revealSpeed", value);
+					if(!(n>0)) throw new xTalkException("{0} must be above 0", "revealSpeed");
+					rf.revealSpeed = n; changedField(rf);
+					return;
+				}
+				case "revealpause": {
+					if(!Reveals.validPauses(value)) throw new xTalkException("revealPause is character=seconds, apart by commas");
+					rf.revealPause = value==null ? "" : value; changedField(rf);
+					return;
+				}
+				case "revealsound": rf.revealSound = value==null ? "" : value.trim(); changedField(rf); return;
+				case "textoutlinewidth": {
+					double n = value==null || value.isBlank() ? 0 : propertyNumber("textOutlineWidth", value);
+					if(!(n>=0) || n>100) throw new xTalkException("{0} must be between 0 and 100", "textOutlineWidth");
+					OField own = rf.viewOf!=null ? rf.viewOf : rf;
+					own.setTextOutline((float)n, null);
+					if(own!=rf) rf.textOutlineWidth = own.textOutlineWidth;
+					return;
+				}
+				case "textoutlinecolor": {
+					OField own = rf.viewOf!=null ? rf.viewOf : rf;
+					own.setTextOutline(own.textOutlineWidth, colorValue("textOutlineColor", value));
+					if(own!=rf) rf.textOutlineColor = own.textOutlineColor;
+					return;
+				}
+				default: break;
+			}
+		}
+		if((prpty.equals("cooldown") || prpty.equals("cooldownleft")) && obj instanceof OButton cb){
+			double n = value.isBlank() ? 0 : propertyNumber(prpty.equals("cooldown") ? "cooldown" : "cooldownLeft", value);
+			if(!(n >= 0) || n > 86400) throw new xTalkException("{0} is seconds from 0 to 86400", prpty.equals("cooldown") ? "cooldown" : "cooldownLeft");
+			if(prpty.equals("cooldown")){ if(n != cb.cooldown){ cb.cooldown = n; if(cb.parent instanceof OCardBase pc) pc.changed = true; } }
+			else Cooldowns.start(cb, n);
 			return;
 		}
 		if(prpty.equals("menuhistory") && obj instanceof OButton){
@@ -3555,9 +3944,6 @@ public class TUtil {
 			return;
 		}
 		if(prpty.equals("blendlevel") && !(obj instanceof OShape)){ prpty="blendinglevel"; inProperty=prpty; } //OpenXTalk's name
-		//OpenXTalk's foregroundColor/backgroundColor of a button or field: "red,green,blue" of 0-255 (HyperTalk's color is 0-65535)
-		boolean oxtHilite = prpty.equals("hilitecolor") && (obj instanceof OField || obj instanceof OButton) && fromOpenXTalk(obj)
-			&& value!=null && !value.isBlank() && !value.trim().equalsIgnoreCase("none");
 		if((obj instanceof OField || obj instanceof OButton) && oxtColorProperty(prpty)!=null && fromOpenXTalk(obj) && (value==null || value.isBlank())){
 			//OpenXTalk: set the backgroundColor of … to empty: back to the inherited colour
 			boolean fore = "color".equals(oxtColorProperty(prpty));
@@ -3566,17 +3952,9 @@ public class TUtil {
 			OCard.reloadCurrentCard();
 			return;
 		}
-		if((obj instanceof OField || obj instanceof OButton) && (oxtColorProperty(prpty)!=null || oxtHilite)){
-			StringBuilder scaled=new StringBuilder();
-			//OpenXTalk also takes a colour name or #RGB / #RRGGBB
-			if(value!=null && !value.contains(",") && !value.isBlank()){
-				Color named=OShape.color(value.trim());
-				if(named!=null) value=named.getRed()+","+named.getGreen()+","+named.getBlue();
-			}
-			String[] c=value.split(",");
-			if(c.length!=3) throw new xTalkException("Color must be specified as r,g,b");
-			for(int i=0;i<3;i++){ try{ scaled.append(i>0?",":"").append(Integer.parseInt(c[i].trim())*257); }catch(NumberFormatException e){ throw new xTalkException("Color must be specified as r,g,b"); } }
-			value=scaled.toString(); if(!oxtHilite) prpty=oxtColorProperty(prpty); inProperty=prpty;
+		//OpenXTalk's names for a part's colours: the same 0-255 r,g,b (or a colour name) as color/backColor
+		if((obj instanceof OField || obj instanceof OButton) && oxtColorProperty(prpty)!=null){
+			prpty=oxtColorProperty(prpty); inProperty=prpty;
 		}
 		//OpenXTalk: a stack, card or background has a backColor; HyperZebra paints these from bitmaps, so the colour is accepted and not drawn
 		if((obj instanceof OStack || obj instanceof OCard || obj instanceof OBackground) && fromOpenXTalk(obj)
@@ -3676,6 +4054,8 @@ public class TUtil {
 			if(prpty.equals("script")){shape.setScript(value);return;}
 			if(prpty.equals("rotation")){try{float v=Float.parseFloat(value.trim());if(!Float.isFinite(v))throw new NumberFormatException();if(OShape.normalizeAngle(v)==shape.rotation)return;shape.rotation=OShape.normalizeAngle(v);}catch(NumberFormatException e){throw new xTalkException("rotation requires a number");}shape.repaintView();((OCardBase)shape.parent).changed=true;return;}
 			if(prpty.equals("opacity")){int v=propertyInteger(prpty,value);if(v<0||v>100)throw new xTalkException("opacity must be between 0 and 100");shape.setOpacityValue(v/100f);return;}
+			//copy, or a blend over what is under it: add, multiply, screen, darken, lighten, difference (BlendModes)
+			if(prpty.equals("blendingmode")){int v=BlendModes.pictureSettable(value);if(v<0)throw new xTalkException("Invalid value for property {1} of {0}",shape.getShortName(),"blendingMode");if(v==shape.blendMode)return;shape.blendMode=v;shape.repaintView();((OCardBase)shape.parent).changed=true;return;}
 			if(prpty.equals("fill")){Color fill=OShape.color(value);if(java.util.Objects.equals(fill,shape.fillColor)&&shape.gradientStart==null&&shape.gradientEnd==null)return;shape.fillColor=fill;shape.gradientStart=null;shape.gradientEnd=null;shape.repaintView();((OCardBase)shape.parent).changed=true;return;}
 			if(prpty.equals("stroke")){Color stroke=OShape.color(value);if(java.util.Objects.equals(stroke,shape.strokeColor))return;shape.strokeColor=stroke;shape.repaintView();((OCardBase)shape.parent).changed=true;return;}
 			if(shape.setScriptProperty(prpty,value))return;
@@ -3880,7 +4260,7 @@ public class TUtil {
 		else if(0==prpty.compareTo("fixedlineheight")){
 			if(fld==null) throw new xTalkException("fixedLineHeight can only be set on fields");
 			fld.fixedLineHeight = propertyBoolean("fixedLineHeight", value);
-			if(fld.fld!=null) fld.view().repaint();
+			if(fld.hasView()) fld.view().repaint();
 			((OCardBase)fld.parent).changed = true;
 		}
 		else if(0==prpty.compareTo("multiple") || 0==prpty.compareTo("multiplelines")){
@@ -3966,7 +4346,7 @@ public class TUtil {
 		else if(0==prpty.compareTo("showlines")){
 			if(fld==null) throw new xTalkException("showLines can only be set on fields");
 			fld.showLines = propertyBoolean("showLines", value);
-			if(fld.fld!=null) fld.view().repaint();
+			if(fld.hasView()) fld.view().repaint();
 			((OCardBase)fld.parent).changed = true;
 		}
 		else if(0==prpty.compareTo("widemargins")){
@@ -4219,6 +4599,11 @@ public class TUtil {
 					throw new xTalkException("itemDelimiter requires a single character");
 				}
 			}
+			else if(0==prpty.compareTo("columndelimiter") || 0==prpty.compareTo("rowdelimiter")){
+				//the table chunks' delimiters (TalkTable): any text, several characters too; empty gives back a tab / a return
+				if(prpty.equals("columndelimiter")) TalkTable.columnDelimiter = value.isEmpty() ? TalkTable.DEFAULT_COLUMN_DELIMITER : value;
+				else TalkTable.rowDelimiter = value.isEmpty() ? TalkTable.DEFAULT_ROW_DELIMITER : value;
+			}
 			else if(0==prpty.compareTo("numberformat")){
 				if(value.length()==0){
 					throw new xTalkException("numberFormat requires a format");
@@ -4294,6 +4679,9 @@ public class TUtil {
 			else if(0==prpty.compareTo("dragspeed")){
 				TTalk.dragspeed = propertyInteger("dragSpeed", value.trim());
 			}
+			else if(prpty.equals("playloudness")){
+				HzSound.playLoudness = Math.max(0, Math.min(100, propertyInteger("playLoudness", value.trim())));
+			}
 			else if((prpty.equals("screenfilter") || prpty.equals("screenoverlay")) && checkPixels()){} //(Pixel Editing: then below)
 			else if(UiHost.get().paintSetters(inProperty, value, prpty)){}
 			else if(0==prpty.compareTo("textalign")){
@@ -4326,6 +4714,11 @@ public class TUtil {
 				int v = propertyInteger("soundChannel", value);
 				//HC J-2.3 ignores a channel below 1 without an error (probe A Err SoundChannel: set to 0 leaves 1)
 				if(v>=1) compatibilityProperties.put(prpty, Integer.toString(v));
+			}
+			else if(prpty.equals("randomseed")){
+				//random() and any go by this seed from now on (HzRandom: a replayed game comes out the same)
+				HzRandom.setSeed(value);
+				compatibilityProperties.put(prpty, HzRandom.seedText());
 			}
 			else if(compatibilityProperties.containsKey(prpty)){
 				compatibilityProperties.put(prpty, value);
@@ -4528,6 +4921,9 @@ public class TUtil {
 			if(UiHost.get().windowSetZoomed(obj, inProperty, value, prpty, btn, fld, cd)){}
 			else throw new xTalkException("Cannot set zoomed on this object");
 		}
+		else if(0==prpty.compareTo("assetcredits") && obj instanceof OStack){
+			throw new xTalkException("{0} cannot be set","assetCredits");
+		}
 		else if(0==prpty.compareTo("cantpeek")){
 			if(obj!=null&&obj.objectType.equals("stack")){
 				((OStack)obj).cantPeek = propertyBoolean("cantPeek", value);
@@ -4553,7 +4949,10 @@ public class TUtil {
 			if(obj instanceof OStack){
 				((OStack)obj).changed = true;
 				UiHost.get().saveLockNow(obj, inProperty, value, prpty, btn, fld, cd);
+				boolean was = ((OStack)obj).cantModify;
 				((OStack)obj).cantModify = propertyBoolean("cantModify", value);
+				//the menus follow the lock: New Card, Delete Card and New Background are off on a locked stack (OStack.lockedCardCommand)
+				if(was != ((OStack)obj).cantModify && obj == HZ.stack()) UiHost.get().enforceUserLevel();
 			}
 			else if(obj instanceof OCard){ ((OCard)obj).cantModify = propertyBoolean("cantModify", value); ((OCard)obj).changed = true; }
 			else if(obj instanceof OBackground){ ((OBackground)obj).cantModify = propertyBoolean("cantModify", value); ((OBackground)obj).changed = true; }
@@ -4586,10 +4985,7 @@ public class TUtil {
 			}catch(Exception err){
 				throw new xTalkException("A number is required here");
 			}
-			if(obj.objectType.equals("window") && ((OWindow)obj).mp3!=null) {
-				UiHost.get().mp3Volume(((OWindow)obj).mp3, v);
-			}
-			else if(obj.objectType.equals("window") && ((OWindow)obj).movieHandle!=null) {
+			if(obj.objectType.equals("window") && ((OWindow)obj).movieHandle!=null) {
 				UiHost.get().tQTMovieSetVolume(((OWindow)obj).movieHandle,v);
 			}
 			else throw new xTalkException("Cannot set audiolevel on {0}", obj.getShortName());
@@ -4616,10 +5012,7 @@ public class TUtil {
 			}catch(Exception err){
 				throw new xTalkException("A number is required here");
 			}
-			if(obj.objectType.equals("window") && ((OWindow)obj).mp3!=null) {
-				UiHost.get().mp3Time(((OWindow)obj).mp3, v);
-			}
-			else if(obj.objectType.equals("window") && ((OWindow)obj).movieHandle!=null) {
+			if(obj.objectType.equals("window") && ((OWindow)obj).movieHandle!=null) {
 				UiHost.get().tQTMovieSetCurrentTime(((OWindow)obj).movieHandle,v);
 			}
 			else throw new xTalkException("Cannot set currTime on {0}", obj.getShortName());
@@ -4722,9 +5115,10 @@ public class TUtil {
 			else throw new xTalkException("Cannot set style on this object");
 		}
 		else if(prpty.equals("blendingmode")){
-			int v=0;
-			if(value.equalsIgnoreCase("copy")) v = 0;
-			else if(value.equalsIgnoreCase("blend")) v = 1;
+			//copy, blend (see-through by the blendingLevel), or a blend over the card: add, multiply, screen, darken, lighten,
+			//difference (BlendModes)
+			int v=BlendModes.settable(value);
+			if(v<0) throw new xTalkException("Invalid value for property {1} of {0}", obj.getShortName(), prpty);
 			if(btn!=null) btn.setBlendMode(v);
 		}
 		else if(prpty.equals("blendinglevel")){
@@ -4736,26 +5130,12 @@ public class TUtil {
 			if(btn!=null) btn.setBlendLevel(v);
 		}
 		else if(prpty.equals("color")){
-			int r=0,g=0,b=0;
-			String[] strs = value.split(",");
-			if(strs.length!=3){		
-				throw new xTalkException("Color must be specified as r,g,b");
-			}
-			r = Integer.valueOf(strs[0]);
-			g = Integer.valueOf(strs[1]);
-			b = Integer.valueOf(strs[2]);
-			if(r<0||r>65535 || g<0||g>65535 || b<0||b>65535){		
-				throw new xTalkException("Color components must be between 0 and 65535");
-			}
-			if(btn!=null) {
-				btn.setColor(new Color(r/256, g/256, b/256));
-			}
-			if(fld!=null) {
-				fld.setColor(new Color(r/256, g/256, b/256));
-			}
+			Color col = colorValue("Color", value);
+			if(btn!=null) btn.setColor(col);
+			if(fld!=null) fld.setColor(col);
 			//a field shown in a text view takes the colour there (setColor repaints it): no card reload, which a game that colours
 			//its text every frame cannot afford (2D Game Frameworks: card faces, damage numbers)
-			if(fld==null || fld.fld==null) OCard.reloadCurrentCard();
+			if(fld==null || !fld.hasView()) OCard.reloadCurrentCard();
 		}
 		else if(prpty.equals("hilitecolor")){
 			if(btn==null && fld!=null && fromOpenXTalk(obj)) return; //OpenXTalk: a field's highlight colour is not drawn here
@@ -4767,41 +5147,12 @@ public class TUtil {
 				btn.setHiliteColor(null);
 				return;
 			}
-			String[] strs = value.split(",");
-			if(strs.length!=3){
-				throw new xTalkException("Color must be specified as r,g,b");
-			}
-			int r, g, b;
-			try{
-				r = Integer.valueOf(strs[0].trim());
-				g = Integer.valueOf(strs[1].trim());
-				b = Integer.valueOf(strs[2].trim());
-			}catch(NumberFormatException e){
-				throw new xTalkException("Color must be specified as r,g,b");
-			}
-			if(r<0||r>65535 || g<0||g>65535 || b<0||b>65535){
-				throw new xTalkException("Color components must be between 0 and 65535");
-			}
-			btn.setHiliteColor(new Color(r/256, g/256, b/256));
+			btn.setHiliteColor(colorValue("Color", value));
 		}
 		else if(prpty.equals("backcolor")){
-			int r=0,g=0,b=0;
-			String[] strs = value.split(",");
-			if(strs.length!=3){		
-				throw new xTalkException("Color must be specified as r,g,b");
-			}
-			r = Integer.valueOf(strs[0]);
-			g = Integer.valueOf(strs[1]);
-			b = Integer.valueOf(strs[2]);
-			if(r<0||r>65535 || g<0||g>65535 || b<0||b>65535){		
-				throw new xTalkException("Color components must be between 0 and 65535");
-			}
-			if(btn!=null) {
-				btn.setBgColor(new Color(r/256, g/256, b/256));
-			}
-			if(fld!=null) {
-				fld.setBgColor(new Color(r/256, g/256, b/256));
-			}
+			Color col = colorValue("Color", value);
+			if(btn!=null) btn.setBgColor(col);
+			if(fld!=null) fld.setBgColor(col);
 			OCard.reloadCurrentCard();
 		}
 		else if(prpty.equals("dithering") && obj instanceof OWindow && ((OWindow)obj).pict!=null) propertyBoolean("dithering", value); //the browser player shows full colour
@@ -4999,52 +5350,52 @@ public class TUtil {
 		//HyperZebra の追加効果(After Effects 風のトランジション): fade / cross dissolve / cross fade / mosaic / pixelate /
 		//blur / block dissolve / radial wipe / clock wipe / circle open|close / cross zoom / page turn|curl [left|right]
 		else if(strList.get(next).equalsIgnoreCase("fade") || strList.get(next).equalsIgnoreCase("crossfade")) {
-			mode=VEffect.FADE; next++;
+			mode=HzModernEffects.FADE; next++;
 		}
 		else if(strList.get(next).equalsIgnoreCase("cross")) {
 			next++;
 			String w = next<strList.size() ? strList.get(next) : "";
-			if(w.equalsIgnoreCase("dissolve") || w.equalsIgnoreCase("fade")) mode=VEffect.FADE;
-			else if(w.equalsIgnoreCase("zoom")) mode=VEffect.CROSS_ZOOM;
+			if(w.equalsIgnoreCase("dissolve") || w.equalsIgnoreCase("fade")) mode=HzModernEffects.FADE;
+			else if(w.equalsIgnoreCase("zoom")) mode=HzModernEffects.CROSS_ZOOM;
 			else throw new xTalkException("Cannot understand the visual effect");
 			next++;
 		}
 		else if(strList.get(next).equalsIgnoreCase("mosaic") || strList.get(next).equalsIgnoreCase("pixelate")) {
-			mode=VEffect.MOSAIC; next++;
+			mode=HzModernEffects.MOSAIC; next++;
 		}
 		else if(strList.get(next).equalsIgnoreCase("blur")) {
-			mode=VEffect.BLUR; next++;
+			mode=HzModernEffects.BLUR; next++;
 		}
 		else if(strList.get(next).equalsIgnoreCase("block")) {
 			next++;
 			if(next<strList.size()&&strList.get(next).equalsIgnoreCase("dissolve")) {
-				mode=VEffect.BLOCK_DISSOLVE; next++;
+				mode=HzModernEffects.BLOCK_DISSOLVE; next++;
 			}
 			else throw new xTalkException("Cannot understand the visual effect");
 		}
 		else if(strList.get(next).equalsIgnoreCase("radial") || strList.get(next).equalsIgnoreCase("clock")) {
 			next++;
 			if(next<strList.size()&&strList.get(next).equalsIgnoreCase("wipe")) {
-				mode=VEffect.RADIAL_WIPE; next++;
+				mode=HzModernEffects.RADIAL_WIPE; next++;
 			}
 			else throw new xTalkException("Cannot understand the visual effect");
 		}
 		else if(strList.get(next).equalsIgnoreCase("circle")) {
 			next++;
 			if(next<strList.size()&&strList.get(next).equalsIgnoreCase("open")) {
-				mode=VEffect.CIRCLE_OPEN; next++;
+				mode=HzModernEffects.CIRCLE_OPEN; next++;
 			}
 			else if(next<strList.size()&&strList.get(next).equalsIgnoreCase("close")) {
-				mode=VEffect.CIRCLE_CLOSE; next++;
+				mode=HzModernEffects.CIRCLE_CLOSE; next++;
 			}
 			else throw new xTalkException("Cannot understand the visual effect");
 		}
 		else if(strList.get(next).equalsIgnoreCase("page")) {
 			next++;
 			if(next<strList.size()&&(strList.get(next).equalsIgnoreCase("turn") || strList.get(next).equalsIgnoreCase("curl"))) {
-				mode=VEffect.PAGE_TURN_LEFT; next++;
+				mode=HzModernEffects.PAGE_TURN_LEFT; next++;
 				if(next<strList.size()&&strList.get(next).equalsIgnoreCase("left")) next++;
-				else if(next<strList.size()&&strList.get(next).equalsIgnoreCase("right")) { mode=VEffect.PAGE_TURN_RIGHT; next++; }
+				else if(next<strList.size()&&strList.get(next).equalsIgnoreCase("right")) { mode=HzModernEffects.PAGE_TURN_RIGHT; next++; }
 			}
 			else throw new xTalkException("Cannot understand the visual effect");
 		}

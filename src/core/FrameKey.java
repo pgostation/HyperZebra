@@ -15,7 +15,29 @@ final class FrameKey implements Gfx {
 	/** the kind of Gfx that measures this frame's text (CardRenderer's kept layouts) */
 	Class<?> realClass() { return real.getClass(); }
 
-	void effect(VisualEffects effect) { if (depth == 0) layered = true; mix(effect.text.hashCode()); mix(Float.floatToIntBits(effect.strength)); }
+	/**
+	 * A visual effect in the frame. One worked on a layer that holds the 3D space (not own) after it is drawn blocks composing.
+	 * A part's, a panel run's, the card layer's and a picture's own effects (own: VisualEffects.drawObject, drawOver) are
+	 * worked on a layer of their drawing alone, so they are drawn over the 3D as well on the page's upper layer: before, every
+	 * lyric character with an outline over a music video's 3D kept the page from composing it, and each frame's 3D was read
+	 * back (2-3 frames a second; MUSIC-VIDEO-SAMPLE-SPEC-ja.md 段階 5).
+	 */
+	void effect(VisualEffects effect, boolean own) { if (depth == 0) layered = true; if (afterWorld && !own) composeBlocked = true; mix(effect.text.hashCode()); mix(Float.floatToIntBits(effect.strength)); }
+
+	// ---------------------------------------------------------------- the card's 3D space (the page may compose it: PlayerLoop)
+
+	/** the items of the card's 3D space (its boards' textures and the world itself), worldFrom to worldTo (-1: none) */
+	int worldFrom = -1, worldTo = -1;
+	private boolean afterWorld;
+	/** after the 3D space, something drawn from what is under it (an inverted hilite, pixels read or put, a filter): it must be
+	 *  in the same picture as the 3D (the card is drawn whole, not as two layers with the 3D between them) */
+	boolean composeBlocked;
+	/** CardRenderer.world: its items begin (at depth 0 only: a world inside something else is not composed) */
+	void worldBegins() { if (depth == 0) worldFrom = count; else composeBlocked = true; }
+	void worldEnds() { if (depth == 0 && worldFrom >= 0) worldTo = count; afterWorld = true; }
+	private boolean in3D(int i) { return i >= worldFrom && i < worldTo; }
+	/** The 3D space as one item keyed by what it shows (version), its picture not made: a frame the page may compose */
+	void world3d(Object world, int l, int t, int r, int b, long version) { beginItem(world, l, t, r, b); mix(version); endItem(); }
 	void effectVersion(long version) { mix(version); }
 	long key() { return key; }
 	private void mix(long v) {
@@ -53,6 +75,8 @@ final class FrameKey implements Gfx {
 	private int[] imageVersions = new int[64];
 	private boolean inkIsImage;
 	private int itemImages, itemImageVersion;
+	/** every picture's version of the part (a tile layer draws a picture a chunk: any of them changed makes it differ) */
+	private long itemVersions;
 	private HzImage itemImage;
 
 	/** A part (or a filtered panel run) starts: what it draws until endItem is its own, inside left, top, right, bottom
@@ -67,7 +91,7 @@ final class FrameKey implements Gfx {
 			images = java.util.Arrays.copyOf(images, count * 2); imageVersions = java.util.Arrays.copyOf(imageVersions, count * 2);
 			vector = java.util.Arrays.copyOf(vector, count * 2);
 		}
-		this.inkIsImage = inkIsImage; itemImages = 0; itemImage = null; itemVector = drawsPaths;
+		this.inkIsImage = inkIsImage; itemImages = 0; itemImage = null; itemVector = drawsPaths; itemVersions = 0;
 		objects[count] = System.identityHashCode(o);
 		bounds[count * 4] = l; bounds[count * 4 + 1] = t; bounds[count * 4 + 2] = r; bounds[count * 4 + 3] = b;
 		item = 17;
@@ -78,7 +102,7 @@ final class FrameKey implements Gfx {
 		images[count] = one ? itemImage : null; imageVersions[count] = one ? itemImageVersion : 0;
 		vector[count] = itemVector;
 		// (otherwise the pictures' versions count with the rest)
-		if (!one && itemImages > 0) item = (item ^ (itemImage == null ? 0 : itemImageVersion)) * 0x100000001B3L + itemImages;
+		if (!one && itemImages > 0) item = (item ^ itemVersions) * 0x100000001B3L + itemImages;
 		hashes[count++] = item;
 	}
 
@@ -90,7 +114,9 @@ final class FrameKey implements Gfx {
 	/** The rectangles (x, y, w, h each, card pixels) where this frame differs from prev, the frame drawn before it on the same
 	 *  canvas: the parts that changed, came or went, before and after. null: draw it whole (something outside the parts
 	 *  changed, a layer filter, parts in another order, or most of the card). An empty array: nothing changed. */
-	int[] damage(FrameKey prev) {
+	int[] damage(FrameKey prev) { return damage(prev, false); }
+	/** without3D: both frames' 3D space left out (the page composes it apart: only the 2D layers' damage) */
+	int[] damage(FrameKey prev, boolean without3D) {
 		why = null;
 		if (prev == null || depth != 0) return whole("no last frame");
 		if (layered || prev.layered) return whole("layer filter");
@@ -98,11 +124,12 @@ final class FrameKey implements Gfx {
 		if (outside != prev.outside) return whole("outside the parts");
 		int w = real.width(), h = real.height();
 		java.util.HashMap<Integer, Integer> at = new java.util.HashMap<>(prev.count * 2);
-		for (int i = 0; i < prev.count; i++) if (at.put(prev.objects[i], i) != null) return whole("a part drawn twice");
+		for (int i = 0; i < prev.count; i++) if (!(without3D && prev.in3D(i)) && at.put(prev.objects[i], i) != null) return whole("a part drawn twice");
 		boolean[] kept = new boolean[prev.count];
 		int[] rects = new int[64];
 		int n = 0, last = -1;
 		for (int i = 0; i < count; i++) {
+			if (without3D && in3D(i)) continue;
 			Integer j = at.get(objects[i]);
 			boolean differs;
 			if (j == null) differs = true;
@@ -133,13 +160,13 @@ final class FrameKey implements Gfx {
 			}
 			if (differs) { rects = add(rects, n, bounds, i, w, h); if (rects[n * 4 + 2] > 0) n++; }
 		}
-		for (int j = 0; j < prev.count; j++) if (!kept[j]) { rects = add(rects, n, prev.bounds, j, w, h); if (rects[n * 4 + 2] > 0) n++; }
+		for (int j = 0; j < prev.count; j++) if (!kept[j] && !(without3D && prev.in3D(j))) { rects = add(rects, n, prev.bounds, j, w, h); if (rects[n * 4 + 2] > 0) n++; }
 		// a part drawn with paths that a rectangle meets is drawn whole (its edges, its text), and so on for what that meets
 		boolean[] taken = new boolean[count];
 		for (boolean grew = n > 0; grew; ) {
 			grew = false;
 			for (int i = 0; i < count; i++) {
-				if (!vector[i] || taken[i]) continue;
+				if (!vector[i] || taken[i] || without3D && in3D(i)) continue;
 				int l = bounds[i * 4] - MARGIN, t = bounds[i * 4 + 1] - MARGIN, r = bounds[i * 4 + 2] + MARGIN, b = bounds[i * 4 + 3] + MARGIN;
 				for (int q = 0; q < n; q++) {
 					if (l < rects[q * 4] + rects[q * 4 + 2] && rects[q * 4] < r && t < rects[q * 4 + 1] + rects[q * 4 + 3] && rects[q * 4 + 1] < b) {
@@ -211,6 +238,7 @@ final class FrameKey implements Gfx {
 		mix(t.hashCode());
 	}
 	@Override public void setAlpha(float alpha) { op(5, Float.floatToIntBits(alpha), 0, 0, 0); }
+	@Override public void setBlendMode(int mode) { op(23, mode, 0, 0, 0); }
 	@Override public void setColor(int argb) { op(6, argb, 0, 0, 0); }
 	@Override public void fillRect(int x, int y, int w, int h) { op(7, x, y, w, h); }
 	@Override public void fillRoundRect(int x, int y, int w, int h, int arc) { op(8, x, y, w, h); mix(arc); }
@@ -219,19 +247,27 @@ final class FrameKey implements Gfx {
 	@Override public void drawRoundRect(int x, int y, int w, int h, int arc) { op(11, x, y, w, h); mix(arc); }
 	@Override public void drawOval(int x, int y, int w, int h) { op(12, x, y, w, h); }
 	@Override public void drawLine(int x1, int y1, int x2, int y2) { op(13, x1, y1, x2, y2); }
-	@Override public void invertRect(int x, int y, int w, int h) { op(14, x, y, w, h); }
-	@Override public void invertRoundRect(int x, int y, int w, int h, int arc) { op(15, x, y, w, h); mix(arc); }
-	@Override public void invertOval(int x, int y, int w, int h) { op(16, x, y, w, h); }
+	@Override public void invertRect(int x, int y, int w, int h) { op(14, x, y, w, h); if (afterWorld) composeBlocked = true; }
+	@Override public void invertRoundRect(int x, int y, int w, int h, int arc) { op(15, x, y, w, h); mix(arc); if (afterWorld) composeBlocked = true; }
+	@Override public void invertOval(int x, int y, int w, int h) { op(16, x, y, w, h); if (afterWorld) composeBlocked = true; }
+	@Override public void clearRect(int x, int y, int w, int h) { op(22, x, y, w, h); }
 	@Override public void fillCheckerboard(int x, int y, int w, int h) { op(17, x, y, w, h); }
 	@Override public void drawImage(HzImage img, int x, int y) { image(img); op(18, x, y, 0, 0); }
 	@Override public void drawImage(HzImage img, int x, int y, int w, int h, boolean smooth) { image(img); op(19, x, y, w, h); mix(smooth ? 1 : 0); }
+	/**
+	 * A picture made anew each frame from a few numbers (a button's shadow while it waits, CardRenderer.cooldown): keyed by
+	 * those numbers, not by the picture - a new one the real Gfx has not taken yet made the frame unsure for the whole wait,
+	 * so the page drew the card whole, 3D and all, instead of composing it (Hozuki Night on visionOS: the card white from
+	 * 必殺 until it was ready again, 2026-12-06)
+	 */
+	void madePicture(long what, int x, int y, int w, int h) { op(24, x, y, w, h); mix(what); }
 	/** a picture by which one it is and its changes (HzImage.changed/repainted: the real Gfx's copy is made again then) */
 	private void image(HzImage img) {
 		if (img == null) { mix(0); return; }
 		if (img.drawable == null || img.drawnVersion != img.version) unsure = true;
 		mix(System.identityHashCode(img)); mix(img.width); mix(img.height);
 		// (a part's picture: its version kept apart, so a shape redrawn in a few places of its picture is drawn again only there)
-		if (depth > 0) { key = (key ^ img.version) * 0x100000001B3L + 31; itemImages++; itemImage = img; itemImageVersion = img.version; }
+		if (depth > 0) { key = (key ^ img.version) * 0x100000001B3L + 31; itemImages++; itemImage = img; itemImageVersion = img.version; itemVersions = itemVersions * 31 + img.version; }
 		else mix(img.version);
 	}
 	@Override public void setFont(String name, int size, int style) { real.setFont(name, size, style); mix(name == null ? 0 : name.hashCode()); mix(size); mix(style); }
@@ -240,7 +276,8 @@ final class FrameKey implements Gfx {
 	@Override public int descent() { return real.descent(); }
 	@Override public int leading() { return real.leading(); }
 	@Override public void drawText(String s, int x, int y) { op(20, x, y, s == null ? 0 : s.hashCode(), s == null ? 0 : s.length()); }
+	@Override public void drawTextOutline(String s, int x, int y, float width) { op(25, x, y, s == null ? 0 : s.hashCode(), Float.floatToIntBits(width)); }
 	@Override public double pixelScale() { return real.pixelScale(); }
-	@Override public int[] getPixels(int x, int y, int w, int h) { unsure = true; readBack = true; return new int[Math.max(0, w) * Math.max(0, h)]; }
-	@Override public void putPixels(int[] argb, int x, int y, int w, int h) { op(21, x, y, w, h); mix(java.util.Arrays.hashCode(argb)); }
+	@Override public int[] getPixels(int x, int y, int w, int h) { unsure = true; readBack = true; if (afterWorld) composeBlocked = true; return new int[Math.max(0, w) * Math.max(0, h)]; }
+	@Override public void putPixels(int[] argb, int x, int y, int w, int h) { op(21, x, y, w, h); mix(java.util.Arrays.hashCode(argb)); if (afterWorld) composeBlocked = true; }
 }

@@ -38,6 +38,24 @@ final class ShapeTool implements authtoolInterface {
     private boolean drawnBySubTool;
 
     static boolean active() { return AuthTool.tool instanceof ShapeTool; }
+    /** The sprite chosen with this tool (SPRITE-GAMELOOP-SPEC-ja.md §6: the Shape tool also picks and moves sprites), or null */
+    static OSprite selectedSprite;
+    /** A sprite being dragged: where the press was from its centre */
+    private OSprite spriteDrag;
+    private double spriteDx, spriteDy;
+    /** The sprite of the card shown under a card point (pickable or not), front first; null when a shape is there or none */
+    private static OSprite spriteAt(double x, double y) {
+        OCard cd = PCARD.pc == null || PCARD.pc.stack == null ? null : PCARD.pc.stack.curCard;
+        if (cd == null || !SpriteLayer.any(cd)) return null;
+        java.util.List<OSprite> all = SpriteLayer.shown(cd);
+        for (int i = all.size() - 1; i >= 0; i--) {
+            OSprite sp = all.get(i);
+            if (sp.spawned || !sp.getVisible()) continue;
+            boolean pick = sp.pickable; sp.pickable = true;
+            try { if (SpriteLayer.hitsNow(sp, cd, x, y)) return sp; } finally { sp.pickable = pick; }
+        }
+        return null;
+    }
     static void refresh() {
         if (!SwingUtilities.isEventDispatchThread()) { PCARD.runOnEDT(ShapeTool::refresh); return; }
         if (AuthTool.tool instanceof ShapeTool tool) tool.install();
@@ -53,6 +71,7 @@ final class ShapeTool implements authtoolInterface {
     }
     @Override public void end() {
         finish();
+        selectedSprite = null;
         if (canvas.getParent() != null) canvas.getParent().remove(canvas);
         ShapeEditor.selected = null;
         PCARD.pc.mainPane.repaint();
@@ -225,6 +244,20 @@ final class ShapeTool implements authtoolInterface {
                     // "part tools follow the click": a button or field in front of the shapes here takes its own tool
                     if (PartToolSwitch.redirect(e)) return;
                     handle = handleAt(exact(e));
+                    // a sprite where no shape is (nor a handle, nor a new shape being drawn): it is chosen and dragged
+                    if (handle < 0 && hit(p) == null && !e.isMetaDown() && !e.isControlDown() && !ShapeEditor.drawing) {
+                        Point2D q = exact(e);
+                        OSprite sp = spriteAt(q.getX(), q.getY());
+                        if (sp != null) {
+                            select(null);
+                            selectedSprite = sp; spriteDrag = sp; spriteDx = q.getX() - sp.x; spriteDy = q.getY() - sp.y;
+                            before = AuthoringUndo.capture();
+                            SpriteWindow.select(sp);
+                            repaint();
+                            return;
+                        }
+                    }
+                    selectedSprite = null;
                     drawnBySubTool = !e.isMetaDown() && !e.isControlDown() && ShapeEditor.drawing && handle < 0 && hit(p) == null;
                     creating = e.isMetaDown() || e.isControlDown() || drawnBySubTool;
                     if (creating) {
@@ -240,6 +273,14 @@ final class ShapeTool implements authtoolInterface {
                     repaint();
                 }
                 @Override public void mouseDragged(MouseEvent e) {
+                    if (spriteDrag != null) {
+                        Point2D q = exact(e);
+                        double nx = Math.round(q.getX() - spriteDx), ny = Math.round(q.getY() - spriteDy);
+                        if (e.isShiftDown()) { if (Math.abs(nx - spriteDrag.x) > Math.abs(ny - spriteDrag.y)) ny = spriteDrag.y; else nx = spriteDrag.x; }
+                        spriteDrag.x = nx; spriteDrag.y = ny; spriteDrag.changed();
+                        repaint();
+                        return;
+                    }
                     if (start == null || !ShapeEditor.active(ShapeEditor.selected)) return;
                     Point p = point(e);
                     OShape s = ShapeEditor.selected;
@@ -260,6 +301,14 @@ final class ShapeTool implements authtoolInterface {
                     repaint();
                 }
                 @Override public void mouseReleased(MouseEvent e) {
+                    if (spriteDrag != null) {
+                        OSprite sp = spriteDrag;
+                        spriteDrag = null;
+                        finish();
+                        SpriteWindow.select(sp);
+                        repaint();
+                        return;
+                    }
                     boolean pressed = start != null;
                     if (creating && ShapeEditor.drawing && ShapeEditor.active(ShapeEditor.selected)) {
                         OShape s = ShapeEditor.selected;
@@ -280,6 +329,13 @@ final class ShapeTool implements authtoolInterface {
                 @Override public void mouseClicked(MouseEvent e) {
                     if (SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 2 && !e.isMetaDown() && !e.isControlDown()) {
                         OShape shape = hit(point(e));
+                        // a sprite: Shift-double-click its script, else Objects > Sprites… on it
+                        OSprite sp = shape == null ? spriteAt(exact(e).getX(), exact(e).getY()) : null;
+                        if (sp != null) {
+                            if (e.isShiftDown()) ScriptEditor.openScriptEditor(PCARD.pc, sp);
+                            else { SpriteWindow.openWindow(PCARD.pc); SpriteWindow.select(sp); }
+                            return;
+                        }
                         // Shift-double-click opens the script, as with the button and field tools.
                         if (shape != null && e.isShiftDown()) { select(shape); ScriptEditor.openScriptEditor(PCARD.pc, shape); repaint(); }
                         // A shape in a panel (an imported SVG is one) is one of a group: Panel Info lists them all;
@@ -307,6 +363,22 @@ final class ShapeTool implements authtoolInterface {
                 Cursor.W_RESIZE_CURSOR, Cursor.NW_RESIZE_CURSOR, Cursor.N_RESIZE_CURSOR, Cursor.NE_RESIZE_CURSOR}[octant];
         }
         @Override protected void paintComponent(Graphics graphics) {
+            OSprite sp = selectedSprite;
+            if (sp != null && SpriteLayer.alive(sp) && PCARD.pc.stack != null && PCARD.pc.stack.curCard != null) {
+                // the chosen sprite's box, dashed as a shape's frame
+                Object[] at = SpriteLayer.placed(sp, PCARD.pc.stack.curCard);
+                if (at != null) {
+                    Graphics2D g = (Graphics2D) graphics.create();
+                    double scale = PCARD.scale();
+                    PartTransform t = (PartTransform) at[0];
+                    AffineTransform to = new AffineTransform(scale, 0, 0, scale, 0, 0);
+                    to.concatenate(new AffineTransform(t.a(), t.b(), t.c(), t.d(), t.x(), t.y()));
+                    java.awt.Shape box = to.createTransformedShape(new java.awt.geom.Rectangle2D.Double(sp.x - sp.width() / 2, sp.y - sp.height() / 2, sp.width(), sp.height()));
+                    g.setColor(Color.WHITE); g.setStroke(new BasicStroke(1)); g.draw(box);
+                    g.setColor(new Color(40, 110, 220)); g.setStroke(new BasicStroke(1, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10, new float[]{3, 3}, 0)); g.draw(box);
+                    g.dispose();
+                }
+            }
             if (!ShapeEditor.active(ShapeEditor.selected)) return;
             OShape s = ShapeEditor.selected;
             Graphics2D g = (Graphics2D) graphics.create();

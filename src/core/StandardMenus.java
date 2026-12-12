@@ -71,13 +71,13 @@ final class StandardMenus {
 	/** what the player does of each menu (HeadlessMenus.command; the Tool menu's tools: HzPaint, HzAuthTool; the Paint menu's
 	 *  commands: HzPaint.menu; the Options menu's settings HzPaint reads); the rest is greyed (the desktop's editors and
 	 *  windows: Icon…, Resource…, the info windows of cards and stacks, the launcher, printing, submenus…) */
-	private static final java.util.Set<String> FILE = java.util.Set.of("Save a Copy…", "Close Stack");
+	private static final java.util.Set<String> FILE = java.util.Set.of("Save a Copy…", "Save Data…", "Game Controls…", "Close Stack");
 	private static final java.util.Set<String> DESKTOP_RECORDING = java.util.Set.of("Export MP4…", "Export GIF…", "Record Stack…", "Open Recording…");
 	private static final java.util.Set<String> EDIT = java.util.Set.of("Undo", "Redo", "Cut", "Copy", "Paste", "Delete", "New Card",
 		"Delete Card", "Copy Card", "Background", "Undo Paint", "Redo Paint", "Cut Picture", "Copy Picture", "Paste Picture", "Clear Selection");
 	private static final java.util.Set<String> GO = java.util.Set.of("Back", "Home", "First", "Prev", "Next", "Last", "Find…", "Message");
 	private static final java.util.Set<String> OBJECTS = java.util.Set.of("Button Info…", "Field Info…", "Bring Closer", "Send Farther",
-		"New Button", "New Field", "New Background");
+		"New Button", "New Field", "New Background", "New Model 3D", "New Camera 3D", "New Light 3D", "Edit 3D Space");
 	private static final java.util.Set<String> TOOLS = java.util.Set.of("Browse", "Button", "Field", "Select", "Lasso", "Pencil",
 		"Brush", "Eraser", "Line", "SprayCan", "Rect", "RoundRect", "PaintBucket", "Oval", "Curve", "Type", "Polygon", "FreePolygon");
 	private static final java.util.Set<String> PAINT = java.util.Set.of("Select", "Select All", "Fill", "Invert", "Darken", "Lighten",

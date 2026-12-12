@@ -81,6 +81,7 @@ final class FilesUI {
 			if(asPos<0){
 				if(!current) throw new xTalkException("save requires as <filename>");
 				if(stack.saveXML==null) throw new xTalkException("This stack cannot be saved");
+				if(!stack.keepChanges) stack.userEdited = true; //save stack writes a stack that keeps no changes of itself (SAVE-INSPECT-SPEC-ja.md §3.4)
 				//書けなかったことを the result で返す(以前は失敗しても空=成功だった)
 				result.theResult = stack.saveXML.saveStackNow() ? "" : "Couldn't save stack: "+stack.saveXML.lastError;
 				return true;

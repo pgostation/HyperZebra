@@ -48,6 +48,8 @@ public class OPanel extends OObject {
 		super.setVisible(visible);
 		ArrayList<OObject> parts = members();
 		Host.get().batchOnEDT(() -> { for(OObject part : parts) part.applyShown(); });
+		//members put in the card's 3D space: their boards come and go with the panel
+		for(OObject part : parts) if(part.place3d!=null){ Part3DPlace.changed(part, false); break; }
 	}
 
 	private String key(String key){
@@ -124,10 +126,14 @@ public class OPanel extends OObject {
 		int dx=x-getLeft(), dy=y-getTop();
 		ArrayList<OObject> parts=members();
 		if(parts.isEmpty()) return;
-		OObject anchor=parts.get(0);
-		if(anchor instanceof OButton) ((OButton)anchor).setTopLeft(anchor.left+dx,anchor.top+dy);
-		else if(anchor instanceof OField) ((OField)anchor).setTopLeft(anchor.left+dx,anchor.top+dy);
-		else if(anchor instanceof OShape) ((OShape)anchor).setTopLeft(anchor.left+dx,anchor.top+dy);
+		//the first member moves and its peers go with it (OCardBase.movePanelPeers); in a stack from OpenXTalk a control of a
+		//group moves alone, so each one is moved here (Kanban Board's cards: only their tags went to their places)
+		boolean each = owner!=null && owner.stack!=null && owner.stack.oxtOrigin;
+		for(OObject anchor : each ? parts : parts.subList(0, 1)){
+			if(anchor instanceof OButton) ((OButton)anchor).setTopLeft(anchor.left+dx,anchor.top+dy);
+			else if(anchor instanceof OField) ((OField)anchor).setTopLeft(anchor.left+dx,anchor.top+dy);
+			else if(anchor instanceof OShape) ((OShape)anchor).setTopLeft(anchor.left+dx,anchor.top+dy);
+		}
 	}
 
 	/** copy panel: a new panel on {@code dest} (this card or background, or another) with copies of the members, which get ids
@@ -150,13 +156,18 @@ public class OPanel extends OObject {
 		return p;
 	}
 
+	/** The attributes readXML reads; others (a later HyperZebra's) are kept in keptAttrs and written back. */
+	private static final java.util.Set<String> KNOWN_ATTRIBUTES = java.util.Set.of("id", "name", "behavior", "visible");
+	java.util.List<String[]> keptAttrs;
+
 	void writeXML(XmlOut w) throws XmlException {
 		w.writeStartElement("panel");
 		w.writeAttribute("id", Integer.toString(id));
 		w.writeAttribute("name", name);
 		if(behaviorId!=0) w.writeAttribute("behavior", Integer.toString(behaviorId));
+		if(!getVisible()) w.writeAttribute("visible", "false"); //(an attribute: before the effects element)
+		XmlKeep.writeAttributes(w, keptAttrs);
 		effects.writeXML(w,"effects");
-		if(!getVisible()) w.writeAttribute("visible", "false");
 		if(!getText().isEmpty()){
 			w.writeStartElement("text");
 			w.writeCharacters(getText());
@@ -175,6 +186,7 @@ public class OPanel extends OObject {
 			w.writeCharacters(e.getValue());
 			w.writeEndElement();
 		}
+		XmlKeep.write(w, keptXml, null);
 		w.writeEndElement();
 	}
 
@@ -185,6 +197,7 @@ public class OPanel extends OObject {
 		OPanel p = new OPanel(owner, id, r.getAttributeValue(null, "name"));
 		p.setVisibleInternal(!"false".equals(r.getAttributeValue(null, "visible")));
 		p.behaviorId = XMLRead.panelId(r.getAttributeValue(null, "behavior"));
+		p.keptAttrs = XmlKeep.unknownAttributes(r, KNOWN_ATTRIBUTES);
 		while(r.hasNext()){
 			int event = r.next();
 			if(event==XmlIn.START_ELEMENT){
@@ -200,6 +213,7 @@ public class OPanel extends OObject {
 					String value = r.getElementText();
 					if(key!=null && value!=null && !value.isEmpty()) p.values.put(key, value);
 				}
+				else p.keptXml = XmlKeep.add(p.keptXml, r); //a later HyperZebra's: kept and written back
 			}
 			else if(event==XmlIn.END_ELEMENT && r.getLocalName().equals("panel")) break;
 		}

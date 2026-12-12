@@ -98,7 +98,7 @@ final class ControlPanelHost68k implements MacApp68k.HostedCode {
 		int itemsHandle=tb.api.createHandle(items);
 		// the window: a document window with a close box, placed like the Finder's (upper third of the screen, centred)
 		java.awt.Rectangle screen=UiHost.get().macAppHostScreenBounds();
-		int left=Math.max(4,(screen.width-width)/2),top=Math.max(MacAppHost.MENU_BAR_HEIGHT+24,MacAppHost.MENU_BAR_HEIGHT+(screen.height-MacAppHost.MENU_BAR_HEIGHT-height)/3);
+		int left=Math.max(4,(screen.width-width)/2),top=Math.max(VmHost.MENU_BAR_HEIGHT+24,VmHost.MENU_BAR_HEIGHT+(screen.height-VmHost.MENU_BAR_HEIGHT-height)/3);
 		memory.writeWord(scratch,top);memory.writeWord(scratch+2,left);memory.writeWord(scratch+4,top+height);memory.writeWord(scratch+6,left+width);
 		memory.load(titleP,tb.readPascalBytesOf(title()));
 		cpu.pushLong(0);cpu.pushLong(0);cpu.pushLong(scratch);cpu.pushLong(titleP);cpu.pushWord(0);cpu.pushWord(0);cpu.pushLong(-1);cpu.pushWord(0x100);cpu.pushLong(0);cpu.pushLong(itemsHandle);
@@ -169,7 +169,7 @@ final class ControlPanelHost68k implements MacApp68k.HostedCode {
 			case IN_MENU_BAR:{cpu.pushLong(0);cpu.pushLong(where);trap(0xa93d,4);cpu.popLong();break;} // MenuSelect: no menus of our own; the host's per-window bar answers Cmd-Q/Cmd-W
 			case IN_SYS_WINDOW:{cpu.pushLong(eventRecord);cpu.pushLong(window);trap(0xa9b3,8);break;} // SystemClick
 			case IN_DRAG:{if(window==0)break;
-				memory.writeWord(scratch+16,MacAppHost.MENU_BAR_HEIGHT+4);memory.writeWord(scratch+18,4);memory.writeWord(scratch+20,0x3fff);memory.writeWord(scratch+22,0x3fff);
+				memory.writeWord(scratch+16,VmHost.MENU_BAR_HEIGHT+4);memory.writeWord(scratch+18,4);memory.writeWord(scratch+20,0x3fff);memory.writeWord(scratch+22,0x3fff);
 				cpu.pushLong(window);cpu.pushLong(where);cpu.pushLong(scratch+16);trap(0xa925,12);break;} // DragWindow
 			case IN_GO_AWAY:{if(window!=dialog)break;
 				cpu.pushWord(0);cpu.pushLong(window);cpu.pushLong(where);trap(0xa91e,8); // TrackGoAway

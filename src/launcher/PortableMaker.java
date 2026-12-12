@@ -72,7 +72,7 @@ final class PortableMaker {
 	static Plan plan(File program){
 		Plan p = new Plan();
 		p.program = MacApp68k.programOf(program).getAbsoluteFile();
-		p.name = LauncherStore.displayName(p.program);
+		p.name = StackFiles.displayName(p.program);
 		p.source = source(p.program);
 		p.unit = p.program;
 		for(File f = p.program.getParentFile(); f!=null; f = f.getParentFile()) if(f.getName().toLowerCase(Locale.ROOT).endsWith(".app")){ p.unit = f; break; }
@@ -170,9 +170,21 @@ final class PortableMaker {
 	/** Progress of {@link #make}: what is being copied. */
 	interface Progress {
 		void update(String what);
-		/** A stage's own words (not a file being copied): update(stage(words)) */
+		/** A stage's own words (not a file being copied): update(stage(words)); the web export's mark */
 		static String stage(String words){ return STAGE+words; }
-		String STAGE = "\u0001";
+		String STAGE = ClassicAppWebExport.Progress.STAGE;
+	}
+
+	/**
+	 * The portable program {@code portable} as a folder for a web site in {@code parent} ("name (Web)", another name when that
+	 * is taken), from the player files in {@code player} (ClassicAppWebExport). Returns the folder.
+	 */
+	static File exportWeb(File portable, File player, File parent, Progress progress) throws IOException {
+		PortableProgram p = PortableProgram.read(portable);
+		AppSettings s = p.settings();
+		ClassicAppWebExport.Program program = new ClassicAppWebExport.Program(p.name(), p.hd(), p.program(), p.icon(),
+			ClassicAppWebExport.screen(s==null ? null : s.screenSize), s==null ? null : ClassicAppWebExport.speed(s.mips, s.realSpeed));
+		return ClassicAppWebExport.export(program, player, unique(parent, PortableProgram.safeName(p.name())+" (Web)"), progress==null ? null : progress::update);
 	}
 
 	/** Makes the portable program "{@code plan.name}.hzportable" in {@code parent} (a new name when that is taken). */
@@ -246,9 +258,9 @@ final class PortableMaker {
 	 * The program's Application Settings with what it leaves to the VM settings written in (colours, screen, speed…), so it
 	 * starts the same on a computer whose settings differ. The display zoom stays the host's: it depends on the display.
 	 */
-	static LauncherStore.AppSettings settingsFor(File program){
-		LauncherStore.AppSettings own = LauncherStore.enabled ? LauncherStore.get().settingsFor(program) : null;
-		LauncherStore.AppSettings s = own==null ? new LauncherStore.AppSettings() : own.copy();
+	static AppSettings settingsFor(File program){
+		AppSettings own = LauncherStore.enabled ? LauncherStore.get().settingsFor(program) : null;
+		AppSettings s = own==null ? new AppSettings() : own.copy();
 		s.grants.clear(); s.readOnly = null;
 		if(s.depth==null) s.depth = PCARD.screenDepth68k;
 		if(s.screenSize==null) s.screenSize = PCARD.screenSize68k;
@@ -311,8 +323,8 @@ final class PortableMaker {
 		c.gridx = 1; c.fill = GridBagConstraints.HORIZONTAL; c.weightx = 1; top.add(name, c);
 		c.gridx = 0; c.gridy = 2; c.fill = GridBagConstraints.NONE; c.weightx = 0; c.anchor = GridBagConstraints.NORTHWEST;
 		top.add(new JLabel(text("Program:")), c);
-		final javax.swing.JRadioButton alone = new javax.swing.JRadioButton(text("The application only")+"  ("+LauncherStore.composed(plan.unit.getName())+")");
-		final javax.swing.JRadioButton whole = new javax.swing.JRadioButton(plan.folder==null ? text("All the files in the application's folder") : text("All the files in the application's folder")+"  (\""+LauncherStore.composed(plan.folder.getName())+"\", "+plan.folderItems.size()+" "+text("items")+")");
+		final javax.swing.JRadioButton alone = new javax.swing.JRadioButton(text("The application only")+"  ("+StackFiles.composed(plan.unit.getName())+")");
+		final javax.swing.JRadioButton whole = new javax.swing.JRadioButton(plan.folder==null ? text("All the files in the application's folder") : text("All the files in the application's folder")+"  (\""+StackFiles.composed(plan.folder.getName())+"\", "+plan.folderItems.size()+" "+text("items")+")");
 		javax.swing.ButtonGroup g = new javax.swing.ButtonGroup(); g.add(alone); g.add(whole);
 		(plan.wholeFolder ? whole : alone).setSelected(true);
 		if(plan.folder==null){ whole.setEnabled(false); whole.setToolTipText(text("The application is not in a folder of its own.")); }
@@ -331,7 +343,7 @@ final class PortableMaker {
 			if(plan.wholeFolder) for(Item it: plan.folderItems) rows.add(new Row(it, text("The application's folder")));
 			else rows.add(new Row(unitItem, text("The application")));
 			if(!plan.web) for(Item it: plan.diskItems) rows.add(new Row(it, text("Disk images"))); // (the browser mounts none)
-			for(Item it: plan.items) rows.add(new Row(it, LauncherStore.composed(it.group)));
+			for(Item it: plan.items) rows.add(new Row(it, StackFiles.composed(it.group)));
 		};
 		fillRows.run();
 		final JLabel summary = new JLabel(" ");
@@ -344,7 +356,7 @@ final class PortableMaker {
 			public Object getValueAt(int row, int col){
 				Item it = rows.get(row).item;
 				if(col==0) return it.included || it.fixed;
-				if(col==1) return LauncherStore.composed(it.file.getName())+(it.file.isDirectory() && !it.file.getName().toLowerCase(Locale.ROOT).endsWith(".app") ? " ▸" : "")+(it.fixed ? "  "+text("(always)") : "");
+				if(col==1) return StackFiles.composed(it.file.getName())+(it.file.isDirectory() && !it.file.getName().toLowerCase(Locale.ROOT).endsWith(".app") ? " ▸" : "")+(it.fixed ? "  "+text("(always)") : "");
 				if(col==2) return rows.get(row).heading;
 				return megabytes(it.bytes);
 			}
@@ -483,9 +495,9 @@ final class PortableMaker {
 				try{
 					work = java.nio.file.Files.createTempDirectory("hz-export").toFile();
 					Progress progress = what -> SwingUtilities.invokeLater(() -> status.setText(what.startsWith(Progress.STAGE) ? what.substring(Progress.STAGE.length())
-						: text("Copying")+" "+LauncherStore.composed(what)+"…"));
+						: text("Copying")+" "+StackFiles.composed(what)+"…"));
 					File portable = make(plan, work, progress);
-					final File made = target.web ? ClassicAppWebExport.export(portable, ClassicAppWebExport.playerFolder(), parent, progress)
+					final File made = target.web ? exportWeb(portable, ClassicAppWebExport.playerFolder(), parent, progress)
 						: PortableExport.export(portable, target, runtime, parent, progress);
 					SwingUtilities.invokeLater(() -> { dialog.dispose(); done(owner, made, target); });
 				}catch(IOException | RuntimeException ex){
@@ -514,7 +526,7 @@ final class PortableMaker {
 			String[] options = { text("Try in Browser"), text("Show in Finder"), text("Close") };
 			int c = JOptionPane.showOptionDialog(owner, text("The web folder was exported:")+"\n"+made.getPath()+" ("+megabytes(size[0])+")\n\n"+target.note(), text("Export as Application"),
 				JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, options, options[0]);
-			if(c==0) WebExport.startTestServer(made); else if(c==1) OStack.revealInFileManager(made);
+			if(c==0) WebExportDialog.startTestServer(made); else if(c==1) OStack.revealInFileManager(made);
 			return;
 		}
 		String[] options = { text("Show in Finder"), text("Close") };

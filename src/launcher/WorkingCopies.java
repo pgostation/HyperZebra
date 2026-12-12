@@ -1,8 +1,6 @@
 import java.awt.Component;
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 
 import javax.swing.JOptionPane;
 
@@ -63,7 +61,7 @@ final class WorkingCopies {
 	static void make(final Component owner, final File original, final java.util.function.Consumer<File> then){
 		final File source = source(original);
 		long[] size = size(source, new long[2]);
-		String name = LauncherStore.composed(source.getName());
+		String name = StackFiles.composed(source.getName());
 		String what = source.isDirectory()
 			? International.t("the folder \"{0}\" ({1} items, {2})", name, size[1], megabytes(size[0]))
 			: International.t("\"{0}\" ({1})", name, megabytes(size[0]));
@@ -116,56 +114,11 @@ final class WorkingCopies {
 		return target;
 	}
 	private static void copyTree(File from, File to) throws IOException {
-		copyTree(from, to, false);
+		MacFileCopy.copyTree(from, to, false);
 	}
 
-	/** Copies a mounted disk's current files and Mac metadata without following symbolic links. */
-	static void copyDiskTree(File from, File to) throws IOException {
-		copyTree(from, to, true);
-	}
-
-	private static void copyTree(File from, File to, boolean keepLinks) throws IOException {
-		if(keepLinks && Files.isSymbolicLink(from.toPath())){
-			Files.copy(from.toPath(),to.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS);
-			return;
-		}
-		if(from.isDirectory()){
-			if(!to.mkdirs() && !to.isDirectory()) throw new IOException("cannot create "+to);
-			byte[] info = FinderInfo68k.stored(from);
-			if(info!=null) try{ FinderInfo68k.write(to, info); }catch(RuntimeException ignored){}
-			File[] children = from.listFiles();
-			if(keepLinks && children==null)throw new IOException("cannot read "+from);
-			if(children!=null) for(File c: children){
-				String n = c.getName();
-				if(n.startsWith("._") || n.equals(".DS_Store")) continue; // sidecars go with their file (copyFile)
-				copyTree(c, new File(to, n), keepLinks);
-			}
-			return;
-		}
-		if(keepLinks && HostFileAttributes68k.locked(from)){
-			Files.copy(from.toPath(), to.toPath(), StandardCopyOption.COPY_ATTRIBUTES);
-			if(HostFileAttributes68k.locked(to) && !HostFileAttributes68k.setLocked(to,false))
-				throw new IOException("cannot unlock "+to);
-			copyForkAndFinderInfo(from, to);
-			if(!HostFileAttributes68k.setLocked(to,true))
-				throw new IOException("cannot lock "+to);
-		}else copyFile(from, to);
-	}
-
-	/** Copies one Mac file: its data, its resource fork (whatever way it is stored here) and its Finder info. */
-	static void copyFile(File from, File to) throws IOException {
-		Files.copy(from.toPath(), to.toPath(), StandardCopyOption.COPY_ATTRIBUTES);
-		copyForkAndFinderInfo(from, to);
-	}
-
-	private static void copyForkAndFinderInfo(File from, File to) throws IOException {
-		ResourceFile68k probe = new ResourceFile68k(from);
-		byte[] fork = ResourceFile68k.readForkBytes(from, probe);
-		if(fork!=null && fork.length>0 && probe.storage!=ResourceFile68k.Storage.MACBINARY)
-			ResourceFile68k.writeForkBytes(to, fork, ResourceFile68k.Storage.NONE);
-		byte[] info = FinderInfo68k.stored(from);
-		if(info!=null) FinderInfo68k.write(to, info);
-	}
+	/** Copies one Mac file: its data, its resource fork (whatever way it is stored here) and its Finder info (MacFileCopy). */
+	static void copyFile(File from, File to) throws IOException { MacFileCopy.copyFile(from, to); }
 
 	private static File unique(File dir, String name){
 		File first = new File(dir, name);

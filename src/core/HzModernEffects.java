@@ -7,6 +7,8 @@ final class HzModernEffects {
     private int[] scratch, blurScratch, blocks;
     private int columns, blockSize;
 
+    int width() { return width; }
+    int height() { return height; }
     HzModernEffects(int width, int height) {
         this.width = width;
         this.height = height;

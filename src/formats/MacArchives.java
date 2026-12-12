@@ -23,6 +23,38 @@ import java.util.jar.JarFile;
  * encoding (Shift-JIS or Mac OS Roman), resource forks and Finder info natively on macOS, else in "._" sidecars.
  */
 final class MacArchives {
+
+	/** Archive file types: StuffIt (SIT!, SITD, SIT5, SIT2), Compact Pro (PACT), LHA (LHA , LHa ), BinHex ('TEXT' with creator BnHq is caught by name). */
+	static final int[] ARCHIVE_TYPES={0x53495421,0x53495444,0x53495435,0x53495432,0x50414354,0x4c484120,0x4c486120};
+	private static final String[] ARCHIVE_SUFFIXES={".sit",".sitx",".cpt",".lzh",".lha",".hqx",".sea"};
+	private static final int BINHEX_CREATOR=0x426e4871; // BnHq
+
+	/** Whether the file is an archive a Mac expander program opens (by file type, or by name when the host knows no type):
+	 *  the launcher offers the expanders for it (DocumentOpeners) */
+	static boolean isMacArchive(File f){
+		if(f==null||!f.isFile())return false;
+		int type=FinderInfo68k.type(f);
+		for(int t:ARCHIVE_TYPES)if(t==type)return true;
+		//a HyperCard stack named like an archive ("Maya Calendar 1.71-1.sea", as an expander renames a stack beside its archive)
+		if(type==0x5354414b||startsWithStak(f))return false;
+		if(isBinHex(f))return true;
+		String name=f.getName().toLowerCase();
+		if(name.endsWith(".bin"))name=name.substring(0,name.length()-4); // "x.sit.bin": a MacBinary wrapper the host reads through
+		for(String s:ARCHIVE_SUFFIXES)if(name.endsWith(s))return true;
+		return false;
+	}
+
+	/** The data fork starts with a HyperCard stack header (size, then "STAK"). */
+	private static boolean startsWithStak(File f){
+		try(java.io.InputStream in=new java.io.FileInputStream(f)){
+			byte[] b=in.readNBytes(8);
+			return b.length==8&&b[4]=='S'&&b[5]=='T'&&b[6]=='A'&&b[7]=='K';
+		}catch(java.io.IOException e){return false;}
+	}
+
+	/** A BinHex file: 'TEXT' of creator BnHq, or named .hqx. */
+	static boolean isBinHex(File f){return f!=null&&f.isFile()&&(FinderInfo68k.creator(f)==BINHEX_CREATOR||f.getName().toLowerCase().endsWith(".hqx"));}
+
 	private MacArchives(){}
 
 	/** The two expanders and the archives each one takes. */
@@ -40,10 +72,10 @@ final class MacArchives {
 	/** The expander for an archive, or null when it is in no format they read. */
 	static Tool toolFor(File f){
 		if(f==null||!f.isFile())return null;
-		int type=DocumentOpeners.typeOf(f);
+		int type=FinderInfo68k.type(f);
 		String name=f.getName().toLowerCase(java.util.Locale.ROOT);
 		if(type==LHA_TYPE||type==LHA_TYPE2||name.endsWith(".lzh")||name.endsWith(".lha")||lhaHeader(f))return Tool.JLHA;
-		if(DocumentOpeners.isArchive(f))return Tool.PEELER;
+		if(isMacArchive(f))return Tool.PEELER;
 		return null;
 	}
 	/** An LHA header at the start of the data fork ("-lh5-" two bytes in). */
@@ -114,7 +146,7 @@ final class MacArchives {
 			byte[] fork=ResourceFile68k.readForkBytes(archive,null);
 			if(fork!=null)rsrc=fork;
 			byte[] info=FinderInfo68k.stored(archive);
-			if(info!=null&&info.length>=8){type=MacApp68k.u4(info,0);creator=MacApp68k.u4(info,4);}
+			if(info!=null&&info.length>=8){type=ResourceFile68k.u4(info,0);creator=ResourceFile68k.u4(info,4);}
 		}
 		try{
 			return (List<Map<String,Object>>)entry(tool).invoke(null,data,rsrc,type,creator);
@@ -143,7 +175,7 @@ final class MacArchives {
 		if(entries.isEmpty())throw new IOException("The archive is empty.");
 		List<byte[]> names=new ArrayList<byte[]>(); // the names that are not UTF-8 decide between Shift-JIS and Mac OS Roman
 		for(Map<String,Object> e:entries)for(byte[] c:path(e))if(!isUtf8(c))names.add(c);
-		StackTextEncoding encoding=DiskImages.encodingOfNames(names);
+		StackTextEncoding encoding=HostMacFiles.encodingOfNames(names);
 		Set<String> top=new LinkedHashSet<String>();
 		for(Map<String,Object> e:entries){byte[][] p=path(e);if(p.length>0)top.add(hostName(p[0],encoding));}
 		if(top.isEmpty())throw new IOException("The archive is empty.");
@@ -169,21 +201,21 @@ final class MacArchives {
 			if(!parent.isDirectory()&&!parent.mkdirs())throw new IOException("Can't create the folder "+parent.getPath());
 			for(int i=2;target.exists();i++)target=new File(parent,hostName(path(e)[path(e).length-1],encoding)+" #"+i); // two names the host folds together
 			Files68k.write(target,bytes(e,"data"));
-			DiskImages.writeMacInfo(target,bytes(e,"rsrc"),finderInfo(e,false));
-			DiskImages.setDates(target,(int)number(e,"created"),(int)number(e,"modified"));
+			HostMacFiles.writeMacInfo(target,bytes(e,"rsrc"),finderInfo(e,false));
+			HostMacFiles.setDates(target,(int)number(e,"created"),(int)number(e,"modified"));
 			files++;
 		}
 		for(int i=folders.size()-1;i>=0;i--){ // innermost first: writing into a folder changes its date
 			File f=(File)folders.get(i)[0];@SuppressWarnings("unchecked") Map<String,Object> e=(Map<String,Object>)folders.get(i)[1];
 			byte[] info=finderInfo(e,true);
-			if(!isZero(info))DiskImages.writeMacInfo(f,null,info);
-			DiskImages.setDates(f,(int)number(e,"created"),(int)number(e,"modified"));
+			if(!isZero(info))HostMacFiles.writeMacInfo(f,null,info);
+			HostMacFiles.setDates(f,(int)number(e,"created"),(int)number(e,"modified"));
 		}
 		return new ZipExpander.Result(base,opened,files);
 	}
 
 	private static String hostName(byte[] macName,StackTextEncoding encoding){
-		String n=DiskImages.hostName(decodeName(macName,encoding));
+		String n=HostMacFiles.hostName(decodeName(macName,encoding));
 		return n.isEmpty()?"_":n;
 	}
 	/**
@@ -192,7 +224,7 @@ final class MacArchives {
 	 */
 	static String decodeName(byte[] macName,StackTextEncoding encoding){
 		if(isUtf8(macName))return new String(macName,java.nio.charset.StandardCharsets.UTF_8);
-		return DiskImages.decodeName(macName,encoding);
+		return HostMacFiles.decodeName(macName,encoding);
 	}
 	/** Well-formed UTF-8 with at least one multi-byte character (and none of the overlong or surrogate forms). */
 	static boolean isUtf8(byte[] n){

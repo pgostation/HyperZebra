@@ -38,8 +38,26 @@ final class HzNumbers {
 	static BigDecimal shortest(double v) {
 		BigDecimal fast = quickShortest(Math.abs(v));
 		if (fast != null) return v < 0 ? fast.negate() : fast;
+		// the host's own shortest decimal (the web player: the JavaScript engine's, ES Number::toString - the fewest digits,
+		// the closest, the even one of two, as here) when it has two digits or more (one digit: the JDK also weighs two-digit
+		// ones, exactShortest). Most results of sin, cos, sqrt or a division need 16 or 17 digits, which quickShortest leaves
+		// to the BigInteger search: 3D Feature Lab's card 05 spent ~25 ms a step in it (Dec 3 2026)
+		java.util.function.DoubleFunction<String> host = engine;
+		if (host != null && Math.abs(v) >= Double.MIN_NORMAL) {
+			try {
+				String t = host.apply(Math.abs(v));
+				if (t != null) {
+					BigDecimal d = new BigDecimal(t);
+					if (d.signum() > 0 && d.stripTrailingZeros().precision() >= 2) return v < 0 ? d.negate() : d;
+				}
+			} catch (RuntimeException e) { /* (not a number it can read: the search below) */ }
+		}
 		return exactShortest(v);
 	}
+
+	/** The host's shortest decimal of a positive double as text ("0.12345678901234568", "1.2e-7"), or null: set by a host
+	 *  whose runtime has a correct one (the web player's worker); null on the JVM, where the core's own arithmetic runs */
+	static volatile java.util.function.DoubleFunction<String> engine;
 
 	/** shortest by the BigDecimal arithmetic alone (the definition; quickShortest gives the same or null) */
 	static BigDecimal exactShortest(double v) {

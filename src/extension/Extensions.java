@@ -47,11 +47,13 @@ final class Extensions {
 			};
 		}
 	}
-	static final Info BOX2D = new Info("box2d", "Box2D", 1, "b2k", "box2d.wasm", null, Set.of(), null);
+	/** 2D physics (Physics2D, BOX2D-ja.md): Box2D in box2d.wasm; a part's physics… properties and the …2D words */
+	static final Info BOX2D = new Info("box2d", "Box2D", 1, null, "box2d.wasm", null, Physics2D.WORDS, null);
 	/** Card animations (a card's timelines of parts), timelines of cards and of the stack, the animation command and the
 	 *  animation… properties: Timelines.java */
 	static final Info TIMELINE = new Info("timeline", "Animation & Timelines", 1, null, null, "TimelineExtension",
-		Set.of("animation", "animationloc", "animationopacity", "animationduration", "animationreset", "animationmarker"),
+		Set.of("animation", "animationloc", "animationopacity", "animationduration", "animationreset", "animationmarker",
+			"animationbeat", "audiolevel", "audiobands", "audioonset"),
 		Pattern.compile("<(timelines|shows)>"));
 	/** Images as arrays of pixels (imageToArray, import overlay/paint from an array), whole-image functions, the screen
 	 *  effects, and the stack's pixel effects (pixel filters of parts and cards, pixel transitions): Pixels.java */
@@ -69,9 +71,16 @@ final class Extensions {
 		int i32(int address);
 		void readFloats(int address, float[] to, int count);
 		void readInts(int address, int[] to, int count);
+		/** Writes bytes into the module's memory (a third-party module's moduleText) */
+		default void write(int address, byte[] bytes) { throw new UnsupportedOperationException("write"); }
+		/** Reads bytes of the module's memory */
+		default byte[] read(int address, int length) { throw new UnsupportedOperationException("read"); }
 	}
 	/** Makes a module instance of an extension; null when this copy of HyperZebra (this page) does not have its module */
 	interface Loader { Module load(Info info) throws IOException; }
+	/** Makes a module instance of a third-party extension's WebAssembly (no imports: pure computation; StackExtensions) */
+	interface BytesLoader { Module load(String key, byte[] wasm) throws IOException; }
+	static volatile BytesLoader bytesLoader;
 	/** The desktop's (WasmVm from the jar) or the web player's (WebExtensions); none in tests without either */
 	static volatile Loader loader;
 	/** The desktop (and any JVM run: tests): a use adds the declaration to a stack that lacks it. The web player
@@ -113,7 +122,7 @@ final class Extensions {
 		for (Info i : ALL) if (i.id.equalsIgnoreCase(id)) return i;
 		return null;
 	}
-	/** The extension a HyperTalk word belongs to (b2kAddBall: Box2D, imageToArray: Pixel Editing), or null */
+	/** The extension a HyperTalk word belongs to (rayCastBody2D: Box2D, imageToArray: Pixel Editing), or null */
 	static Info forWord(String word) {
 		if (word == null) return null;
 		for (Info i : ALL) {
@@ -129,7 +138,10 @@ final class Extensions {
 		if (text == null) return out;
 		for (String part : text.split(",")) {
 			String p = part.trim().toLowerCase(Locale.ROOT);
-			if (!p.isEmpty() && p.matches("[a-z0-9]+(/[0-9]+)?") && !out.contains(p)) out.add(p);
+			if (p.isEmpty() || out.contains(p)) continue;
+			if (p.matches("[a-z0-9]+(/[0-9]+)?")) out.add(p);
+			// a third-party extension: id@range (StackExtensions)
+			else if (StackExtensions.isThirdParty(p) && StackExtensions.parseDeclared(p) != null) out.add(StackExtensions.parseDeclared(p).text());
 		}
 		return out;
 	}
@@ -247,6 +259,8 @@ final class Extensions {
 			List<String> words = new ArrayList<>(i.words);
 			// (the animation command by its actions: "animation" alone is a common word)
 			if (words.remove("animation")) words.add("animation\\s+(play|pause|stop|seek|status|time|error|reset)");
+			// (2D physics by its main property too: the physics of a part, not of a model3D)
+			if (i.id.equals("box2d")) words.add("physics\\s+of\\s+(?!model3d|node3d)(the\\s+)?(card\\s+|cd\\s+|bg\\s+|background\\s+)?(shape|button|btn|field|fld|sprite|me)");
 			java.util.Collections.sort(words);
 			return Pattern.compile("(?i)(?<![A-Za-z0-9_])(" + String.join("|", words) + ")(?![A-Za-z0-9_])");
 		});

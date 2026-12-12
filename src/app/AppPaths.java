@@ -1,6 +1,7 @@
 import java.io.File;
 
-/** Host-side writable locations which must not live beside an installed application. */
+/** Host-side writable locations which must not live beside an installed application. Needs the JVM, no window (layer jvm:
+ *  the converters, hz and the stack files use it; the core asks UiHost, whose browser answer is /HyperZebra). */
 final class AppPaths {
 	private static File stateDirectory;
 
@@ -49,11 +50,20 @@ final class AppPaths {
 		if(stateDirectory!=null)return stateDirectory;
 		String override=System.getProperty("hz.state.dir");
 		if(override!=null&&!override.trim().isEmpty())stateDirectory=new File(override.trim());
-		else if(PortableProgram.activeHd()!=null)stateDirectory=PortableProgram.activeHd(); // a portable program's run: its own HyperZebra HD
+		else if(portableHd()!=null)stateDirectory=portableHd(); // a portable program's run: its own HyperZebra HD
 		else stateDirectory=platformDirectory();
 		if(!stateDirectory.isDirectory()&&!stateDirectory.mkdirs())
 			System.err.println("Could not create HyperZebra state directory: "+stateDirectory.getAbsolutePath());
 		return stateDirectory;
+	}
+
+	/** The HyperZebra HD of the portable program this run is in (hz.portable: PortableProgram.activeHd, the app's, found by name),
+	 *  or null for an ordinary run */
+	private static File portableHd(){
+		String given=System.getProperty("hz.portable");
+		if(given==null||given.trim().isEmpty())return null;
+		try{return (File)Class.forName("PortableProgram").getDeclaredMethod("activeHd").invoke(null);}
+		catch(ReflectiveOperationException|LinkageError|ClassCastException e){System.err.println("portable program: "+e);return null;}
 	}
 
 	private static String os(){return System.getProperty("os.name","").toLowerCase(java.util.Locale.ROOT);}
@@ -98,7 +108,7 @@ final class AppPaths {
 	 * there moves that folder's contents here.
 	 */
 	static File bootVolumeDirectory(){
-		File portable=PortableProgram.activeHd();
+		File portable=portableHd();
 		if(portable!=null)return portable; // a portable program's run starts from the HyperZebra HD in its folder
 		File dir=platformDirectory();
 		if(os().contains("windows")||os().contains("linux")){

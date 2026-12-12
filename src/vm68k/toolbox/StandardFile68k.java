@@ -159,7 +159,7 @@ class StandardFile68k {
 	 *  a '/' in the Mac name is the host's ':'. */
 	private static File unusedName(File folder,String name){
 		if(name==null||name.trim().isEmpty())name="untitled";
-		name=FileManager68k.hostFileName(name.replace('/',':'));
+		name=HostMacFiles.hostFileName(name.replace('/',':'));
 		File f=new File(folder,name);
 		for(int n=2;f.exists()&&n<100;n++){String numbered=name+" "+n;f=new File(folder,numbered.length()>31?name.substring(0,Math.max(1,31-(" "+n).length()))+" "+n:numbered);}
 		return f;
@@ -808,7 +808,7 @@ class StandardFile68k {
 		try{
 			int[] screen=tb.api.quickDraw().screenBounds();
 			int w=bounds[3]-bounds[1],h=bounds[2]-bounds[0];
-			int targetW=Math.min(WIDE_WIDTH,screen[3]-screen[1]-40),targetH=Math.min(s.r.put?WIDE_PUT_HEIGHT:WIDE_GET_HEIGHT,screen[2]-screen[0]-MacAppHost.MENU_BAR_HEIGHT-60);
+			int targetW=Math.min(WIDE_WIDTH,screen[3]-screen[1]-40),targetH=Math.min(s.r.put?WIDE_PUT_HEIGHT:WIDE_GET_HEIGHT,screen[2]-screen[0]-VmHost.MENU_BAR_HEIGHT-60);
 			int dx=Math.max(0,targetW-w),dy=Math.max(0,targetH-h);
 			if(dx==0&&dy==0)return ditl;
 			List<Integer> offsets=itemOffsets(ditl);

@@ -72,7 +72,7 @@ final class HostQuickDraw68k {
 
 	void initializeLowMemory() throws M68kCpuException {
 		int[] screen=tb.api.quickDraw().screenBounds(); // the screen programs see, not necessarily the whole host display
-		memory.writeLong(0x9ee,tb.api.createHandle(regionBytes(screen[0]+MacAppHost.MENU_BAR_HEIGHT,screen[1],screen[2],screen[3])));// GrayRgn
+		memory.writeLong(0x9ee,tb.api.createHandle(regionBytes(screen[0]+VmHost.MENU_BAR_HEIGHT,screen[1],screen[2],screen[3])));// GrayRgn
 		int colors=memory.readLong(0x8b0);if(colors==0||colors==0xffffffff)memory.writeLong(0x8b0,standardColors(memory));
 		// MainDevice, DeviceList and TheGDevice: programs read the screen device through these too.
 		int device=mainDevice();memory.writeLong(0x8a4,device);memory.writeLong(0x8a8,device);memory.writeLong(0xcc8,device);
@@ -507,7 +507,7 @@ final class HostQuickDraw68k {
 	 * Puts the translations that arrived in place of the runs drawn while they were coming. Returns the ports where a
 	 * run could not be replaced because something was drawn over it since: those windows are erased and drawn again.
 	 */
-	java.util.Set<Integer> replacePendingRuns(VMTranslation.Translator translator) throws M68kCpuException {
+	java.util.Set<Integer> replacePendingRuns(Translation.Translator translator) throws M68kCpuException {
 		java.util.Set<Integer> failed=new java.util.HashSet<Integer>();
 		java.util.List<PendingRun> runs;
 		if(translator==null){ // the language is still being found: the runs wait; translation turned off: they are forgotten
@@ -522,7 +522,7 @@ final class HostQuickDraw68k {
 			for(PendingRun run:runs){
 				boolean drop=now-run.at>180_000||!qd.knownPort(run.port)||translator.editable(run.port);
 				// asked with its port: drawn before the language was known it is asked only now, and its arrival must come back here
-				String translation=drop?null:translator.lookup(VMTranslation.Kind.TEXT,run.text,run.port);
+				String translation=drop?null:translator.lookup(Translation.Kind.TEXT,run.text,run.port);
 				if(!drop&&translation==null)continue; // still coming
 				synchronized(pendingRuns){pendingRuns.remove(run);}
 				if(drop)continue;
@@ -555,13 +555,13 @@ final class HostQuickDraw68k {
 	 * echoing the keystroke; the program's windows are then drawn again with that port's text untranslated.
 	 */
 	private String translationOf(byte[] text,int mode) throws M68kCpuException {
-		VMTranslation.Translator translator=tb.translator();
+		Translation.Translator translator=tb.translator();
 		if(translator==null){
 			// translation is on but the program's language is still being found: kept to be replaced like a run whose
 			// translation is coming (a program that draws its title screen once, at once, would otherwise keep it)
-			VMTranslation.Translator starting=tb.app==null||tb.app.service?null:tb.app.translator;
+			Translation.Translator starting=tb.app==null||tb.app.service?null:tb.app.translator;
 			if(starting!=null&&starting.from()==null&&!inPicture&&(mode&3)!=2&&text.length>=2&&!starting.editable(tb.api.currentQuickDrawPort())){
-				String s=hostText(text);if(VMTranslation.Piece.of(s)!=null){starting.textDrawnIn(tb.api.currentQuickDrawPort());awaiting=s;}}
+				String s=hostText(text);if(Translation.Piece.of(s)!=null){starting.textDrawnIn(tb.api.currentQuickDrawPort());awaiting=s;}}
 			return null;
 		}
 		if(inPicture||(mode&3)==2||text.length<2)return null;
@@ -572,9 +572,9 @@ final class HostQuickDraw68k {
 			if(translator.markEditable(port)&&tb.app!=null){translator.eraseOnRedraw(port);tb.app.redrawForTranslation();}
 			return null;
 		}
-		if(VMTranslation.Piece.of(s)!=null)translator.textDrawnIn(port);
-		String translation=translator.lookup(VMTranslation.Kind.TEXT,s,port);
-		if(translation==null&&translator.awaiting(VMTranslation.Kind.TEXT,s))awaiting=s;
+		if(Translation.Piece.of(s)!=null)translator.textDrawnIn(port);
+		String translation=translator.lookup(Translation.Kind.TEXT,s,port);
+		if(translation==null&&translator.awaiting(Translation.Kind.TEXT,s))awaiting=s;
 		return translation;
 	}
 
@@ -1701,7 +1701,7 @@ final class HostQuickDraw68k {
 				int out=memory.readLong(cpu.a[7]),in=memory.readLong(cpu.a[7]+4),prompt=memory.readLong(cpu.a[7]+8);cpu.a[7]+=16;
 				final String title=tb.readPascal(prompt);final Color initial=new Color(readRgb(in));
 				Integer picked=tb.host().pickColor(title,initial.getRGB()&0xffffff);
-				Color chosen=picked!=null?(picked<0?null:new Color(picked)):tb.host().ask(new java.util.concurrent.Callable<Color>(){@Override public Color call(){return OklabColorChooserPanel.showDialog(tb.host().anyWindow(),title,initial);}});
+				Color chosen=picked!=null?(picked<0?null:new Color(picked)):tb.host().ask(new java.util.concurrent.Callable<Color>(){@Override public Color call(){return Toolbox68k.PARTS.colorDialog(tb.host().anyWindow(),title,initial);}});
 				// a colour kept as it was comes back with its 16-bit components (XTernal Collection's PickColor turned 12555,30665,55512
 				// into 12593,30583,55512 when OK was clicked): the host's chooser has 8 bits a component
 				if(chosen!=null){if((chosen.getRGB()&0xffffff)==(initial.getRGB()&0xffffff)){if(out!=in)memory.copy(in,out,6);}else writeRgb(out,chosen.getRGB()&0xffffff);}

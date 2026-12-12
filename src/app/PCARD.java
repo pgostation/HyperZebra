@@ -266,10 +266,13 @@ class CardViewLayout extends BorderLayout {
 		javax.swing.JComponent pane = frame.mainPane;
 		if(pane==null || pane.getParent()!=target || frame.stack==null) return;
 		Point s = frame.cardScroll();
-		if(s.x==0 && s.y==0) return;
+		// shake card (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §5.2): the pane moves by the shake's offset now
+		double[] shake = frame.stack.curCard==null ? null : CameraShake.offset(frame.stack.curCard, true);
+		if(s.x==0 && s.y==0 && shake==null) return;
 		int sx = PCARD.toPhysical(s.x), sy = PCARD.toPhysical(s.y);
 		Rectangle r = pane.getBounds();
 		pane.setBounds(r.x-sx, r.y-sy, r.width+sx, r.height+sy);
+		if(shake!=null) pane.setLocation(pane.getX()+(int)Math.round(shake[0]*Host.get().scale()), pane.getY()+(int)Math.round(shake[1]*Host.get().scale()));
 	}
 }
 
@@ -306,7 +309,7 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 				java.awt.KeyboardFocusManager focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
 				java.awt.Window active = focus.getActiveWindow();
 				if(active == null) active = focus.getFocusedWindow();
-				if(MacApp68k.forwardCommandQ(active)) {
+				if(MacAppHost.forwardCommandQ(active)) {
 					response.cancelQuit();
 					return;
 				}
@@ -503,7 +506,7 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 	 *  between card and window pixels goes through scalePercent, so pointer, painting and parts agree with it. */
 	static volatile int ideScalePercent;
 	/** The zoom the open stack is shown at: its own (Individual Stack Settings, StackSettings) or the settings' choice. */
-	static int stackZoomChoice(){ Integer own = StackSettings.zoom; return own!=null && ZOOM_OVERRIDE==null ? own : zoomChoice; }
+	static int stackZoomChoice(){ Integer own = StackSettings.zoom; return own!=null && DisplayZoom.valid(own) && ZOOM_OVERRIDE==null ? own : zoomChoice; }
 	/** Whether the stack is shown at a whole magnification (pixel-perfect, nearest neighbour). */
 	static boolean pixelPerfectScale(){ return scalePercent()%100==0; }
 	/** The interpolation for pictures drawn at scale(): nearest neighbour when whole (pixel-perfect), else bilinear. */
@@ -615,20 +618,7 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		if(System.getProperty("hz68k.pngpict")==null) FileManager68k.pngPictureFiles = enabled;
 		prefs.putBoolean("pngPictureFiles68k", enabled);
 	}
-	//印刷の解像度(dpi)。HyperTalk の print card はカードをこの解像度で描いて紙に置き、68Kアプリには PrGeneral で
-	//72dpi からこの解像度までを選べるプリンタとして見せる(選ばないアプリは従来どおり 72dpi)。すぐ反映される。
-	static final int[] PRINT_DPI_CHOICES = {72, 144, 216, 288};
-	static final int DEFAULT_PRINT_DPI = 288;
-	static volatile int printDpi = parsePrintDpi(prefs.get("printDpi", null), DEFAULT_PRINT_DPI);
-	static int parsePrintDpi(String text, int fallback){
-		if(text==null) return fallback;
-		try{ int dpi = Integer.parseInt(text.trim()); for(int c : PRINT_DPI_CHOICES) if(c==dpi) return dpi; }catch(NumberFormatException e){}
-		return fallback;
-	}
-	static void setPrintDpi(int dpi){
-		printDpi = parsePrintDpi(Integer.toString(dpi), DEFAULT_PRINT_DPI);
-		prefs.put("printDpi", Integer.toString(printDpi));
-	}
+	//(印刷の解像度は PrintSettings)
 	//68K VMのMIDI Manager(Apple MIDI Driver相当)のモデムポート/プリンタポートを、ホストのどのMIDI機器につなぐか
 	//(MidiHost68k)。出力は "synth"(Javaの内蔵音源)、"none"、または機器名。入力は "auto"(最初の機器)、"none"、または機器名。
 	//すぐ反映される。-Dhz68k.midiout / -Dhz68k.midiin が指定されているときはモデムポートについてそちらが優先。
@@ -683,6 +673,14 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		talkJit = on;
 		TalkJit.setEnabled(on);
 		prefs.putBoolean("talkJit", on);
+	}
+	/** Warnings while scripts run (TalkWarnings): the Script Editor marks lines that most likely hold a mistake. On at first */
+	static boolean runWarnings = prefs.getBoolean("runWarnings", true);
+	static { TalkWarnings.enabled = runWarnings; }
+	static void setRunWarnings(boolean on){
+		runWarnings = on;
+		TalkWarnings.enabled = on;
+		prefs.putBoolean("runWarnings", on);
 	}
 	/**
 	 * While a part tool (button, field, shape) is chosen, a plain click on a part of another kind chooses that part's tool and
@@ -750,15 +748,10 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		prefs.putInt("smoothZoom68k", smoothZoom68k);
 		MacApp68k.smoothChangedAll();
 	}
-	//Macアプリの表示の翻訳(VMTranslation): macOS 26以降に組み込みのオンデバイス翻訳(翻訳フレームワーク/Apple Intelligence)で、
-	//メニュー・ダイアログ・ウインドウ名・アプリが描く文章を選んだ言語にする。ユーザーが編集できる文字は訳さない。
-	//アプリごとの設定(LauncherStore.AppSettings)が優先。変更は実行中のアプリにもすぐ反映される。デフォルトはオフ。
-	static boolean translate68k = prefs.getBoolean("translate68k", false);
-	static String translateTo68k = prefs.get("translateTo68k", VMTranslation.defaultTarget());
-	static String translateEngine68k = prefs.get("translateEngine68k", VMTranslation.ENGINE_TRANSLATION);
+	//Macアプリの表示の翻訳の設定を変える。変更は実行中のアプリにもすぐ反映される
+	//(その値は TranslationSettings: VMTranslation・StackTranslation も読む)
 	static void setTranslation68k(boolean on, String to, String engine){
-		translate68k = on; translateTo68k = to; translateEngine68k = engine;
-		prefs.putBoolean("translate68k", on); prefs.put("translateTo68k", to); prefs.put("translateEngine68k", engine);
+		TranslationSettings.set(on, to, engine);
 		MacApp68k.translationChangedAll();
 		StackTranslation.settingsChanged(); // stacks that follow the translation settings show the new language
 	}
@@ -789,7 +782,10 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 	//repaintと競合してチラつき(ティアリング)が起きる。両方を1つのEDTタスクに
 	//まとめて同期実行することで、変更と再描画の間に他の描画が割り込まない
 	//ようにする。
-	static void runOnEDT(Runnable task){
+	static void runOnEDT(Runnable task){ runOnEDT(EdtTrace.CHANGE, task); }
+
+	/** runOnEDT, timed as {@code kind} by EdtTrace (-Dhz.edt.trace=true). */
+	static void runOnEDT(int kind, Runnable task){
 		if(SwingUtilities.isEventDispatchThread()){
 			VEffect.captureBeforeChange();
 			runDeferred();
@@ -801,7 +797,7 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		else{
 			try {
 				//絵なしの lock screen 中なら、ツリーを変える前にロック開始時の画面を絵にする(VEffect.lazyLock)
-				SwingUtilities.invokeAndWait(() -> { VEffect.captureBeforeChange(); runDeferred(); task.run(); });
+				EdtTrace.invokeAndWait(kind, () -> { VEffect.captureBeforeChange(); runDeferred(); task.run(); });
 			} catch (Exception e) {
 				e.printStackTrace();
 			}
@@ -811,7 +807,7 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 	/** The unlock (VEffect.visualEffect): it decides itself whether the picture of the locked screen is needed. */
 	static void runOnEDTUnlocking(Runnable task){
 		try {
-			SwingUtilities.invokeAndWait(task);
+			EdtTrace.invokeAndWait(EdtTrace.UNLOCK, task);
 		} catch (Exception e) {
 			e.printStackTrace();
 		}
@@ -876,6 +872,44 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		runOnEDT(latest);
 	}
 
+	/** A flush of the queue is on its way to the EDT (runOnEDTSoon). */
+	private static boolean soonPosted;
+	/** Flushes posted by runOnEDTSoon that have not finished applying: runDeferred from a script thread waits for them
+	 *  (the queue is already empty while the EDT is still setting the text). */
+	private static final java.util.concurrent.atomic.AtomicInteger soonInFlight = new java.util.concurrent.atomic.AtomicInteger();
+
+	/** Host.runOnEDTSoon: unlocked, a script thread queues the update like runOnEDTDeferred and posts one EDT task that applies
+	 *  the queue; it does not wait. A put into a shown field was an EDT round trip each (HCspdmetor0.1 文字表示 15171 on a Ryzen
+	 *  5 vs 45836 on an M4 Pro: a thread wake-up costs far more on Windows). Readers of the component apply the queue first
+	 *  (OField.view → runDeferred); EDT work posted later comes after the flush. Locked, it waits for the unlock as before. */
+	static void runOnEDTSoon(OObject part, int kind, Runnable latest){
+		if(SwingUtilities.isEventDispatchThread() || HZ.lockedScreen || pc==null || pc.mainPane==null ||
+				(edtBatch!=null && edtBatchThread==Thread.currentThread())){
+			runOnEDTWhenShown(part, kind, latest, latest);
+			return;
+		}
+		boolean post;
+		synchronized(deferredEDT){
+			if((part.queuedEdt & kind)==0){
+				part.queuedEdt |= kind;
+				deferredEDT.add(() -> {
+					//cleared once the text is in: OField.syncView reads the flag to know there is something to wait for
+					try{ latest.run(); }
+					finally{ synchronized(deferredEDT){ part.queuedEdt &= ~kind; } }
+				});
+			}
+			post = !soonPosted;
+			if(post){ soonPosted = true; soonInFlight.incrementAndGet(); }
+		}
+		if(post) SwingUtilities.invokeLater(() -> {
+			try{
+				synchronized(deferredEDT){ soonPosted = false; }
+				VEffect.captureBeforeChange(); //a lock without a picture begun since: its picture first, as runOnEDT does
+				runDeferred();
+			}finally{ soonInFlight.decrementAndGet(); }
+		});
+	}
+
 	/** The queued component updates, taken to run elsewhere (VEffect's unlock of a lazy lock), or null */
 	static Runnable[] takeDeferredForUnlock(){ return takeDeferred(); }
 
@@ -892,7 +926,7 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 	static void runDeferred(){
 		if(!SwingUtilities.isEventDispatchThread()){
 			VEffect.awaitUnlocks(); //an unlock's updates still on their way to the EDT
-			synchronized(deferredEDT){ if(deferredEDT.isEmpty()) return; }
+			synchronized(deferredEDT){ if(deferredEDT.isEmpty() && soonInFlight.get()==0) return; }
 			runOnEDT(() -> {});
 			return;
 		}
@@ -1085,7 +1119,7 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
     	if(path!=null){
     		File document = new File(path);
     		boolean stack = path.toLowerCase(java.util.Locale.ROOT).endsWith(".xml") || OStack.looksLikeHyperCardStack(path) || OStack.stackFileType(path)
-    			|| StackBundle.isPacked(document) || ZipExpander.isZip(document);
+    			|| StackBundle.isPacked(document) || ZipExpander.isZip(document) && !path.toLowerCase(java.util.Locale.ROOT).endsWith(".hzext");
     		if(document.isFile() && !stack){
     			openFromHost(java.util.Collections.singletonList(document));
     			path = null;
@@ -1252,6 +1286,8 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		try{ TTalk.stopAllSounds(); }catch(RuntimeException e){ e.printStackTrace(); }
 		try{ TQTMovie.disposeAll(); }catch(RuntimeException e){ e.printStackTrace(); }
 		try{ Speech.stopAll(); }catch(RuntimeException e){ e.printStackTrace(); }
+		// the sounds played from 3D nodes (play … at camera3D … looping: a game's music) are the mixer's too, but kept apart
+		try{ Scene3DSound.stopAll(); }catch(RuntimeException e){ e.printStackTrace(); }
 	}
 
 	/**
@@ -1542,9 +1578,11 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		List<String> installedFonts = new java.util.ArrayList<String>(), installedExtensions = new java.util.ArrayList<String>();
 		List<File> installedSchemes = new java.util.ArrayList<File>();
 		for(File dropped: fileList){
+			if(dropped.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".hzext")){ ExtensionsWindow.installFile(pc, dropped); continue; } // a third-party stack extension: shown, then installed
+			if(GodotOpen.isProject(dropped)){ GodotOpen.open(dropped); continue; } // a Godot project's folder (GODOT-INTEROP-SPEC-ja.md §11.1)
 			if(PortableProgram.isPortable(dropped)){ GLauncher.openPortable(dropped); continue; } // runs as a HyperZebra of its own
 			dropped = MacApp68k.programOf(dropped); // a Mac OS 9 package ("X.app" folder) stands for the program inside
-			if(DiskImages.openFromUser(dropped)) continue; // a disk image is mounted for Mac programs (a .smi is a program too: not launched)
+			if(DiskImagesUI.openFromUser(dropped)) continue; // a disk image is mounted for Mac programs (a .smi is a program too: not launched)
 			if(InstalledFonts68k.isFontFile(dropped)){
 				try { installedFonts.addAll(InstalledFonts68k.install(dropped)); }
 				catch (IOException ex) {
@@ -1637,6 +1675,14 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 					e.dropComplete(false);
 					return;
 				}
+				//glTF models dropped on a 3D scene part go into it (3D-BASIC-SPEC-ja.md §10)
+				//a Godot project's folder: back into its stack, or made into one (GODOT-INTEROP-SPEC-ja.md §11.1; its assets from there)
+				if(GodotOpen.dropped(fileList)){ e.dropComplete(true); return; }
+				//a .unitypackage or a Unity project folder: the import window (ENGINE-ASSETS-SPEC-ja.md §8)
+				if(AssetBrowser.dropped(fileList)){ e.dropComplete(true); return; }
+				if(Scene3DInfoPanel.dropModels(fileList, e.getLocation())){ e.dropComplete(true); return; }
+				//pictures dropped on the card while Objects > Sprites… is open: sprites there (SPRITE-GAMELOOP-SPEC-ja.md §6)
+				if(SpriteWindow.dropPictures(fileList, e.getLocation())){ e.dropComplete(true); return; }
 				//68Kアプリケーションは現在のスタックを閉じずに起動する
 				//フォントスーツケースはSystem FolderのFontsフォルダにインストールする
 				openFiles(fileList);
@@ -1691,6 +1737,7 @@ class PCARDWindowListener implements WindowListener
 	@Override
 	public void windowActivated(WindowEvent arg0) {
 		GUI.cardActivated();
+		GameLoop.hostActive(true); //(pauseWhenInactive: the game goes on)
 		PaintTool.owner = owner;
 		if(owner!=null && owner.toolbar!=null){
 			owner.toolbar.activate();
@@ -1708,6 +1755,7 @@ class PCARDWindowListener implements WindowListener
 		//離したキーは別のウインドウへ行くので、押されていたキーとピークをここで終える
 		GUI.cardDeactivated();
 		if(GToolBar.keepsPalettes(arg0.getOppositeWindow())) return; //the message box (or a palette) came in front
+		GameLoop.hostActive(false); //(pauseWhenInactive: the game stands still while another window is in front)
 		if(owner!=null && owner.toolbar!=null){
 			owner.toolbar.deactivate();
 		}

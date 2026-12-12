@@ -24,6 +24,8 @@ public class Rsrc {
 	private static class DisplayImageEntry {
 		final BufferedImage image;
 		final long modified, length, bytes;
+		/** When the file was last seen unchanged (RecentFileCheck) */
+		long checked=System.nanoTime();
 		DisplayImageEntry(BufferedImage image, long modified, long length){
 			this.image=image;
 			this.modified=modified;
@@ -34,11 +36,14 @@ public class Rsrc {
 	//ファイルの種類・更新日時・大きさを1回で読む(カード移動のたびにアイコンごとに確かめるので、
 	//isFile/lastModified/length の3回のシステムコールをまとめる)。無ければnull
 	private static java.nio.file.attribute.BasicFileAttributes fileAttributes(File file){
+		long start=System.nanoTime();
 		try{
 			java.nio.file.attribute.BasicFileAttributes a=java.nio.file.Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes.class);
 			return a.isRegularFile() ? a : null;
 		}catch(IOException | RuntimeException e){
 			return null;
+		}finally{
+			UiHost.get().edtTraceFileCheck(Math.max(1, System.nanoTime()-start));
 		}
 	}
 	private static synchronized void clearDisplayImageCache(){
@@ -54,8 +59,12 @@ public class Rsrc {
 		String key=type+'\0'+path;
 		synchronized(Rsrc.class){
 			DisplayImageEntry cached=displayImageCache.get(key);
+			if(cached!=null && RecentFileCheck.fresh(cached.checked)) return cached.image;
 			java.nio.file.attribute.BasicFileAttributes a=cached!=null ? fileAttributes(file) : null;
-			if(cached!=null && a!=null && cached.modified==a.lastModifiedTime().toMillis() && cached.length==a.size()) return cached.image;
+			if(cached!=null && a!=null && cached.modified==a.lastModifiedTime().toMillis() && cached.length==a.size()){
+				cached.checked=System.nanoTime();
+				return cached.image;
+			}
 			if(cached!=null){displayImageCacheBytes-=cached.bytes;displayImageCache.remove(key);}
 		}
 		java.nio.file.attribute.BasicFileAttributes attributes=fileAttributes(file);
@@ -632,7 +641,7 @@ public class Rsrc {
 	//readResourceData参照)。現在はもう変換せずPICT/ICON/SND/PAT#/CURSのまま
 	//保存する(書き込みはwriteXMLOneRsrc参照)が、既存スタックを開けなく
 	//ならないよう、読み込み時だけ旧表記を新表記に変換しておく。
-	private static String legacyToCurrentType(String type){
+	static String legacyToCurrentType(String type){
 		if(type.equals("picture")) return "PICT";
 		if(type.equals("icon")) return "ICON";
 		if(type.equals("sound")) return "SND";

@@ -24,7 +24,7 @@ final class StackGuard {
 	private StackGuard(){}
 
 	/** {@code the result} after a refusal. */
-	static final String REFUSED = "Not allowed";
+	static final String REFUSED = TTalk.GUARD_REFUSED;
 	/** The stack that queued the message box command the script thread is running (nothing runs a handler then). */
 	/** The stack of the handler running on each thread (the debugger's frames are for showing: a reset empties them). */
 	private static final ThreadLocal<OStack> running = new ThreadLocal<OStack>();

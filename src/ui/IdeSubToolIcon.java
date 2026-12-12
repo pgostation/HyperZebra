@@ -16,7 +16,9 @@ import javax.swing.Icon;
  * The IDE's sub-tool pictures for the part tools: the arrow, and each kind of button, field and shape a drag draws.
  * Line drawings in a 20×20 box, in the text colour (light or dark, as the IDE is shown).
  * Keys: "select"; "Button0"…"Button10" (OButton.style); "Field1"…"Field7" (OField.style, 6 table, 7 outline);
- * a shape kind ("rectangle", "line", "ellipse", "regularPolygon", "polygon", "freehand", "bezier", "motionPath", "text").
+ * a shape kind ("rectangle", "line", "ellipse", "regularPolygon", "polygon", "freehand", "bezier", "motionPath", "text");
+ * the 3D tool "cube" and its sub-tools ("move3d", "turn3d", "size3d", "frame3d", "model3d", "camera3d", "light3d", "presets3d");
+ * the tile tool "tiles" and its sub-tools ("tilepen", "tilerect", "tilefill", "tileerase", "tilepick", "tileselect", "tilegrid", "tilehits").
  */
 final class IdeSubToolIcon implements Icon {
 	static final int SIZE = 20, TILE = 26;
@@ -42,7 +44,7 @@ final class IdeSubToolIcon implements Icon {
 		g.draw(tile);
 		g.translate(3, 3);
 		g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-		Color ink = IdeTheme.adapt(c, new Color(0x202020)), paper = IdeTheme.adapt(c, Color.WHITE), grey = IdeTheme.adapt(c, new Color(0x9A9A9A));
+		Color ink = IdeTheme.adapt(c, new Color(0x202020)), paper = IdeTheme.adapt(c, Color.WHITE), grey = IdeTheme.adapt(c, new Color(0x9A9A9A)), face = IdeTheme.adapt(c, new Color(0xD8D8D8));
 		g.setColor(ink);
 		g.setStroke(new BasicStroke(1.2f));
 		switch(key){
@@ -105,9 +107,110 @@ final class IdeSubToolIcon implements Icon {
 			java.awt.FontMetrics fm = g.getFontMetrics();
 			g.drawString("T", (SIZE-fm.stringWidth("T"))/2f, 15.5f); break;
 		}
+		// the 3D tool and its sub-tools
+		case "cube": cube(g, ink, paper, grey, face, 3, 6, 10, 4); break;
+		case "move3d": { //four arrows
+			g.setStroke(new BasicStroke(1.3f)); g.drawLine(10, 3, 10, 17); g.drawLine(3, 10, 17, 10);
+			arrowHead(g, 10, 2, 0, -1); arrowHead(g, 10, 18, 0, 1); arrowHead(g, 2, 10, -1, 0); arrowHead(g, 18, 10, 1, 0); break;
+		}
+		case "turn3d": { //a ring with an arrow
+			g.setStroke(new BasicStroke(1.4f)); g.draw(new java.awt.geom.Arc2D.Float(3, 4, 14, 12, 60, 290, java.awt.geom.Arc2D.OPEN));
+			arrowHead(g, 15.5f, 5.5f, 1, -0.2f); break;
+		}
+		case "size3d": { //a box and a bigger one from its corner
+			g.setColor(grey); g.drawRect(2, 7, 10, 10); g.setColor(ink); g.drawRect(2, 3, 15, 14);
+			g.fillRect(15, 1, 4, 4); g.fillRect(0, 15, 4, 4); break;
+		}
+		case "frame3d": { //corners round a dot
+			g.setStroke(new BasicStroke(1.4f));
+			g.draw(line(2, 7, 2, 3, 6, 3)); g.draw(line(14, 3, 18, 3, 18, 7)); g.draw(line(18, 13, 18, 17, 14, 17)); g.draw(line(6, 17, 2, 17, 2, 13));
+			g.fill(new Ellipse2D.Float(7, 7, 6, 6)); break;
+		}
+		case "model3d": cube(g, ink, paper, grey, face, 1, 7, 9, 3); plus(g, ink, 15, 4); break;
+		case "camera3d": { //a camera body and lens
+			g.setColor(paper); g.fillRect(1, 7, 12, 9); g.setColor(ink); g.drawRect(1, 7, 12, 9);
+			GeneralPath t = new GeneralPath(); t.moveTo(13, 10); t.lineTo(18, 7.5); t.lineTo(18, 15.5); t.lineTo(13, 13); t.closePath(); g.fill(t);
+			g.draw(new Ellipse2D.Float(3, 2, 5, 5)); plus(g, ink, 15, 3); break;
+		}
+		case "light3d": { //a sun
+			g.fill(new Ellipse2D.Float(5, 7, 8, 8));
+			g.setStroke(new BasicStroke(1.2f));
+			for(int i=0; i<8; i++){ double a = i*Math.PI/4; g.draw(new java.awt.geom.Line2D.Double(9+6*Math.cos(a), 11+6*Math.sin(a), 9+8*Math.cos(a), 11+8*Math.sin(a))); }
+			plus(g, ink, 16, 3); break;
+		}
+		case "presets3d": { //a shelf of things
+			g.drawLine(1, 17, 19, 17);
+			cube(g, ink, paper, grey, face, 1, 10, 6, 2);
+			g.setColor(paper); g.fill(new Ellipse2D.Float(10, 10, 7, 7)); g.setColor(ink); g.draw(new Ellipse2D.Float(10, 10, 7, 7));
+			GeneralPath t = new GeneralPath(); t.moveTo(6, 2); t.lineTo(10, 8); t.lineTo(2, 8); t.closePath(); g.setColor(paper); g.fill(t); g.setColor(ink); g.draw(t); break;
+		}
+		// the tile tool and its sub-tools (a grid of tiles; what a drag does with them)
+		case "tiles": { //a 2×2 block of tiles, one darker
+			g.setColor(face); g.fillRect(2, 2, 8, 8); g.setColor(paper); g.fillRect(10, 2, 8, 8); g.fillRect(2, 10, 8, 8); g.setColor(grey); g.fillRect(10, 10, 8, 8);
+			g.setColor(ink); g.drawRect(2, 2, 16, 16); g.drawLine(10, 2, 10, 18); g.drawLine(2, 10, 18, 10); break;
+		}
+		case "tilepen": { //a pen over a tile
+			g.setColor(face); g.fillRect(2, 11, 7, 7); g.setColor(ink); g.drawRect(2, 11, 7, 7);
+			GeneralPath p = new GeneralPath(); p.moveTo(9, 14); p.lineTo(17, 6); p.lineTo(19, 8); p.lineTo(11, 16); p.closePath();
+			g.setColor(paper); g.fill(p); g.setColor(ink); g.draw(p); g.draw(line(9, 14, 8, 17, 11, 16)); break;
+		}
+		case "tilerect": { //a rectangle of tiles
+			g.setColor(face); g.fillRect(2, 5, 16, 10); g.setColor(ink); g.drawRect(2, 5, 16, 10);
+			g.setStroke(new BasicStroke(0.8f)); g.drawLine(7, 5, 7, 15); g.drawLine(13, 5, 13, 15); g.drawLine(2, 10, 18, 10); break;
+		}
+		case "tilefill": { //a bucket pouring
+			GeneralPath p = new GeneralPath(); p.moveTo(4, 8); p.lineTo(11, 3); p.lineTo(17, 10); p.lineTo(10, 15); p.closePath();
+			g.setColor(paper); g.fill(p); g.setColor(ink); g.draw(p);
+			g.setColor(grey); g.fill(new Ellipse2D.Float(14, 13, 4, 5)); break;
+		}
+		case "tileerase": { //an eraser
+			GeneralPath p = new GeneralPath(); p.moveTo(3, 13); p.lineTo(11, 5); p.lineTo(17, 11); p.lineTo(11, 17); p.lineTo(7, 17); p.closePath();
+			g.setColor(paper); g.fill(p); g.setColor(ink); g.draw(p); g.draw(line(7, 9, 13, 15)); g.drawLine(11, 17, 18, 17); break;
+		}
+		case "tilepick": { //an eyedropper
+			g.setStroke(new BasicStroke(1.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+			g.draw(line(4, 16, 12, 8)); g.draw(line(10, 6, 14, 10));
+			g.fill(new Ellipse2D.Float(12, 2, 6, 6)); g.draw(line(4, 16, 3, 18)); break;
+		}
+		case "tileselect": { //a dashed rectangle over tiles
+			g.setColor(face); g.fillRect(5, 6, 10, 8);
+			dashed(g, ink, 3, 4, 14, 12); break;
+		}
+		case "tilegrid": { //a grid
+			g.setStroke(new BasicStroke(1f));
+			for(int i=0; i<4; i++){ g.drawLine(3+i*5, 3, 3+i*5, 18); g.drawLine(3, 3+i*5, 18, 3+i*5); }
+			break;
+		}
+		case "tilehits": { //a red solid block and a blue platform over it
+			g.setColor(new Color(0xD84040)); g.fillRect(3, 9, 14, 9); g.setColor(ink); g.drawRect(3, 9, 14, 9);
+			g.setColor(new Color(0x3060E0)); g.fillRect(3, 3, 14, 3); break;
+		}
 		default: break;
 		}
 		g.dispose();
+	}
+
+	/** A cube seen from above and the side: front square at (x, y) of size w, its back d up and right. */
+	private static void cube(Graphics2D g, Color ink, Color paper, Color grey, Color face, float x, float y, float w, float d) {
+		GeneralPath top = new GeneralPath(); top.moveTo(x, y); top.lineTo(x+d, y-d); top.lineTo(x+w+d, y-d); top.lineTo(x+w, y); top.closePath();
+		GeneralPath side = new GeneralPath(); side.moveTo(x+w, y); side.lineTo(x+w+d, y-d); side.lineTo(x+w+d, y+w-d); side.lineTo(x+w, y+w); side.closePath();
+		g.setColor(paper); g.fill(new java.awt.geom.Rectangle2D.Float(x, y, w, w));
+		g.setColor(grey); g.fill(side);
+		g.setColor(face); g.fill(top);
+		g.setColor(ink); g.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+		g.draw(new java.awt.geom.Rectangle2D.Float(x, y, w, w)); g.draw(top); g.draw(side);
+	}
+	/** A small plus (something new). */
+	private static void plus(Graphics2D g, Color ink, float cx, float cy) {
+		g.setColor(ink); g.setStroke(new BasicStroke(1.6f));
+		g.draw(new java.awt.geom.Line2D.Float(cx-3, cy, cx+3, cy)); g.draw(new java.awt.geom.Line2D.Float(cx, cy-3, cx, cy+3));
+		g.setStroke(new BasicStroke(1.2f));
+	}
+	/** A filled arrow head at (x, y) pointing (dx, dy). */
+	private static void arrowHead(Graphics2D g, float x, float y, float dx, float dy) {
+		float len = (float)Math.hypot(dx, dy); dx /= len; dy /= len;
+		float bx = x-dx*4, by = y-dy*4, px = -dy*3, py = dx*3;
+		GeneralPath t = new GeneralPath(); t.moveTo(x, y); t.lineTo(bx+px, by+py); t.lineTo(bx-px, by-py); t.closePath(); g.fill(t);
 	}
 
 	private static void arrow(Graphics2D g, Color ink, Color paper) {

@@ -20,6 +20,7 @@ final class CardClipboard {
 	private static OStack sourceStack;
 	/** The copied card's picture and layer files by their names in the source stack's folder. */
 	private static final java.util.Map<String,byte[]> files = new java.util.HashMap<String,byte[]>();
+	private static java.util.Map<String,byte[]> files3d = java.util.Map.of();
 
 	private CardClipboard(){}
 
@@ -38,6 +39,7 @@ final class CardClipboard {
 		sourceStack = cd.stack;
 		sourceFolder = cd.stack!=null && cd.stack.file!=null ? cd.stack.file.getParentFile() : null;
 		files.clear();
+		files3d = Scene3DAssets.filesFor(cd.stack, xml, bgXml); //its 3D models and textures (assets/3d), for another stack
 		if(sourceFolder==null) return;
 		PictureSaver.flush();
 		if(cd.bitmapName!=null && !cd.bitmapName.isEmpty()) keep(cd.bitmapName);
@@ -110,7 +112,7 @@ final class CardClipboard {
 		File folder = st.file!=null ? st.file.getParentFile() : null;
 		//pictures of a protected stack are sealed with its own key: they are copied only within the same stack
 		boolean copyFiles = folder!=null && sourceFolder!=null && (sourceStack==st ||
-			(!StackProtection.sealsXml(st) && (sourceStack==null || !StackProtection.sealsXml(sourceStack))));
+			(!StackSeal.sealsXml(st) && (sourceStack==null || !StackSeal.sealsXml(sourceStack))));
 		if(bgHere!=null && sourceStack==st && bgXml!=null && !java.util.Objects.equals(bgHere.name, bgName)){
 			OBackground copy;
 			try{ copy = pasteBackground(st, bgHere); }
@@ -120,6 +122,7 @@ final class CardClipboard {
 			copy.changed = true;
 		}
 		copyPictures(cd, copyFiles, folder);
+		if(copyFiles && sourceStack!=st) Scene3DAssets.putFiles(st, files3d); //(the same names: a name is its content's hash)
 		cd.timelines = Timeline.pasted(cd.timelines,originalBackground,cd.bgid,bgHere!=null && sourceStack==st,sourceStack==st);
 		cd.shows = Show.pasted(cd.shows,originalBackground,cd.bgid,bgHere!=null && sourceStack==st,sourceStack==st);
 		cd.changed = true;

@@ -1,5 +1,6 @@
 /** The desktop's {@link Platform}: real threads and the system clock, exactly what the core called directly before. */
 final class JdkPlatform extends Platform {
+	@Override boolean writePng(java.awt.image.BufferedImage image, java.io.File file) throws java.io.IOException { return javax.imageio.ImageIO.write(image, "png", file); }
 	@Override long nanoTime() { return System.nanoTime(); }
 	@Override void parkNanos(long nanos) { java.util.concurrent.locks.LockSupport.parkNanos(nanos); }
 	@Override void sleep(long millis) throws InterruptedException { Thread.sleep(millis); }
@@ -7,6 +8,23 @@ final class JdkPlatform extends Platform {
 	@Override void start(Thread t) { t.start(); }
 	@Override void atQuit(Runnable work, String name) { Runtime.getRuntime().addShutdownHook(new Thread(work, name)); }
 	@Override void startIfNew(Thread t) { synchronized (t) { if (t.getState() == Thread.State.NEW) t.start(); } }
+	@Override Platform.Timer timer(String threadName) {
+		java.util.concurrent.ScheduledExecutorService timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, threadName); t.setDaemon(true); return t; });
+		return timer::schedule;
+	}
+	@Override Platform.HelperProcess startProcess(java.io.File program) throws java.io.IOException {
+		Process p = new ProcessBuilder(program.getAbsolutePath()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+		return new Platform.HelperProcess() {
+			public boolean alive() { return p.isAlive(); }
+			public java.io.OutputStream stdin() { return p.getOutputStream(); }
+			public java.io.InputStream stdout() { return p.getInputStream(); }
+			public void destroy() { p.destroy(); }
+		};
+	}
+	@Override boolean canExecute(java.io.File f) { return f.canExecute(); }
+	@Override java.io.File codeLocation() {
+		try { return new java.io.File(JdkPlatform.class.getProtectionDomain().getCodeSource().getLocation().toURI()); } catch (Exception | Error e) { return null; }
+	}
 	@Override String normalize(CharSequence text, UnicodeNorm.Form form) {
 		java.text.Normalizer.Form f = form == UnicodeNorm.Form.NFC ? java.text.Normalizer.Form.NFC : form == UnicodeNorm.Form.NFD ? java.text.Normalizer.Form.NFD
 			: form == UnicodeNorm.Form.NFKC ? java.text.Normalizer.Form.NFKC : java.text.Normalizer.Form.NFKD;
@@ -31,8 +49,16 @@ final class JdkPlatform extends Platform {
 	// ---- S10: the JDK's own (Platform's bodies are the portable ones) ----
 	@Override byte[] readAllBytes(java.io.File f) throws java.io.IOException { return java.nio.file.Files.readAllBytes(f.toPath()); }
 	@Override boolean isWritable(java.io.File f) { return java.nio.file.Files.isWritable(f.toPath()); }
-	@Override String normalPath(java.io.File f) { return f.toPath().toAbsolutePath().normalize().toString(); }
+	@Override String normalPath(java.io.File f) {
+		try { return f.toPath().toAbsolutePath().normalize().toString(); }
+		catch (java.nio.file.InvalidPathException e) { return f.getAbsolutePath(); } // (Windows: a classic path "Disk:Folder:Stack" named as a host one, no file's name there)
+	}
 	@Override TTalk newScriptThread() { return new TTalk(); }
+	@Override void rows(int count, int minPart, Platform.Rows work) {
+		int parts = Math.min(Runtime.getRuntime().availableProcessors() * 2, count / Math.max(1, minPart));
+		if (parts <= 1) { if (count > 0) work.run(0, count); return; }
+		java.util.stream.IntStream.range(0, parts).parallel().forEach(i -> work.run((int) ((long) count * i / parts), (int) ((long) count * (i + 1) / parts)));
+	}
 	@Override int maxHandlerDepth() { return 256; } // (TTalk's own thread: SCRIPT_STACK_BYTES)
 	@Override long maxMemory() { return Runtime.getRuntime().maxMemory(); }
 	@Override long freeSpace(java.io.File f) { return f.getFreeSpace(); }

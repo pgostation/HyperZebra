@@ -150,7 +150,7 @@ class WindowManager68k {
 	/** The screen changed size (see MacApp68k.changeScreenSize): GrayRgn and the Window Manager ports describe the new one. */
 	void screenResized() throws M68kCpuException {
 		int[] screen=qd.screenBounds();
-		setRegion(memory.readLong(0x9ee),screen[0]+MacAppHost.MENU_BAR_HEIGHT,screen[1],screen[2],screen[3]); // GrayRgn
+		setRegion(memory.readLong(0x9ee),screen[0]+VmHost.MENU_BAR_HEIGHT,screen[1],screen[2],screen[3]); // GrayRgn
 		if(wmgrPort!=0){memory.writeWord(wmgrPort+16,screen[0]);memory.writeWord(wmgrPort+18,screen[1]);memory.writeWord(wmgrPort+20,screen[2]);memory.writeWord(wmgrPort+22,screen[3]);qd.makeScreenPort(wmgrPort);}
 		if(wmgrClassicPort!=0)qd.makeScreenPort(wmgrClassicPort);
 	}
@@ -334,7 +334,7 @@ class WindowManager68k {
 		int kind=(positioning>>>8)&0x38;
 		if((kind!=0x28&&kind!=0x30&&kind!=0x38)||(positioning&0xff)!=0x0a||(positioning&0x0700)!=0)return bounds;
 		int[] screen=qd.screenBounds();int w=bounds[3]-bounds[1],h=bounds[2]-bounds[0];
-		int top=screen[0]+MacAppHost.MENU_BAR_HEIGHT,left=screen[1],bottom=screen[2],right=screen[3];
+		int top=screen[0]+VmHost.MENU_BAR_HEIGHT,left=screen[1],bottom=screen[2],right=screen[3];
 		Window parent=(positioning&0x8000)!=0?windows.get(frontWindow()):null;
 		int x,y;
 		if(parent!=null&&parent.width>0&&parent.height>0){
@@ -461,7 +461,7 @@ class WindowManager68k {
 		memory.writeWord(record+138,Fonts68k.width(Fonts68k.font(0,12,1),title));
 		memory.writeLong(record+152,refCon);
 		if((procId>>4)==0&&((procId&15)==8||(procId&15)==12)){ // zoomDocProc/zoomNoGrow: dataHandle holds the WStateData (userState = where it is, stdState = the whole screen below the menu bar)
-			int[] screen=qd.screenBounds();byte[] state=new byte[16];int[] std={screen[0]+MacAppHost.MENU_BAR_HEIGHT+22,screen[1]+3,screen[2]-3,screen[3]-3};
+			int[] screen=qd.screenBounds();byte[] state=new byte[16];int[] std={screen[0]+VmHost.MENU_BAR_HEIGHT+22,screen[1]+3,screen[2]-3,screen[3]-3};
 			for(int i=0;i<4;i++){state[i*2]=(byte)(bounds[i]>>8);state[i*2+1]=(byte)bounds[i];state[8+i*2]=(byte)(std[i]>>8);state[8+i*2+1]=(byte)std[i];}
 			memory.writeLong(record+130,tb.api.createHandle(state));win.zoomState=true;}
 		windows.put(record,win);windowsCreated++;
@@ -637,7 +637,7 @@ class WindowManager68k {
 	String shownTitle(Window win){
 		String title=win.title==null?"":win.title;
 		if(title.isEmpty()||!tb.translationKnows(title))return title;
-		String t=tb.translated(VMTranslation.Kind.UI,title);
+		String t=tb.translated(Translation.Kind.UI,title);
 		return t==null?title:t;
 	}
 	/** Whether a window of the program has this title (a document's name in a Windows menu). */
@@ -681,7 +681,7 @@ class WindowManager68k {
 	/** Extended-resource auto positioning on the main screen: 1 = centred, 2 = alert position (a third of the way down), 3 = staggered. */
 	void autoPosition(int w,int where) throws M68kCpuException {
 		Window win=windows.get(w);if(win==null)return;
-		int[] screen=qd.screenBounds();int top=screen[0]+MacAppHost.MENU_BAR_HEIGHT,left=screen[1],bottom=screen[2],right=screen[3];
+		int[] screen=qd.screenBounds();int top=screen[0]+VmHost.MENU_BAR_HEIGHT,left=screen[1],bottom=screen[2],right=screen[3];
 		int frameW=win.width-Math.min(0,win.frameLeft)*2,frameH=win.height-Math.min(0,win.frameTop);
 		int x=left+Math.max(0,(right-left-frameW)/2),y;
 		if(where==2)y=top+Math.max(0,(bottom-top-frameH)/3);else if(where==3){x=left+20+windows.size()*20;y=top+20+windows.size()*20;}else y=top+Math.max(0,(bottom-top-frameH)/2);
@@ -1030,7 +1030,7 @@ class WindowManager68k {
 	 */
 	private int dialogFrameFlavor(int procId,int[] bounds){
 		if(!NATIVE_DIALOG_FRAMES||(procId>>4)!=0||customWdef(procId))return -1;int kind=procId&15;if(kind!=1&&kind!=3)return -1;
-		int[] screen=qd.screenBounds();if(bounds[1]<=screen[1]&&bounds[3]>=screen[3]&&bounds[0]<=screen[0]+MacAppHost.MENU_BAR_HEIGHT&&bounds[2]>=screen[2]-MacAppHost.MENU_BAR_HEIGHT)return -1;
+		int[] screen=qd.screenBounds();if(bounds[1]<=screen[1]&&bounds[3]>=screen[3]&&bounds[0]<=screen[0]+VmHost.MENU_BAR_HEIGHT&&bounds[2]>=screen[2]-VmHost.MENU_BAR_HEIGHT)return -1;
 		return kind==1?1:6;
 	}
 	/** WDEF messages of a natively drawn dialog frame: the frame (into the buffer, and over it for the host in true greys), regions, hits. */
@@ -1098,7 +1098,7 @@ class WindowManager68k {
 	/** Whether a content rect {top, left, bottom, right} covers the whole screen, its top at most the menu bar's height down. */
 	private boolean coversScreen(int[] bounds){
 		int[] screen=qd.screenBounds();
-		return bounds[1]<=screen[1]&&bounds[3]>=screen[3]&&bounds[0]<=screen[0]+MacAppHost.MENU_BAR_HEIGHT&&bounds[2]>=screen[2]-MacAppHost.MENU_BAR_HEIGHT;
+		return bounds[1]<=screen[1]&&bounds[3]>=screen[3]&&bounds[0]<=screen[0]+VmHost.MENU_BAR_HEIGHT&&bounds[2]>=screen[2]-VmHost.MENU_BAR_HEIGHT;
 	}
 	/** The WDEF 0 variant the themed window is drawn as now: the procID's, or the one the program switched it to by calling the
 	 *  System's WDEF itself (HyperCard's `hide titleBar`: plainDBox); -1 for an Appearance (WDEF 64) document. */
@@ -1777,7 +1777,7 @@ class WindowManager68k {
 			found=pendingDragWindow;part=IN_DRAG;
 		}else{
 			int[] hit=hitTest(h,v,false);found=hit[0];if(found!=0)part=hit[1];
-			if(found==0&&v<MacAppHost.MENU_BAR_HEIGHT&&!HostXattr68k.macOS())part=IN_DESK;
+			if(found==0&&v<VmHost.MENU_BAR_HEIGHT&&!HostXattr68k.macOS())part=IN_DESK;
 		}
 		if(dst!=0)memory.writeLong(dst,found);
 		if(Mac68kApi.TRACE)System.err.println("[68K] FindWindow "+h+","+v+" -> part "+part+" window $"+Integer.toHexString(found));

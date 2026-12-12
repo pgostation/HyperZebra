@@ -18,6 +18,13 @@ abstract class Platform {
 		if (p == null) current = p = byName(System.getProperty("hz.platform", "JdkPlatform"));
 		return p;
 	}
+	/** Writes a PNG file of the image (HCResource: a stack's icons and pictures as it is imported): the desktop's ImageIO
+	 *  (JdkPlatform); here the core's own encoder. False when it cannot. */
+	boolean writePng(java.awt.image.BufferedImage image, java.io.File file) throws java.io.IOException {
+		int w = image.getWidth(), h = image.getHeight();
+		Files68k.write(file, HzPng.encode(new HzImage(w, h, image.getRGB(0, 0, w, h, null, 0, w))));
+		return true;
+	}
 	/**
 	 * {@code in.readNBytes(b, off, len)}: reads until len bytes or the end. TeaVM's InputStream.readNBytes(byte[], int, int)
 	 * never returns once it has them all (it keeps reading 0 bytes until read gives -1), which hung the browser player.
@@ -52,6 +59,40 @@ abstract class Platform {
 	abstract void start(Thread t);
 	/** start(t) unless t was started already (by anyone, at once from two threads: no IllegalThreadStateException). */
 	abstract void startIfNew(Thread t);
+
+	/** Runs tasks after a delay (Translation's batches and timeouts). */
+	interface Timer { void schedule(Runnable task, long delay, java.util.concurrent.TimeUnit unit); }
+	/** A timer of its own (a daemon ScheduledExecutorService of that thread name on the desktop); here the tasks wait in one
+	 *  list for {@link #runDue}, in the order they fall due. */
+	Timer timer(String threadName) {
+		return (task, delay, unit) -> {
+			long due = nanoTime() + unit.toNanos(delay);
+			synchronized (DUE) {
+				int i = 0;
+				while (i < DUE.size() && DUE.get(i).due <= due) i++;
+				DUE.add(i, new Due(due, task));
+			}
+		};
+	}
+	private static final class Due { final long due; final Runnable task; Due(long due, Runnable task) { this.due = due; this.task = task; } }
+	private static final java.util.ArrayList<Due> DUE = new java.util.ArrayList<>();
+	/** Runs the timer tasks that are due (the player's idle time; the desktop's run on their own threads: nothing to do). */
+	void runDue() {
+		long now = nanoTime();
+		for (;;) {
+			Runnable task;
+			synchronized (DUE) { if (DUE.isEmpty() || DUE.get(0).due > now) return; task = DUE.remove(0).task; }
+			task.run();
+		}
+	}
+	/** A helper program spoken to over its standard input and output (the translator, hz-translate). */
+	interface HelperProcess { boolean alive(); java.io.OutputStream stdin(); java.io.InputStream stdout(); void destroy(); }
+	/** Starts a helper program (its errors are dropped); none run here. */
+	HelperProcess startProcess(java.io.File program) throws java.io.IOException { throw new java.io.IOException("no programs run here"); }
+	/** File.canExecute; nothing runs here. */
+	boolean canExecute(java.io.File f) { return false; }
+	/** The folder or jar the classes came from (the code source: helper programs are beside it), or null. */
+	java.io.File codeLocation() { return null; }
 
 	/** Unicode normalization (java.text.Normalizer on the desktop, UnicodeNorm here). */
 	abstract String normalize(CharSequence text, UnicodeNorm.Form form);
@@ -97,6 +138,13 @@ abstract class Platform {
 		}
 		return sep + String.join(sep, parts);
 	}
+	/** Work on rows (or lines) from up to to (not included) */
+	interface Rows { void run(int from, int to); }
+	/**
+	 * work over rows 0 … count: the desktop's in parts on all its cores at once (ScreenEffects; each part writes only its own
+	 * rows, so the result is the same however it is cut), here in one go. minPart: the fewest rows worth a part of their own.
+	 */
+	void rows(int count, int minPart, Rows work) { if (count > 0) work.run(0, count); }
 	/** The script engine's thread object (the JVM gives it a big stack). */
 	TTalk newScriptThread() { return new TTalk("scriptEngine"); }
 	/**

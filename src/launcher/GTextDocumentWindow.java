@@ -80,7 +80,7 @@ final class GTextDocumentWindow extends JFrame {
 	private double zoom = 1;
 
 	private GTextDocumentWindow(TextDocument doc){
-		super(LauncherStore.displayName(doc.file));
+		super(StackFiles.displayName(doc.file));
 		this.doc = doc;
 		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		if(PCARD.pc!=null && PCARD.pc.getIconImage()!=null) setIconImage(PCARD.pc.getIconImage());
@@ -267,7 +267,7 @@ final class GTextDocumentWindow extends JFrame {
 		FileDialog dialog = new FileDialog(this, text("Save as PNG…"), FileDialog.SAVE);
 		File dir = doc.file.getAbsoluteFile().getParentFile();
 		if(dir!=null) dialog.setDirectory(dir.getPath());
-		dialog.setFile(LauncherStore.displayName(doc.file)+".png");
+		dialog.setFile(StackFiles.displayName(doc.file)+".png");
 		dialog.setVisible(true);
 		if(dialog.getFile()==null) return;
 		File target = new File(dialog.getDirectory(), dialog.getFile());
@@ -291,7 +291,7 @@ final class GTextDocumentWindow extends JFrame {
 		if(e==null) return;
 		FileDialog dialog = new FileDialog(this, text("Save as UTF-8…"), FileDialog.SAVE);
 		File dir = doc.file.getAbsoluteFile().getParentFile();
-		String name = LauncherStore.displayName(doc.file);
+		String name = StackFiles.displayName(doc.file);
 		name = name.toLowerCase(java.util.Locale.ROOT).endsWith(".txt") ? name.substring(0, name.length()-4)+" (UTF-8).txt" : name+".txt";
 		if(dir!=null) dialog.setDirectory(dir.getPath());
 		dialog.setFile(name);

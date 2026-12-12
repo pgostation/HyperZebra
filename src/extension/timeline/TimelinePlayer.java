@@ -356,6 +356,7 @@ final class TimelinePlayer implements Timelines.CardPlayer {
     static void sampleTrack(Timeline.Track track,long sample,EnumMap<Timeline.Property,Timeline.Key> part,
             java.util.function.Function<Timeline.Target,MotionPath> paths) {
         Timeline.Property prop=track.property();
+        if (prop==Timeline.Property.EXPRESSION3D) return; // (by name: ShowPlayer.expressions)
         Timeline.Key key=track.at(sample);
         if (prop==Timeline.Property.PATH) {
             Timeline.PathBinding binding=track.path();

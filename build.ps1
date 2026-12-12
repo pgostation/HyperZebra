@@ -37,6 +37,16 @@ Copy-Item (Join-Path $ProjectDir "lang\*.po") $LangDir
 $ExtDir = Join-Path $ClassesDir "extensions"
 New-Item -ItemType Directory -Force -Path $ExtDir | Out-Null
 Copy-Item (Join-Path $ProjectDir "native\box2d\box2d.wasm") $ExtDir
+# The Godot runtime (src\godot\GodotRuntime.java): godot\addon\hyperzebra into the jar as godot/hyperzebra/, with
+# index.txt, the list of its files (an exported Godot project gets a copy)
+$GodotDir = Join-Path $ClassesDir "godot"
+if (Test-Path $GodotDir) { Remove-Item -Recurse -Force $GodotDir }
+New-Item -ItemType Directory -Force -Path $GodotDir | Out-Null
+Copy-Item -Recurse (Join-Path $ProjectDir "godot\addon\hyperzebra") $GodotDir
+$GodotRuntime = Join-Path $GodotDir "hyperzebra"
+$GodotFiles = Get-ChildItem -Recurse -File $GodotRuntime | Where-Object { $_.Name -ne "index.txt" -and -not $_.Name.StartsWith(".") } |
+	ForEach-Object { $_.FullName.Substring($GodotRuntime.Length + 1).Replace('\', '/') } | Sort-Object -CaseSensitive
+[System.IO.File]::WriteAllText((Join-Path $GodotRuntime "index.txt"), (($GodotFiles -join "`n") + "`n"))
 
 # Enable-Native-Access lets the FFM helpers call libc without the "restricted method" warning (Java 22+ honours it in the manifest).
 # Add-Exports lets MidiHost68k open the JDK synthesizer (com.sun.media.sound) with a short latency for MIDI played live.
