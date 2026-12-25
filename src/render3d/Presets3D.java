@@ -24,9 +24,12 @@ final class Presets3D {
 		/** the material preset (MaterialPresets3D) the made model starts with ("" none: white) */
 		final String material;
 		private final Maker maker;
-		Info(String id,String layer,String look,String material,Maker maker,Recipe3D.Param... params){
+		Info(String id,String layer,String look,String material,Maker maker,Recipe3D.Param... params){ this(id,1,layer,look,material,maker,params); }
+		/** a preset at its newest version (M3): the maker still makes the older ones (Recipe3D.version), so a saved recipe
+		 *  keeps the shape it was saved with */
+		Info(String id,int version,String layer,String look,String material,Maker maker,Recipe3D.Param... params){
 			this.id=id; this.layer=layer; this.category=id.substring(0,id.indexOf('/')); this.look=look; this.material=material; this.maker=maker;
-			this.kind=new Recipe3D.Kind(id,1,params);
+			this.kind=new Recipe3D.Kind(id,version,params);
 		}
 	}
 	interface Maker { Made make(Recipe3D r); }

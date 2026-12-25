@@ -1,0 +1,15 @@
+on putBack
+  set the loc of sprite "Cat" to 60,60
+  set the loc of sprite "Hero" to 60,60
+  pass putBack
+end putBack
+
+on round
+  walk2D sprite "Cat" to 300,260 at speed 300
+end round
+
+on offIt
+  global gSaw
+  walk2D sprite "Cat" to 280,70 at speed 300
+  put "[" & the result & "]" into gSaw
+end offIt

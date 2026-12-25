@@ -1,8 +1,9 @@
 /**
  * The Cursor Device Manager: _CursorDeviceDispatch $AADB, selector in D0, Pascal arguments on the stack, OSErr result
  * (CursorDevices.h; Black Shades creates a device with CursorDeviceNewDevice and feeds it mouse deltas). The VM has one
- * built-in three-button mouse device on the main cursor; programs may add their own records. Moves only update the
- * CursorData records (the host pointer is driven by the real mouse), button calls keep the record's button state.
+ * built-in three-button mouse device on the main cursor; programs may add their own records. Moves of those only update the
+ * CursorData records (the host pointer is driven by the real mouse), button calls keep the record's button state. The real
+ * mouse's place and button are in the records too ({@link #moved}): Marathon reads whichCursor->where there.
  */
 final class CursorDevices68k {
 	private final Toolbox68k tb;
@@ -20,6 +21,13 @@ final class CursorDevices68k {
 		cursorData=memory.allocate(DATA_SIZE,4);memory.fill(cursorData,DATA_SIZE,0);
 		memory.writeLong(cursorData+22,72); // screenRes
 		firstDevice=newRecord(1,3,0x00c80000);
+		if(tb.hosted()){java.awt.Point p=tb.host().mouseLocation();moved(p.x,p.y,tb.host().isMouseDown());}
+	}
+	/** The pointer's place and the mouse button as the tick publishes them in low memory (Toolbox68k.updateMouse) */
+	void moved(int h,int v,boolean down) throws M68kCpuException {
+		if(firstDevice==0)return; // (no program has asked for a device)
+		memory.writeLong(cursorData+8,h<<16);memory.writeLong(cursorData+12,v<<16);memory.writeWord(cursorData+16,v);memory.writeWord(cursorData+18,h);
+		memory.writeByte(cursorData+20,0);memory.writeByte(firstDevice+27,down?1:0);
 	}
 
 	private int newRecord(int deviceClass,int buttons,int resolution) throws M68kCpuException {

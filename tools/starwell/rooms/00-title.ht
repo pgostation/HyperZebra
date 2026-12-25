@@ -1,0 +1,110 @@
+--@name タイトル
+--@kind title
+-- The title: a night above the village, the old well, the girl with her lantern, shooting stars. The menu is read by the
+-- standard actions too (up, down, ok), and the mouse clicks its buttons.
+
+on openCard
+  global gPick, gTitleT, gStarT, gHelp
+  if the nodes of this card is empty then buildTitle
+  titleText "Title", "星の井戸", "70,92,690,222", false
+  put 0 into gTitleT
+  put 1.5 into gStarT
+  put false into gHelp
+  hide card shape "Panel"
+  hide card field "Help Text"
+  if the savedValue of "started" is true then
+    put 2 into gPick
+    put localizedText("記録: {1} ・ {2}", localizedText(the savedValue of "room"), clock(the savedValue of "time")) into card field "Save Note"
+  else
+    put 1 into gPick
+    put empty into card field "Save Note"
+  end if
+  showPick
+  tune "Surface"
+  echoes 0, 40
+end openCard
+
+on arrowKey
+end arrowKey
+
+on buildTitle
+  buildVillage
+  -- the girl with her lantern, looking into the well
+  create model3D "Girl" from preset "figure/human" with heroLook()
+  set the position of model3D "Girl" to 0.6, 0, 0.9
+  set the rotation of model3D "Girl" to 0, 70, 0
+  play animation "idle" of model3D "Girl" looping
+  set the expression of model3D "Girl" to "surprised,0.5"
+  create model3D "Lantern" from preset "prop/candle"
+  attach3D model3D "Lantern" to model3D "Girl" at "leftHand"
+  -- the shooting star (a small bright ball with a trail)
+  create model3D "Star"
+  set the primitive of model3D "Star" to "sphere 0.18,12,8"
+  set the unlit of model3D "Star" to true
+  set the color of model3D "Star" to 255,250,220
+  set the visible of model3D "Star" to false
+  create emitter3D "Star Trail" from preset "trail"
+  set the parent of emitter3D "Star Trail" to "Star"
+  create camera3D "Eye"
+  set the fieldOfView of camera3D "Eye" to 42
+  set the camera of this card to "Eye"
+end buildTitle
+
+on stepFrame dt
+  global gPick, gTitleT, gStarT, gHelp, gStarFrom
+  add dt to gTitleT
+  -- the camera drifts a little
+  set the position of camera3D "Eye" to -3.2 + sin(gTitleT * 0.15) * 0.6, 2.2 + sin(gTitleT * 0.11) * 0.2, 7.5
+  lookAt camera3D "Eye" toward 0.6, 2.6, -2
+  -- now and then a star falls toward the well
+  subtract dt from gStarT
+  if gStarT <= 0 then
+    put 5 + random(4) into gStarT
+    put -14 + random(10) & ",14," & -16 - random(6) into gStarFrom
+    set the position of model3D "Star" to gStarFrom
+    set the visible of model3D "Star" to true
+    start emitter3D "Star Trail"
+  end if
+  if the visible of model3D "Star" then
+    put the position of model3D "Star" into p
+    put item 1 of p + dt * 9 into x
+    put item 2 of p - dt * 6 into y
+    put item 3 of p + dt * 5 into z
+    set the position of model3D "Star" to x, y, z
+    if y < 4 then
+      set the visible of model3D "Star" to false
+      stop emitter3D "Star Trail"
+    end if
+  end if
+  -- the menu
+  if gHelp then
+    if actionPressed("ok") or actionPressed("cancel") then toggleHelp
+    exit stepFrame
+  end if
+  if actionPressed("down") then
+    put min(3, gPick + 1) into gPick
+    showPick
+    play "Select"
+  else if actionPressed("up") then
+    put max(1, gPick - 1) into gPick
+    showPick
+    play "Select"
+  else if actionPressed("ok") then
+    if gPick = 1 then newGame
+    else if gPick = 2 then continueGame
+    else toggleHelp
+  end if
+end stepFrame
+
+on showPick
+  global gPick
+  set the top of card shape "Pick" to 330 + (gPick - 1) * 66
+end showPick
+
+on toggleHelp
+  global gHelp
+  put not gHelp into gHelp
+  set the visible of card shape "Panel" to gHelp
+  set the visible of card field "Help Text" to gHelp
+  play "Select"
+end toggleHelp

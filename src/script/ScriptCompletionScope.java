@@ -71,6 +71,10 @@ final class ScriptCompletionScope implements ScriptCompletion.Scope {
 			case "action": // the stack's action names, the standard ones too (INPUT-TOUCH-PWA-SPEC-ja.md §3.6)
 				for(InputActions.Action a : InputActions.of(stack).values()) list.add(new ScriptCompletion.ObjectRef(a.name, null, a.line.substring(a.line.indexOf(':')+1).trim()));
 				break;
+			case "dialogue": // the dialogues of the stack's scripts (DIALOGUE-SPEC-ja.md §10)
+				for(OObject o : ScriptEditor.scriptedObjects(stack))
+					if(o.scriptList!=null) for(DialogueScript d : DialogueScript.of(new ArrayList<String>(o.scriptList))) list.add(new ScriptCompletion.ObjectRef(d.name, null, ScriptIndex.label(o)));
+				break;
 			case "stack":
 				Set<OStack> seen = new HashSet<OStack>();
 				for(OStack s : stacksInUse()) if(seen.add(s)) list.add(ref(s));

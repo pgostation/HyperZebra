@@ -6,7 +6,9 @@ extends RefCounted
 ## The code is HyperZebra's, so the same recipe makes the same figure and the same motions. In Godot a figure is a Skeleton3D
 ## (each bone's rest: no turn, its place from its parent's), a skinned MeshInstance3D (the inverse bind of a bone: its place
 ## taken away) and an AnimationPlayer with the clips (each turned bone's rotation, the hips' position), so it plays like a
-## glTF model's clips. The person (Human3D, HumanMotions), the four-legged animals, the bird and the fish are here.
+## glTF model's clips. The person (Human3D, HumanMotions), the four-legged animals, the bird and the fish are here in version
+## 1's shape; version 2's (3D-MODELER-SPEC-ja.md §19) come from the export with the same bones and motions (baked): four bones
+## a vertex, and a body carved in another pose than the one it rests in (its arms held out, a bird's wings spread).
 
 const SIDES := ["left", "right"]
 const FOUR_MOTIONS := ["idle", "walk", "run", "sit", "lie", "jump"]
@@ -16,11 +18,18 @@ const FOUR_MOTIONS := ["idle", "walk", "run", "sit", "lie", "jump"]
 static func style_into(n: HZNode3D, r: HZPresets3D.Recipe, old: HZPresets3D.Recipe, made: HZPresets3D.Made) -> void:
 	var new_style := old == null or old.kind.id != r.kind.id or old.text("style") != r.text("style")
 	var toon := r.text("style") == "toon"
+	var drawn := anime(r)
+	new_style = new_style or old != null and anime(old) != drawn
 	if new_style:
 		n.flat = made.flat
-		n.toon_steps = 3 if toon else 0
+		n.toon_steps = (2 if drawn else 3) if toon else 0
 	if new_style or toon and old.text("outline") != r.text("outline"):
-		n.outline = HZNode3D.num(r.number("outline")) + ", 0,0,0" if toon and r.number("outline") > 0 else ""
+		n.outline = HZNode3D.num(r.number("outline") * (0.3 if drawn else 1.0)) + ", 0,0,0" if toon and r.number("outline") > 0 else ""
+
+
+## Whether a figure's recipe asks for a cartoon's face (Human3D.anime)
+static func anime(r: HZPresets3D.Recipe) -> bool:
+	return r.version >= 2 and r.kind.param("face") != null and r.text("face") == "anime"
 
 
 static func register(makers: Dictionary) -> void:
@@ -338,14 +347,24 @@ static func clip(name: String, m: Callable, rig: Rig, length: float, loop: bool)
 ## A figure's skeleton, skin weights, morph targets and clips (Presets3D.Made.rig), and its Godot scene once made
 class Figure:
 	var rig: Rig
-	## two bones and two weights a vertex
+	## each vertex's bones and their weights, influences of them (2 or 4)
+	var influences := 2
 	var joints := PackedInt32Array()
 	var weights := PackedFloat32Array()
+	## the body before the bones move it when that is not how it stands at rest, or null: the made mesh
+	var carved: HZPresets3D.HMesh = null
+	## each bone's inverse bind (Transform3D) and its turn at rest (Quaternion); empty: its place taken away, no turn
+	var binds := []
+	var rests := []
 	var morph_names := PackedStringArray()
-	## each morph's moves (name: {vertex: Vector3}), as Body.morphs
+	## each morph's moves (name: {vertex: Vector3}, as Body.morphs; or [vertices, moves], packed arrays)
 	var morphs := {}
 	## the hand poses it takes (a person's: Human3D.HAND_POSES), empty when it has no hands
 	var hand_poses := PackedStringArray()
+	## where a held thing goes at a bone (Presets3D.Made.sockets: bone name → Transform3D in the bone's space)
+	var sockets := {}
+	## how fast a clip's steps carry it, in metres a second (Presets3D.Made.paces: clip → m/s; play animation "walk speed 1.4")
+	var paces := {}
 	var clips: Array = []
 	var _scene: Node3D = null
 	var _model := {}
@@ -355,6 +374,114 @@ class Figure:
 		for c in clips:
 			out.append((c as Clip).name)
 		return out
+
+	func rest(bone: int) -> Quaternion:
+		return rests[bone] if bone < rests.size() else Quaternion.IDENTITY
+
+	## Where a bone holds things, in the model's space, in a clip's pose at a time (c null: at rest), the bones of put (bone:
+	## Quaternion) turned so instead (Scene3DFigures.bone, GltfAnimation.worlds)
+	func bone_at(bone: int, c: Clip, time: float, put: Dictionary) -> Transform3D:
+		var t: Transform3D = sockets.get(rig.names[bone], Transform3D.IDENTITY)
+		var lo := 0
+		var hi := 0
+		var u := 0.0
+		if c != null:
+			hi = c.times.bsearch(time)
+			if hi >= c.times.size():
+				hi = c.times.size() - 1
+				lo = hi
+			elif hi > 0:
+				lo = hi - 1
+				u = inverse_lerp(c.times[lo], c.times[hi], time)
+		var b := bone
+		while b >= 0:
+			var par := rig.parents[b]
+			var at := rig.at[b] - (rig.at[par] if par >= 0 else Vector3.ZERO)
+			var q := rest(b)
+			if c != null:
+				if par < 0:
+					at = c.hips[lo].lerp(c.hips[hi], u)
+				if c.turns.has(b):
+					q = (c.turns[b][lo] as Quaternion).normalized().slerp((c.turns[b][hi] as Quaternion).normalized(), u)
+			t = Transform3D(Basis((put.get(b, q) as Quaternion).normalized()), at) * t
+			b = par
+		return t
+
+	## A figure the export made, every length so many times as long (HZPresets3D._nearest)
+	func scale(by: float) -> void:
+		var t := Transform3D(Basis.from_scale(Vector3(by, by, by)), Vector3.ZERO)
+		rig.at = t * rig.at
+		carved.p = t * carved.p
+		for i in binds.size():
+			binds[i] = Transform3D(binds[i].basis, binds[i].origin * by)
+		for k in sockets:
+			sockets[k] = Transform3D(sockets[k].basis, sockets[k].origin * by)
+		for k in paces:
+			paces[k] *= by
+		for k in morphs:
+			morphs[k] = [morphs[k][0], t * (morphs[k][1] as PackedVector3Array)]
+		for c in clips:
+			(c as Clip).hips = t * (c as Clip).hips
+
+
+## The clips of a four-legged animal brought to another size: a small one's steps are quicker (FourLegs.length)
+static func retime(f: Figure, r: HZPresets3D.Recipe, from: HZPresets3D.Recipe) -> void:
+	if _four_legged(r.kind.id):
+		var now := FourLegs.new(f.rig, r.number("size"), 0, 0)
+		var was := FourLegs.new(f.rig, from.number("size"), 0, 0)
+		for c: Clip in f.clips:
+			var k := now.length(c.name) / was.length(c.name)
+			if k != 1.0:
+				c.length *= k
+				for i in c.times.size():
+					c.times[i] *= k
+				if f.paces.has(c.name):
+					f.paces[c.name] /= k
+
+
+static func _four_legged(id: String) -> bool:
+	return ANIMALS.any(func(a): return id == "figure/" + str(a[0]))
+
+
+## A figure the export made (GodotPresets3D.rig), mesh: the body as it stands
+static func baked(d: Dictionary, mesh: HZPresets3D.HMesh) -> Figure:
+	var f := Figure.new()
+	f.rig = Rig.new()
+	for i in d.bones.size():
+		var at: Vector3 = d.at[i]
+		f.rig.bone(d.bones[i], "" if d.parents[i] < 0 else d.bones[d.parents[i]], at.x, at.y, at.z)
+	f.influences = 4
+	f.joints = d.joints
+	f.weights = d.weights
+	f.binds = d.binds
+	f.rests = d.rests
+	f.carved = HZPresets3D.HMesh.new()
+	f.carved.p = d.p
+	f.carved.n = d.n
+	f.carved.uv = mesh.uv
+	f.carved.idx = mesh.idx
+	f.carved.tslot = mesh.tslot
+	f.morph_names = d.morphs
+	for i in f.morph_names.size():
+		f.morphs[f.morph_names[i]] = d.moves[i]
+	f.hand_poses = d.hands
+	f.sockets = d.get("sockets", {})
+	f.paces = d.get("paces", {})
+	for e in d.clips:
+		var c := Clip.new()
+		c.name = e.name
+		c.length = e.length
+		c.loop = e.loop
+		c.times = e.times
+		c.hips = e.hips
+		for i in e.bones.size():
+			var q: PackedFloat32Array = e.turns[i]
+			var qs := []
+			for k in q.size() / 4:
+				qs.append(Quaternion(q[k * 4], q[k * 4 + 1], q[k * 4 + 2], q[k * 4 + 3]))
+			c.turns[e.bones[i]] = qs
+		f.clips.append(c)
+	return f
 
 
 ## The figure as a made thing: its mesh, slots, and its rig; motions: [name, Callable] pairs
@@ -407,14 +534,14 @@ static func scene(made: HZPresets3D.Made) -> Node3D:
 		var par := rig.parents[i]
 		if par >= 0:
 			sk.set_bone_parent(i, par)
-		sk.set_bone_rest(i, Transform3D(Basis.IDENTITY, rig.at[i] - (rig.at[par] if par >= 0 else Vector3.ZERO)))
+		sk.set_bone_rest(i, Transform3D(Basis(f.rest(i)), rig.at[i] - (rig.at[par] if par >= 0 else Vector3.ZERO)))
 	sk.reset_bone_poses()
 	var skin := Skin.new()
 	for i in rig.size():
-		skin.add_named_bind(rig.names[i], Transform3D(Basis.IDENTITY, -rig.at[i]))
+		skin.add_named_bind(rig.names[i], Transform3D(Basis.IDENTITY, -rig.at[i]) if f.binds.is_empty() else f.binds[i])
 	var mi := MeshInstance3D.new()
 	mi.name = "Body"
-	mi.mesh = _godot_mesh(made.mesh, f, 1 + made.slot_looks.size())
+	mi.mesh = _godot_mesh(made.mesh if f.carved == null else f.carved, f, 1 + made.slot_looks.size())
 	mi.skin = skin
 	sk.add_child(mi)
 	mi.skeleton = NodePath("..")
@@ -422,8 +549,18 @@ static func scene(made: HZPresets3D.Made) -> Node3D:
 	ap.name = "AnimationPlayer"
 	root.add_child(ap)
 	var lib := AnimationLibrary.new()
+	var turned := {}
 	for c in f.clips:
-		lib.add_animation((c as Clip).name, _animation(c, rig))
+		turned.merge((c as Clip).turns)
+	for c in f.clips:
+		var a := _animation(c, rig)
+		# (a bone only the other clips turn is at rest in this one: Godot would leave it as the clip before did)
+		for b in turned:
+			if not (c as Clip).turns.has(b):
+				var tr := a.add_track(Animation.TYPE_ROTATION_3D)
+				a.track_set_path(tr, NodePath("Skeleton3D:" + rig.names[b]))
+				a.rotation_track_insert_key(tr, 0.0, f.rest(b))
+		lib.add_animation((c as Clip).name, a)
 	ap.add_animation_library("", lib)
 	f._scene = root
 	return root
@@ -468,11 +605,15 @@ static func _godot_mesh(h: HZPresets3D.HMesh, f: Figure, slots: int) -> ArrayMes
 	var weights := PackedFloat32Array()
 	bones.resize(n * 4)
 	weights.resize(n * 4)
-	for v in n:
-		bones[v * 4] = f.joints[v * 2]
-		bones[v * 4 + 1] = f.joints[v * 2 + 1]
-		weights[v * 4] = f.weights[v * 2]
-		weights[v * 4 + 1] = f.weights[v * 2 + 1]
+	if f.influences == 4:
+		bones = f.joints
+		weights = f.weights
+	else:
+		for v in n:
+			bones[v * 4] = f.joints[v * 2]
+			bones[v * 4 + 1] = f.joints[v * 2 + 1]
+			weights[v * 4] = f.weights[v * 2]
+			weights[v * 4 + 1] = f.weights[v * 2 + 1]
 	var m := ArrayMesh.new()
 	# the morph targets as blend shapes (Figure3D.finish's dPos), each the whole shape moved, in Godot's normalized mode as its
 	# glTF import makes them; the normals as they are
@@ -482,10 +623,14 @@ static func _godot_mesh(h: HZPresets3D.HMesh, f: Figure, slots: int) -> ArrayMes
 		for name in f.morph_names:
 			m.add_blend_shape(name)
 			var moved := h.p.duplicate()
-			var d: Dictionary = f.morphs.get(name, {})
-			for v in d:
-				if v < moved.size():
-					moved[v] += d[v]
+			var d = f.morphs.get(name, {})
+			if d is Array:
+				for i in d[0].size():
+					moved[d[0][i]] += d[1][i]
+			else:
+				for v in d:
+					if v < moved.size():
+						moved[v] += d[v]
 			var b := []
 			b.resize(Mesh.ARRAY_MAX)
 			b[Mesh.ARRAY_VERTEX] = moved
@@ -771,6 +916,10 @@ static func quadruped(r: HZPresets3D.Recipe) -> HZPresets3D.Made:
 		loops.append(mo.loops(nm))
 	var made := finish(body, motions, lengths, loops)
 	made.flat = low
+	(made.rig as Figure).paces = {"walk": 4 * leg_len * sin(deg_to_rad(22)) / mo.length("walk"),
+		"run": 4 * leg_len * sin(deg_to_rad(40)) * 1.6 / mo.length("run")}
+	# (a rider or a saddle: on the back)
+	(made.rig as Figure).sockets = {"spine": Transform3D(Basis.IDENTITY, Vector3(0, ry * 1.02, 0)), "head": Transform3D(Basis.IDENTITY, Vector3(0, hr, 0))}
 	return made
 
 
@@ -958,7 +1107,8 @@ static func bird(r: HZPresets3D.Recipe) -> HZPresets3D.Made:
 	var s_body := 0
 	var s_wing := body.slot(look("fur", r.colour("wing")))
 	var s_belly := body.slot(look("fur", r.colour("belly")))
-	var s_beak := body.slot(look("plain", r.colour("beak")))
+	# (version 1 had two parameters called beak, so neither could be set: every saved one has these)
+	var s_beak := body.slot(look("plain", r.colour("beakcolor") if r.version >= 2 else 0xF0A828))
 	var hips := rig.of("hips")
 	var neck := rig.of("neck")
 	var head := rig.of("head")
@@ -979,7 +1129,7 @@ static func bird(r: HZPresets3D.Recipe) -> HZPresets3D.Made:
 	m = body.mark()
 	b.add(_sph(L * 0.15, side + 2, side / 2 + 2), hd, Quaternion.IDENTITY, Vector3(0.95, 1, 1.05))
 	body.bind(m, head, head, 0)
-	var beak := L * (0.06 + 0.3 * r.number("beak"))
+	var beak := L * (0.06 + (0.3 * r.number("beak") if r.version >= 2 else 0.0))
 	limb(body, add(hd, Vector3(0, -0.2, 1), L * 0.12), add(hd, unit(Vector3(0, -0.25, 1)), L * 0.13 + beak), L * 0.05, L * 0.004, 0, 3,
 		5 if low else 8, head, head, Vector3(1, 0, 0), s_beak, true, true, 0.75)
 	var s_eye := body.slot("figure/pupil")
@@ -1054,6 +1204,7 @@ static func bird(r: HZPresets3D.Recipe) -> HZPresets3D.Made:
 		p.put("tail", 15, 0, 0)
 	var made := finish(body, [["idle", idle], ["walk", walk], ["fly", fly], ["flap", flapping]], [3.0, 0.6, 0.5, 0.6], [true, true, true, true])
 	made.flat = low
+	(made.rig as Figure).paces = {"walk": 2 * leg_h * 0.5 / 0.6}
 	return made
 
 
@@ -1164,6 +1315,7 @@ static func fish(r: HZPresets3D.Recipe) -> HZPresets3D.Made:
 		p.put("rightFin", 0, 0, -15 * tsin(t * 3))
 	var made := finish(body, [["swim", swim], ["idle", idle]], [0.8, 3.0], [true, true])
 	made.flat = low
+	(made.rig as Figure).paces = {"swim": L * 1.2 / 0.8}
 	return made
 
 
@@ -1270,6 +1422,9 @@ static func human(r: HZPresets3D.Recipe) -> HZPresets3D.Made:
 	var bottom := r.text("bottom")
 	var shoes := r.text("shoes")
 	var hair := r.text("hair")
+	# (made for version 2: the nearest version 1 has)
+	top = {"sailor": "longsleeve", "hoodie": "longsleeve", "blazer": "jacket"}.get(top, top)
+	hair = {"twintails": "ponytail", "bob": "short"}.get(hair, hair)
 	var dress := bottom == "dress"
 	var s_skin := 0
 	var s_top := s_skin if top == "none" else body.slot(look("cloth" if top == "jacket" else "fabric", r.colour("topcolor")))
@@ -1386,6 +1541,16 @@ static func human(r: HZPresets3D.Recipe) -> HZPresets3D.Made:
 		loops.append(mo.loops(nm))
 	var made := finish(body, motions, lengths, loops)
 	(made.rig as Figure).hand_poses = PackedStringArray(HAND_POSES)
+	# where a held thing goes: in the grip of the hand, its +Y forward (a sword's blade, a torch's flame)
+	for s in 2:
+		var L: String = SIDES[s]
+		var dir := unit(rig.place(L + "MiddleProximal") - rig.place(L + "Hand"))
+		var grip := dir * (hand_l * 0.62) + Vector3(-1.0 if s == 0 else 1.0, 0, 0) * (hand_l * 0.42 * 0.55)
+		grip.z -= 0.08 * (H / 1.7)
+		(made.rig as Figure).sockets[L + "Hand"] = Transform3D(Basis(HZPresets3D.qaa(1, 0, 0, 90)), grip)
+	# how fast the walk and the run carry the figure (play animation "walk speed 1.4")
+	(made.rig as Figure).paces = {"walk": 4 * (hip_y - ankle_y) * sin(deg_to_rad(26)) / mo.length("walk"),
+		"run": 4 * (hip_y - ankle_y) * sin(deg_to_rad(42)) * 1.3 / mo.length("run")}
 	made.flat = low
 	return made
 

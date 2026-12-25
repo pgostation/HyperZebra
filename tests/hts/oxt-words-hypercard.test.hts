@@ -1,0 +1,24 @@
+-- OpenXTalk's words (tests/hts/oxt-words.test.hts) in a stack that is not from OpenXTalk: group in quoted text stays,
+-- exists() takes an object's description as a value (after the stack's own handlers), control is no object word there, and
+-- negative chunk numbers in delete are HyperCard's (-2 the last). Run by test.sh, or with:
+--   hz test tests/hts/oxt-words-hypercard.test.hts
+
+on testGroupWordsInText
+  assertEqual word 2 to 3 of "Pick group 2 now", "group 2"
+  assertEqual "last group", "last" && "group"
+  assertEqual "a group (x)", "a" && "group" && "(x)"
+end testGroupWordsInText
+
+on testExistsOfValue
+  assertEqual exists("card 1"), "true"
+  assertEqual exists("card 99"), "false"
+  assertEqual exists("this card"), "true"
+  assertEqual exists("control 1"), "false"
+  assertEqual exists("hello"), "false"
+end testExistsOfValue
+
+on testNegativeChunksInDelete
+  put "abcde" into t
+  delete char -2 of t
+  assertEqual t, "abcd"
+end testNegativeChunksInDelete

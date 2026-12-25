@@ -121,6 +121,7 @@ final class PartAccess {
 	 * (its lines joined by \u001f) or a pop-up's chosen item; a field then has its line height and scroll after. Empty when
 	 * there is no card. Names, a pop-up's choice and a field's lines are as the page draws them: in HyperZebra's language when
 	 * the stack has its own translations (StackShown; a screen reader read the Japanese of a stack shown in English).
+	 * A dialogue that goes on (DIALOGUE-SPEC-ja.md) adds a last line "L&lt;tab&gt;its line&lt;tab&gt;its choices", which the page says once as they come.
 	 */
 	static String cardText(OStack st) {
 		if (st == null || st.curCard == null) return "";
@@ -155,6 +156,8 @@ final class PartAccess {
 				sb.append('\n');
 			}
 		}
+		String[] said = Dialogues.spoken();
+		if (said != null) sb.append("L\t").append(oneLine(said[0])).append('\t').append(oneLine(said[1])).append('\n');
 		return sb.toString();
 	}
 }

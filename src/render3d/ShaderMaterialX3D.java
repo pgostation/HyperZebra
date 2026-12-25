@@ -588,8 +588,10 @@ final class ShaderMaterialX3D {
 			case ShaderGraph3D.ADD:{
 				// premultiplied: its colour times its alpha added, covering 0.6 of its opacity behind (REALITYKIT-SPEC-ja.md §10.9)
 				// (a lone file's: straight alpha, its colour as it is - see Mx.unlit)
+				// (the fog fades it out - Shading3D.shade - and with it what it covers: its alpha less the fog's share)
 				V a=kept==null?alpha:m.mul(alpha,kept);
-				V c=m.mix(m.add(base,em),fogColour,fog);
+				if(!m.alone())a=m.mul(a,m.sub(m.f(1),fog));
+				V c=m.add(base,em);
 				if(!m.alone())c=m.mul(c,a);
 				m.surface=m.unlit(m.colour(c),m.mul(a,m.f(0.6f)),null,!m.alone());
 				break;

@@ -14,6 +14,9 @@ final class HZ {
 	static volatile OField clickField;
 	/** The background is being edited (Edit > Background; was PaintTool's). */
 	static boolean editBackground = false;
+	/** Objects > Select Parts in Panels (LiveCode's selectGroupedControls): off, dragging a part of a panel with a part tool
+	 *  or moving it with the arrow keys moves the whole panel; on, only that part. Scripts always move what they name. */
+	static boolean selectPanelParts = false;
 	/** Whether the background is being edited: the desktop's editBackground, or the player's editBkgnd property (HeadlessProps) */
 	static boolean editingBackground() { return editBackground || "true".equalsIgnoreCase(String.valueOf(HeadlessProps.get("editbkgnd")).trim()); }
 	/** The stack whose handler queued the message being run (StackGuard's; was a field of StackGuard). */
@@ -47,7 +50,7 @@ final class HZ {
 	// ---- moved from PCARD (the card window): state of the HyperTalk core ----
 	static OStack home;
 	static String AppName = "HyperZebra";
-	static final String longVersion="3.0.5";
+	static final String longVersion="3.0.6";
 	static final String version=longVersion.substring(0, longVersion.lastIndexOf('.'));
 	static boolean useDoubleBuffer = true;//バッファをオフにしてメモリ節約できる？
 	//HyperTalkは専用スレッド、描画はEDTで行うため、両スレッド間で必ず最新値を

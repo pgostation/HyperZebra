@@ -160,9 +160,9 @@ final class TalkJit {
 
 	private static final java.util.Set<String> VARIABLE_MAKERS = java.util.Set.of("into", "after", "before", "to", "from");
 	/** Words of the language that are not in TTalk.commandSet */
-	/** Words CommandExecStatement reads as statements of their own when no handler takes them (oxtWindowVerb) */
+	/** Words CommandExecStatement reads as statements of their own when no handler takes them (oxtWindowVerb, thrown) */
 	private static final java.util.Set<String> VERB_STATEMENTS = java.util.Set.of("split", "filter", "combine", "modal", "modeless", "palette",
-		"sheet", "drawer", "toplevel", "pulldown", "popup");
+		"sheet", "drawer", "toplevel", "pulldown", "popup", "throw");
 	private static final java.util.Set<String> NO_MESSAGES = java.util.Set.of("end", "on", "function", "exit", "next", "pass", "return", "repeat", "if", "version", "switch", "case", "default", "break", "local", "constant", "try", "catch", "finally");
 	/** Parameters and the like */
 	private static final java.util.Set<String> DECLARING_LINES = java.util.Set.of("on", "function", "global");
@@ -212,6 +212,10 @@ final class TalkJit {
 		double number;
 		/** {@link #slow} and {@link #pathClear} have been asked and nothing has happened since; functions: {@link #functionsClear} */
 		boolean checked, functions;
+		/** The constants' names (one, up, empty…: {@link #constantBit}) that are variables of the handler now; asked again when
+		 *  mem.variableVersion is another one ({@link #constantsPlain}) */
+		long constantNames;
+		int constantNamesVersion = -1;
 		/** {@link #tick} */
 		int passes;
 		/** A fast statement's Result is owed to TTalk.lastResult */
@@ -462,13 +466,7 @@ final class TalkJit {
 			case "N": return Arrays.copyOfRange(recipe, 1, recipe.length);
 			case "W": return words(recipe[2], recipe[1].equals("1"));
 			case "V":{
-				Words w = new Words(new ArrayList<String>(), new ArrayList<TTalk.wordType>());
-				TreeSet<String> variables = new TreeSet<String>(Arrays.asList(recipe).subList(3, recipe.length));
-				TTalk.fullresolution(recipe[2], w.words, w.types, new TreeSet<String>(variables), recipe[1].equals("1"));
-				w.text = recipe[2];
-				w.isCmd = recipe[1].equals("1");
-				w.variables = variables;
-				return w;
+				return words(recipe[2], recipe[1].equals("1"), new TreeSet<String>(Arrays.asList(recipe).subList(3, recipe.length)));
 			}
 			case "I": return InlineSite.read(recipe, new int[]{1});
 			case "B":{
@@ -493,11 +491,14 @@ final class TalkJit {
 	}
 
 	/** The words of a text not yet run, as the interpreter reads them when no word of it is a variable yet */
-	static Words words(String text, boolean isCmd){
+	static Words words(String text, boolean isCmd){ return words(text, isCmd, new TreeSet<String>()); }
+	/** The same when only these words are variables */
+	private static Words words(String text, boolean isCmd, TreeSet<String> variables){
 		Words w = new Words(new ArrayList<String>(), new ArrayList<TTalk.wordType>());
-		TTalk.fullresolution(text, w.words, w.types, new TreeSet<String>(), isCmd);
+		TTalk.fullresolution(text, w.words, w.types, new TreeSet<String>(variables), isCmd);
 		w.text = text;
 		w.isCmd = isCmd;
+		if(!variables.isEmpty()) w.variables = variables;
 		return w;
 	}
 
@@ -1308,6 +1309,10 @@ final class TalkJit {
 		m.valueList.add("");
 		m.treeset.add(name);
 		m.variableVersion++;
+		if(f.constantNamesVersion==before){
+			f.constantNames |= constantBit(name);
+			f.constantNamesVersion = m.variableVersion;
+		}
 		//one more local at the end changes where no other variable is: the slots found so far stay (else each new local of a
 		//handler had all of them looked up again)
 		if(f.version==before && m.variableVersion==before+1 && m.nameList.size()==at+1 && name.equals(m.nameList.get(at)) &&
@@ -1317,6 +1322,38 @@ final class TalkJit {
 			return f.slots[v] = at+1;
 		}
 		return slot(f, v);
+	}
+
+	/**
+	 * Variables named like a constant (put 5 into one, on fall x, down). The interpreter reads an if's or a repeat's expression, a
+	 * one-line then or else and add … to anew each time, and there the word is the variable while the handler has one of that name
+	 * (a parameter, a put before it; no global), else the constant (TalkWords.checkWordsLine2). Compiled code has the one or the
+	 * other: each expression asks before it runs whether it is so now (Gen.steps), and is the interpreter's when not.
+	 */
+	static boolean constantsPlain(Frame f, int low, int high){
+		MemoryData m = f.mem;
+		if(f.constantNamesVersion!=m.variableVersion){
+			long names = 0;
+			for(String name : m.treeset) names |= constantBit(name);
+			f.constantNames = names;
+			f.constantNamesVersion = m.variableVersion;
+		}
+		long names = f.constantNames;
+		return names==0 || ((int)names & low)==0 && ((int)(names>>>32) & high)==0;
+	}
+
+	private static volatile HashMap<String,Long> constantBits;
+	/** The bit of a constant's name (in the order of TTalk.constantSet: the same where ahead-of-time code is made and runs), 0: no
+	 *  constant. Any after the 63rd would share the last one, which only gives more to the interpreter. */
+	static long constantBit(String name){
+		HashMap<String,Long> bits = constantBits;
+		if(bits==null){
+			bits = new HashMap<String,Long>();
+			for(String constant : TTalk.constantSet) bits.put(constant, 1L<<Math.min(bits.size(), 63));
+			constantBits = bits;
+		}
+		Long bit = bits.get(name);
+		return bit==null ? 0 : bit;
 	}
 
 	private static boolean newLocalWord(String name){
@@ -1573,11 +1610,11 @@ final class TalkJit {
 	static double fnTan(double v){ return Math.tan(v); }
 	static double fnAtan(double v){ return Math.atan(v); }
 	static double fnExp(double v){ return Math.exp(v); }
-	static double fnExp1(double v){ return Math.exp(v)-1.0; }
+	static double fnExp1(double v){ return Math.expm1(v); }
 	static double fnExp2(double v){ return Math.pow(2, v); }
 	static double fnLn(double v){ return Math.log(v); }
-	static double fnLn1(double v){ return Math.log(1.0+v); }
-	static double fnLog2(double v){ return Math.log(v)/Math.log(2); }
+	static double fnLn1(double v){ return Math.log1p(v); }
+	static double fnLog2(double v){ return SaneMath.log2(v); }
 	static double fnAbs(double v){ return v-(int)v==0 ? (int)(v>0 ? v : -v) : v>0 ? v : -v; }
 	static double fnTrunc(double v){ return int32(v<0 ? Math.ceil(v) : Math.floor(v)); }
 	static double fnRound(double v){ return int32(HzMath.rint(v)); }
@@ -2101,6 +2138,7 @@ final class TalkJit {
 			if(g.treeset.contains(name) && g.indexOfName(name)>=0){
 				if(m.globals==null) m.globals = new TreeSet<String>();
 				m.globals.add(name);
+				TTalk.languageWordDeclared(m, name);
 			}
 			else TTalk.declareGlobal(m, name);
 		}
@@ -2644,6 +2682,11 @@ final class TalkJit {
 		return (n instanceof Arith || n instanceof Function f && f.ofNumbers() || n instanceof Held) && n.registers()<=Gen.NUMBER_REGISTERS ? n : null;
 	}
 
+	/** n is a (…), maybe in a Temp */
+	private static boolean parenthesized(Node n){
+		while(n instanceof Temp t) n = t.inner;
+		return n instanceof Paren;
+	}
 	private static Node strip(Node n){
 		while(true){
 			if(n instanceof Paren q) n = q.inner;
@@ -2693,6 +2736,14 @@ final class TalkJit {
 	/** Lines of an inlined function's body at most */
 	private static final int INLINE_LINES = 16;
 
+	/** What Inline.of found for the functions called from one object's scripts, for the scripts as they were at an epoch
+	 *  (HZ.scriptEpoch). The object holds it (OObject.jitInlines): in a static map it kept closed stacks in memory. */
+	static final class InlineCache {
+		private final int epoch;
+		private final HashMap<String,Inline> functions = new HashMap<String,Inline>();
+		private InlineCache(int epoch){ this.epoch = epoch; }
+	}
+
 	/**
 	 * A function whose body is nothing but return statements: "if condition then return value" lines and a last "return value"
 	 * (blank lines and comments between). It has no variables but its parameters, no message of its own but other such
@@ -2718,19 +2769,19 @@ final class TalkJit {
 
 		Inline(String name, OObject owner, String[] params, String[] lines){ this.name = name; this.owner = owner; this.params = params; this.lines = lines; }
 
-		private record Key(OObject start, String name, int epoch){}
 		private static final Inline NONE = new Inline("", null, new String[0], new String[0]);
-		private static final HashMap<Key,Inline> CACHE = new HashMap<Key,Inline>();
 
 		static synchronized Inline of(OObject start, String name){
-			Key key = new Key(start, name, HZ.scriptEpoch);
-			Inline known = CACHE.get(key);
+			if(start==null) return null;
+			int epoch = HZ.scriptEpoch;
+			InlineCache cache = start.jitInlines;
+			if(cache==null || cache.epoch!=epoch) cache = start.jitInlines = new InlineCache(epoch);
+			Inline known = cache.functions.get(name);
 			if(known==null){
-				if(CACHE.size()>512) CACHE.clear();
 				try{ known = read(start, name); }
 				catch(xTalkException | RuntimeException e){ known = null; }
 				if(known==null) known = NONE;
-				CACHE.put(key, known);
+				cache.functions.put(name, known);
 			}
 			return known==NONE ? null : known;
 		}
@@ -2745,6 +2796,11 @@ final class TalkJit {
 			if(params==null || e.end-e.start>INLINE_LINES) return null;
 			for(String p : params)
 				if(TTalk.funcSet.contains(p) || TTalk.commandSet.contains(p) || TTalk.propertySet.contains(p) || SPECIAL_WORDS.contains(p)) return null;
+			//a variable of the script (local or constant outside its handlers) named like a constant is no parameter either, but the
+			//body would have it as the constant (see constantsPlain)
+			TTalk.ScriptState state = TTalk.scriptState(owner);
+			for(String n : state.locals) if(constantBit(n)!=0) return null;
+			for(String n : state.constants.keySet()) if(constantBit(n)!=0) return null;
 			ArrayList<String> script = e.script;
 			String[] lines = new String[e.end-e.start+2];
 			for(int k=0; k<lines.length; k++) lines[k] = script.get(e.start-1+k);
@@ -2907,14 +2963,29 @@ final class TalkJit {
 		/** Variables read before a call that has to come first for the interpreter: the handler's own ones only (else the
 		 *  interpreter does the statement), which no call changes (Sim.checkCallOrder) */
 		java.util.TreeSet<Integer> ownVariables = new java.util.TreeSet<Integer>();
+		/** The constants it reads as constants ({@link #constantBit}), and its variables named like one: as compiled only while
+		 *  the handler has no variable of the first and has the second ({@link #constantsPlain}) */
+		long constants;
+		java.util.TreeSet<Integer> constantVariables = new java.util.TreeSet<Integer>();
 		Expression(Node node, ArrayList<Step> steps, boolean functions, ArrayList<String> notVariables){
 			this.node = node;
 			this.steps = steps;
 			this.functions = functions;
 			this.notVariables = notVariables;
 		}
-		Expression(Node node, Sim sim){ this(node, sim.steps, sim.functions, sim.notVariables); ownVariables = sim.ownVariables; }
-		Expression with(Node other){ Expression e = new Expression(other, steps, functions, notVariables); e.ownVariables = ownVariables; return e; }
+		Expression(Node node, Sim sim){
+			this(node, sim.steps, sim.functions, sim.notVariables);
+			ownVariables = sim.ownVariables;
+			constants = sim.constants;
+			constantVariables = sim.constantVariables;
+		}
+		Expression with(Node other){
+			Expression e = new Expression(other, steps, functions, notVariables);
+			e.ownVariables = ownVariables;
+			e.constants = constants;
+			e.constantVariables = constantVariables;
+			return e;
+		}
 		int depth(){
 			int d = node.depth();
 			for(Step s : steps){
@@ -2989,6 +3060,9 @@ final class TalkJit {
 		final ArrayList<String> notVariables = new ArrayList<String>();
 		/** Expression.ownVariables */
 		final java.util.TreeSet<Integer> ownVariables = new java.util.TreeSet<Integer>();
+		/** Expression.constants, constantVariables */
+		long constants;
+		final java.util.TreeSet<Integer> constantVariables = new java.util.TreeSet<Integer>();
 		private int values, calls, held;
 		/** The values that have gone into calls made */
 		private final java.util.HashSet<Temp> consumed = new java.util.HashSet<Temp>();
@@ -3109,6 +3183,13 @@ final class TalkJit {
 			return t;
 		}
 
+		/** The number of the variable a word reads; the interpreter must read it as one now (Expression.constantVariables) */
+		private int variable(String w){
+			int v = sc.variable(w);
+			if(constantBit(sc.names.get(v))!=0) constantVariables.add(v);
+			return v;
+		}
+
 		private String word(int i){ return words.get(i); }
 		private boolean is(int i, String w){ return word(i).equalsIgnoreCase(w); }
 		private boolean value(int i){ return types[i]==TTalk.wordType.STRING; }
@@ -3173,7 +3254,7 @@ final class TalkJit {
 						nodes[from] = param;
 					}
 					else{
-						Var v = new Var(sc.variable(w), TTalk.nextToArithmetic(words, types, from, start, end) ? ARITH : TEXT);
+						Var v = new Var(variable(w), TTalk.nextToArithmetic(words, types, from, start, end) ? ARITH : TEXT);
 						nodes[from] = ordered ? hoist(new Read(v)) : v;
 					}
 					types[from] = TTalk.wordType.STRING;
@@ -3209,7 +3290,7 @@ final class TalkJit {
 					break;
 				}
 				if(keys.size()>2) throw new Reject("index of an index of an index");
-				Index index = new Index(sc.variable(word(v)), keys.get(0), keys.size()>1 ? keys.get(1) : null);
+				Index index = new Index(variable(word(v)), keys.get(0), keys.size()>1 ? keys.get(1) : null);
 				//read in this pass, before the calls (reduceCollections), and given again if the interpreter finishes the statement
 				index.recorded = ordered;
 				nodes[v] = hoist(index);
@@ -3234,7 +3315,7 @@ final class TalkJit {
 					if(types[base]!=TTalk.wordType.X && types[base]!=TTalk.wordType.VARIABLE || !plainVariable(word(base))) throw new Reject("the number of elements of "+word(base));
 					if(params!=null) throw new Reject("elements in an inlined function");
 					if(ordered) throw new Reject("elements with calls");
-					count = new ElementCount(sc.variable(word(base)));
+					count = new ElementCount(variable(word(base)));
 				}
 				int first = i>start && !value(i-1) && is(i-1, "the") ? i-1 : i;
 				nodes[first] = count;
@@ -3254,7 +3335,7 @@ final class TalkJit {
 					if(types[base]!=TTalk.wordType.X && types[base]!=TTalk.wordType.VARIABLE || !plainVariable(word(base))) throw new Reject("the keys of "+word(base));
 					if(params!=null) throw new Reject("keys in an inlined function");
 					if(ordered) throw new Reject("keys with calls");
-					v = new Var(sc.variable(word(base)), ARITH);
+					v = new Var(variable(word(base)), ARITH);
 				}
 				else continue;
 				int first = i>start && !value(i-1) && is(i-1, "the") ? i-1 : i;
@@ -3616,6 +3697,7 @@ final class TalkJit {
 				if(types[i]==TTalk.wordType.CONST){
 					nodes[i] = new Lit(constantValue(word(i)), false);
 					types[i] = TTalk.wordType.STRING;
+					if(params==null) constants |= constantBit(word(i)); //(an inlined function has its parameters, nothing else)
 				}
 			}
 			for(int i=start; i<=end; i++){
@@ -3631,7 +3713,7 @@ final class TalkJit {
 					continue;
 				}
 				int use = start==end ? LONE : TTalk.nextToArithmetic(words, types, i, start, end) ? ARITH : TEXT;
-				nodes[i] = new Var(sc.variable(w), use);
+				nodes[i] = new Var(variable(w), use);
 				types[i] = TTalk.wordType.STRING;
 			}
 		}
@@ -3692,6 +3774,9 @@ final class TalkJit {
 				for(int m=j+1; m<k; m++) if(types[m]!=TTalk.wordType.NOP) live++;
 				if(live!=1 && !(live==2 && types[j+1]==TTalk.wordType.OPERATOR)) throw new Reject("chunk container");
 				Node container = eval(j+1, k-1);
+				//a computed number (a (…)) is text as the numberFormat writes it before the chunk: line 1 of (the number of
+				//cards) under "0.00" is 6.00 (HC 2.4/J-2.3, probe A28: line of number; TTalk.evalChunks)
+				if(parenthesized(container)) container = textOperand(container);
 				nodes[i] = last==null ? new Call("chunk", false, word(i), first, container) : new Call("chunkRange", false, word(i), first, last, container);
 				types[i] = TTalk.wordType.STRING;
 				nop(i+1, k-1);
@@ -3969,6 +4054,11 @@ final class TalkJit {
 		boolean isCmd;
 		/** Ahead of time: read with these words variables (Aot's V constants), or null: with none */
 		TreeSet<String> variables;
+		/** Ahead of time: read so only when they are, which the interpreter shows (TalkJit.readAs) */
+		boolean dependent;
+		/** Whether a word is a constant or a variable of that name depends on when the interpreter reads this line first (it keeps
+		 *  the words then): a statement of these words is its own */
+		boolean unsure;
 		Words(ArrayList<String> words, ArrayList<TTalk.wordType> types){ this.words = words; this.types = types; }
 		int size(){ return words.size(); }
 		String get(int i){ return words.get(i); }
@@ -4452,7 +4542,7 @@ final class TalkJit {
 				if(first=="if") return ifStatement(line, w);
 				if(first=="exit" || first=="next" || first=="pass"){ exitStatement(line, w); return line+1; }
 				marks(line, line);
-				Plan plan = plan(w);
+				Plan plan = w.unsure ? null : plan(w);
 				if(plan==null){
 					slowStatement(line, first=="return");
 					return line+1;
@@ -4534,6 +4624,19 @@ final class TalkJit {
 					c.var(JitClassFile.ALOAD, F);
 					ldc(c, word);
 					c.invokestatic(RT, "notVariable", "(L"+FRAME+";L"+STR+";)Z");
+					c.jump(JitClassFile.IFEQ, fail);
+				}
+				if(e.constants!=0){
+					c.var(JitClassFile.ALOAD, F);
+					c.iconst((int)e.constants);
+					c.iconst((int)(e.constants>>>32));
+					c.invokestatic(RT, "constantsPlain", "(L"+FRAME+";II)Z");
+					c.jump(JitClassFile.IFEQ, fail);
+				}
+				for(int v : e.constantVariables){
+					c.var(JitClassFile.ALOAD, F);
+					c.iconst(v);
+					c.invokestatic(RT, "isLocal", "(L"+FRAME+";I)Z");
 					c.jump(JitClassFile.IFEQ, fail);
 				}
 				for(int v : e.ownVariables){
@@ -4737,7 +4840,7 @@ final class TalkJit {
 					return;
 				}
 				if(node instanceof Command m){
-					int words = constant(m.words, "W", m.words.isCmd ? "1" : "0", m.words.text);
+					int words = constant(m.words, recipe(m.words));
 					c.var(JitClassFile.ALOAD, F);
 					c.iconst(statementLine);
 					ldc(c, m.name);
@@ -5464,6 +5567,14 @@ final class TalkJit {
 
 		// ---- reading statements
 
+		/** How to make a constant of these words again (Aot.make) */
+		private static String[] recipe(Words w){
+			if(w.variables==null) return new String[]{"W", w.isCmd ? "1" : "0", w.text};
+			ArrayList<String> recipe = new ArrayList<String>(java.util.List.of("V", w.isCmd ? "1" : "0", w.text));
+			recipe.addAll(w.variables);
+			return recipe.toArray(new String[0]);
+		}
+
 		/** The words of the line as the interpreter has them, or would have them; null: not known. */
 		@SuppressWarnings("unchecked")
 		private Words lineWords(int line){
@@ -5478,21 +5589,16 @@ final class TalkJit {
 				boolean declares = makesFunctionVariable(text);
 				Words w = aotTokens(text, true, true);
 				if(w==null) return null;
-				if((declares || w.variables!=null) && !matchLines.containsKey(line)){
-					String[] recipe;
-					if(w.variables==null) recipe = new String[]{"W", "1", text};
-					else{
-						recipe = new String[3+w.variables.size()];
-						recipe[0] = "V"; recipe[1] = "1"; recipe[2] = text;
-						int k = 3;
-						for(String v : w.variables) recipe[k++] = v;
-					}
-					matchLines.put(line, constant(w, recipe));
+				w.unsure = unsure(text);
+				if((declares || w.dependent) && !matchLines.containsKey(line)){
+					matchLines.put(line, constant(w, recipe(w)));
 				}
 				return w;
 			}
 			if(makesFunctionVariable(script.get(line))) return null;
-			return tokens(script.get(line), true);
+			Words w = tokens(script.get(line), true);
+			if(w!=null) w.unsure = unsure(script.get(line));
+			return w;
 		}
 
 		/** Ahead of time: lines compiled code runs only once the interpreter has read them as these words, by line: the constant
@@ -5507,7 +5613,9 @@ final class TalkJit {
 		private final java.util.HashMap<Integer,TreeSet<String>> declarable = new java.util.HashMap<Integer,TreeSet<String>>();
 		/** a line of the block being compiled (blockMethod, entryMethod): its handler's variables are the ones that count */
 		private int scopeLine = -1;
-		private TreeSet<String> declarable(){
+		/** The handler scopeLine is in: its first line (-1: the whole script instead), its lines from, to; and where the script's
+		 *  own lines before its handlers end */
+		private int[] scope(){
 			int first = 0, last = script.size(), key = -1;
 			if(scopeLine>=0 && scopeLine<script.size()){
 				first = scopeLine;
@@ -5518,15 +5626,16 @@ final class TalkJit {
 					while(last<script.size() && !startsHandler(script.get(last))) last++;
 				}else first = 0; // (before every handler: the whole script, as before)
 			}
-			TreeSet<String> cached = declarable.get(key);
+			int head = 0;
+			if(key>=0) while(head<script.size() && !startsHandler(script.get(head))) head++;
+			return new int[]{key, first, last, head};
+		}
+		private TreeSet<String> declarable(){
+			int[] scope = scope();
+			TreeSet<String> cached = declarable.get(scope[0]);
 			if(cached!=null) return cached;
-			ArrayList<String> lines = new ArrayList<String>();
-			if(key>=0){
-				int head = 0;
-				while(head<script.size() && !startsHandler(script.get(head))) head++;
-				lines.addAll(script.subList(0, head)); // the script's own lines before its handlers
-			}
-			lines.addAll(script.subList(first, last));
+			ArrayList<String> lines = new ArrayList<String>(script.subList(0, scope[3])); // the script's own lines before its handlers
+			lines.addAll(script.subList(scope[1], scope[2]));
 			TreeSet<String> set = new TreeSet<String>();
 			set.add("it");
 			for(String line : lines){
@@ -5544,8 +5653,87 @@ final class TalkJit {
 				}
 				if(set.size()==before) break;
 			}
-			declarable.put(key, set);
+			declarable.put(scope[0], set);
 			return set;
+		}
+
+		/**
+		 * The constants' names the handler being compiled seems to have as variables (see constantsPlain): true, a parameter or a
+		 * local or constant of the script, which is one on every line; false, a line of the handler makes it one (put 5 into one),
+		 * so the lines read before that have the constant. TTalk.fullresolution does not tell: put 5 into one has the constant's word
+		 * until one is a variable. Only a guess of what will be read, for the code to be the fast one: it asks when it runs.
+		 */
+		private final java.util.HashMap<Integer,HashMap<String,Boolean>> constantNames = new java.util.HashMap<Integer,HashMap<String,Boolean>>();
+		private HashMap<String,Boolean> constantNames(){
+			int[] scope = scope();
+			HashMap<String,Boolean> names = constantNames.get(scope[0]);
+			if(names!=null) return names;
+			constantNames.put(scope[0], names = new HashMap<String,Boolean>());
+			OObject code = TTalk.codeOf(object, script);
+			if(code!=null && code.scriptList==script){
+				TTalk.ScriptState state = TTalk.scriptState(code);
+				for(String n : state.locals) if(constantBit(n)!=0) names.put(n, true);
+				for(String n : state.constants.keySet()) if(constantBit(n)!=0) names.put(n, true);
+			}
+			for(int i=scope[1]; i<scope[2]; i++) constantNames(script.get(i), names);
+			return names;
+		}
+		private static void constantNames(String line, HashMap<String,Boolean> names){
+			if(startsHandler(line)){
+				ArrayList<String> words = new ArrayList<String>();
+				ArrayList<TTalk.wordType> types = new ArrayList<TTalk.wordType>();
+				TTalk.fullresolution(line, words, types, new TreeSet<String>(), true);
+				for(int i=0; i<words.size(); i++)
+					if(types.get(i)==TTalk.wordType.VARIABLE && constantBit(words.get(i))!=0) names.putIfAbsent(words.get(i), true);
+				return;
+			}
+			String text = TTalk.withoutComment(line).toLowerCase(Locale.ROOT);
+			String[] w = NON_WORD.split(text.strip());
+			if(w.length==0) return; //(a line of signs only)
+			int first = w.length>1 && w[0].isEmpty() ? 1 : 0;
+			if(w[first].equals("local") || w[first].equals("constant") || w[first].equals("global")){
+				for(String part : text.substring(text.indexOf(w[first])+w[first].length()).split(",")){ //local up, down = 3
+					String[] name = NON_WORD.split(part.strip());
+					if(name.length>0 && constantBit(name[0])!=0) names.put(name[0], false);
+				}
+				return;
+			}
+			//the word after into, before, after, of there (char 1 of one), the to or from of add and subtract, multiply one by, repeat
+			//with one, repeat for each item one. In a quoted text it is a variable only through do (put "back to one" into x)
+			if(!java.util.Arrays.asList(w).contains("do")) w = NON_WORD.split(QUOTED.matcher(text).replaceAll(" \" ").strip());
+			String verb = "";
+			boolean destination = false;
+			for(int i=0; i+1<w.length; i++){
+				int at = -1;
+				switch(w[i]){
+				case "then": case "else": case "put": destination = false; verb = ""; break;
+				case "add": case "subtract": case "repeat": destination = false; verb = w[i]; break;
+				case "multiply": case "divide": at = i+1; break;
+				case "into": case "before": case "after": destination = true; at = i+1; break;
+				case "of": if(destination) at = i+1; break;
+				case "to": if(verb.equals("add")){ destination = true; at = i+1; } break;
+				case "from": if(verb.equals("subtract")){ destination = true; at = i+1; } break;
+				case "with": if(verb.equals("repeat")) at = i+1; break;
+				case "each": if(verb.equals("repeat")) at = i+2; break;
+				default:
+				}
+				if(at>=0 && at<w.length && constantBit(w[at])!=0) names.put(w[at], false);
+			}
+		}
+		private static final java.util.regex.Pattern QUOTED = java.util.regex.Pattern.compile("\"[^\"]*\"?");
+
+		/** The words of the text to read as variables though a constant has the name: the interpreter's when the handler has them so */
+		private TreeSet<String> namedLikeConstants(String text, boolean isCmd){
+			TreeSet<String> set = new TreeSet<String>();
+			for(String c : TTalk.variableCandidates(text, isCmd))
+				if(constantBit(c)!=0 && (known.contains(c) || constantNames().containsKey(c))) set.add(c);
+			return set;
+		}
+
+		/** Whether a line not read yet has a word that is a constant or a variable by when it is read first (Words.unsure) */
+		private boolean unsure(String text){
+			for(String c : namedLikeConstants(text, true)) if(constantNames().get(c)!=Boolean.TRUE) return true;
+			return false;
 		}
 
 		/** TTalk.startsHandler's rule */
@@ -5576,8 +5764,11 @@ final class TalkJit {
 			if(aot) return aotTokens(text, isCmd);
 			Words a = new Words(new ArrayList<String>(), new ArrayList<TTalk.wordType>());
 			Words b = new Words(new ArrayList<String>(), new ArrayList<TTalk.wordType>());
-			TTalk.fullresolution(text, a.words, a.types, new TreeSet<String>(known), isCmd);
-			TTalk.fullresolution(text, b.words, b.types, new TreeSet<String>(), isCmd);
+			//(a word named like a constant: the code finds out when it runs, constantsPlain)
+			TreeSet<String> named = namedLikeConstants(text, isCmd), all = new TreeSet<String>(known);
+			all.addAll(named);
+			TTalk.fullresolution(text, a.words, a.types, all, isCmd);
+			TTalk.fullresolution(text, b.words, b.types, new TreeSet<String>(named), isCmd);
 			if(a.size()!=b.size()) return null;
 			for(int i=0; i<a.size(); i++){
 				if(!a.get(i).equals(b.get(i))) return null;
@@ -5601,11 +5792,12 @@ final class TalkJit {
 		/** aotTokens; a whole line (dependentToo) whose words depend on a declared name being a variable gives them as read with all
 		 *  such names variables (Words.variables), which the interpreter must have read too (lineWords, TalkJit.readAs) */
 		private Words aotTokens(String text, boolean isCmd, boolean dependentToo){
-			Words none = words(text, isCmd);
+			TreeSet<String> constantNamed = namedLikeConstants(text, isCmd); //(variables in every reading: the code asks when it runs)
+			Words none = words(text, isCmd, constantNamed);
 			ArrayList<String> plain = new ArrayList<String>(), named = new ArrayList<String>();
 			TreeSet<String> declared = declarable();
 			for(String c : TTalk.variableCandidates(text, isCmd)){
-				if(!declared.contains(c.toLowerCase(Locale.ROOT))) continue;
+				if(!declared.contains(c.toLowerCase(Locale.ROOT)) || constantBit(c)!=0) continue;
 				if(TTalk.funcSet.contains(c) || TTalk.propertySet.contains(c)) named.add(c);
 				else plain.add(c);
 			}
@@ -5633,6 +5825,7 @@ final class TalkJit {
 					if(mask==0 && p.isEmpty()) continue;
 					TreeSet<String> set = new TreeSet<String>(p);
 					for(int k=0; k<named.size(); k++) if((mask&(1<<k))!=0) set.add(named.get(k));
+					set.addAll(constantNamed);
 					Words a = new Words(new ArrayList<String>(), new ArrayList<TTalk.wordType>());
 					TTalk.fullresolution(text, a.words, a.types, set, isCmd);
 					boolean same = a.size()==none.size();
@@ -5644,11 +5837,13 @@ final class TalkJit {
 						if(dependentToo){
 							TreeSet<String> all = new TreeSet<String>(plain);
 							all.addAll(named);
+							all.addAll(constantNamed);
 							Words v = new Words(new ArrayList<String>(), new ArrayList<TTalk.wordType>());
 							TTalk.fullresolution(text, v.words, v.types, new TreeSet<String>(all), isCmd);
 							v.text = text;
 							v.isCmd = isCmd;
 							v.variables = all;
+							v.dependent = true;
 							prints.put((isCmd ? "1" : "0")+text, tokenPrint(text, isCmd));
 							return v;
 						}
@@ -5814,6 +6009,12 @@ final class TalkJit {
 			return plan;
 		}
 
+		/** A statement that reads its destination: one named like a constant must be a variable already (Expression.constantVariables) */
+		private Plan named(Plan plan){
+			if(constantBit(sc.names.get(plan.variable))!=0) plan.value.constantVariables.add(plan.variable);
+			return plan;
+		}
+
 		private boolean destination(Words w, int i){
 			TTalk.wordType t = w.types.get(i);
 			return (t==TTalk.wordType.X || t==TTalk.wordType.VARIABLE) && plainVariable(w.get(i)) && !TTalk.OBJECT_WORDS.contains(w.get(i));
@@ -5841,8 +6042,8 @@ final class TalkJit {
 			int variable = sc.variable(s.get(next+1));
 			Expression value = new Sim(sc, s, t, object).expression(1, next-1);
 			if(direction.equals("into")) return new Plan(Kind.PUT, variable, -1, value);
-			return new Plan(direction.equals("after") ? Kind.AFTER : Kind.BEFORE, variable, sc.variable("hzputaftervalue"),
-				value.with(textOperand(value.node)));
+			return named(new Plan(direction.equals("after") ? Kind.AFTER : Kind.BEFORE, variable, sc.variable("hzputaftervalue"),
+				value.with(textOperand(value.node))));
 		}
 
 		/** put value into|after|before v[k1] or v[k1][k2] (TTalk.collectionPutCommand on the variable's LiveNode). After and before
@@ -5876,7 +6077,7 @@ final class TalkJit {
 			plan.number = number;
 			plan.call = call;
 			if(!into0) plan.mode = direction;
-			return plan;
+			return named(plan);
 		}
 
 		/** put value into char|word|item|line n [to m] of variable */
@@ -5903,10 +6104,13 @@ final class TalkJit {
 			if(!number.steps.isEmpty()) return null; //(an inlined call in the chunk's numbers: two Sims, one list of steps)
 			number.notVariables.addAll(value.notVariables);
 			Plan plan = new Plan(Kind.CHUNK, sc.variable(s.get(last)), -1, new Expression(text, value.steps, value.functions || number.functions, number.notVariables));
+			plan.value.constants = value.constants|number.constants;
+			plan.value.constantVariables.addAll(value.constantVariables);
+			plan.value.constantVariables.addAll(number.constantVariables);
 			plan.mode = mode;
 			plan.first = first;
 			plan.last = end;
-			return plan;
+			return named(plan);
 		}
 
 		private Plan planGet(Words w) throws Reject {
@@ -5932,7 +6136,7 @@ final class TalkJit {
 			Plan plan = new Plan(Kind.PUT, variable, -1, new Expression(value, sim));
 			//put ( dest ) + ( v ) into dest reads dest before the calls in v: the same value after them only if it is a local
 			if(sim.ordered) plan.local = variable;
-			return plan;
+			return named(plan);
 		}
 
 		/** multiply dest by v: put ( v ) * dest into dest; divide dest by v: put ( dest ) / ( v ) into dest */
@@ -5948,7 +6152,7 @@ final class TalkJit {
 			Plan plan = new Plan(Kind.PUT, variable, -1, new Expression(value, sim));
 			//divide: put ( dest ) / ( v ) into dest reads dest first (multiply: put ( v ) * dest, after the calls)
 			if(sim.ordered && !multiply) plan.local = variable;
-			return plan;
+			return named(plan);
 		}
 	}
 }

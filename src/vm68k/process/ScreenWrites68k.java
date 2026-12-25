@@ -38,7 +38,7 @@ final class ScreenWrites68k {
 	ScreenWrites68k(M68kMemory memory,Owner owner){this.memory=memory;this.owner=owner;}
 	/** 16-bit (xRGB 1:5:5:5) pixel values expanded to packed RGB. */
 	private static final int[] RGB555=new int[32768];
-	static{for(int v=0;v<32768;v++)RGB555[v]=(v>>>10&31)*255/31<<16|(v>>>5&31)*255/31<<8|(v&31)*255/31;}
+	static{for(int v=0;v<32768;v++)RGB555[v]=ColorMatch.rgb555(v);}
 
 	/** Byte offset and length of the device PixMap bytes under window row {@code y}, or null when the row is off the device. */
 	int[] deviceSpan(int[] frame,Surface hw,int y){

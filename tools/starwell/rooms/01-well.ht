@@ -1,0 +1,32 @@
+--@name 井戸の底
+--@area 1
+--@at 2,0
+-- The first room: the bottom of the well. A new game drops the girl in from above; when she lands, the story and the
+-- keys are shown once.
+
+on roomTick dt
+  global gIntro, gGround, gIntroT
+  if gIntro is not true then exit roomTick
+  if not gGround then exit roomTick
+  add dt to gIntroT
+  if gIntroT < 0.6 then exit roomTick
+  put false into gIntro
+  put 0 into gIntroT
+  showPanel localizedText("星の井戸"), localizedText("村の古い井戸に、流れ星がひとつ落ちた。" & return & "拾いに降りたあなたは、井戸の底の洞窟に迷いこむ。" & return & return & "←→: 歩く   ジャンプ: Z・Space   攻撃: X   地図: M")
+end roomTick
+--|############....############
+--|###########......###########
+--|##........#......#........##
+--|..........#......#.........#
+--|..........#......#.........#
+--|...........................#
+--|######.....................#
+--|######.....................#
+--|######..............====...#
+--|######.....................#
+--|######.t....................
+--|#########...................
+--|#########..S..P.......t..*..
+--|############################
+--|############################
+--|############################

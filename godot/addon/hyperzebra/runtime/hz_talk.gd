@@ -30,6 +30,8 @@ const BUILTIN_WORDS := ["flash", "reset", "dial", "print", "close", "open", "sta
 const PART_WORDS := {"button": "button", "buttons": "button", "btn": "button", "btns": "button", "field": "field",
 	"fields": "field", "fld": "field", "flds": "field", "part": "part", "parts": "part", "sprite": "sprite", "sprites": "sprite",
 	"emitter2d": "emitter2d", "picturelayer2d": "picturelayer2d", "tilelayer2d": "tilelayer2d", "tileset2d": "tileset2d"}
+## What create makes of the sprite layer's things, besides emitter2D (_create2d)
+const CREATED_2D := ["sprite", "template2d", "tileset2d", "tilelayer2d", "picturelayer2d"]
 ## The words of a 3D node (3D-BASIC-SPEC-ja.md §4.2): model3D, camera3D, light3D, emitter3D, node3D (any kind)
 const NODE3D_WORDS := ["model3d", "camera3d", "light3d", "emitter3d", "node3d"]
 const LAYER_WORDS := {"card": "card", "cd": "card", "cards": "card", "cds": "card", "background": "background",
@@ -45,6 +47,7 @@ const THE_FUNCTIONS := ["date", "time", "ticks", "seconds", "secs", "millisecond
 	"shiftkey", "optionkey", "commandkey", "cmdkey", "controlkey", "capslockkey", "keysdown", "result", "paramcount", "params",
 	"target", "selection", "selectedtext", "selectedchunk", "selectedline", "selectedfield", "selectedloc",
 	"foundtext", "foundchunk", "foundline", "foundfield", "sound", "tool", "version", "systemversion", "environment", "platform",
+	"interpreter", "xionname", "xionversion",
 	"screenrect", "screenloc", "screenrects", "workingscreenrects", "workingscreenrect", "diskspace", "heapspace", "stackspace", "freesize", "menus", "windows", "stacks", "random",
 	"key", "keys", "number", "long", "short", "abbr", "abbrev", "abbreviated", "english", "voices", "speech", "machine",
 	"processor", "commandchar", "cmdchar", "destination", "address", "clipboard", "language", "suspended", "frontmost"]
@@ -803,6 +806,10 @@ func _the_rest() -> Array:
 	if w == "number" and _peek("of", 1):
 		_p += 2
 		return _number_of()
+	# the [minified|prettified] JSON of v: ArrayToJSON(v)
+	if (w == "json" and _peek("of", 1)) or (w in ["minified", "prettified"] and _word(1) == "json" and _peek("of", 2)):
+		_p += 2 if w == "json" else 3
+		return ["fn", "arraytojson", [_unary(), ["lit", ""], ["lit", "true" if w == "prettified" else ""]]]
 	if w == "selectedbutton" and _peek("of", 1):
 		_p += 2
 		return _selected_button()
@@ -841,6 +848,10 @@ func _the_rest() -> Array:
 			if spec.is_empty():
 				return _bad("a model3D or a material3D is missing after shaderParam … of")
 			return ["shaderparam", key, spec]
+	# the name|version of the interpreter: what runs the script (HyperZebra's TTalk.interpreterWord)
+	if w in ["name", "version"] and _peek("of", 1) and _peek("the", 2) and _peek("interpreter", 3):
+		_p += 4
+		return ["fn", "xionname" if w == "name" else ("longversion" if adj == "long" else "xionversion"), []]
 	var spelled: String = _t[_p][1]
 	_p += 1
 	# the userLevel of HyperCard: HyperCard's own property, as with no "of" (HyperCard J-2.3)
@@ -1282,7 +1293,7 @@ func _object_one() -> Dictionary:
 	var type := ""
 	# a 3D node: model3D "Boy", camera3D id 3, light3D 2, node3D (k) [of card …]; material3D 1 of model3D … (TTalk); a 3D
 	# scene window: scene3D "View", scene3D id 4 (a shape of kind scene3d: TTalk's scene3D object)
-	if (w in NODE3D_WORDS or w == "material3d" or w == "scene3d" or w == "template3d" and layer == "") and not (_p + 1 >= _t.size()):
+	if (w in NODE3D_WORDS or w == "material3d" or w == "scene3d" or w in ["template3d", "template2d"] and layer == "") and not (_p + 1 >= _t.size()):
 		_p += 1
 		var by3 := "key"
 		if _peek("id"):
@@ -1295,6 +1306,12 @@ func _object_one() -> Dictionary:
 		if _fail != "":
 			return {}
 		return {"type": w, "layer": layer, "by": by3, "key": key3}
+	# soundChannel "Music", soundChannel 1 (SOUND-MIXER-SPEC-ja.md §3.3); the soundChannel & "x", soundChannel + 1: no object
+	if w == "soundchannel" and layer == "" and _p + 1 < _t.size() and not (_p > 0 and _t[_p - 1][0] == "w" and _t[_p - 1][2] == "the") \
+			and (_t[_p + 1][0] != "o" or _t[_p + 1][1] == "(") and not (_word(1) in NAME_END_WORDS) and hz.channels.words_on():
+		_p += 1
+		var key_c := _unary()
+		return {} if _fail != "" else {"type": w, "layer": "", "by": "key", "key": key_c}
 	# marked card 2: the second of the marked cards
 	if w == "marked" and _word(1) in ["card", "cd"] and not _at_end():
 		_p += 2
@@ -1602,6 +1619,10 @@ func _statement() -> Array:
 			if (_peek("file") or _peek("folder") or _peek("directory")) and _p + 1 < _t.size():
 				_p += 1
 				return ["deletefile", _expr()]
+			# delete the target: what is in it (delete, below)
+			if _peek("the") and _peek("target", 1) and _p + 2 == _t.size():
+				_p += 2
+				return ["delete", ["obj", {"type": "target"}]]
 			return ["delete", _container()]
 		"show", "hide":
 			if _peek("menubar") or _peek("menu"):
@@ -1707,9 +1728,14 @@ func _statement() -> Array:
 		"return":
 			return ["return", null if _at_end() else _expr()]
 		"play":
+			var pc := _play_channel()
+			if not pc.is_empty():
+				return pc
 			var p3 := _play3d()
 			if not p3.is_empty():
 				return p3
+			if _t.size() > _p + 1 and _is_word(_t.size() - 1, "looping"):
+				return _play_looping()
 			if _peek("stop"):
 				_p += 1
 				return ["playstop"]
@@ -2150,6 +2176,82 @@ func _object_to(end: int) -> Dictionary:
 	return spec
 
 
+## on soundChannel <name>, with fade <time> seconds|ticks|milliseconds in a play line (SOUND-MIXER-SPEC-ja.md §3), in any order
+## after the sound: taken out before the notes are read, as HyperZebra's PlayWords. ["playon", the line without them, the
+## channel's name or null, the fade's time or null, its unit in seconds]; [] when the line has neither
+func _play_channel() -> Array:
+	if not hz.channels.words_on():
+		return []
+	var n := _t.size()
+	var depth := 0
+	var starts := []
+	var on := -1
+	var fade := -1
+	for k in range(_p, n):
+		var tk: Array = _t[k]
+		if tk[0] == "o" and tk[1] in ["(", "["]:
+			depth += 1
+		elif tk[0] == "o" and tk[1] in [")", "]"]:
+			depth -= 1
+		elif depth == 0 and tk[0] == "w" and k > _p:
+			var next: String = _t[k + 1][2] if k + 1 < n and _t[k + 1][0] == "w" else ""
+			if tk[2] == "on" and next == "soundchannel" or tk[2] == "with" and next == "fade":
+				if (on if tk[2] == "on" else fade) >= 0:
+					return _bad_play()
+				if tk[2] == "on":
+					on = k
+				else:
+					fade = k
+				starts.append(k)
+			elif tk[2] == "at" and _node_word_at(k + 1):
+				starts.append(k)
+	if on < 0 and fade < 0:
+		return []
+	# (looping: the line's last word, or the last one before another of these words)
+	for k in range(_p + 1, n):
+		if _t[k][0] == "w" and _t[k][2] == "looping" and (k == n - 1 or starts.has(k + 1)):
+			starts.append(k)
+	starts.append(n)
+	starts.sort()
+	var ends := func(k: int) -> int: return starts[starts.find(k) + 1]
+	var channel = null
+	var time = null
+	var unit := 0.0
+	var first := _p
+	if on >= 0:
+		var end: int = ends.call(on)
+		if end < on + 3:
+			return _bad_play()
+		_p = on + 2
+		channel = _expr_to(end)
+	if fade >= 0 and _fail == "":
+		var end: int = ends.call(fade)
+		unit = _tween_unit(_t[end - 1]) if end >= fade + 4 else 0.0
+		if unit <= 0:
+			return _bad_tween(hz._t("with fade needs a unit for its time: with fade 2 seconds, with fade 30 ticks",
+				"with fade の時間には単位が要ります: with fade 2 seconds、with fade 30 ticks"))
+		_p = fade + 2
+		time = _expr_to(end - 1)
+	if _fail != "":
+		return ["bad", _fail]
+	# the line without them
+	var rest := []
+	for k in n:
+		if not (on >= 0 and k >= on and k < int(ends.call(on)) or fade >= 0 and k >= fade and k < int(ends.call(fade))):
+			rest.append(_t[k])
+	_t = rest
+	_p = first - 1
+	if _p + 1 >= _t.size():
+		return _bad_play()
+	var line := _statement()
+	return ["bad", _fail] if _fail != "" else ["playon", line, channel, time, unit]
+
+
+func _bad_play() -> Array:
+	return _bad_tween(hz._t("Use play <sound> on soundChannel <name> [looping] [with fade <time> seconds]",
+		"play <音> on soundChannel <名前> [looping] [with fade <時間> seconds] の形で書いてください"))
+
+
 ## play animation ["clip"] of model3D … [looping] (3D-BASIC-SPEC-ja.md §4.5); play <sound> at <3D node> [looping], play stop at
 ## <node> (Scene3DSound); [] when the line is none of them
 func _play3d() -> Array:
@@ -2232,6 +2334,83 @@ func _lookat() -> Array:
 		target = ["value", e]
 	_p = _t.size()
 	return ["lookat", who, target]
+
+
+## attach3D <3D node> to <figure model3D> at "bone" | attach3D <3D node> to none (TTalk's)
+func _attach3d() -> Array:
+	var to := -1
+	var at := -1
+	for k in range(_p + 1, _t.size()):
+		if _t[k][0] == "w":
+			if to < 0 and _t[k][2] == "to":
+				to = k
+			elif to >= 0 and _t[k][2] == "at":
+				at = k
+	if to < 0:
+		return _bad_tween(hz._t("Use attach3D <model3D, camera3D or light3D> to <figure model3D> at \"bone\"",
+			"attach3D <model3D・camera3D・light3D> to <人・動物の model3D> at \"骨\" の形で使ってください"))
+	var who := _node_ref_to(to)
+	if who.is_empty():
+		return ["bad", _fail] if _fail != "" else _bad_tween(_attach3d_who())
+	if to == _t.size() - 2 and _t[to + 1][0] == "w" and _t[to + 1][2] == "none":
+		_p = _t.size()
+		return ["attach3d", who, [], []]
+	if at < 0:
+		return _bad_tween(hz._t("attach3D needs at \"bone\" (leftHand, rightHand, head …)",
+			"attach3D には at \"骨\" が要ります(leftHand・rightHand・head …)"))
+	_p = to + 1
+	var fig := _node_ref_to(at)
+	if fig.is_empty():
+		return ["bad", _fail] if _fail != "" else _bad_tween(_attach3d_figure())
+	_p = at + 1
+	var bone := _expr_to(_t.size())
+	if _fail != "":
+		return ["bad", _fail]
+	_p = _t.size()
+	return ["attach3d", who, fig, bone]
+
+
+func _attach3d_who() -> String:
+	return hz._t("attach3D attaches a model3D, camera3D or light3D", "attach3D で付けられるのは model3D・camera3D・light3D です")
+
+
+func _attach3d_figure() -> String:
+	return hz._t("attach3D attaches to a figure model3D (figure/human …)", "attach3D の付け先は人・動物の model3D です(figure/human …)")
+
+
+## attach3D's run
+func _attach3d_run(ctx: Dictionary, st: Array) -> void:
+	var m: HZMessage = ctx.m
+	var who = await _node3d_of(ctx, st[1])
+	if m.stopped:
+		return
+	if not (who is HZNode3D):
+		hz._error(m, _attach3d_who())
+		return
+	var e := ""
+	if st[2].is_empty():
+		e = who.let_go()
+	else:
+		var fig = await _node3d_of(ctx, st[2])
+		if m.stopped:
+			return
+		var f: HZPresets3D.Made = null
+		if fig is HZNode3D:
+			fig.read()
+			f = fig.figure()
+		if f == null:
+			hz._error(m, _attach3d_figure())
+			return
+		var bone: String = hz.str_of(await _eval(ctx, st[3]))
+		if m.stopped:
+			return
+		var names: PackedStringArray = (f.rig as HZFigures3D.Figure).rig.names
+		if not names.has(bone):
+			hz._error(m, hz._t("No such bone: %s. Use one of: %s", "その骨はありません: %s。次のどれかを使ってください: %s") % [bone, ", ".join(names)])
+			return
+		e = who.attach_to(fig, bone)
+	if e != "":
+		hz._error(m, e)
 
 
 ## walk3D <model3D> to <3D object or x,y,z> [within d] [at speed s] (3D-RPG-SAMPLE-SPEC-ja.md §4.1, TTalk's)
@@ -2840,17 +3019,20 @@ func _statement3d(c: String) -> Array:
 		"push3d":
 			return _push3d()
 		"duplicate":
-			# duplicate model3D|camera3D|light3D|node3D …: a copy beside it, it its long id (TTalk's duplicate)
-			if _word() == "sprite" or LAYER_WORDS.has(_word()) and _word(1) == "sprite":
-				return _bad(hz._t("Not in Godot yet: duplicate sprite", "Godot ではまだ動きません: duplicate sprite"))
-			var ref := _node_ref_to(_t.size())
+			# duplicate model3D|camera3D|light3D|node3D …: a copy beside it, it its long id; duplicate sprite …: a copy over it, it
+			# its id (TTalk's duplicate)
+			if _at_end():
+				return _usage("Cannot understand the arguments of duplicate", "“duplicate”の引数がわかりません。")
+			var ref := _node_ref_to(_t.size()) if _node_word_at(_p) else _sprite_to(_t.size())
 			if ref.is_empty():
 				return ["bad", _fail] if _fail != "" else _bad(hz._t("duplicate copies a model3D, camera3D or light3D",
 					"duplicate で複製できるのは model3D・camera3D・light3D です"))
 			_p = _t.size()
-			return ["duplicate3d", ref]
+			return ["duplicate", ref]
 		"lookat":
 			return _lookat()
+		"attach3d":
+			return _attach3d()
 		"create":
 			var at := _p
 			if LAYER_WORDS.has(_word()) and _word(1) in NODE3D_WORDS + ["template3d", "scene3d"]:
@@ -2884,6 +3066,10 @@ func _game_statement(c: String) -> Array:
 			return _spawn()
 		"shake":
 			return _shake()
+		"tween":
+			return _tween()
+		"walk2d":
+			return _walk2d()
 		"emit":
 			var usage := "Use emit <number> from emitter2D <emitter> [at x,y]"
 			var n := _expr_until(["from"])
@@ -2901,7 +3087,24 @@ func _game_statement(c: String) -> Array:
 				_p += 1
 				at = _list_until([])
 			return ["emit", n, spec, at]
+		"advance":
+			if _peek("dialogue"):
+				return _dialogue(c)
 		"start", "stop":
+			if _peek("dialogue"):
+				return _dialogue(c)
+			if c == "stop" and _word() in ["tween", "tweens"]:
+				return _stop_tween()
+			if c == "stop" and _word() == "shaking" and _p + 2 == _t.size() and _word(1) in ["camera", "card", "cd"]:
+				# stop shaking camera | card (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §5.2)
+				var whole := _word(1) != "camera"
+				_p = _t.size()
+				return ["stopshake", whole]
+			if c == "stop" and _word() == "walk2d":
+				_p += 1
+				var who := _sprite_to(_t.size())
+				_p = _t.size()
+				return ["stopwalk2d", who]
 			# start emitter2D "Rain", stop card emitter2D 2 (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §4.2)
 			if _word() == "emitter2d" or (LAYER_WORDS.has(_word()) and _word(1) == "emitter2d"):
 				var spec := _object()
@@ -2933,6 +3136,9 @@ func _game_statement(c: String) -> Array:
 					return ["bad", _fail]
 				_p = _t.size()
 				return ["createpart", bg, kind, pn]
+			# create sprite, template2D, tileset2D, tileLayer2D, pictureLayer2D …
+			if pk < _t.size() and _t[pk][0] == "w" and _t[pk][2] in CREATED_2D:
+				return _create2d()
 			# create [card | bkgnd] emitter2D ["name"] [from [preset] <preset>] (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §4.2)
 			var at := _p
 			var in_bg := false
@@ -3023,6 +3229,8 @@ func _spawn() -> Array:
 	var kind := _word()
 	if kind == "emitter3d":
 		return _spawn3d()
+	if SPAWN_PARTS.has(kind):
+		return _spawn_part()
 	if not (kind in ["sprite", "emitter2d"]):
 		return _bad(usage)
 	_p += 1
@@ -3066,6 +3274,38 @@ func _spawn() -> Array:
 	if whole:
 		_p = _t.size()
 	return ["spawn", kind, nm, from_kind, from_what, by_id, at, in_bg]
+
+
+const SPAWN_PARTS := {"button": "button", "btn": "button", "field": "field", "fld": "field", "shape": "shape", "graphic": "shape"}
+
+
+## spawn button | field | shape [name] [from <part>] [at x,y] (SPRITE-GAMELOOP-SPEC-ja.md §4.4): ["spawnpart", the type, the
+## name's expression or null, the part it is a copy of ([] when it is none, null: a new one), the place's or null]
+func _spawn_part() -> Array:
+	var type: String = SPAWN_PARTS[_word()]
+	_p += 1
+	var first := _p
+	var end := _t.size()
+	var from_at := _first_word(["from"], first, end)
+	var at_at := -1
+	for k in range(first, end):
+		if k != from_at and _t[k][0] == "w" and _t[k][2] == "at":
+			at_at = k
+	var nm = _made_name(from_at if from_at >= 0 else (at_at if at_at >= 0 else end))
+	var from = null
+	if from_at >= 0:
+		var name_fail := _fail
+		_p = from_at + 1
+		from = _sprite_to(at_at if at_at > from_at else end)
+		_fail = name_fail
+	var at = null
+	if at_at >= 0:
+		_p = at_at + 1
+		at = _list_until([])
+	if _fail != "":
+		return ["bad", _fail]
+	_p = end
+	return ["spawnpart", type, nm, from, at]
 
 
 ## spawn emitter3D [name] from preset <preset> [at x,y,z | on <node>] (PARTICLE-3D-SPEC-ja.md §4.2)
@@ -3113,6 +3353,249 @@ func _spawn3d() -> Array:
 	return ["spawn", "emitter3d", nm, what, at, on]
 
 
+## The first of the words (no text in quotes) from k on, before `before`; -1: none
+func _first_word(words: Array, k: int, before: int) -> int:
+	for i in range(k, before):
+		if _t[i][0] == "w" and _t[i][2] in words:
+			return i
+	return -1
+
+
+## The name after the kind word, up to `end` (null: none)
+func _made_name(end: int) -> Variant:
+	return null if _p >= end else _expr_to(end)
+
+
+## A size's two values, up to `end`: one expression or a list (TTalk.commaValue); nothing there reads as empty
+func _made_size(from: int, end: int) -> Array:
+	if from >= end:
+		return ["lit", ""]
+	_p = from
+	var save := _t
+	_t = _t.slice(0, end)
+	var e := _list_until([])
+	_t = save
+	return e
+
+
+## A line not written as HyperZebra reads it: its error when it runs, the words as HyperZebra's
+func _usage(en: String, ja: String) -> Array:
+	_fail = ""
+	_p = _t.size()
+	return ["usage", en, ja]
+
+
+## create [card | bkgnd] sprite | template2D | tileset2D | tileLayer2D | pictureLayer2D … (TTalk's create; SPRITE-GAMELOOP-
+## SPEC-ja.md §3.5 and §4.3, TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §3 and §5.3): ["create2d", the layer said ("": none), the
+## kind, its name's expression or null, and what it is made from, by its kind]
+func _create2d() -> Array:
+	var layer := ""
+	if LAYER_WORDS.has(_word()):
+		layer = LAYER_WORDS[_word()]
+		_p += 1
+	var kind := _word()
+	_p += 1
+	var end := _t.size()
+	var st: Array = ["create2d", layer, kind]
+	# (from is never the last word: a name may be a variable from)
+	var from_at := _first_word(["from"], _p, end - 1)
+	match kind:
+		"sprite":
+			# … ["name"] [from icon <icon> | from animation <animation> | from template2D [id] <template>]
+			var what := ""
+			if from_at >= 0:
+				what = _t[from_at + 1][2] if _t[from_at + 1][0] == "w" and from_at + 2 < end else "?"
+			var nm = _made_name(from_at if from_at >= 0 else end)
+			var of = null
+			var by_id := false
+			if what in ["icon", "animation", "template2d"]:
+				_p = from_at + 2
+				if what == "template2d" and _peek("id"):
+					by_id = true
+					_p += 1
+				of = _expr_to(end)
+			elif what != "":
+				# (told when it runs, after the name is worked out)
+				what = "?"
+			st += [nm, what, of, by_id]
+		"template2d":
+			# … ["name"] from sprite …
+			if from_at < 0:
+				return _usage("Use create template2D [name] from sprite …", "create template2D [name] from sprite … の形で書いてください")
+			var nm = _made_name(from_at)
+			var name_fail := _fail
+			_p = from_at + 1
+			var src := _sprite_to(end)
+			_fail = name_fail
+			st += [nm, src]
+		"picturelayer2d":
+			# … ["name"] [from [picture | icon] <picture>]
+			var nm = _made_name(from_at if from_at >= 0 else end)
+			var pict = null
+			if from_at >= 0:
+				_p = from_at + 1
+				if _word() in ["picture", "icon"]:
+					_p += 1
+				if _at_end():
+					return _usage("Use create pictureLayer2D [name] from picture <picture>", "create pictureLayer2D [名前] from picture <絵> と書いてください")
+				pict = _expr_to(end)
+			st += [nm, pict]
+		"tileset2d":
+			# … ["name"] [from [picture | icon | pict] <picture>] [with size w,h]
+			var usage := ["Use create tileset2D [name] from picture <picture> with size w,h", "create tileset2D [名前] from picture <絵> with size 幅,高さ と書く"]
+			var with_at := -1
+			for k in range(_p, end - 1):
+				if _t[k][0] == "w" and _t[k][2] == "with" and _t[k + 1][0] != "s" and _t[k + 1][2] == "size":
+					with_at = k
+					break
+			from_at = _first_word(["from"], _p, with_at if with_at >= 0 else end)
+			var nm = _made_name(from_at if from_at >= 0 else (with_at if with_at >= 0 else end))
+			var pict = null
+			if from_at >= 0:
+				var p_end := with_at if with_at >= 0 else end
+				_p = from_at + 1
+				if _p < p_end and _word() in ["picture", "icon", "pict"]:
+					_p += 1
+				if _p >= p_end:
+					return _usage(usage[0], usage[1])
+				pict = _expr_to(p_end)
+			var size = null
+			if with_at >= 0:
+				if with_at + 2 >= end:
+					return _usage(usage[0], usage[1])
+				size = _made_size(with_at + 2, end)
+			st += [nm, pict, size]
+		"tilelayer2d":
+			# … ["name"] [with tileset2D <tileset>] [size cols,rows]
+			var with_at := -1
+			var size_at := -1
+			for k in range(_p, end):
+				if _t[k][0] != "w":
+					continue
+				if with_at < 0 and _t[k][2] == "with" and k + 1 < end and _t[k + 1][0] != "s" and _t[k + 1][2] == "tileset2d":
+					with_at = k
+				elif _t[k][2] == "size":
+					size_at = k
+			var nm = _made_name(with_at if with_at >= 0 else (size_at if size_at >= 0 else end))
+			var ts = null
+			if with_at >= 0:
+				_p = with_at + 1
+				ts = _object_to(size_at if size_at > with_at else end)
+			var size = null if size_at < 0 else _made_size(size_at + 1, end)
+			st += [nm, ts, size]
+	if _fail != "":
+		return ["bad", _fail]
+	_p = end
+	return st
+
+
+## create sprite, template2D, tileset2D, tileLayer2D, pictureLayer2D's run: the values in the order HyperZebra works them out;
+## it the new one (no message goes to it)
+func _create2d_run(ctx: Dictionary, st: Array) -> void:
+	var m: HZMessage = ctx.m
+	var game: HZGame = hz.game
+	var kind: String = st[2]
+	var nm: String = "" if st[3] == null else hz.str_of(await _eval(ctx, st[3]))
+	if m.stopped:
+		return
+	# (without a card or bkgnd word: where the parts are made now, the background while editBkgnd is true)
+	var in_bg: bool = st[1] == "background" or (st[1] == "" and hz.truth(m, hz.props.get("editbkgnd", false)))
+	var owner: Node = hz.background_of() if in_bg else hz.this_card
+	var made: Variant = null
+	match kind:
+		"sprite":
+			if owner == null:
+				hz._error(m, hz._t("Cannot create a sprite here", "ここにはスプライトを作れません"))
+				return
+			if st[4] == "?":
+				hz._error(m, hz._t("Use create sprite [name] from icon <icon> or from animation <animation>",
+					"create sprite [name] from icon <icon> / from animation <animation> の形で書いてください"))
+				return
+			var what: String = "" if st[5] == null else hz.str_of(await _eval(ctx, st[5]))
+			if m.stopped:
+				return
+			var tid := 0
+			if st[4] == "template2d":
+				var ref := ("id " if st[6] else "") + what
+				tid = game.template_id_of(ref)
+				if tid == 0:
+					hz._error(m, hz._t("No such template2D: %s", "その template2D はありません: %s") % ref)
+					return
+			var sp := game.create_sprite(owner, nm, tid)
+			if st[4] in ["icon", "animation"]:
+				sp.set_property(st[4], what)
+			ctx.L["it"] = "sprite id " + str(sp.hz_id)
+		"template2d":
+			var src = null if st[4].is_empty() else await hz.tweens.object_of(ctx, st[4])
+			if m.stopped:
+				return
+			if not (src is HZSprite):
+				hz._error(m, hz._t("Use create template2D [name] from sprite …", "create template2D [name] from sprite … の形で書いてください"))
+				return
+			made = game.make_template2d(nm, src)
+			if made is HZTemplate:
+				ctx.L["it"] = "template2D id " + str(made.hz_id)
+		"picturelayer2d":
+			var pict: String = "" if st[4] == null else hz.str_of(await _eval(ctx, st[4]))
+			if m.stopped:
+				return
+			if owner == null:
+				hz._error(m, hz._t("Cannot create a pictureLayer2D here", "ここには pictureLayer2D を作れません"))
+				return
+			made = game.create_picture_layer(owner, nm, pict)
+			ctx.L["it"] = ("bkgnd" if in_bg else "card") + " pictureLayer2D id " + str(made.hz_id)
+		"tileset2d":
+			var pict: String = "" if st[4] == null else hz.str_of(await _eval(ctx, st[4]))
+			var size = [16, 16] if st[5] == null else await _made_numbers(ctx, st[5])
+			if m.stopped:
+				return
+			made = game.create_tileset(nm, pict, size[0], size[1])
+			if made is HZTileset:
+				ctx.L["it"] = "tileset2D id " + str(made.id)
+		"tilelayer2d":
+			var ts = null
+			if st[4] != null:
+				ts = null if st[4].is_empty() else await object(ctx, st[4], false)
+				if m.stopped:
+					return
+				if not (ts is HZTileset):
+					hz._error(m, hz._t("No such tileset2D", "その tileset2D はない"))
+					return
+			elif not game.tilesets().is_empty():
+				# (none named: the stack's first)
+				ts = game.tilesets()[0]
+			var size = [0, 0] if st[5] == null else await _made_numbers(ctx, st[5])
+			if m.stopped:
+				return
+			if owner == null:
+				hz._error(m, hz._t("Cannot create a tileLayer2D here", "ここには tileLayer2D を作れない"))
+				return
+			made = game.create_tile_layer(owner, nm, 0 if ts == null else ts.id, size[0], size[1])
+			if made is HZTileLayer:
+				ctx.L["it"] = ("bkgnd" if in_bg else "card") + " tileLayer2D id " + str(made.hz_id)
+	if made is String:
+		hz._error(m, made)
+
+
+## The two whole numbers of with size and size; an error (and null) when they are not
+func _made_numbers(ctx: Dictionary, e: Array) -> Variant:
+	var m: HZMessage = ctx.m
+	var it: PackedStringArray = hz.str_of(await _eval(ctx, e)).split(",")
+	if m.stopped:
+		return null
+	if it.size() != 2:
+		hz._error(m, hz._t("%s requires %s numbers", "%sには%sつの数値が必要です") % ["size", "2"])
+		return null
+	var out := []
+	for t in it:
+		var n = HZTileset.integer(t)
+		if n == null:
+			hz._error(m, hz._t("%s requires a number", "%sには数値が必要です") % "size")
+			return null
+		out.append(n)
+	return out
+
+
 ## create button / field's run (TTalk's create button): a standard button 128 by 32 named New Button, or a rectangle field
 ## 128 by 128 with no name, in the middle of the card, its id one more than the layer's last; it is the new part, which gets
 ## newButton / newField
@@ -3130,39 +3613,13 @@ func _create_part(ctx: Dictionary, st: Array) -> void:
 	if holder == null:
 		hz._error(m, hz._t("Cannot create a part here", "ここには部品を作れません"))
 		return
-	# (the id: past every part's and shape's and past the last one made here, which a deleted part does not give back:
-	# OCardBase.newPartId)
-	var id: int = maxi(1, int(holder.get_meta(&"hz_next_part_id", 0)))
-	for k in holder.get_children():
-		if k is HZPart:
-			id = maxi(id, (k as HZPart).hz_id + 1)
-	holder.set_meta(&"hz_next_part_id", id + 1)
-	if st[2] == "shape":
-		# (OShape.create's rectangle: 40,40 and 160 by 100, white with a black line 2 wide, over the other parts; no message)
-		var sh := HZShape.new()
-		sh.hz_id = id
-		sh.hz_name = nm
-		sh.kind = "rectangle"
-		sh.fill = Color.WHITE
-		sh.stroke = Color.BLACK
-		sh.stroke_width = 2.0
-		sh.position = Vector2(40, 40)
-		sh.size = Vector2(160, 100)
-		sh.name = "shape" + str(id)
-		holder.add_child(sh, true)
-		ctx.L["it"] = "shape id " + str(id)
-		return
-	var p: HZPart = HZButton.new() if button else HZField.new()
-	p.hz_id = id
+	var p: HZPart = hz.new_part(holder, st[2])
 	p.hz_name = nm
-	p.hz_style = "standard" if button else "rectangle"
-	var cs: Vector2i = hz.stack.data.card_size if hz.stack != null else Vector2i(512, 342)
-	var sz := Vector2i(128, 32 if button else 128)
-	p.position = Vector2(cs.x / 2 - sz.x / 2, cs.y / 2 - sz.y / 2)
-	p.size = Vector2(sz)
-	p.name = ("Button " if button else "Field ") + str(id)
-	holder.add_child(p, true)
-	ctx.L["it"] = ("bkgnd " if st[1] else "card ") + st[2] + " id " + str(id)
+	if st[2] == "shape":
+		# (no message)
+		ctx.L["it"] = "shape id " + str(p.hz_id)
+		return
+	ctx.L["it"] = ("bkgnd " if st[1] else "card ") + st[2] + " id " + str(p.hz_id)
 	await hz._system(p, &"newButton" if button else &"newField", [])
 
 
@@ -3288,6 +3745,373 @@ func _shake() -> Array:
 		else:
 			return _bad(usage)
 	return ["shake", w != "camera", strength, secs, div, freq, rot]
+
+
+## The words of a time's unit and how many seconds one is; 0: none of them
+static func _tween_unit(tok: Array) -> float:
+	if tok[0] != "w":
+		return 0.0
+	if tok[2] in ["seconds", "second", "secs", "sec"]:
+		return 1.0
+	if tok[2] in ["ticks", "tick"]:
+		return 1 / 60.0
+	return 0.001 if tok[2] in ["milliseconds", "millisecond", "millisecs", "millisec", "ms"] else 0.0
+
+
+## tween the <property> of <object> [from <value>] to|by <value> in <time> seconds … [with easing …] [after …] [looping …]
+## [back and forth] [as <name>], tween <name> from <value> to|by <value> in <time> seconds … (TweenWords.tween): the "in" of
+## the time is the last one with a unit after its value before the options. [] when the line is a handler's of that name.
+func _tween() -> Array:
+	var n := _t.size()
+	var first := _p
+	var property := _peek("the")
+	var usage: String = hz._t("Use tween the <property> of <object> to <value> in <time> seconds",
+		"tween the <性質> of <物> to <値> in <時間> seconds と書いてください") if property \
+		else hz._t("Use tween <name> from <value> to <value> in <time> seconds", "tween <名前> from <値> to <値> in <時間> seconds と書いてください")
+	var no_unit: String = hz._t("tween needs a unit for its time: in 0.5 seconds, in 30 ticks", "tween の時間には単位が要ります: in 0.5 seconds、in 30 ticks")
+	# (the parentheses open before each word: a word in them is an expression's)
+	var depth := PackedInt32Array()
+	var open := 0
+	for k in n:
+		var tk: Array = _t[k]
+		if tk[0] == "o" and tk[1] in [")", "]", "}"]:
+			open -= 1
+		depth.append(open)
+		if tk[0] == "o" and tk[1] in ["(", "[", "{"]:
+			open += 1
+	var at := func(k: int) -> String: return _t[k][2] if k >= 0 and k < n and _t[k][0] == "w" else ""
+	if not property:
+		# (tween "x", 1, 2: a handler of the stack's own by that name)
+		var own := true
+		var begun := false
+		for k in range(first + 1, n):
+			if depth[k] != 0:
+				continue
+			if _t[k][0] == "o" and _t[k][1] == "," and not begun:
+				break
+			if at.call(k) in ["from", "to", "by"]:
+				begun = true
+			elif begun and at.call(k) == "in":
+				own = false
+				break
+		if own:
+			return []
+	var option := func(k: int) -> bool:
+		if depth[k] != 0:
+			return false
+		match at.call(k):
+			"with":
+				return at.call(k + 1) == "easing"
+			"back":
+				return at.call(k + 1) == "and" and at.call(k + 2) == "forth"
+			"after", "looping", "as":
+				return true
+		return false
+	var next_option := func(k: int) -> int:
+		while k < n and not option.call(k):
+			k += 1
+		return k
+	var in_at := -1
+	var options := n
+	var any_in := false
+	for k in range(n - 2, first, -1):
+		if depth[k] != 0 or at.call(k) != "in":
+			continue
+		any_in = true
+		var o: int = next_option.call(k + 1)
+		if o - 1 > k + 1 and _tween_unit(_t[o - 1]) > 0:
+			in_at = k
+			options = o
+			break
+	if in_at < 0:
+		return _bad_tween(no_unit if any_in else usage)
+	var from := -1
+	var to := -1
+	for k in range(first + (3 if property else 1), in_at):
+		if depth[k] != 0:
+			continue
+		var w: String = at.call(k)
+		if w == "from" and from < 0 and to < 0:
+			from = k
+		elif to < 0 and (w == "by" or w == "to" and not _chunk_range_to(k)):
+			to = k
+	var head := from if from >= 0 else to
+	if to < 0 or to + 1 >= in_at or from >= 0 and from + 1 >= to or not property and from < 0:
+		return _bad_tween(usage)
+	var st := {"property": null, "object": null, "name": null, "from": null, "to": null, "by": at.call(to) == "by", "secs": null,
+		"unit": _tween_unit(_t[options - 1]), "back": false, "options": [], "usage": usage}
+	var piece := func(a: int, b: int) -> Array:
+		_p = a
+		return _expr_to(b) if b > a else _bad(usage)
+	if property:
+		if at.call(first + 2) != "of" or head < first + 4:
+			return _bad_tween(usage)
+		st.property = _t[first + 1][1]
+		_p = first + 3
+		var save := _p
+		var spec := _object_to(head)
+		if spec.is_empty():
+			_fail = ""
+			st.object = ["value", piece.call(save, head)]
+		else:
+			st.object = ["obj", spec]
+	else:
+		st.name = piece.call(first, head)
+	if from >= 0:
+		st.from = _tween_list(from + 1, to)
+	st.to = _tween_list(to + 1, in_at)
+	st.secs = piece.call(in_at + 1, options - 1)
+	var k := options
+	while k < n and _fail == "":
+		var end: int = next_option.call(k + 1)
+		match at.call(k):
+			"with":
+				st.options.append(["with", piece.call(k + 2, end)])
+			"after":
+				var u := _tween_unit(_t[end - 1])
+				if u == 0 or end - 1 < k + 2:
+					return _bad_tween(no_unit)
+				st.options.append(["after", piece.call(k + 1, end - 1), u])
+			"looping":
+				if end == k + 1:
+					st.options.append(["looping", null])
+				elif not at.call(end - 1) in ["times", "time"] or end - 1 < k + 2:
+					return _bad_tween(usage)
+				else:
+					st.options.append(["looping", piece.call(k + 1, end - 1)])
+			"back":
+				if end != k + 3:
+					return _bad_tween(usage)
+				st.back = true
+			"as":
+				if end < k + 2 or not property:
+					return _bad_tween(usage)
+				st.options.append(["as", piece.call(k + 1, end)])
+			_:
+				return _bad_tween(usage) # (a word after the time that is no option)
+		k = end
+	if _fail != "":
+		return ["bad", _fail]
+	_p = n
+	return ["tween", st]
+
+
+## A tween whose form is wrong: the script's error when it runs, as HyperZebra's (not "Not in Godot yet")
+## start dialogue name [with value, value …] [in panel name | in field …], advance dialogue [with choice …], stop dialogue
+## (DIALOGUE-SPEC-ja.md §3.3): ["dialogue", what, name or choice, values, panel, field]
+func _dialogue(what: String) -> Array:
+	var usage: String = hz._t("Use start dialogue \"name\" [with <values>] [in panel \"name\"]",
+		"start dialogue \"名前\" [with <値>] [in panel \"名前\"] と書いてください")
+	_p += 1
+	var end := _t.size()
+	if what == "stop":
+		_p = end
+		return ["dialogue", what]
+	if what == "advance":
+		if _p == end:
+			return ["dialogue", what, null]
+		if not (_peek("with") and _word(1) == "choice" and _p + 2 < end):
+			var say: String = hz._t("Use advance dialogue, or advance dialogue with choice <number or text>",
+				"advance dialogue か advance dialogue with choice <番号か文> と書いてください")
+			_p = end
+			return ["usage", say, say]
+		_p += 2
+		return ["dialogue", what, _expr_to(end)]
+	var part := func(k: int) -> bool: return _word(k - _p) in ["field", "fld"]
+	var with := -1
+	var at := -1
+	var depth := 0
+	for k in range(_p, end):
+		if _t[k][0] == "o" and _t[k][1] in ["(", "["]:
+			depth += 1
+		elif _t[k][0] == "o" and _t[k][1] in [")", "]"]:
+			depth -= 1
+		elif depth == 0 and _t[k][0] == "w" and at < 0:
+			if _t[k][2] == "with" and with < 0:
+				with = k
+			elif _t[k][2] == "in" and k + 2 < end and (_word(k + 1 - _p) == "panel" or part.call(k + 1) or LAYER_WORDS.has(_word(k + 1 - _p)) and part.call(k + 2)):
+				at = k
+	var to := at if at >= 0 else end
+	var name_to := with if with >= 0 else to
+	if name_to <= _p or with >= 0 and with + 1 >= to:
+		_p = end
+		return ["usage", usage, usage]
+	var named := _expr_to(name_to)
+	var values: Array = []
+	if with >= 0:
+		values = _items_to(with + 1, to)
+	var panel = null
+	var field = null
+	if at >= 0 and _fail == "":
+		_p = at + 1
+		if _peek("panel"):
+			_p += 1
+			panel = _expr_to(end)
+		else:
+			field = _object_to(end)
+			if field.is_empty():
+				_fail = usage
+	_p = end
+	if _fail != "":
+		return ["bad", _fail]
+	return ["dialogue", what, named, values, panel, field]
+
+
+func _bad_tween(why: String) -> Array:
+	_fail = ""
+	_p = _t.size()
+	return ["usage", why, why]
+
+
+## A value with commas of its own (320,200 or x + 1, y): its items worked out one by one
+func _tween_list(from: int, end: int) -> Array:
+	var items := _items_to(from, end)
+	if _fail != "":
+		return []
+	return items[0] if items.size() == 1 else ["list", items]
+
+
+## Whether the "to" at k is a chunk's (char 1 to 3 of x, cells c1,r1 to c2,r2; TTalk.chunkRangeTo)
+func _chunk_range_to(at: int) -> bool:
+	var depth := 0
+	for j in range(at - 1, 0, -1):
+		var tk: Array = _t[j]
+		if tk[0] == "o" and tk[1] in [")", "]"]:
+			depth += 1
+		elif tk[0] == "o" and tk[1] in ["(", "["]:
+			depth -= 1
+		elif depth == 0 and tk[0] == "w" and tk[2] in ["of", "in", "to"]:
+			break
+		elif depth == 0 and tk[0] == "w" and tk[2] == "cells":
+			return true
+	for j in range(at - 1, maxi(0, at - 5), -1):
+		if _t[j][0] != "w":
+			continue
+		if _t[j][2] in ["of", "in"]:
+			return false
+		if _t[j][2] in ["char", "character", "word", "item", "line", "cell", "column"]:
+			return j < at - 1 and at + 1 < _t.size()
+	return false
+
+
+## stop tween <name> [at end], stop tweens [of <object>] [at end] (TweenWords.stop)
+func _stop_tween() -> Array:
+	var usage: String = hz._t("Use stop tween <name>, stop tweens of <object> or stop tweens",
+		"stop tween <名前>、stop tweens of <物>、stop tweens のどれかで書いてください")
+	var one := _word() == "tween"
+	_p += 1
+	var end := _t.size()
+	var at_end: bool = end - _p >= 2 and _t[end - 1][0] == "w" and _t[end - 1][2] == "end" and _t[end - 2][0] == "w" and _t[end - 2][2] == "at"
+	if at_end:
+		end -= 2
+	var name = null
+	var obj = null
+	if one:
+		if _p >= end:
+			return _bad_tween(usage)
+		name = _expr_to(end)
+	elif _p < end:
+		if not _peek("of") or _p + 1 >= end:
+			return _bad_tween(usage)
+		_p += 1
+		var save := _p
+		var spec := _object_to(end)
+		if spec.is_empty():
+			_fail = ""
+			_p = save
+			obj = ["value", _expr_to(end)]
+		else:
+			obj = ["obj", spec]
+	if _fail != "":
+		return ["bad", _fail]
+	_p = _t.size()
+	return ["stoptween", name, obj, at_end]
+
+
+## The words up to end as an object: ["obj", its spec], or ["value", an expression that names one]; [] none
+func _sprite_to(end: int) -> Array:
+	if end <= _p:
+		return []
+	var save := _p
+	var spec := _object_to(end)
+	if not spec.is_empty():
+		return ["obj", spec]
+	_fail = ""
+	_p = save
+	var e := _expr_to(end)
+	if _fail != "":
+		_fail = ""
+		return []
+	return ["value", e]
+
+
+## walk2D <sprite> to <x,y, cell c,r [of tileLayer2D …] or a sprite> [within d] [at speed s] (Walk2DWords.walk)
+func _walk2d() -> Array:
+	var usage: String = hz._t("Use walk2D <sprite> to <x,y, cell c,r or a sprite> [within d] [at speed s]",
+		"walk2D <スプライト> to <x,y か cell 列,行 かスプライト> [within 距離] [at speed 速さ] と書いてください")
+	var n := _t.size()
+	var first := _p
+	var depth := PackedInt32Array()
+	var open := 0
+	for k in n:
+		var tk: Array = _t[k]
+		if tk[0] == "o" and tk[1] in [")", "]", "}"]:
+			open -= 1
+		depth.append(open)
+		if tk[0] == "o" and tk[1] in ["(", "[", "{"]:
+			open += 1
+	var at := func(k: int) -> String: return _t[k][2] if k >= 0 and k < n and _t[k][0] == "w" else ""
+	var to := -1
+	var within := -1
+	var speed := -1
+	for k in range(first + 1, n):
+		if depth[k] != 0:
+			continue
+		var w: String = at.call(k)
+		if to < 0:
+			if w == "to" and not _chunk_range_to(k):
+				to = k
+		elif k == to + 1:
+			continue
+		elif within < 0 and w == "within":
+			within = k
+		elif speed < 0 and w == "at" and at.call(k + 1) == "speed":
+			speed = k
+	# (end: the first word after where to)
+	var end := mini(n if within < 0 else within, n if speed < 0 else speed)
+	if to < 0 or end <= to + 1 or within == n - 1 or speed >= n - 2:
+		return _bad_tween(usage)
+	_p = first
+	var st := {"who": _sprite_to(to), "kind": "point", "point": null, "cell": null, "layer": null, "to": null, "within": null, "speed": null,
+		"usage": usage}
+	var cards := ["card", "cd", "background", "bkgnd", "bg"]
+	var word: String = at.call(to + 1)
+	if word == "cell" and end > to + 2:
+		st.kind = "cell"
+		var of := -1
+		for k in range(to + 3, end - 1):
+			if depth[k] == 0 and at.call(k) == "of" and at.call(k + 2 if at.call(k + 1) in cards else k + 1) == "tilelayer2d":
+				of = k
+		if of > 0:
+			_p = of + 1
+			st.layer = _sprite_to(end)
+		st.cell = _tween_list(to + 2, of if of > 0 else end)
+	elif word == "sprite" or word == "me" or word in cards and at.call(to + 2) == "sprite":
+		st.kind = "sprite"
+		_p = to + 1
+		st.to = _sprite_to(end)
+	else:
+		st.point = _tween_list(to + 1, end)
+	if _fail == "" and within > 0:
+		_p = within + 1
+		st.within = _expr_to(speed if speed > within else n)
+	if _fail == "" and speed > 0:
+		_p = speed + 2
+		st.speed = _expr_to(within if within > speed else n)
+	if _fail != "":
+		return ["bad", _fail]
+	_p = n
+	return ["walk2d", st]
 
 
 ## open file <name> [for [binary|text] read|write|update|append] (HyperZebra's: LiveCode's modes; with none, HyperCard's)
@@ -3436,6 +4260,28 @@ func _play() -> Array:
 			_p += 1
 		notes = ["lit", " ".join(PackedStringArray(words))]
 	return ["play", sound, notes, tempo]
+
+
+## play <sound> looping, play stop looping (TTalk's play: "looping" the line's last word, the sound all between): ["playloop",
+## the sound (null: stop), the line as it is read where a variable is named looping, its text], which of the two is known
+## when it runs
+func _play_looping() -> Array:
+	var first := _p
+	var end := _t.size() - 1
+	if _peek("stop"):
+		_p = _t.size()
+		return ["playloop", null, ["playstop"], _src] if end == first + 1 else ["playstop"]
+	var sound := _expr_to(end)
+	if _fail != "":
+		sound = ["bad", _fail]
+		_fail = ""
+	_p = first
+	var plain := _play()
+	if _fail != "":
+		plain = ["bad", _fail]
+		_fail = ""
+	_p = _t.size()
+	return ["playloop", sound, plain, _src]
 
 
 ## select [before|after] text of <field> / a chunk of a field / empty / a part
@@ -4177,6 +5023,15 @@ func _go() -> Array:
 
 
 func _wait() -> Array:
+	var st := _wait_for()
+	# (a handler cannot wait for a dialogue: HZDialogue.refuses_wait)
+	for tk in _t:
+		if tk[0] == "w" and tk[2] == "currentdialogue":
+			return ["waitdialogue", st]
+	return st
+
+
+func _wait_for() -> Array:
 	if _peek("until") or _peek("while"):
 		var until := _word() == "until"
 		_p += 1
@@ -4942,6 +5797,11 @@ func _put_into(ctx: Dictionary, name: String) -> bool:
 	return _member(ctx, name) != &""
 
 
+## Whether the line sees a variable by that name (TTalk.getVariable gives one): the handler's, its script's or a global
+func _is_variable(ctx: Dictionary, name: String) -> bool:
+	return name in ctx.g or _put_into(ctx, name) or ("*" in ctx.g and hz.globals.has(StringName(name)))
+
+
 # ---------------------------------------------------------------------------------------------- expressions
 
 func _eval(ctx: Dictionary, e: Array) -> Variant:
@@ -5065,7 +5925,7 @@ func _eval(ctx: Dictionary, e: Array) -> Variant:
 			return hz.target_name(m)
 		"call":
 			var lower := str(e[1]).to_lower()
-			if lower in ["matchtext", "matchchunk"] and e[2].size() > 2 and not hz.has_function_handler(m, StringName(lower)):
+			if lower in ["matchtext", "matchchunk", "binarydecode"] and e[2].size() > 2 and not hz.has_function_handler(m, StringName(lower)):
 				return await _regex_call(ctx, lower, e[2])
 			var args: Array = []
 			for a in e[2]:
@@ -5311,6 +6171,8 @@ func _regex_call(ctx: Dictionary, name: String, nodes: Array) -> Variant:
 		return false
 	for k in range(2, nodes.size()):
 		var n: Array = nodes[k]
+		if vals[k - 1] == null:
+			continue
 		if n[0] == "var":
 			_set_var(ctx, n[1], vals[k - 1])
 		elif n[0] == "it":
@@ -5337,7 +6199,7 @@ func _chunk_prop(ctx: Dictionary, prop: String, e: Array) -> Variant:
 		inner = inner[4]
 	if inner[0] == "obj":
 		# the textStyle of word 2 of field 1: the styles of the field's text there
-		if prop in ["textstyle", "textfont", "textsize", "formattedtop"]:
+		if prop in ["textstyle", "textfont", "textsize", "formattedtop", "textruby", "color", "textcolor", "forecolor", "foregroundcolor"]:
 			var sp = await chunk_span(ctx, e)
 			if sp != null:
 				return hz.chunk_prop(ctx.m, sp[0], sp[1], sp[2], StringName(prop))
@@ -5470,6 +6332,12 @@ func _data_panel(ctx: Dictionary, ref: Array) -> HZPanel:
 
 
 # ---------------------------------------------------------------------------------------------- statements
+
+## The channel and the fade of the play line run now ("playon"): {on: null for the soundChannel, fade: -1 for none}
+func _play_how(ctx: Dictionary) -> Dictionary:
+	var how: Dictionary = ctx.get("play", {})
+	return how if not how.is_empty() else {"on": null, "fade": -1.0}
+
 
 func _run(ctx: Dictionary, st: Array) -> Variant:
 	var m: HZMessage = ctx.m
@@ -5781,6 +6649,9 @@ func _run(ctx: Dictionary, st: Array) -> Variant:
 			hz.visual(m, fx[0], fx[1], fx[2])
 		"beep":
 			hz.beep(m, 1 if st[1] == null else await _eval(ctx, st[1]))
+		"waitdialogue":
+			if not hz.dialogue.refuses_wait(m):
+				return await _run(ctx, st[1])
 		"wait":
 			await hz.wait(m, await _eval(ctx, st[1]), StringName(st[2]))
 		"cancel":
@@ -5795,12 +6666,38 @@ func _run(ctx: Dictionary, st: Array) -> Variant:
 				await hz.next_frame(m)
 		"return":
 			hz.result = "" if st[1] == null else await _eval(ctx, st[1])
+		"playon":
+			# (the line, with the channel and the fade it names: _play_channel)
+			var channel = null if st[2] == null else await _eval(ctx, st[2])
+			var fade := -1.0 if st[3] == null else hz.fade_seconds(m, await _eval(ctx, st[3]), st[4]) as float
+			if m.stopped:
+				return null
+			var was: Dictionary = ctx.get("play", {})
+			ctx.play = {"on": channel, "fade": fade}
+			var r = await _run(ctx, st[1])
+			ctx.play = was
+			return r
 		"play":
+			var how := _play_how(ctx)
 			var notes = "" if st[2] == null else await _eval(ctx, st[2])
 			var tempo = 0 if st.size() < 4 or st[3] == null else await _eval(ctx, st[3])
-			hz.play(m, await _eval(ctx, st[1]), notes, tempo)
+			hz.play(m, await _eval(ctx, st[1]), notes, tempo, how.on, how.fade)
 		"playstop":
-			hz.play_stop(m)
+			var how := _play_how(ctx)
+			hz.play_stop(m, how.on, how.fade)
+		"playloop":
+			var named := _is_variable(ctx, "looping")
+			var part = st[2] if named else st[1]
+			if part != null and part[0] == "bad":
+				hz._error(m, hz._t("Not in Godot yet: %s (%s)", "Godot ではまだ動きません: %s(%s)") % [str(st[3]).strip_edges(), part[1]])
+			elif named:
+				return await _run(ctx, part)
+			elif part == null:
+				var how := _play_how(ctx)
+				hz.play_stop_looping(m, how.on, how.fade)
+			else:
+				var how := _play_how(ctx)
+				hz.play_looping(m, await _eval(ctx, part), how.on, how.fade)
 		"playanim":
 			var who = await object(ctx, st[2], false)
 			if m.stopped:
@@ -5834,13 +6731,27 @@ func _run(ctx: Dictionary, st: Array) -> Variant:
 			await _push3d_run(ctx, st)
 		"lookat":
 			await _lookat_run(ctx, st)
+		"attach3d":
+			await _attach3d_run(ctx, st)
 		"create3d":
 			await _create3d_run(ctx, st)
 		"meshadd":
 			await _mesh_add3d_run(ctx, st)
-		"duplicate3d":
-			var orig = await _node3d_of(ctx, st[1])
+		"duplicate":
+			var orig = null
+			if st[1][0] == "obj":
+				orig = await object(ctx, st[1][1], false)
+			else:
+				# (a value that holds an object's name, else a 3D node's)
+				var v = await _eval(ctx, st[1][1])
+				if not ctx.m.stopped:
+					orig = await object_of_value(ctx, v)
+				if orig == null and not ctx.m.stopped:
+					orig = HZWords3D.node(hz, hz.str_of(v))
 			if ctx.m.stopped:
+				return null
+			if orig is HZSprite:
+				ctx.L["it"] = "sprite id " + str(hz.game.duplicate_sprite(orig).hz_id)
 				return null
 			if not (orig is HZNode3D):
 				hz._error(ctx.m, hz._t("duplicate copies a model3D, camera3D or light3D", "duplicate で複製できるのは model3D・camera3D・light3D です"))
@@ -5877,15 +6788,11 @@ func _run(ctx: Dictionary, st: Array) -> Variant:
 			if not (who is HZNode3D):
 				hz._error(m, hz._t("play … at plays a sound from a model3D, camera3D or light3D", "play … at は model3D・camera3D・light3D から音を鳴らします"))
 				return null
+			var how := _play_how(ctx)
 			if st[1] == null:
-				hz.sound3d.stop(who)
+				hz.sound3d.stop(who, how.fade)
 			else:
-				var nm: String = hz.str_of(await _eval(ctx, st[1]))
-				var stream: AudioStream = hz._sound(nm)
-				if stream == null:
-					hz.result = "Couldn't load sound"
-				else:
-					hz.sound3d.play(who, nm, st[3], stream)
+				hz.play_at(m, await _eval(ctx, st[1]), who, st[3], how.on, how.fade)
 		"select":
 			await _do_select(ctx, st[1], st[2])
 		"find":
@@ -5953,6 +6860,8 @@ func _run(ctx: Dictionary, st: Array) -> Variant:
 			await hz.wait(m, maxi(0, n) * 2, &"ticks")
 		"spawn":
 			await _do_spawn(ctx, st)
+		"spawnpart":
+			await _spawn_part_run(ctx, st)
 		"shake":
 			# (strength 8 pixels, 0.3 seconds, 25 times a second, no turn: the values in this order)
 			var vals := [8.0, 0.3, 25.0, 0.0]
@@ -5970,6 +6879,35 @@ func _run(ctx: Dictionary, st: Array) -> Variant:
 				vals[i] = t.to_float()
 			if hz.this_card != null:
 				hz.game.shake(st[1], vals[0], vals[1] / st[4], vals[2], vals[3])
+		"stopshake":
+			hz.game.stop_shaking(st[1])
+		"dialogue":
+			if st[1] == "stop":
+				hz.dialogue.stop()
+			elif st[1] == "advance":
+				await hz.dialogue.advance(m, null if st[2] == null else await _eval(ctx, st[2]))
+			else:
+				var named: Variant = await _eval(ctx, st[2])
+				var values: Array = []
+				for v in st[3]:
+					values.append(await _eval(ctx, v))
+				var panel: Variant = null if st[4] == null else await _eval(ctx, st[4])
+				var field: Variant = null if st[5] == null else await object(ctx, st[5], false)
+				hz.dialogue.start(m, named, values, panel, field)
+		"tween":
+			await hz.tweens.run(ctx, st[1])
+		"stoptween":
+			await hz.tweens.run_stop(ctx, st)
+		"walk2d":
+			await hz.walks.run(ctx, st[1])
+		"stopwalk2d":
+			var who = null if st[1].is_empty() else await hz.tweens.object_of(ctx, st[1])
+			if m.stopped:
+				return null
+			if who is HZSprite:
+				hz.walks.stop(who)
+			else:
+				hz._error(m, hz._t("stop walk2D stops a sprite", "stop walk2D で止めるのはスプライトです"))
 		"emit":
 			var made = await hz.game.emit_statement(ctx, st)
 			if made is String and made != "":
@@ -6060,6 +6998,8 @@ func _run(ctx: Dictionary, st: Array) -> Variant:
 			hz.create_menu(m, await _eval(ctx, st[1]))
 		"createpart":
 			await _create_part(ctx, st)
+		"create2d":
+			await _create2d_run(ctx, st)
 		"copypanel":
 			var src = await object(ctx, st[1], false)
 			if m.stopped:
@@ -6224,6 +7164,42 @@ func _do_spawn(ctx: Dictionary, st: Array) -> void:
 			return
 	ctx.L["it"] = "sprite id " + str(sp.hz_id)
 	await hz._system(sp, &"spawned", [])
+	await hz.states.spawned(sp) # (enterState with its template's state: STATE-MACHINE-SPEC-ja.md §3.2)
+
+
+## spawn button, field or shape (TTalk.spawnCommand): it is the new one ("card button id 12"), which gets spawned
+func _spawn_part_run(ctx: Dictionary, st: Array) -> void:
+	var m: HZMessage = ctx.m
+	var usage: String = hz._t("Use spawn button|field|shape [name] [from <part>] [at x,y]",
+		"spawn button|field|shape [name] [from <part>] [at x,y] の形で書いてください")
+	var nm: String = "" if st[2] == null else hz.str_of(await _eval(ctx, st[2]))
+	var at = null if m.stopped or st[4] == null else hz.str_of(await _eval(ctx, st[4]))
+	if m.stopped:
+		return
+	if hz.this_card == null:
+		hz._error(m, hz._t("Cannot create a sprite here", "ここにはスプライトを作れません"))
+		return
+	var src = null
+	if st[3] != null:
+		src = null if st[3].is_empty() else await hz.tweens.object_of(ctx, st[3])
+		if m.stopped:
+			return
+		var from = hz.node_of(src)
+		if not (from is HZButton and st[1] == "button" or from is HZField and st[1] == "field" or from is HZShape and st[1] == "shape"):
+			hz._error(m, usage)
+			return
+	var p: HZPart = hz.spawn_part(m, st[1], src, nm)
+	if p == null:
+		hz._error(m, hz._t("Too many things spawned (%d)", "生成物が多すぎます（%d）") % hz.game.spawn_limit())
+		return
+	if at != null:
+		var xy: PackedFloat64Array = hz._numbers(at)
+		if xy.size() < 2:
+			hz._error(m, usage)
+			return
+		hz.set_prop(m, p, &"loc", "%d,%d" % [floori(xy[0] + 0.5), floori(xy[1] + 0.5)])
+	ctx.L["it"] = hz._type_word(p) + " id " + str(p.hz_id)
+	await hz._system(p, &"spawned", [])
 
 
 ## select: a chunk of a field, its text, before or after them, empty
@@ -6453,7 +7429,7 @@ func _as_value(c: Array) -> Array:
 
 
 ## put v into / after / before a container
-func store(ctx: Dictionary, c: Array, prep: String, v: Variant) -> void:
+func store(ctx: Dictionary, c: Array, prep: String, v: Variant, partly: bool = false) -> void:
 	var m: HZMessage = ctx.m
 	match c[0]:
 		"named":
@@ -6535,10 +7511,10 @@ func store(ctx: Dictionary, c: Array, prep: String, v: Variant) -> void:
 				hz.put_menu(m, obj, v, prep, null)
 				return
 			if prep == "into":
-				hz.set_text(m, obj, v)
+				hz.set_text(m, obj, v, partly)
 			else:
 				var old: String = hz.text_of(m, obj)
-				hz.set_text(m, obj, old + hz.str_of(v) if prep == "after" else hz.str_of(v) + old)
+				hz.set_text(m, obj, old + hz.str_of(v) if prep == "after" else hz.str_of(v) + old, true)
 		"chunk":
 			var inner: Array = c[4]
 			var old = await _eval(ctx, inner)
@@ -6555,7 +7531,7 @@ func store(ctx: Dictionary, c: Array, prep: String, v: Variant) -> void:
 				whole = hz.str_of(v)
 			else:
 				whole = hz.put_chunk(m, old, StringName(c[1]), from, to, StringName(prep), v)
-			await store(ctx, inner, "into", whole)
+			await store(ctx, inner, "into", whole, true)
 		_:
 			hz._error(m, hz._t("Can't put into that", "そこには入れられません"))
 
@@ -6580,10 +7556,14 @@ func delete(ctx: Dictionary, c: Array) -> void:
 			var to = from if c[3] == null else await _index(ctx, c[3])
 			if m.stopped:
 				return
-			await store(ctx, inner, "into", hz.delete_chunk(m, old, StringName(c[1]), from, to))
+			await store(ctx, inner, "into", hz.delete_chunk(m, old, StringName(c[1]), from, to), true)
 		"obj":
 			var obj = await object(ctx, c[1], false)
-			if obj != null:
+			if obj != null and c[1].type in ["me", "target"] and (hz.node_of(obj) is HZButton or hz.node_of(obj) is HZField):
+				# (delete me, delete the target: a button or field stays, what is in it goes, as put empty into it does; TTalk's
+				# delete takes a part away only by its own words, card button 3)
+				hz.set_text(m, obj, "")
+			elif obj != null and c[1].type != "target":
 				await hz.delete_object(m, obj)
 		"named":
 			var ref: String = hz.str_of(await _eval(ctx, c[1])).strip_edges()

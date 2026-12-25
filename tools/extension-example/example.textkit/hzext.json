@@ -1,0 +1,14 @@
+{
+	"id": "example.textkit",
+	"name": "Text Kit",
+	"version": "1.0.0",
+	"api": 1,
+	"publisher": "HyperZebra examples",
+	"description": "Text functions: titleCase, slugify, and two that run in WebAssembly (gcdOf, reverseText).",
+	"license": "CC0-1.0",
+	"homepage": "",
+	"script": "script.hts",
+	"module": "module.wasm",
+	"words": ["titleCase", "slugify", "gcdOf", "reverseText", "textKitVersion"],
+	"permissions": []
+}

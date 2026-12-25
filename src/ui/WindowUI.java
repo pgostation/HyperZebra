@@ -154,11 +154,21 @@ final class WindowUI {
 	static java.awt.Rectangle cardWindowRect() {
 		java.awt.Rectangle classic = GIde.classicCardRect(); //the IDE is shown: scripts see the classic window
 		if(classic!=null) return classic;
-		Point origin = getCardOriginOnScreen();
-		if(PCARD.pc.mainPane!=null){
-			//a window smaller than the card shows it from its scroll: the window starts that far into the card
-			Point s = PCARD.pc.cardScroll();
-			origin = new Point(origin.x+Host.get().toPhysical(s.x), origin.y+Host.get().toPhysical(s.y));
+		Point origin;
+		//a window smaller than the card shows it from its scroll: the window starts that far into the card. Where the last
+		//layout put the view (PCARDFrame.laidOutView), not the pane's place now plus the scroll: a layout running meanwhile
+		//has the pane at its unscrolled place for a moment
+		Point view = PCARD.pc.laidOutView;
+		java.awt.Container parent = PCARD.pc.mainPane==null ? null : PCARD.pc.mainPane.getParent();
+		Point parentAt = view!=null && parent!=null && PCARD.pc.mainPane.isShowing() ? offsetIn(parent, PCARD.pc) : null;
+		if(parentAt!=null){
+			origin = new Point(PCARD.pc.getX()+parentAt.x+view.x, PCARD.pc.getY()+parentAt.y+view.y);
+		}else{
+			origin = getCardOriginOnScreen();
+			if(PCARD.pc.mainPane!=null){
+				Point s = PCARD.pc.cardScroll();
+				origin = new Point(origin.x+Host.get().toPhysical(s.x), origin.y+Host.get().toPhysical(s.y));
+			}
 		}
 		int w, h;
 		if(PCARD.pc.mainPane!=null){

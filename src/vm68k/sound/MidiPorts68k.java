@@ -1,6 +1,7 @@
 /**
  * The modem and printer ports' MIDI as the 68K VM sends and hears it (P4): the desktop's MidiPorts68kHost (found by name)
- * is MidiHost68k (the host's MIDI devices and synthesizer); without it there are no MIDI devices: nothing is played or heard.
+ * is MidiHost68k (the host's MIDI devices and synthesizer); without it there are no MIDI devices: nothing is heard, and what
+ * is sent plays on the player's small synthesizer (MidiSynth68k), as a sound module on the port would.
  */
 class MidiPorts68k {
 	static final int MODEM = 0, PRINTER = 1;
@@ -14,7 +15,10 @@ class MidiPorts68k {
 		try { return (MidiPorts68k) Class.forName("MidiPorts68kHost").getDeclaredConstructor().newInstance(); }
 		catch (ReflectiveOperationException | RuntimeException | LinkageError e) { return new MidiPorts68k(); }
 	}
-	void doSend(int port, byte[] message) {}
+	void doSend(int port, byte[] message) {
+		int status = message.length == 0 ? 0 : message[0] & 0xff;
+		if (status >= 0x80 && status < 0xf0) MidiSynth68k.play(status & 0xf0, status & 15, message.length > 1 ? message[1] : 0, message.length > 2 ? message[2] : 0);
+	}
 	void doAddListener(Listener l) {}
 	void doRemoveListener(Listener l) {}
 

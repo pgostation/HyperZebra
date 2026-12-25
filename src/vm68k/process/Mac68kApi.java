@@ -201,6 +201,13 @@ final class Mac68kApi implements M68kTrapHandler {
 		if(freshMasterPointers.isEmpty()){int run=memory.allocateRun(MASTER_POINTER_RUN,4);for(int i=MASTER_POINTER_RUN-1;i>=0;i--)freshMasterPointers.push(run+4*i);}
 		return freshMasterPointers.pop();
 	}
+	/** MoreMasters for a program that keeps the zone's books itself (M68kMemory.heapChain): moreMast master pointers in one block, the
+	 *  last one the first free one (hFstFree), which NewHandle takes next. Excel 1.0 works out the block's start from there. */
+	private void moreMasters() throws M68kCpuException {
+		int zone=memory.readLong(0x118),count=memory.readWord(zone+20);if(count<=0)return;
+		int run=memory.allocateRun(count,4);for(int i=0;i<count;i++)freshMasterPointers.push(run+4*i);
+		memory.writeLong(zone+8,run+4*(count-1));
+	}
 	private void releaseMasterPointer(int handle){
 		if(!memory.isAllocated(handle))return;
 		try{memory.writeLong(handle,0);}catch(M68kCpuException ignored){}
@@ -272,8 +279,9 @@ final class Mac68kApi implements M68kTrapHandler {
 	}
 	@Override public boolean handle(M68kCpu cpu,int opcode,int instructionPc) throws M68kException {
 		if(trapDepth++==0)quickDraw.enterToolbox();
+		if(memory.heapChain)memory.readHeapChain();
 		try{return timedTrap(cpu,opcode,instructionPc);}
-		finally{if(--trapDepth==0)quickDraw.leaveToolbox();}
+		finally{if(memory.heapChain)memory.writeHeapChain();if(--trapDepth==0)quickDraw.leaveToolbox();}
 	}
 	private boolean timedTrap(M68kCpu cpu,int opcode,int instructionPc) throws M68kException {
 		if(SLOW_TRAP_NANOS<=0){try{return handleTrap(cpu,opcode,instructionPc);}finally{quickDraw.flushPictureSpool(cpu);}} // picture data recorded by this trap reaches the program's putPicProc
@@ -321,6 +329,7 @@ final class Mac68kApi implements M68kTrapHandler {
 						if(h>0&&h<memory.size()-4&&(h&1)==0){int p=memory.readLong(h);if(p>0&&p<memory.size()-0xb0)System.err.printf("[backtrace] A%d=%08X -> %08X: %s%n",r,h,p,java.util.HexFormat.of().formatHex(memory.readBytes(p,0xb0)));}}
 					a6=memory.readLong(a6);}}catch(M68kCpuException ignored){}}}
 		if(TRACE&&(app.isApplication()||TRACE_XCMD)){System.err.printf("[trap] %06X %04X %s D0=%08X A0=%08X SP=%08X",instructionPc,opcode,name(opcode),cpu.d[0],cpu.a[0],cpu.a[7]);
+			if((opcode&0xff)==0x2e&&(opcode&0x800)==0)System.err.printf(" A1=%08X",cpu.a[1]); // BlockMove's destination
 			try{if((opcode&0x0800)!=0)System.err.printf(" [%08X %08X %08X]",memory.readLong(cpu.a[7]),memory.readLong(cpu.a[7]+4),memory.readLong(cpu.a[7]+8));}catch(M68kCpuException e){}
 			boolean handled=app.handle(cpu,opcode,instructionPc);
 			if(!handled)handled=handleMemoryManager(cpu,opcode); // results of the shared Memory Manager traps (NewPtr's A0, SetPtrSize's D0) are shown too
@@ -367,7 +376,8 @@ final class Mac68kApi implements M68kTrapHandler {
 			case 0x49:setHandleState(cpu.a[0],handleState(cpu.a[0])|0x40);setMemoryResult(cpu,NO_ERR);return true;
 			case 0x4a:setHandleState(cpu.a[0],handleState(cpu.a[0])&~0x40);setMemoryResult(cpu,NO_ERR);return true;
 			case 0x2b:if(cpu.a[0]!=0)memory.writeLong(cpu.a[0],0);setMemoryResult(cpu,NO_ERR);return true;
-			case 0x2c:case 0x36:setMemoryResult(cpu,NO_ERR);return true; // InitApplZone / MoreMasters
+			case 0x36:if(memory.heapChain)moreMasters(); // MoreMasters
+			case 0x2c:setMemoryResult(cpu,NO_ERR);return true; // InitApplZone
 			case 0x2e:return blockMove(cpu);
 			case 0x30:case 0x31: // OSEventAvail/GetOSEvent without an Event Manager: null event (D0 = -1)
 				if(cpu.a[0]!=0)memory.fill(cpu.a[0],16,0);cpu.d[0]=-1;return true;
@@ -451,14 +461,29 @@ final class Mac68kApi implements M68kTrapHandler {
 
 	private boolean newPtr(M68kCpu cpu,boolean system) throws M68kCpuException {
 		int size=cpu.d[0];
+		if(size<0)size=quickDraw.classicScreenBytes(size);
 		if(size<0){negativeSize(cpu,size);return true;}
 		try {
 			int zone=system||app==null?0:app.currentPrivateZone(),pointer=zone==0?0:zoneAllocate(zone,size);
+			if(pointer==0&&memory.heapChain){pointer=memory.allocateInZone(size);if(pointer==0)throw new M68kCpuException(0,"no room in the zone");}
 			if(pointer==0){checkGuestRoom(size);pointer=memory.allocateReserving(Math.max(1,size),2,ptrGrowthReserve(size));memory.notePointerBlock(pointer);}
 			pointerSizes.put(pointer,Math.max(0,size));if(app!=null)app.zoneCharge(pointer,size,false);
+			if(size==0x146||size==0x14a)oldOxydRecord(pointer,size);
 			cpu.a[0]=pointer; setMemoryResult(cpu,NO_ERR);
 		} catch(M68kCpuException e) { cpu.a[0]=0;setMemoryResult(cpu,MEM_FULL_ERR); }
 		return true;
+	}
+
+	/**
+	 * Oxyd 3.7's programs ("Oxyd 16 colors", its 8 Bit version, "Oxyd monochrome") with the data files of 3.8, as they are found in
+	 * one folder: the game's code in the data file takes the size of its data stack from offset $52 of the start-up record, the
+	 * last field of 3.8's, just past the end of 3.7's. On a Mac the next block's header is there (read as a size, large enough);
+	 * zeros here put the stack's guard on the stack itself, and the game stopped with its "Stack(A7) overflow!" (SysError 28). The
+	 * size the game has for itself goes there. (The record is the end of the program's globals, its first block: 3.8's is $206 long)
+	 */
+	private void oldOxydRecord(int globals,int size) throws M68kCpuException {
+		if(app==null||app.app==null||app.app.file==null||FinderInfo68k.creator(app.app.file)!=ResourceFile68k.fourcc("Oxyd"))return;
+		memory.writeLong(globals+(size==0x146?0x148:0x14a),5000);
 	}
 
 	/** {@code system}: NewHandle,SYS - the system heap, which lies low in memory. The zones say heapType 0 (24-bit), and
@@ -467,10 +492,13 @@ final class Mac68kApi implements M68kTrapHandler {
 	 *  masked address (crashes in MetaCard's own code, or in data). */
 	private boolean newHandle(M68kCpu cpu,boolean system) throws M68kCpuException {
 		int size=cpu.d[0];
+		if(size<0)size=quickDraw.classicScreenBytes(size);
 		if(size<0){negativeSize(cpu,size);return true;}
 		try {
 			checkGuestRoom(size);
-			int data=system&&!memory.addressing24?memory.allocateBelow(Math.max(1,size),2,M68kMemory.LOW_LIMIT):memory.allocate(Math.max(1,size),2),handle=allocateMasterPointer();
+			int data=memory.heapChain?memory.allocateInZone(size):system&&!memory.addressing24?memory.allocateBelow(Math.max(1,size),2,M68kMemory.LOW_LIMIT):memory.allocate(Math.max(1,size),2);
+			if(data==0)throw new M68kCpuException(0,"no room in the zone");
+			int handle=allocateMasterPointer();
 			memory.writeLong(handle,data);handleSizes.put(handle,Math.max(0,size));if(app!=null)app.zoneCharge(handle,size,true);
 			cpu.a[0]=handle;setMemoryResult(cpu,NO_ERR);
 		} catch(M68kCpuException e) {cpu.a[0]=0;setMemoryResult(cpu,MEM_FULL_ERR);}

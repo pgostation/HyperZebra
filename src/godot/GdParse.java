@@ -24,6 +24,7 @@ final class GdParse {
 		/** An anonymous lambda's number in its file (its func token), else -1 */
 		int lambda = -1;
 		Tok(T t, String s, int line, int start, int end) { this.t = t; this.s = s; this.line = line; this.start = start; this.end = end; }
+		Tok with(String text) { Tok k = new Tok(t, text, line, start, end); k.lambda = lambda; return k; }
 		boolean op(String x) { return t == T.OP && s.equals(x); }
 		boolean word(String x) { return t == T.NAME && s.equals(x); }
 		@Override public String toString() { return t + ":" + s; }
@@ -341,12 +342,31 @@ final class GdParse {
 	static Cls read(String src, String path) {
 		GdParse p = new GdParse();
 		p.toks.addAll(lex(src));
+		p.paths(path);
 		Cls c = new Cls();
 		c.path = path;
 		c.lines = src.split("\n", -1).length;
 		p.top = c;
 		p.classBody(c, true);
 		return c;
+	}
+
+	/** preload("./x.gd"), preload("x.gd"): a path from the script's own folder, read as res://… */
+	private void paths(String at) {
+		if (at == null || !at.startsWith("res://")) return;
+		for (int i = 0; i + 2 < toks.size(); i++) {
+			if (!toks.get(i).word("preload") || !toks.get(i + 1).op("(") || toks.get(i + 2).t != T.STR) continue;
+			String p = toks.get(i + 2).s;
+			if (p.isEmpty() || p.contains("://") || p.startsWith("/")) continue;
+			java.util.ArrayDeque<String> in = new java.util.ArrayDeque<>(java.util.Arrays.asList(at.substring(6).split("/")));
+			in.pollLast();
+			boolean out = false;
+			for (String w : p.split("/")) {
+				if (w.isEmpty() || w.equals(".")) continue;
+				if (!w.equals("..")) in.addLast(w); else if (in.pollLast() == null) out = true;
+			}
+			if (!out) toks.set(i + 2, toks.get(i + 2).with("res://" + String.join("/", in)));
+		}
 	}
 
 	private Tok peek() { return toks.get(pos); }

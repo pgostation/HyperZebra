@@ -1,0 +1,1837 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HyperZebra Player</title>
+<style>
+  :root {
+    --bg: #e8e9ec; --bg-deep: #dcdee2; --fg: #1d1d1f; --muted: #6e6e73; --panel: #ffffff; --panel-2: #f5f5f7;
+    --line: rgba(0, 0, 0, 0.14); --frame: rgba(0, 0, 0, 0.32); --accent: #0a64d8; --on-accent: #ffffff; --error: #b3261e;
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.08); --menu-shadow: 0 10px 28px rgba(0, 0, 0, 0.18), 0 1px 3px rgba(0, 0, 0, 0.1);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --bg: #1b1c1f; --bg-deep: #121315; --fg: #f2f2f4; --muted: #9a9aa2; --panel: #26272b; --panel-2: #2f3035;
+    --line: rgba(255, 255, 255, 0.12); --frame: rgba(255, 255, 255, 0.2); --accent: #4c8dff; --on-accent: #ffffff; --error: #ff8a80;
+    --shadow: 0 14px 36px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.4); --menu-shadow: 0 12px 30px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+    color-scheme: dark;
+  } }
+  :root[data-theme="dark"] {
+    --bg: #1b1c1f; --bg-deep: #121315; --fg: #f2f2f4; --muted: #9a9aa2; --panel: #26272b; --panel-2: #2f3035;
+    --line: rgba(255, 255, 255, 0.12); --frame: rgba(255, 255, 255, 0.2); --accent: #4c8dff; --on-accent: #ffffff; --error: #ff8a80;
+    --shadow: 0 14px 36px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.4); --menu-shadow: 0 12px 30px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+    color-scheme: dark;
+  }
+  html, body { height: 100%; }
+  body { margin: 0; background: radial-gradient(ellipse at 50% 30%, var(--bg) 0%, var(--bg-deep) 100%) fixed; color: var(--fg);
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; }
+  /* the stage: the screen (menu bar and card) in the middle of the window, the message box and a line for errors under it
+     (fit() sizes the card to what is left: the PAD around it) */
+  #stage { min-height: 100%; box-sizing: border-box; padding: 16px; display: flex; align-items: center; justify-content: center; }
+  #wrap { max-width: 100%; width: max-content; }
+  #screen { position: relative; background: var(--panel); border: 1px solid var(--frame); box-shadow: var(--shadow); }
+  #loading { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(280px, calc(100vw - 64px)); padding: 16px 18px;
+    background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--menu-shadow); font-size: 13px; text-align: center; }
+  #loading[hidden] { display: none; }
+  #loadbar { height: 6px; border-radius: 3px; margin-top: 10px; overflow: hidden; background: var(--panel-2); }
+  #loadfill { height: 100%; width: 0; border-radius: 3px; background: var(--accent); transition: width 0.15s linear; }
+  #loadbar.busy #loadfill { width: 30%; animation: hzbusy 1.1s ease-in-out infinite alternate; }
+  @keyframes hzbusy { from { margin-left: 0; } to { margin-left: 70%; } }
+  #loadstart { font: inherit; font-weight: 600; margin-top: 10px; padding: 7px 18px; border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent); cursor: pointer; }
+  #loadstart[hidden] { display: none; }
+  #loadstart:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* no cross-origin isolation (an app's built-in browser): what to do instead (noIsolation) */
+  #loading.help { width: min(340px, calc(100vw - 48px)); text-align: left; padding: 18px 20px; }
+  #loading .helptitle { font-size: 15px; font-weight: 600; }
+  #loading .helptext { margin: 8px 0 14px; color: var(--muted); white-space: pre-wrap; line-height: 1.5; }
+  #loading .helprow { display: flex; flex-wrap: wrap; gap: 8px; }
+  #loading .helpbtn { font: inherit; font-weight: 600; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--fg);
+    text-decoration: none; cursor: pointer; overflow-wrap: anywhere; }
+  #loading .helpbtn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+  #loading .helpbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { #loadbar.busy #loadfill { animation: none; width: 100%; opacity: 0.5; } }
+  #menubar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 2px 6px; background: var(--panel); border-bottom: 1px solid var(--frame);
+    font-size: 13px; line-height: 1.2; position: relative; user-select: none; -webkit-user-select: none; }
+  #menubar[hidden] { display: none; }
+  /* a script is running: its choices would be dropped (PlayerLoop), as HyperCard's menus do nothing then */
+  #menubar.busy > button { color: var(--muted); opacity: 0.55; }
+  #menubar.busy > button:hover { background: none; }
+  #menubar > button { font: inherit; font-weight: 500; color: var(--fg); background: none; border: 0; border-radius: 5px; padding: 3px 9px; cursor: default; }
+  #menubar > button:hover { background: var(--panel-2); }
+  #menubar > button[aria-expanded="true"] { background: var(--accent); color: var(--on-accent); }
+  #menubar > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .menu { position: absolute; z-index: 10; min-width: 200px; max-width: min(340px, calc(100vw - 40px)); max-height: 70vh; overflow-y: auto; margin-top: 3px;
+    background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--menu-shadow); padding: 4px; }
+  .menu button { display: flex; width: 100%; gap: 16px; justify-content: space-between; font: inherit; color: inherit; background: none; border: 0;
+    border-radius: 5px; padding: 4px 10px 4px 24px; text-align: left; position: relative; }
+  .menu button:disabled { color: var(--muted); opacity: 0.7; }
+  .menu button:not(:disabled):hover, .menu button:not(:disabled):focus { background: var(--accent); color: var(--on-accent); outline: none; }
+  .menu button .check { position: absolute; left: 8px; }
+  .menu button .key { color: inherit; opacity: 0.6; font-variant-numeric: tabular-nums; }
+  .menu.popup { position: fixed; z-index: 30; margin-top: 2px; max-height: min(70vh, 420px); }
+  .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
+  /* the card as large as the window lets it (fit() sets its size; the worker draws it at the screen's pixels) */
+  #card { display: block; image-rendering: pixelated; outline: none; background: #fff; touch-action: none; }
+  #card:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+  #msgwrap { position: relative; }
+  #msgover { position: absolute; left: 0; top: 10px; width: 100%; height: calc(100% - 10px); pointer-events: none; image-rendering: pixelated; display: none; border-radius: 8px; }
+  #msgbox { display: none; margin-top: 10px; width: 100%; box-sizing: border-box; font: 13px Geneva, "Hiragino Sans", Helvetica, sans-serif; padding: 6px 10px;
+    border: 1px solid var(--frame); border-radius: 8px; background: var(--panel); color: var(--fg); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
+  #msgbox:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  /* only what went wrong (the stack did not load, the player stopped) */
+  #status { margin: 8px 0 0; color: var(--error); font: 12px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; max-height: 30vh; overflow: auto; }
+  #status:empty { display: none; }
+  dialog { border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--menu-shadow); padding: 18px 20px 16px; max-width: min(440px, calc(100vw - 48px));
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", system-ui, sans-serif; color: var(--fg); background: var(--panel); }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.18); }
+  dialog p { white-space: pre-wrap; margin: 0 0 14px; }
+  dialog input { width: 100%; box-sizing: border-box; margin-bottom: 14px; font: inherit; padding: 6px 8px; border: 1px solid var(--frame); border-radius: 6px; background: var(--panel); color: var(--fg); }
+  dialog input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  dialog input[type=color] { height: 44px; padding: 3px; cursor: pointer; }
+  dialog select { display: block; width: 100%; min-width: 260px; box-sizing: border-box; margin-bottom: 14px; font: inherit; padding: 4px; border: 1px solid var(--frame); border-radius: 6px; background: var(--panel); color: var(--fg); }
+  dialog .buttons .left { margin-right: auto; }
+  dialog .buttons { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+  dialog button { font: inherit; min-width: 72px; padding: 5px 14px; border: 1px solid var(--frame); border-radius: 7px; background: var(--panel-2); color: var(--fg); }
+  dialog button:hover { filter: brightness(0.97); }
+  dialog button.default { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  dialog button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* Button Info / Field Info (PartInfo): changes go into the part at once, one Close button */
+  #info { min-width: min(360px, calc(100vw - 48px)); }
+  #info h2 { font-size: 14px; font-weight: 600; margin: 0 0 12px; }
+  #info label.row { display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: 8px; margin-bottom: 10px; }
+  #info label.row input, #info select { margin: 0; width: 100%; box-sizing: border-box; font: inherit; padding: 5px 8px; border: 1px solid var(--frame);
+    border-radius: 6px; background: var(--panel); color: var(--fg); }
+  #info .facts { color: var(--muted); font-size: 12px; margin: -2px 0 10px; }
+  #info .facts div { white-space: pre-wrap; }
+  #info .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; margin: 4px 0 16px; }
+  #info .checks label { display: flex; align-items: center; gap: 6px; }
+  #info .checks input { width: auto; margin: 0; }
+  /* the virtual game pad (a phone has no keyboard): the d-pad at the left, the stack's other keys at the right, under the
+     card when the screen stands, beside it when it lies (fit() leaves it that room) */
+  .gpad { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; justify-content: space-between; align-items: flex-end;
+    box-sizing: border-box; padding: 12px max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    pointer-events: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+    --pad: min(40vw, 172px); --btn: min(17vw, 66px); }
+  .gpad[hidden] { display: none; }
+  .gpad.landscape { top: 0; --pad: min(40vh, 156px); --btn: min(16vh, 60px); padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+  .gpad .dpad, .gpad .padbtn, #padtoggle { pointer-events: auto; }
+  .gpad.off .dpad, .gpad.off .padbtns { visibility: hidden; }
+  .gpad .dpad { position: relative; width: var(--pad); height: var(--pad); border-radius: 50%; flex: none;
+    background: color-mix(in srgb, var(--panel) 82%, transparent); border: 1px solid var(--frame); box-shadow: var(--menu-shadow); }
+  .gpad .dpad .arm { position: absolute; display: flex; align-items: center; justify-content: center; color: var(--muted);
+    font-size: calc(var(--pad) * 0.13); background: var(--panel-2); border: 1px solid var(--line); box-sizing: border-box; }
+  .gpad .dpad .arm.up { left: 34%; right: 34%; top: 6%; height: 34%; border-radius: 10px 10px 4px 4px; }
+  .gpad .dpad .arm.down { left: 34%; right: 34%; bottom: 6%; height: 34%; border-radius: 4px 4px 10px 10px; }
+  .gpad .dpad .arm.left { top: 34%; bottom: 34%; left: 6%; width: 34%; border-radius: 10px 4px 4px 10px; }
+  .gpad .dpad .arm.right { top: 34%; bottom: 34%; right: 6%; width: 34%; border-radius: 4px 10px 10px 4px; }
+  .gpad .dpad .arm.unused { opacity: 0.3; }
+  .gpad .dpad .arm.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  /* (from the left in gamepadKeys' order: the most used, then as the key strings name them: CarChaser's "^op^cm" steers left, right; rows fill from the bottom) */
+  .gpad .padbtns { display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; align-content: flex-start;
+    gap: 10px; max-width: calc(var(--btn) * 3 + 20px); flex: none; }
+  .gpad.landscape .padbtns { max-width: calc(var(--btn) * 2 + 10px); }
+  .gpad .padbtn { width: var(--btn); height: var(--btn); border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font: 600 calc(var(--btn) * 0.32)/1 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color: var(--fg);
+    background: color-mix(in srgb, var(--panel) 86%, transparent); border: 1px solid var(--frame); box-shadow: var(--menu-shadow); box-sizing: border-box; }
+  .gpad .padbtn small { font-size: calc(var(--btn) * 0.17); font-weight: 500; color: var(--muted); margin-top: 2px; }
+  .gpad .padbtn.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); transform: scale(0.95); }
+  .gpad .padbtn.on small { color: var(--on-accent); }
+  /* the touch controls made of the stack's actions (INPUT-TOUCH-PWA-SPEC-ja.md §4.2): a stick (its knob follows the finger) and
+     labelled buttons */
+  .gpad .stick .knob { position: absolute; left: 50%; top: 50%; width: 38%; height: 38%; border-radius: 50%; transform: translate(-50%, -50%);
+    background: var(--panel-2); border: 1px solid var(--frame); box-sizing: border-box; pointer-events: none; }
+  .gpad .stick.on .knob { background: var(--accent); border-color: var(--accent); }
+  .gpad .padbtn.label { font-size: calc(var(--btn) * 0.22); text-align: center; line-height: 1.05; padding: 4px; overflow: hidden; word-break: break-word; }
+  #padtoggle { position: fixed; z-index: 6; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: 36px; height: 28px;
+    border-radius: 14px; border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--muted);
+    display: flex; align-items: center; justify-content: center; padding: 0; touch-action: manipulation; }
+  .gpad.landscape + #padtoggle { left: auto; right: max(12px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); bottom: auto; transform: none; }
+  #padtoggle[hidden] { display: none; }
+  #padtoggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #padtoggle svg { width: 20px; height: 20px; }
+  /* the language menu: a button at the page's top left (the page loads again in the language chosen) */
+  #langbtn { position: fixed; z-index: 6; left: max(10px, env(safe-area-inset-left)); top: max(8px, env(safe-area-inset-top)); height: 28px;
+    border-radius: 14px; border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--muted);
+    display: flex; align-items: center; gap: 5px; padding: 0 10px 0 7px; font: 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    touch-action: manipulation; cursor: pointer; }
+  #langbtn[hidden] { display: none; }
+  #langbtn:not(.inbar) { width: 28px; padding: 0; justify-content: center; opacity: 0.85; }
+  #langbtn:not(.inbar) #langname { display: none; }
+  /* over the right end of the stack's menu bar when it shows (where a Mac has its keyboard menu) */
+  #langbtn.inbar { position: absolute; z-index: 2; left: auto; right: 4px; top: 50%; transform: translateY(-50%); height: 22px; border: 0;
+    border-radius: 5px; background: none; padding: 0 7px; font-size: 12px; }
+  #langbtn.inbar:hover { background: var(--panel-2); }
+  #langbtn.inbar[aria-expanded="true"] { background: var(--accent); color: var(--on-accent); }
+  #langbtn:hover, #langbtn[aria-expanded="true"] { color: var(--fg); }
+  #langbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #langbtn svg { width: 16px; height: 16px; flex: none; }
+  /* the menus of a page without a menu bar (Export for Web left it out, or the stack hid it): a button at the page's top
+     right shows the bar over the card's top (the card keeps its size) until it is pressed again */
+  #menutoggle { position: fixed; z-index: 6; right: max(10px, env(safe-area-inset-right)); top: max(8px, env(safe-area-inset-top)); width: 28px; height: 28px;
+    border-radius: 14px; border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--muted);
+    display: flex; align-items: center; justify-content: center; padding: 0; touch-action: manipulation; cursor: pointer; opacity: 0.85; }
+  #menutoggle[hidden] { display: none; }
+  /* VR / AR (xr.js): beside the menus' button, shown while the card has 3D and a headset can be used */
+  #xrbar { position: fixed; z-index: 6; right: calc(max(10px, env(safe-area-inset-right)) + 36px); top: max(8px, env(safe-area-inset-top));
+    display: flex; gap: 6px; }
+  #xrbar[hidden] { display: none; }
+  #xrbar button { height: 28px; min-width: 44px; padding: 0 12px; border-radius: 14px; border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--fg); cursor: pointer; touch-action: manipulation;
+    font: 600 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  #xrbar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #xrbar button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  #menutoggle:hover, #menutoggle[aria-expanded="true"] { color: var(--fg); opacity: 1; }
+  #menutoggle[aria-expanded="true"] { background: var(--panel); }
+  #menutoggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #menutoggle svg { width: 16px; height: 16px; transition: transform 0.15s ease; }
+  #menutoggle[aria-expanded="true"] svg { transform: rotate(45deg); }
+  @media (prefers-reduced-motion: reduce) { #menutoggle svg { transition: none; } }
+  /* an export made an app (INPUT-TOUCH-PWA-SPEC-ja.md §5.3): the full screen button, the new version's bar, the turn-it screen */
+  #fsbutton { position: fixed; z-index: 6; left: max(10px, env(safe-area-inset-left)); top: max(8px, env(safe-area-inset-top)); width: 32px; height: 28px;
+    border-radius: 14px; border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 80%, transparent); color: var(--muted);
+    display: flex; align-items: center; justify-content: center; padding: 0; touch-action: manipulation; cursor: pointer; }
+  #fsbutton[hidden] { display: none; }
+  /* the Controls panel (INPUT-TOUCH-PWA-SPEC-ja.md §3.5): the player's own keys and buttons for the stack's actions; the Save
+     panel (SAVE-INSPECT-SPEC-ja.md §3.3): the game's save slots, kept in this browser */
+  #ctlpanel[hidden], #savepanel[hidden] { display: none; }
+  #stats { position: fixed; z-index: 7; pointer-events: none; font: 12px/1.3 ui-monospace, Menlo, monospace; color: #fff; background: rgba(0, 0, 0, 0.55);
+    padding: 2px 6px; border-radius: 4px; white-space: pre; }
+  #stats[hidden] { display: none; }
+  #ctlpanel, #savepanel { position: fixed; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.35); }
+  #ctlpanel .box, #savepanel .box { background: var(--panel); color: var(--fg); border-radius: 14px; box-shadow: var(--shadow); padding: 16px 18px; max-width: min(560px, 92vw);
+    max-height: 86vh; overflow: auto; font: 14px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  #ctlpanel h2, #savepanel h2 { font-size: 16px; margin: 0 0 10px; }
+  #ctlpanel .row, #savepanel .row { display: grid; grid-template-columns: minmax(70px, auto) 1fr auto auto; gap: 6px; align-items: center; margin: 6px 0; }
+  #ctlpanel input { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
+  #ctlpanel input.mine { border-color: var(--accent); }
+  #ctlpanel button, #savepanel button { font: inherit; padding: 3px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); color: var(--fg); cursor: pointer; }
+  #ctlpanel button.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  #ctlpanel .foot, #savepanel .foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 12px; }
+  #ctlpanel .note, #savepanel .note { color: var(--muted); font-size: 12px; margin: 0 0 8px; }
+  #fsbutton svg { width: 18px; height: 18px; }
+  #updatebar { position: fixed; z-index: 20; left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%); display: flex; gap: 10px;
+    align-items: center; padding: 8px 10px 8px 14px; border-radius: 12px; background: var(--panel); color: var(--fg); box-shadow: var(--shadow);
+    font: 14px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  #updatebar[hidden] { display: none; }
+  #updatebar button { font: inherit; padding: 4px 12px; border-radius: 8px; border: 0; background: var(--accent); color: var(--on-accent); cursor: pointer; }
+  #rotate { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    background: #111; color: #fff; font: 600 18px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; text-align: center; padding: 24px; }
+  #rotate[hidden] { display: none; }
+  #rotate svg { width: 72px; height: 72px; }
+  .gpad.landscape ~ #menutoggle { right: calc(max(12px, env(safe-area-inset-right)) + 46px); }
+  /* (and the VR / AR buttons left of it: they lay under the menus' button there, 2026-12-05 Vision Pro check) */
+  .gpad.landscape ~ #xrbar { right: calc(max(12px, env(safe-area-inset-right)) + 46px + 36px); }
+  #menubar.over { position: absolute; left: 0; right: 0; top: 0; z-index: 4; box-shadow: var(--menu-shadow); }
+</style>
+</head>
+<body>
+<main id="stage"><div id="wrap">
+  <div id="screen">
+    <nav id="menubar" aria-label="Stack menus" hidden></nav>
+    <canvas id="card" width="512" height="342" tabindex="0"></canvas>
+    <div id="loading" role="status" aria-live="polite"><div id="loadtext">Loading…</div><div id="loadbar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div id="loadfill"></div></div><button id="loadstart" type="button" hidden>Click to start</button></div>
+  </div>
+  <div id="msgwrap"><input id="msgbox" type="text" spellcheck="false" autocomplete="off" aria-label="Message box"><canvas id="msgover" aria-hidden="true"></canvas></div>
+  <pre id="status" role="alert"></pre>
+</div></main>
+<button id="langbtn" type="button" hidden aria-haspopup="menu" aria-expanded="false" title="Language"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg><span id="langname"></span></button>
+<div id="pad" class="gpad" hidden aria-label="Game pad"></div>
+<div id="actpad" class="gpad" hidden aria-label="Touch controls"></div>
+<button id="padtoggle" type="button" hidden aria-label="Hide the game pad" title="Game pad"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 7h10a5 5 0 0 1 4.6 7l-1 2.4a2.6 2.6 0 0 1-4.4.6L14.5 15h-5l-1.7 2a2.6 2.6 0 0 1-4.4-.6l-1-2.4A5 5 0 0 1 7 7z"/><path d="M8 10v3M6.5 11.5h3"/><circle cx="15.5" cy="10.5" r=".6" fill="currentColor"/><circle cx="17.5" cy="12.5" r=".6" fill="currentColor"/></svg></button>
+<div id="xrbar" hidden></div>
+<button id="fsbutton" type="button" hidden aria-label="Full screen" title="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+<div id="ctlpanel" hidden role="dialog" aria-modal="true"><div class="box"></div></div>
+<div id="savepanel" hidden role="dialog" aria-modal="true"><div class="box"></div></div>
+<div id="stats" hidden aria-hidden="true"></div>
+<div id="updatebar" hidden role="status"><span></span><button type="button"></button></div>
+<div id="rotate" hidden role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M3 14a9 9 0 0 0 7 7M21 10a9 9 0 0 0-7-7"/><path d="M8 21l2 0 0-2M16 3l-2 0 0 2"/></svg><span></span></div>
+<button id="menutoggle" type="button" hidden aria-controls="menubar" aria-expanded="false" aria-label="Show the menus" title="Menus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+<dialog id="dialog"><p id="dprompt"></p><input id="dinput" type="text"><select id="dlist" size="8" aria-label="Files"></select><input id="dfile" type="file" hidden><div class="buttons" id="dbuttons"></div></dialog>
+<dialog id="info" aria-labelledby="infotitle"></dialog>
+<script src="player.js"></script>
+<script>
+(async () => {
+  const status = document.getElementById("status"), msgbox = document.getElementById("msgbox"), msgover = document.getElementById("msgover");
+  // what a 68K external drew in the message box (UxFlashMsg's flash, UxMsgBar's bar): over the page's box, stretched to it
+  let msgOverlayOn = false;
+  window.hzMsgOverlays = 0;
+  function msgOverlay(m) {
+    msgOverlayOn = !!m.data; if (m.data) window.hzMsgOverlays++;
+    if (!m.data) { msgover.style.display = "none"; return; }
+    msgover.width = m.w; msgover.height = m.h;
+    const c = msgover.getContext("2d"), img = c.createImageData(m.w, m.h), d = img.data;
+    for (let i = 0, j = 0; i < m.data.length; i++, j += 4) { const p = m.data[i]; d[j] = (p >> 16) & 255; d[j + 1] = (p >> 8) & 255; d[j + 2] = p & 255; d[j + 3] = (p >>> 24) & 255; }
+    c.putImageData(img, 0, 0);
+    msgover.style.display = msgbox.style.display === "block" ? "block" : "none";
+  }
+  // the line under the card: only what went wrong (the card is fitted again round it)
+  let refitHook = null;
+  const show = s => { status.textContent = s; window.hzStatus = s; if (refitHook) refitHook(); };
+  // loading: one bar for everything the page downloads (the stack, the files beside it, the player), then "Starting…" while
+  // the browser compiles the player, until the first frame
+  const loading = document.getElementById("loading"), loadtext = document.getElementById("loadtext"), loadbar = document.getElementById("loadbar"), loadfill = document.getElementById("loadfill");
+  const mb = (n) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0);
+  function progress(got, total) {
+    const known = total > 0 && got <= total;
+    loadbar.classList.toggle("busy", !known);
+    if (known) { const pc = Math.round(got * 100 / total); loadfill.style.width = pc + "%"; loadbar.setAttribute("aria-valuenow", pc); }
+    else loadbar.removeAttribute("aria-valuenow");
+    loadtext.textContent = known ? "Loading… " + mb(got) + " of " + mb(total) + " MB" : "Loading… " + mb(got) + " MB";
+  }
+  function starting() { loadbar.classList.add("busy"); loadbar.removeAttribute("aria-valuenow"); loadtext.textContent = "Starting…"; }
+  let shown = false;
+  function loaded() { if (!shown) window.hzShownAt = performance.now(); shown = true; if (!laterShown) loading.hidden = true; }
+  // a file the export left for later that the player reads before it came (WebLater): the player waits for it, and after a
+  // moment the loading box shows how far it is (before the first frame at once, in place of "Starting…")
+  let laterShown = false, laterTimer = 0, laterNow = null;
+  function laterWait(w) {
+    laterNow = w;
+    if (!w) {
+      clearTimeout(laterTimer); laterTimer = 0;
+      if (laterShown) { laterShown = false; if (shown) loading.hidden = true; else starting(); }
+      return;
+    }
+    const draw = () => { if (!laterNow) return; laterShown = true; loading.hidden = false; progress(laterNow.got, laterNow.size); };
+    if (laterShown || !shown) draw();
+    else if (!laterTimer) laterTimer = setTimeout(() => { laterTimer = 0; draw(); }, 300);
+  }
+  /**
+   * The files at these URLs, read with one progress bar for them all (null for one that is not there). Each body is read
+   * as soon as its response comes: a browser has only ~6 connections to a server over HTTP/1.1, and a body left unread
+   * holds its connection, so waiting for every response first never ended with many files (Cosmic Osmo: 480 files)
+   */
+  async function fetchAll(urls) {
+    let total = 0, got = 0, waiting = urls.filter((u) => u).length; // (total is known once every response has come)
+    progress(0, 0);
+    return Promise.all(urls.map(async (u) => {
+      if (!u) return null; // ("": none)
+      const r = await fetch(u).catch(() => null);
+      if (r && r.ok) total += +(r.headers.get("content-length") || 0);
+      waiting--;
+      progress(got, waiting > 0 ? 0 : total);
+      if (!r || !r.ok) return null;
+      if (!r.body) { const b = await r.arrayBuffer(); got += b.byteLength; progress(got, waiting > 0 ? 0 : total); return b; }
+      const reader = r.body.getReader(), parts = [];
+      let n = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parts.push(value); n += value.length; got += value.length; progress(got, waiting > 0 ? 0 : total);
+      }
+      const out = new Uint8Array(n);
+      let at = 0;
+      for (const p of parts) { out.set(p, at); at += p.length; }
+      return out.buffer;
+    }));
+  }
+  /** No cross-origin isolation (an app's built-in browser, an old browser): a panel that says to open the page in Chrome or
+   *  Safari, with a button that tries to (Android: an intent for Chrome; iOS 17+: x-safari-https) and one that copies the link */
+  function noIsolation() {
+    const h = HyperZebraPlayer.isolationHelp();
+    loading.hidden = false; loading.classList.add("help"); loading.setAttribute("role", "alert");
+    loadbar.hidden = true;
+    loadtext.textContent = h.title; loadtext.className = "helptitle";
+    const p = document.createElement("p"); p.className = "helptext"; p.textContent = h.text; loading.appendChild(p);
+    const row = document.createElement("div"); row.className = "helprow"; loading.appendChild(row);
+    if (h.open) {
+      const a = document.createElement("a"); a.className = "helpbtn primary"; a.href = h.open;
+      a.textContent = h.ja ? h.browser + " で開く" : "Open in " + h.browser; row.appendChild(a);
+    }
+    const copy = document.createElement("button"); copy.type = "button"; copy.className = "helpbtn" + (h.open ? "" : " primary");
+    const copyLabel = h.ja ? "リンクをコピー" : "Copy link"; copy.textContent = copyLabel; row.appendChild(copy);
+    copy.addEventListener("click", async () => {
+      let ok = false;
+      try { await navigator.clipboard.writeText(h.url); ok = true; } catch (e) {
+        try { const t = document.createElement("textarea"); t.value = h.url; t.style.position = "fixed"; t.style.opacity = "0"; document.body.appendChild(t); t.select(); ok = document.execCommand("copy"); t.remove(); } catch (e2) {}
+      }
+      copy.textContent = ok ? (h.ja ? "コピーしました" : "Copied") : h.url;
+      if (ok) setTimeout(() => { copy.textContent = copyLabel; }, 2000);
+    });
+    window.hzStatus = h.title + "\n" + h.text;
+  }
+  const q = new URLSearchParams(location.search);
+  let args = [], stack = null, name = "", others = [], later = null;
+  if (q.has("trace")) args.push("--trace");
+  if (q.has("log")) args.push("--log");
+  // the stack's speed limit (data-mips: Export for Web wrote its Individual Stack Settings' rate, StackSpeed), before ?prop so
+  // that ?prop=hz.stack.mips=0 can lift it
+  const mips = Number(document.documentElement.dataset.mips);
+  if (mips > 0) args.push("--prop", "hz.stack.mips=" + mips);
+  // ?prop=hz68k.qttrace=true: a system property for the player (the trace switches), set before the classes that read it load
+  for (const p of q.getAll("prop")) args.push("--prop", p);
+  // the CD the stack came on, by the name its scripts give it (data-volumes: Export for Web found it): the stack's folder here
+  if (document.documentElement.dataset.volumes) args.push("--prop", "hz.player.volumes=" + document.documentElement.dataset.volumes);
+  window.hzTrace = [];
+  // the 68K player for a stack whose externals are 68K code (Export for Web names it: data-wasm), ?wasm= to choose
+  const wasm = q.get("wasm") || document.documentElement.dataset.wasm || "player.wasm";
+  // cross-origin isolation first (it may reload the page once): the files are downloaded after it, once
+  if (!(await HyperZebraPlayer.isolate())) { noIsolation(); return; }
+  let wasmBytes = null;
+  // HyperZebra's language (its menus, its dialogs' words, the systemLang, a stack's own Languages/*.po): ?lang=, else the page's
+  // (data-lang), else the first of the browser's there is a catalog for (lang/index.txt lists them: lang/<tag>.po), else English
+  // (the language chosen in the page's language menu, kept for this page)
+  const LANG_KEY = "hz.lang:" + location.pathname;
+  let savedLang = null;
+  try { savedLang = localStorage.getItem(LANG_KEY); } catch (e) {}
+  // "original" (?lang=original, or chosen in the menu): the stack as it is, without its own translations
+  const explicitLang = q.get("lang") || savedLang;
+  const original = !!explicitLang && explicitLang.toLowerCase() === "original";
+  const lang = await language();
+  args.unshift("--lang", lang);
+  if (original) args.push("--prop", "hz.stack.languages=off");
+  async function language() {
+    let tags = [];
+    try { const r = await fetch("lang/index.txt"); if (r.ok) tags = (await r.text()).split(/\s+/).filter((t) => t); } catch (e) {}
+    const asked = [q.get("lang"), savedLang, document.documentElement.dataset.lang].concat(navigator.languages || [navigator.language]).filter((t) => t && t.toLowerCase() !== "original");
+    for (const want of asked) {
+      for (const t of chain(want.replace("_", "-"))) {
+        if (t.toLowerCase() === "en") return "en";
+        const found = tags.find((x) => x.toLowerCase() === t.toLowerCase());
+        if (found) return found;
+      }
+      // chosen on purpose (?lang=, the language menu): also a language only the stack itself is translated into
+      if (want === q.get("lang") || want === savedLang) { if (/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(want)) return want.replace("_", "-"); }
+    }
+    return "en";
+  }
+  /** "pt-BR" -> pt-BR, pt; "zh-TW" -> zh-TW, zh-Hant, zh (International.fallbackChain) */
+  function chain(tag) {
+    const out = [];
+    for (let t = tag; t; t = t.includes("-") ? t.slice(0, t.lastIndexOf("-")) : "") out.push(t);
+    const p = tag.split("-");
+    if (p[0].toLowerCase() === "zh" && !p.some((x) => /^(Hans|Hant)$/i.test(x))) {
+      const c = (p[1] || "").toUpperCase();
+      out.splice(out.length - 1, 0, c === "TW" || c === "HK" || c === "MO" ? "zh-Hant" : "zh-Hans");
+    }
+    return out;
+  }
+  /** The languages a stack (.hzb, a ZIP) has its own translations in: the tags of its Languages/<tag>.po (StackLanguages) */
+  function stackLanguages(buffer) {
+    const out = [];
+    try {
+      const v = new DataView(buffer), n = buffer.byteLength;
+      let end = -1;
+      for (let i = n - 22; i >= Math.max(0, n - 65557); i--) if (v.getUint32(i, true) === 0x06054b50) { end = i; break; }
+      if (end < 0) return out;
+      const count = v.getUint16(end + 10, true);
+      let at = v.getUint32(end + 16, true);
+      const utf8 = new TextDecoder();
+      for (let k = 0; k < count && at + 46 <= n && v.getUint32(at, true) === 0x02014b50; k++) {
+        const nameLen = v.getUint16(at + 28, true), extra = v.getUint16(at + 30, true), comment = v.getUint16(at + 32, true);
+        const m = /^Languages\/([^/]+)\.po$/.exec(utf8.decode(new Uint8Array(buffer, at + 46, nameLen)));
+        if (m) out.push(m[1]);
+        at += 46 + nameLen + extra + comment;
+      }
+    } catch (e) {}
+    return out;
+  }
+  /**
+   * The language menu (#langbtn): "Original" (the stack as it is) and the languages the stack is translated into (its own
+   * Languages/<tag>.po, which Export for Web also makes from HyperZebra's translations), each by its own name; HyperZebra's
+   * menus and dialogs follow the language chosen. Choosing one keeps it for this page and loads the page again in it (the
+   * player starts in one language). Not shown for a stack without translations.
+   */
+  function languageMenu(current, ownTags) {
+    const btn = document.getElementById("langbtn");
+    if (!ownTags.length || document.documentElement.dataset.langmenu === "off") return;
+    const tags = ["original"];
+    for (const t of ownTags) if (!tags.some((x) => x.toLowerCase() === t.toLowerCase())) tags.push(t);
+    const nameOf = (t) => { if (t === "original") return "Original"; try { const s = new Intl.DisplayNames([t], { type: "language" }).of(t); return s ? s.charAt(0).toLocaleUpperCase(t) + s.slice(1) : t; } catch (e) { return t; } };
+    // the one in use: the stack's language HyperZebra's language finds (StackLanguages: pt-BR finds pt), else Original
+    const chainOf = chain(current).map((c) => c.toLowerCase());
+    const shown = original ? "original" : (tags.slice(1).find((t) => chainOf.includes(t.toLowerCase())) || "original");
+    current = shown;
+    tags.splice(1, tags.length - 1, ...tags.slice(1).sort((a, b) => nameOf(a).localeCompare(nameOf(b))));
+    document.getElementById("langname").textContent = nameOf(current);
+    btn.setAttribute("aria-label", "Language: " + nameOf(current));
+    btn.hidden = false;
+    // in the menu bar while it shows (the menus leave it room), else at the page's top left
+    const bar = document.getElementById("menubar");
+    const place = () => {
+      const inBar = !bar.hidden;
+      if (inBar && btn.parentNode !== bar) bar.appendChild(btn);
+      if (!inBar && btn.parentNode !== document.body) document.body.insertBefore(btn, document.getElementById("pad"));
+      btn.classList.toggle("inbar", inBar);
+      bar.style.paddingRight = inBar ? (btn.offsetWidth + 10) + "px" : "";
+    };
+    place();
+    new MutationObserver(place).observe(bar, { attributes: true, attributeFilter: ["hidden"], childList: true });
+    let list = null;
+    const close = () => { if (!list) return; list.remove(); list = null; btn.setAttribute("aria-expanded", "false"); };
+    const choose = (t) => {
+      let kept = false;
+      try { localStorage.setItem(LANG_KEY, t); kept = localStorage.getItem(LANG_KEY) === t; } catch (e) {}
+      const u = new URL(location.href);
+      if (u.searchParams.has("lang") || !kept) u.searchParams.set("lang", t);
+      if (t.toLowerCase() === current.toLowerCase()) { close(); return; }
+      location.replace(u.href);
+    };
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      if (list) { close(); return; }
+      list = document.createElement("div");
+      list.id = "langmenu"; list.className = "menu popup"; list.setAttribute("role", "menu");
+      const r = btn.getBoundingClientRect();
+      list.style.left = r.left + "px"; list.style.top = r.bottom + "px";
+      for (const t of tags) {
+        const ib = document.createElement("button"), on = t.toLowerCase() === current.toLowerCase();
+        ib.type = "button"; ib.setAttribute("role", "menuitemradio"); ib.setAttribute("aria-checked", String(on)); if (t !== "original") ib.lang = t;
+        if (on) { const c = document.createElement("span"); c.className = "check"; c.textContent = "✓"; ib.appendChild(c); }
+        const s = document.createElement("span"); s.textContent = nameOf(t); ib.appendChild(s);
+        ib.onclick = (ev) => { ev.stopPropagation(); choose(t); };
+        list.appendChild(ib);
+      }
+      document.body.appendChild(list);
+      const w = list.getBoundingClientRect().width;
+      if (r.left + w > window.innerWidth - 8) list.style.left = Math.max(8, r.right - w) + "px";
+      btn.setAttribute("aria-expanded", "true");
+      (list.querySelector('[aria-checked="true"]') || list.firstChild).focus();
+    };
+    document.addEventListener("click", close);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && list) { close(); btn.focus(); e.preventDefault(); e.stopPropagation(); } }, true);
+  }
+  let catalog = null;
+  // the official extensions the stack declares (data-extensions: Export for Web copied their modules into extensions/, e.g.
+  // Box2D's box2d.wasm); a page without it downloads none (Extensions.java)
+  const extensionIds = (q.get("extensions") ?? document.documentElement.dataset.extensions ?? "").split(",").map((x) => x.trim()).filter((x) => /^[a-z0-9]+$/.test(x));
+  let extensions = [];
+  if (q.has("experiment")) { args = ["--experiment"]; [wasmBytes] = await fetchAll([wasm]); }
+  else {
+    // ?stack=<url>, else the file the page names (data-stack: Export for Web writes it), else stack.hzb
+    const named = document.documentElement.dataset.stack;
+    const url = q.get("stack") || (named ? encodeURIComponent(named) : "stack.hzb");
+    // the other stacks of the work, beside it (data-others: Export for Web lists them, "|" between; ?others= too)
+    const listed = (q.get("others") || document.documentElement.dataset.others || "").split("|").filter((f) => f);
+    const base = url.includes("/") ? url.slice(0, url.lastIndexOf("/") + 1) : "";
+    const files = await fetchAll([url, wasm, lang === "en" ? "" : "lang/" + lang + ".po"].concat(listed.map((file) => file.endsWith("/") ? "" : base + file.split("/").map(encodeURIComponent).join("/")),
+      extensionIds.map((id) => "extensions/" + id + ".wasm")));
+    extensionIds.forEach((id, i) => { const b = files[3 + listed.length + i]; if (b) extensions.push({ id, bytes: b }); else console.warn("The extension " + id + " is missing: extensions/" + id + ".wasm"); });
+    if (!files[0]) { loaded(); show("Cannot load the stack " + url); return; }
+    stack = files[0]; wasmBytes = files[1];
+    // the stacks' big files the export left for later (WebLater: <script id="hz-later">), fetched while the stack plays; not
+    // for a stack the address names (?stack=), which is not the one they belong to
+    if (!q.get("stack")) try {
+      const el = document.getElementById("hz-later");
+      if (el) { later = JSON.parse(el.textContent); later.prefetch = q.get("prefetch") !== "0"; window.hzLaterPending = !!(later.files && later.files.length); }
+    } catch (e) { console.warn("The list of files for later cannot be read: " + e); }
+    if (files[2]) catalog = { tag: lang, bytes: files[2] };
+    // ("Folder/": an empty folder the scripts name, made beside the stack)
+    listed.forEach((file, i) => { if (files[i + 3] || file.endsWith("/")) others.push({ name: file, bytes: files[i + 3] || new ArrayBuffer(0) }); });
+    name = decodeURIComponent(url.split("/").pop().split("?")[0]) || "Stack.hzb";
+    if (!/\.hzb$/i.test(name)) name += ".hzb";
+    languageMenu(lang, stackLanguages(stack));
+  }
+  starting();
+  // sound: one AudioContext (browsers start it only after a click or a key, so it is resumed then); the worker sends each
+  // sound's samples once ("sound", until "soundDrop" lets go of them) and then notes ("note": the sound, its pitch as the playback rate, its length, its loop),
+  // which follow one another without a gap in the queue of their sound channel; "stopSound" is play stop on a channel
+  let audio = null;
+  const buffers = new Map(), playing = new Set();
+  function ctx() {
+    if (!audio) {
+      try { audio = new AudioContext(); } catch (e) { return null; }
+      audio.addEventListener("statechange", startWaiting);
+    }
+    if (audio.state === "suspended") audio.resume().catch(() => {});
+    return audio;
+  }
+  // (in the Apple app sound needs no click (PlayerWebView), so the context is made once at the start: made or resumed on a tap,
+  // the page stood still for 1-10 s on the Vision Pro - the 3D with it - 2026-12-03 device check. Its state changes go to
+  // the app's log)
+  if (window.hzNativeImmersive) {
+    const a = ctx(), say = (t) => { try { window.webkit.messageHandlers.hz3d.postMessage({ op: "log", text: t }); } catch (e) {} };
+    if (a) { say("sound " + a.state); a.addEventListener("statechange", () => say("sound " + a.state)); }
+  } else for (const k of ["pointerdown", "keydown"]) document.addEventListener(k, () => ctx(), { capture: true });
+  function soundData(m) {
+    const a = ctx(); if (!a) return;
+    const n = Math.max(1, m.left.length), buf = a.createBuffer(m.right ? 2 : 1, n, m.rate);
+    const fill = (src, ch) => { const d = buf.getChannelData(ch); for (let i = 0; i < src.length; i++) d[i] = src[i] / 32768; };
+    fill(m.left, 0); if (m.right) fill(m.right, 1);
+    buffers.set(m.id, buf);
+  }
+  // (a tune not played for a while: PlayerSound counts them; what plays it still has its samples)
+  function soundDrop(m) { buffers.delete(m.id); }
+  // (while the browser holds the context (no click yet, the tab in the background on a phone) sounds are dropped, not
+  // scheduled: they would all play late, one after another, once it runs)
+  const running = (a) => a && a.state === "running";
+  // the sound channels (SOUND-MIXER-SPEC-ja.md), by number (HyperCard's from 1, those with a name below 0): when its queue
+  // ends, and what all its sounds go through: muffle (a low-pass), the sound itself (dry) beside its reverb (wet), the level.
+  // A value that changes glides over 20 ms. The same as the desktop's (src/core/SoundFx.java)
+  const channels = new Map();
+  const channel = (n) => {
+    let c = channels.get(n);
+    if (!c) channels.set(n, c = { nextAt: 0, level: glide(1), cut: glide(0), dry: glide(1), wet: glide(0), room: null, rooms: [], heard: 0, size: 50, input: null });
+    return c;
+  };
+  // a value of an AudioParam and where it is on its way there, worked out: not every browser's value says it. A cut-off goes
+  // in even steps of pitch (0: none, the sound goes through as it is)
+  const glide = (v) => ({ now: v, to: v, at: 0, param: null, cut: false });
+  function glideNow(g, t) { const x = Math.max(0, Math.min(1, (t - g.at) / 0.02)); return g.cut ? g.now * Math.pow(g.to / g.now, x) : g.now + (g.to - g.now) * x; }
+  function glideTo(g, v, t, atOnce) {
+    if (v === g.to && !atOnce) return;
+    g.now = atOnce ? v : glideNow(g, t); g.to = v; g.at = t;
+    const p = g.param; if (!p) return;
+    p.cancelScheduledValues(t); p.setValueAtTime(g.now, t);
+    if (!atOnce) p[g.cut ? "exponentialRampToValueAtTime" : "linearRampToValueAtTime"](v, t + 0.02);
+  }
+  /** what a sound on the channel is connected to */
+  function channelOut(a, n) {
+    const c = channel(n);
+    if (!c.input) {
+      const f = a.createBiquadFilter(), dry = a.createGain(), wet = a.createGain(), level = a.createGain(), top = a.sampleRate / 2;
+      // (two sides all the time: a filter whose sound goes from one side to two starts anew, with a click)
+      f.channelCount = 2; f.channelCountMode = "explicit"; f.type = "lowpass"; f.Q.value = -3.0103;
+      if (!c.cut.cut || c.cut.to > top) c.cut = { now: top, to: top, at: 0, param: null, cut: true };
+      for (const [g, p] of [[c.cut, f.frequency], [c.dry, dry.gain], [c.wet, wet.gain], [c.level, level.gain]]) { g.now = g.to; g.param = p; p.value = g.to; }
+      f.connect(dry).connect(level); wet.connect(level); level.connect(a.destination);
+      c.input = f; c.wetOut = wet; c.gain = level;
+      if (c.wet.to > 0) placeRoom(a, c, true);
+    }
+    return c.input;
+  }
+  /** the reverb of the channel's size, in the place of the one before: what rings there goes out over 50 ms, as the sound
+   *  comes into this one (all at once its first echoes would be heard as a click) */
+  function placeRoom(a, c, atOnce) {
+    const t = a.currentTime;
+    leaveRooms(c, t, 0, 0.05);
+    if (!c.room) return;
+    const mono = a.createGain(), conv = a.createConvolver(), g = a.createGain();
+    mono.channelCount = 1; mono.channelCountMode = "explicit"; mono.channelInterpretation = "speakers"; // (both sides together)
+    conv.normalize = false;
+    try { conv.buffer = c.room; } catch (e) { return; }
+    if (!atOnce) { mono.gain.setValueAtTime(0, t); mono.gain.linearRampToValueAtTime(1, t + 0.05); }
+    c.input.connect(mono).connect(conv).connect(g).connect(c.wetOut);
+    c.rooms.push({ mono, g, leaves: false });
+  }
+  /** its rooms ring on for hold seconds, go out over fade, and are taken away */
+  function leaveRooms(c, t, hold, fade) {
+    for (const r of c.rooms) if (!r.leaves) {
+      r.leaves = true;
+      r.g.gain.cancelScheduledValues(t); r.g.gain.setValueAtTime(1, t + hold); r.g.gain.linearRampToValueAtTime(0, t + hold + fade);
+      setTimeout(() => { try { c.input.disconnect(r.mono); r.g.disconnect(); } catch (e) {} c.rooms = c.rooms.filter((x) => x !== r); }, (hold + fade) * 1000 + 100);
+    }
+  }
+  /** what each ear hears of one click in the channel's reverb, made by the player (SoundFx.impulse), before the values */
+  function channelRoom(m) {
+    const a = ctx(); if (!a) return;
+    const c = channel(m.channel), buf = a.createBuffer(2, m.left.length, a.sampleRate);
+    buf.copyToChannel(m.left, 0); buf.copyToChannel(m.right, 1);
+    c.room = buf; c.fresh = true;
+  }
+  /** whether a sound is heard on the channel, or its reverb still rings (seconds, as SoundFx.Room.ring) */
+  function sounds(n, t) {
+    const c = channel(n);
+    return t < c.heard || [...voices.values()].some((v) => v.channel === n && v.t0 < t) || [...playing].some((s) => s.hzChannel === n && s.hzStart < t);
+  }
+  function rings(n) { const c = channels.get(n); if (c && c.wet.to > 0 && c.room && audio) c.heard = Math.max(c.heard, audio.currentTime + c.room.duration * 1.6); }
+  function channelValues(m) {
+    const c = channel(m.channel), a = audio, t = a ? a.currentTime : 0;
+    // (a channel with nothing on it yet is there at once: a sound played right after a quieter level starts as quiet)
+    const atOnce = !sounds(m.channel, t), top = a ? a.sampleRate / 2 : 24000;
+    if (!c.cut.cut) c.cut = { now: top, to: top, at: 0, param: null, cut: true };
+    const wet = 0.8 * m.reverb / 100;
+    glideTo(c.level, m.level, t, atOnce);
+    glideTo(c.cut, m.muffle > 0 ? Math.min(top, 20000 * Math.pow(0.01, m.muffle / 100)) : top, t, atOnce);
+    glideTo(c.dry, Math.sqrt(1 - wet * wet), t, atOnce);
+    glideTo(c.wet, wet, t, atOnce);
+    if (c.input) {
+      // (no reverb: its rooms go once they are not heard, and nothing is worked out for them any more)
+      if (wet <= 0) leaveRooms(c, t, 0.02, 0.001);
+      else if (c.fresh || !c.rooms.some((r) => !r.leaves)) placeRoom(a, c, atOnce);
+    }
+    c.fresh = false;
+    for (const v of voices.values()) if (v.native && v.place && v.channel === m.channel) placeNative(v);
+  }
+  // with fade: in along a quarter of a sine, out along a quarter of a cosine (the middle of a cross-fade is as loud as its
+  // ends), as short ramps: a curve going on cannot be cut off in every browser. fade holds it, to go out from where it is
+  const FADE_STEPS = 32;
+  function fadeIn(g, t0, seconds) {
+    if (!(seconds > 0)) return null;
+    g.setValueAtTime(0, t0);
+    for (let i = 1; i <= FADE_STEPS; i++) g.linearRampToValueAtTime(Math.sin(Math.PI / 2 * i / FADE_STEPS), t0 + seconds * i / FADE_STEPS);
+    return { out: false, t0, seconds };
+  }
+  function fadeLevel(f, t) {
+    if (!f) return 1;
+    const x = Math.max(0, Math.min(1, (t - f.t0) / f.seconds));
+    return f.out ? f.from * Math.cos(Math.PI / 2 * x) : Math.sin(Math.PI / 2 * x);
+  }
+  /** goes out over so many seconds from t (a slower fade than the one going on changes nothing): the fade that holds then */
+  function fadeOut(g, f, t, seconds) {
+    if (f && f.out && f.t0 + f.seconds <= t + seconds) return f;
+    const from = fadeLevel(f, t);
+    g.cancelScheduledValues(t); g.setValueAtTime(from, t);
+    if (seconds > 0.01) for (let i = 1; i <= FADE_STEPS; i++) g.linearRampToValueAtTime(from * Math.cos(Math.PI / 2 * i / FADE_STEPS), t + seconds * i / FADE_STEPS);
+    else g.linearRampToValueAtTime(0, t + seconds);
+    return { out: true, t0: t, seconds, from };
+  }
+  /** a sound from t0 at its pitch and gain, cut off after m.seconds (0: to its end): its source and its gain, out not connected */
+  function part(a, m, buf, t0) {
+    const src = a.createBufferSource(), g = a.createGain();
+    src.buffer = buf; src.playbackRate.value = m.pitch;
+    if (m.loopEnd > m.loopStart + 1) { src.loop = true; src.loopStart = m.loopStart / buf.sampleRate; src.loopEnd = m.loopEnd / buf.sampleRate; }
+    g.gain.setValueAtTime(m.gain, t0);
+    if (m.seconds > 0 && (src.loop || m.seconds < buf.duration / m.pitch)) { // cut inside the sound: a short fade, no click
+      g.gain.setValueAtTime(m.gain, Math.max(t0, t0 + m.seconds - 0.005)); g.gain.linearRampToValueAtTime(0, t0 + m.seconds);
+    }
+    src.connect(g);
+    return { src, g };
+  }
+  function note(m) {
+    const a = ctx(); if (!running(a)) return;
+    const q = channel(m.channel), t0 = Math.max(a.currentTime + 0.02, q.nextAt);
+    q.nextAt = t0 + m.seconds;
+    const buf = buffers.get(m.id);
+    if (!m.id || !buf) return; // a rest
+    const p = part(a, m, buf, t0), src = p.src, out = a.createGain();
+    p.g.connect(out).connect(channelOut(a, m.channel));
+    src.hzFade = fadeIn(out.gain, t0, m.fade);
+    src.start(t0); src.stop(t0 + m.seconds + 0.01);
+    src.hzGain = out; src.hzChannel = m.channel; src.hzStart = t0;
+    playing.add(src); src.onended = () => { rings(m.channel); playing.delete(src); };
+  }
+  // the voices beside the queues, each its own number: the sounds of the channels with a name ("voice": a part for each of
+  // its notes, from m.at seconds after it began) and those placed in 3D (play "x" at model3D …: "voice3D"), made stereo, a gain
+  // for each ear that glides to where the node and the camera put it (a jump would click). All parts go through the voice's own
+  // gain (its fades) to the channel
+  const voices = new Map();
+  // (looping ones begun while the browser holds the context are kept, and start when it runs: a tune that begins when the
+  // stack opens is heard from the first click on, and the scripts do not begin it again)
+  const waiting = new Map();
+  function startWaiting() {
+    if (!running(audio) || !waiting.size) return;
+    const all = [...waiting.values()]; waiting.clear();
+    for (const m of all) (m.in3D ? voice3D : voice)(m);
+  }
+  function newVoice(a, m, t0) {
+    const env = a.createGain(), v = { env, parts: [], left: 0, channel: m.channel, t0, gl: null, gr: null, native: false, fade: null };
+    env.connect(channelOut(a, m.channel));
+    v.fade = fadeIn(env.gain, t0, m.fade);
+    voices.set(m.voice, v);
+    return v;
+  }
+  function voicePart(v, number, src) {
+    v.parts.push(src); v.left++;
+    src.onended = () => { rings(v.channel); if (--v.left <= 0 && voices.get(number) === v) voices.delete(number); };
+  }
+  function voice(m) {
+    const a = ctx();
+    if (!running(a)) { if (a && m.loop) waiting.set(m.voice, m); return; }
+    const buf = buffers.get(m.id); if (!buf) return;
+    const v = voices.get(m.voice) || newVoice(a, m, a.currentTime + 0.005), t0 = v.t0 + m.at, p = part(a, m, buf, t0);
+    if (m.loop) p.src.loop = true;
+    p.g.connect(v.env);
+    p.src.start(t0); if (m.seconds > 0) p.src.stop(t0 + m.seconds + 0.01);
+    voicePart(v, m.voice, p.src);
+  }
+  function voice3D(m) {
+    const a = ctx();
+    if (!running(a)) { if (a && m.loop) waiting.set(m.voice, Object.assign({ in3D: true }, m)); return; }
+    const buf = buffers.get(m.id); if (!buf) return;
+    // (the Apple app in a space: it plays the voice from its node, heard as the head turns - REALITYKIT-SPEC-ja.md §5 - and the
+    // page's own stays silent)
+    const native = !!(window.hzNative && hzNative.spatial);
+    if (native) { hzNative.voice(m, buf); m = Object.assign({}, m, { left: 0, right: 0 }); }
+    const src = a.createBufferSource(); src.buffer = buf; src.loop = !!m.loop;
+    const wide = a.createGain(); wide.channelCount = 2; wide.channelCountMode = "explicit"; wide.channelInterpretation = "speakers";
+    const split = a.createChannelSplitter(2), merge = a.createChannelMerger(2), gl = a.createGain(), gr = a.createGain();
+    gl.gain.value = m.left; gr.gain.value = m.right;
+    src.connect(wide).connect(split);
+    split.connect(gl, 0); split.connect(gr, 1);
+    gl.connect(merge, 0, 0); gr.connect(merge, 0, 1);
+    const v = newVoice(a, m, a.currentTime);
+    merge.connect(v.env);
+    src.start();
+    v.gl = gl; v.gr = gr; v.native = native;
+    voicePart(v, m.voice, src);
+  }
+  function voice3DGains(m) {
+    const w = waiting.get(m.voice); if (w) { w.left = m.left; w.right = m.right; }
+    const v = voices.get(m.voice); if (!v || !v.gl || !audio || v.native) return;
+    const t = audio.currentTime;
+    v.gl.gain.setTargetAtTime(m.left, t, 0.015); v.gr.gain.setTargetAtTime(m.right, t, 0.015);
+  }
+  /** a voice the app plays: where its node is, as loud as it is there and its channel lets it */
+  function placeNative(v) { hzNative.voicePlace(Object.assign({}, v.place, { volume: v.place.volume * channel(v.channel).level.to })); }
+  function voice3DPlace(m) { const v = voices.get(m.voice); if (v && v.native && window.hzNative) { v.place = m; placeNative(v); } }
+  /** the voice goes out over so many seconds (5 ms: play stop) and is over; one that goes out can be told to do so sooner */
+  function voiceStop(m) {
+    waiting.delete(m.voice);
+    const v = voices.get(m.voice); if (!v || !audio) return;
+    if (v.native && window.hzNative) hzNative.voiceStop(m.voice);
+    const t = audio.currentTime, f = fadeOut(v.env.gain, v.fade, t, m.seconds);
+    if (f === v.fade) return;
+    v.fade = f;
+    for (const s of v.parts) try { s.stop(t + m.seconds + 0.001); } catch (e) {}
+    if (m.seconds <= 0.01) voices.delete(m.voice);
+  }
+  // play stop on a channel (all of them without one): the note sounding now fades out over 5 ms (TSound.PlayStop: a cut in the
+  // middle of the waveform clicks) or the time asked for, the ones waiting never start
+  function stopSound(m) {
+    const t = audio ? audio.currentTime : 0, seconds = m && m.fade > 0 ? m.fade : 0.005;
+    for (const s of [...playing]) {
+      if (m && s.hzChannel !== m.channel) continue;
+      // (not cancelAndHoldAtTime: Chrome then still cut a looping buffer source at once)
+      try { if (s.hzStart > t) { s.stop(0); s.disconnect(); } else s.hzFade = fadeOut(s.hzGain.gain, s.hzFade, t, seconds), s.stop(t + seconds + 0.001); } catch (e) {}
+      playing.delete(s);
+    }
+    if (m) channel(m.channel).nextAt = 0;
+    else { for (const c of channels.values()) c.nextAt = 0; for (const n of [...waiting.keys(), ...voices.keys()]) voiceStop({ voice: n, seconds }); }
+  }
+  // the 68K VMs' sound (P4): stretches of interleaved 16-bit stereo ("pcm"), each played right after the one before; one that
+  // comes late (the stream stopped, or the worker was held up) starts a little ahead of now
+  let streamAt = 0, streamed = 0, late = 0, peak = 0;
+  function pcm(m) {
+    const a = ctx(); if (!a) return;
+    const frames = m.data.length >> 1; if (!frames) return;
+    if (!running(a)) { streamAt = 0; return; }
+    const buf = a.createBuffer(2, frames, m.rate), l = buf.getChannelData(0), r = buf.getChannelData(1);
+    for (let i = 0, j = 0; i < frames; i++, j += 2) { l[i] = m.data[j] / 32768; r[i] = m.data[j + 1] / 32768; peak = Math.max(peak, Math.abs(m.data[j]), Math.abs(m.data[j + 1])); }
+    if (streamAt < a.currentTime + 0.01) { if (streamed) late++; streamAt = a.currentTime + 0.03; }
+    const src = a.createBufferSource(); src.buffer = buf; src.connect(a.destination); src.start(streamAt);
+    streamAt += frames / m.rate; streamed += frames;
+  }
+  window.hzSound = { buffers, playing, voices, waiting, channels, get context() { return audio; }, get nextAt() { return channel(1).nextAt; }, get streamed() { return streamed; }, get late() { return late; }, get peak() { return peak; } };
+  function beep() {
+    try {
+      const a = ctx(); if (!a) return; audio = a;
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = "square"; o.frequency.value = 880; g.gain.value = 0.08;
+      o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + 0.12);
+    } catch (e) {}
+  }
+  // the stack's menu bar (PlayerLoop.menuText): a list opens under its title; choosing sends doMenu to the stack
+  const bar = document.getElementById("menubar");
+  // Export for Web can leave the menu bar out (data-menubar="hidden"; ?menubar=0): the Command keys still choose its items.
+  // "none" (Export for Apple Devices with the menu bar off): nor the "+" button that shows it over the card
+  const menuMode = document.documentElement.dataset.menubar;
+  const noMenuBar = q.get("menubar") === "0" || menuMode === "hidden" || menuMode === "none";
+  const noMenuButton = menuMode === "none";
+  // (no menu bar: the button at the top right shows it over the card while asked, so File > Save a Copy… and the other
+  // menus are there for whoever wants to save or change the stack)
+  const menuToggle = document.getElementById("menutoggle");
+  let menusAsked = false, lastMenus = null;
+  menuToggle.onclick = (e) => {
+    e.stopPropagation();
+    menusAsked = !menusAsked;
+    if (lastMenus) menus(lastMenus.text, lastMenus.player);
+    if (lastMenus) lastMenus.player.focus();
+  };
+  let open = null;
+  function closeMenu() { if (open) { open.list.remove(); open.button.setAttribute("aria-expanded", "false"); open = null; } }
+  function menus(text, player) {
+    closeMenu();
+    lastMenus = { text, player };
+    bar.textContent = "";
+    const lines = text.split("\n").filter(l => l.length);
+    let menu = null;
+    const all = [];
+    for (const l of lines) {
+      const f = l.split("\t");
+      // (a label after the fields: the name in HyperZebra's language; choosing still sends the name)
+      if (f[0] === "M") { menu = { title: f[1], label: f[2] || f[1], items: [] }; all.push(menu); }
+      else if (menu && f[0] === "S") menu.items.push(null);
+      else if (menu && f[0] === "I") menu.items.push({ text: f[1], enabled: f[2] === "1", checked: f[3] === "1", key: f[4] || "", label: f[5] || f[1] });
+    }
+    const leftOut = noMenuBar || (lines.length > 0 && lines[0] === "hidden");
+    const over = leftOut && all.length > 0 && menusAsked;
+    bar.hidden = lines.length === 0 || (leftOut && !over);
+    bar.classList.toggle("over", over);
+    menuToggle.hidden = noMenuButton || !(leftOut && all.length > 0);
+    menuToggle.setAttribute("aria-expanded", String(over));
+    menuToggle.setAttribute("aria-label", over ? "Hide the menus" : "Show the menus");
+    const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+    for (const m of all) {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = m.label; b.setAttribute("aria-haspopup", "menu"); b.setAttribute("aria-expanded", "false");
+      b.onclick = (e) => {
+        e.stopPropagation();
+        if (bar.classList.contains("busy")) return;
+        const was = open && open.button === b;
+        closeMenu();
+        if (was) return;
+        const list = document.createElement("div");
+        list.className = "menu"; list.setAttribute("role", "menu");
+        for (const it of m.items) {
+          if (!it) { list.appendChild(document.createElement("hr")); continue; }
+          const ib = document.createElement("button");
+          ib.type = "button"; ib.setAttribute("role", "menuitem"); ib.disabled = !it.enabled;
+          if (it.checked) { const c = document.createElement("span"); c.className = "check"; c.textContent = "✓"; ib.appendChild(c); }
+          const t = document.createElement("span"); t.textContent = it.label; ib.appendChild(t);
+          if (it.key) { const k = document.createElement("span"); k.className = "key"; k.textContent = (isMac ? "⌘" : "Ctrl+") + it.key; ib.appendChild(k); }
+          ib.onclick = (ev) => { ev.stopPropagation(); closeMenu(); player.modifiers(ev); player.sendText(player.EV.MENU, m.title + "\n" + it.text); player.focus(); };
+          list.appendChild(ib);
+        }
+        const r = b.getBoundingClientRect(), w = bar.getBoundingClientRect();
+        list.style.left = (r.left - w.left) + "px"; list.style.top = (r.bottom - w.top) + "px";
+        bar.appendChild(list);
+        b.setAttribute("aria-expanded", "true");
+        open = { button: b, list };
+        const first = list.querySelector("button:not(:disabled)"); if (first) first.focus();
+      };
+      bar.appendChild(b);
+    }
+  }
+  document.addEventListener("click", closeMenu);
+  // a pop-up button's menu (PlayerLoop.popupMenuText): under the button, the chosen line checked; the line picked goes back
+  // (POPUP), "0" when it closes without one. A press held and let go over a line picks it, as a click on the line does
+  let popupOpen = null;
+  function closePopup(n) {
+    if (!popupOpen) return;
+    const o = popupOpen; popupOpen = null;
+    o.list.remove();
+    document.removeEventListener("pointerdown", o.outside, true);
+    window.removeEventListener("pointerup", o.release, true);
+    document.removeEventListener("keydown", o.keys, true);
+    // (a 68K external's PopUpMenuSelect waits as a dialog: the reply is the item)
+    if (o.external) o.player.reply(n, ""); else o.player.sendText(o.player.EV.POPUP, String(n));
+    o.player.focus();
+  }
+  /** A pop-up button's menu (PlayerLoop.popupMenuText), or with external a 68K external's pop-up menu (PlayerVmHost
+   *  .popUpMenuSelect): its items "-" or flags (E/D, c checked), a tab and the text, the given item placed at the top */
+  function popup(text, player, external) {
+    closePopup(0);
+    const lines = text.split("\n");
+    const [l, t, r, b] = lines[0].split(",").map(Number);
+    const chosen = +lines[1] || 0;
+    const items = lines.slice(3);
+    const card = document.getElementById("card"), cr = card.getBoundingClientRect(), [cw, ch] = player.cardSize();
+    const sx = cr.width / cw, sy = cr.height / ch;
+    const list = document.createElement("div");
+    list.className = "menu popup"; list.setAttribute("role", "menu");
+    let atTop = null;
+    items.forEach((it, i) => {
+      if (external && it === "-") { list.appendChild(document.createElement("hr")); return; }
+      const tab = external ? it.indexOf("\t") : -1, flags = tab >= 0 ? it.substring(0, tab) : "", label = tab >= 0 ? it.substring(tab + 1) : it;
+      const checked = external ? flags.includes("c") : i + 1 === chosen;
+      const ib = document.createElement("button");
+      ib.type = "button"; ib.setAttribute("role", "menuitemradio"); ib.setAttribute("aria-checked", String(checked));
+      ib.dataset.line = String(i + 1);
+      if (external && flags.startsWith("D")) ib.disabled = true;
+      if (checked) { const c = document.createElement("span"); c.className = "check"; c.textContent = "✓"; ib.appendChild(c); }
+      const s = document.createElement("span"); s.textContent = label; ib.appendChild(s);
+      ib.onclick = (ev) => { ev.stopPropagation(); closePopup(i + 1); };
+      list.appendChild(ib);
+      if (i + 1 === chosen) atTop = ib;
+    });
+    list.style.left = Math.max(4, cr.left + l * sx) + "px";
+    list.style.top = (cr.top + b * sy) + "px";
+    list.style.minWidth = Math.max(60, (r - l) * sx) + "px";
+    document.body.appendChild(list);
+    // the Menu Manager puts popUpItem at the given top: the list moves up by the items above it
+    if (external && atTop) list.style.top = Math.max(4, cr.top + b * sy - atTop.offsetTop) + "px";
+    // kept in the window: above the button when there is no room under it
+    const lr = list.getBoundingClientRect();
+    if (lr.bottom > innerHeight - 4) list.style.top = Math.max(4, Math.min(cr.top + t * sy - lr.height - 6, innerHeight - lr.height - 4)) + "px";
+    if (lr.right > innerWidth - 4) list.style.left = Math.max(4, innerWidth - lr.width - 4) + "px";
+    const opened = performance.now();
+    const o = { list, player, external: !!external,
+      outside: (e) => { if (!list.contains(e.target)) { e.stopPropagation(); e.preventDefault(); closePopup(0); } },
+      // the opening press let go over a line (dragged into the list): that line
+      release: (e) => {
+        const el = document.elementFromPoint(e.clientX, e.clientY), ib = el && el.closest && el.closest(".popup button");
+        const late = performance.now() - opened > 150;
+        if (ib && list.contains(ib) && !ib.disabled && late) closePopup(+ib.dataset.line);
+        // a 68K external's menu goes with the press, as the Menu Manager's: let go elsewhere, nothing is chosen
+        else if (external && late && !(el && list.contains(el))) closePopup(0);
+      },
+      keys: (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePopup(0); } },
+    };
+    popupOpen = o;
+    document.addEventListener("pointerdown", o.outside, true);
+    window.addEventListener("pointerup", o.release, true);
+    document.addEventListener("keydown", o.keys, true);
+    const sel = list.querySelector('[aria-checked="true"]');
+    if (sel) sel.scrollIntoView({ block: "nearest" });
+  }
+  // the player says when a handler has been running a while and when it ended ("busy"): the bar greys after 300 ms of it
+  // (an idle handler that runs long for a moment does not make it flicker), and a list open then closes
+  let busyTimer = 0;
+  function setBusy(on) {
+    clearTimeout(busyTimer);
+    if (!on) { bar.classList.remove("busy"); bar.removeAttribute("aria-disabled"); return; }
+    busyTimer = setTimeout(() => { bar.classList.add("busy"); bar.setAttribute("aria-disabled", "true"); closeMenu(); }, 300);
+  }
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && open) { closeMenu(); e.preventDefault(); } }, true);
+  const dlg = document.getElementById("dialog");
+  /** A dialog over the card's middle, as HyperCard puts it over the card window (the browser's own place is the window's
+   *  middle, away from a card at the top left); kept inside the window */
+  function place(d) {
+    const r = document.getElementById("card").getBoundingClientRect(), w = d.offsetWidth, h = d.offsetHeight;
+    const left = Math.max(8, Math.min(innerWidth - w - 8, r.left + (r.width - w) / 2));
+    const top = Math.max(8, Math.min(innerHeight - h - 8, r.top + (r.height - h) / 2));
+    d.style.margin = "0"; d.style.inset = top + "px auto auto " + left + "px";
+  }
+  function dialog(m, player) {
+    dlg.oncancel = null; dlg.onclose = null;
+    if (m.dialog === "answerFile") { answerFileDialog(m, player); return; }
+    if (m.dialog === "popupMenu") { popup(m.text, player, true); window.hzDialog = m; return; }
+    document.getElementById("dprompt").textContent = m.prompt;
+    const input = document.getElementById("dinput");
+    // (ask file: a name to save as, in the player's files - this browser keeps them)
+    // (color: a 68K external's Color Picker, GetColor - the colour as #rrggbb both ways)
+    const picking = m.dialog === "color";
+    const asking = m.dialog === "ask" || m.dialog === "password" || m.dialog === "askFile" || picking;
+    input.style.display = asking ? "" : "none";
+    input.type = m.dialog === "password" ? "password" : picking ? "color" : "text";
+    input.value = m.text || "";
+    document.getElementById("dlist").style.display = "none";
+    const box = document.getElementById("dbuttons");
+    box.textContent = "";
+    m.buttons.forEach((label, i) => {
+      if (label == null || label === "") return;
+      const b = document.createElement("button");
+      b.textContent = label;
+      // (ask file's third button, "Save to Computer…", stands at the left; Return saves)
+      const left = m.dialog === "askFile" && i === 2, last = m.dialog === "askFile" ? i === 1 : i === m.buttons.length - 1;
+      if (last) b.className = "default"; else if (left) b.className = "left";
+      b.onclick = () => { replied = true; dlg.close(); player.reply(i + 1, input.value); player.focus(); };
+      if (left) box.prepend(b); else box.appendChild(b);
+    });
+    let replied = false;
+    dlg.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); box.lastChild && box.lastChild.click(); } };
+    // Escape (the browser's cancel closes a modal dialog with no reply: the player waited for one for ever): Cancel, the first
+    // button, of ask, ask file and the colour dialog, as the desktop's GDialog (Escape, Command-period); answer stays open -
+    // shown again should the browser close it anyway (a cancel it does not let the page stop, Escape pressed twice)
+    dlg.oncancel = (e) => { e.preventDefault(); const cancel = box.querySelector("button:not(.left)"); if (asking && cancel) cancel.click(); };
+    dlg.onclose = () => { if (!replied && window.hzDialog === m) { dlg.showModal(); place(dlg); } };
+    dlg.showModal();
+    place(dlg);
+    if (asking && !picking) { input.focus(); if (m.dialog === "askFile") input.select(); } else box.lastChild.focus();
+    window.hzDialog = m;
+  }
+  // answer file (PlayerUiHost.answerFile): the player's files to choose from (m.text, a path a line), buttons Cancel, Open,
+  // Upload…; Open replies 2 with the chosen path, Upload… lets the user pick a file on the computer and replies 3 with its
+  // name and size - the worker then asks for its bytes a piece at a time (player.js uploadPiece)
+  function answerFileDialog(m, player) {
+    document.getElementById("dprompt").textContent = m.prompt;
+    document.getElementById("dinput").style.display = "none";
+    const list = document.getElementById("dlist"), pick = document.getElementById("dfile");
+    list.textContent = "";
+    const files = (m.text || "").split("\n").filter((f) => f.length);
+    for (const f of files) { const o = document.createElement("option"); o.value = f; o.textContent = f; list.appendChild(o); }
+    list.style.display = files.length ? "" : "none";
+    if (files.length) list.selectedIndex = 0;
+    const box = document.getElementById("dbuttons");
+    box.textContent = "";
+    const [cancelLabel, openLabel, uploadLabel] = m.buttons;
+    const done = (n, s) => { dlg.close(); player.reply(n, s); player.focus(); };
+    const upload = document.createElement("button");
+    upload.textContent = uploadLabel || "Upload…"; upload.className = "left";
+    upload.onclick = () => { pick.value = ""; pick.click(); };
+    pick.onchange = () => {
+      const f = pick.files && pick.files[0];
+      if (!f) return;
+      player.uploading = f;
+      done(3, f.name + "\n" + f.size);
+    };
+    const cancel = document.createElement("button");
+    cancel.textContent = cancelLabel || "Cancel";
+    cancel.onclick = () => done(1, "");
+    const open = document.createElement("button");
+    open.textContent = openLabel || "Open"; open.className = "default"; open.disabled = !files.length;
+    open.onclick = () => { if (list.value) done(2, list.value); };
+    list.ondblclick = () => open.click();
+    box.append(upload, cancel, open);
+    dlg.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); if (!open.disabled) open.click(); } };
+    dlg.oncancel = (e) => { e.preventDefault(); done(1, ""); };
+    dlg.showModal();
+    place(dlg);
+    (files.length ? list : upload).focus();
+    window.hzDialog = m;
+  }
+  // Button Info / Field Info (PartInfo.describe's lines): each change goes to the player as it is made (the name as it is
+  // typed), which puts it into the part at once and sends the part as it is then; the values are brought up to date in place
+  // (not the box being typed in). Close, Escape or Return end it.
+  const info = document.getElementById("info");
+  let infoToken = null, nameTimer = 0, pending = null;
+  const flushName = () => { clearTimeout(nameTimer); const p = pending; pending = null; if (p) p(); };
+  function partInfo(text, player, update) {
+    const lines = text.split("\n").filter(l => l.length).map(l => l.split("\t"));
+    const token = (lines.find(f => f[0] === "W") || [])[1];
+    if (update && !(info.open && token === infoToken)) return; // (the window was closed, or shows another part now)
+    if (info.open && token === infoToken) { // the same part: its values now
+      for (const f of lines) {
+        const el = info.querySelector('[data-prop="' + f[1] + '"]');
+        if (!el || el === document.activeElement && f[0] === "E") continue;
+        if (f[0] === "E" || f[0] === "P") el.value = f[3]; else if (f[0] === "C") el.checked = f[3] === "1";
+      }
+      return;
+    }
+    infoToken = token;
+    info.textContent = "";
+    const send = (prop, value) => player.sendText(player.EV.PART_INFO, token + "\n" + prop + "\t" + value);
+    let facts = null, checks = null, closeLabel = "Close";
+    for (const f of lines) {
+      if (f[0] === "T") { const h = document.createElement("h2"); h.id = "infotitle"; h.textContent = f[1]; info.appendChild(h); }
+      else if (f[0] === "L") { if (!facts) { facts = document.createElement("div"); facts.className = "facts"; info.appendChild(facts); } const d = document.createElement("div"); d.textContent = f[1]; facts.appendChild(d); }
+      else if (f[0] === "E" || f[0] === "P") {
+        const row = document.createElement("label"); row.className = "row";
+        const t = document.createElement("span"); t.textContent = f[2]; row.appendChild(t);
+        let el;
+        if (f[0] === "E") {
+          el = document.createElement("input"); el.type = "text"; el.spellcheck = false; el.value = f[3] || "";
+          el.addEventListener("input", () => { clearTimeout(nameTimer); pending = () => send(f[1], el.value); nameTimer = setTimeout(flushName, 250); });
+          el.addEventListener("change", flushName);
+        } else {
+          el = document.createElement("select");
+          for (const o of f.slice(4)) { const [v, label] = o.split("|"); const op = document.createElement("option"); op.value = v; op.textContent = label || v; el.appendChild(op); }
+          el.value = f[3];
+          el.addEventListener("change", () => send(f[1], el.value));
+        }
+        el.dataset.prop = f[1];
+        row.appendChild(el); info.appendChild(row);
+        if (f[0] === "E") facts = null;
+      }
+      else if (f[0] === "C") {
+        if (!checks) { checks = document.createElement("div"); checks.className = "checks"; info.appendChild(checks); }
+        const l = document.createElement("label"), c = document.createElement("input");
+        c.type = "checkbox"; c.checked = f[3] === "1"; c.dataset.prop = f[1];
+        c.addEventListener("change", () => send(f[1], c.checked ? "true" : "false"));
+        l.appendChild(c); l.appendChild(document.createTextNode(f[2])); checks.appendChild(l);
+      }
+      else if (f[0] === "B") closeLabel = f[1];
+    }
+    const box = document.createElement("div"); box.className = "buttons";
+    const close = document.createElement("button"); close.type = "button"; close.className = "default"; close.textContent = closeLabel;
+    close.onclick = () => info.close();
+    box.appendChild(close); info.appendChild(box);
+    info.onkeydown = (e) => { if (e.key === "Enter" && e.target.tagName !== "BUTTON") { e.preventDefault(); info.close(); } };
+    info.onclose = () => { flushName(); infoToken = null; player.focus(); };
+    if (!info.open) info.showModal();
+    place(info);
+    const first = info.querySelector("input[type=text]"); if (first) { first.focus(); first.select(); }
+    window.hzInfo = text;
+  }
+  // The virtual game pad, for a stack that reads keys as they are held (Export for Web lists its keys: data-gamepad, from
+  // the strings it gives KStealKeyX, its 68K externals that call GetKeys, its arrowKey handler) on a touch screen, which has
+  // no keyboard: the arrows (or WASD, or the keypad's 8 4 6 2) on a d-pad, the other keys as buttons, the first one the
+  // stack uses most. Each finger presses what is under it (a finger on the d-pad goes round it, one on the buttons slides
+  // from one to the next); a key is held while a finger is on it, with the keyboard's repeat. ?gamepad=1 shows it on any
+  // screen, ?gamepad=0 never, ?gamepad=up,down,space its keys; the small button hides it (remembered in this browser).
+  const pad = gamePad();
+  const actionPad = touchControls();
+  // The app's hand pad (visionOS, HZPlayerApp HandPad: a fist moved is the stick, the right thumb on the middle, ring and
+  // little fingers buttons 1-3), so the character can be watched while playing: the controls the page shows take it (the
+  // stack's touch controls, else the key pad), and light up as with a finger; with neither it is a game controller's left
+  // stick and buttons 1-3 (padHeld, padAxis, the actions' "pad …"). The stick -1 to 1 each way (y down), bit i button i+1.
+  window.hzHandPad = (hx, hy, bits) => {
+    // (no touch controls: the keys and the controller both, as a stack may read either - 15 reads the keysDown)
+    let to = "pad";
+    if (actionPad.hand(hx, hy, bits)) { to = "controls"; pad.hand(0, 0, 0); } // (no key left held from before they showed)
+    else if (pad.hand(hx, hy, bits)) to = "keys+pad";
+    if (window.hzPlayer) window.hzPlayer.handPad = to !== "controls" && (hx || hy || bits) ? { x: hx, y: hy, bits } : null;
+    // (the app's log, as the pad is first held and let go: where it went - the page never saying so is the app's side)
+    const held = !!(hx || hy || bits);
+    if (held !== handHeldSaid && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hz3d) {
+      handHeldSaid = held;
+      window.webkit.messageHandlers.hz3d.postMessage({ op: "log", text: "hand pad " + (held ? "held (" + hx.toFixed(2) + "," + hy.toFixed(2) + " buttons " + bits + ") to " + to : "let go") + (window.hzPlayer ? "" : ", no player yet") });
+    }
+    return to;
+  };
+  let handHeldSaid = false;
+  appShell();
+  controlsPanel();
+  savePanel();
+  statsLine();
+  // The Save panel (SAVE-INSPECT-SPEC-ja.md §3.3): the game's save slots kept in this browser (hyperzebra-saves), each with when
+  // it was saved; a slot downloaded as a .json file, one read from a file into a slot, one deleted. File > Save Data… opens it
+  // (the page shows no button of its own for it).
+  // The numbers over the card (the stack's showStats or ?stats=1, SAVE-INSPECT-SPEC-ja.md §4.3): the player's line, twice a
+  // second, at the card's top right (over the card, not in its picture)
+  function statsLine() {
+    const d = document.getElementById("stats");
+    window.addEventListener("hzstats", (e) => {
+      const text = e.detail || "";
+      d.hidden = !text;
+      if (!text) return;
+      d.textContent = text;
+      const r = document.getElementById("card").getBoundingClientRect();
+      d.style.top = (r.top + 4) + "px";
+      d.style.left = Math.max(0, r.right - d.offsetWidth - 4) + "px";
+    });
+  }
+  function savePanel() {
+    const panel = document.getElementById("savepanel"), box = panel.querySelector(".box");
+    const ja = /^ja\b/i.test(navigator.language || "");
+    const T = ja ? { title: "セーブデータ", note: "このブラウザに残っているゲームのセーブです。", none: "まだありません。", export: "書き出す", del: "削除", sure: "「{0}」を削除しますか? 元に戻せません。", imp: "ファイルから読む…", slot: "どのスロットに?", bad: "セーブのファイルではありません。", close: "閉じる" }
+      : { title: "Save Data", note: "The game's saves kept in this browser.", none: "None yet.", export: "Export", del: "Delete", sure: "Delete “{0}”? It cannot be undone.", imp: "Import from a File…", slot: "Into which slot?", bad: "This is not a save file.", close: "Close" };
+    const player = () => window.hzPlayer;
+    // (no button of its own beside the card - the desktop has none: the game saves by itself, and File > Save Data… opens
+    // the panel, 2026-12-06)
+    window.addEventListener("hzsaves", () => { if (!panel.hidden) render(); });
+    window.addEventListener("hzsavepanel", () => { panel.hidden = false; render(); });
+    function slots() {
+      const p = player(), id = p && p.saveId, out = [];
+      if (!id) return out;
+      for (const [k, json] of p.saves) {
+        if (!k.startsWith(id + "/") || k.startsWith(id + "/.")) continue; // (".read": the lines of dialogues read, no slot)
+        let saved = 0; try { saved = JSON.parse(json).saved || 0; } catch (e) {}
+        out.push({ slot: k.slice(id.length + 1), json, saved });
+      }
+      return out.sort((a, b) => b.saved - a.saved);
+    }
+    function render() {
+      box.textContent = "";
+      const h = document.createElement("h2"); h.textContent = T.title; box.appendChild(h);
+      const note = document.createElement("p"); note.className = "note"; note.textContent = T.note; box.appendChild(note);
+      const list = slots();
+      if (!list.length) { const p = document.createElement("p"); p.textContent = T.none; box.appendChild(p); }
+      for (const s of list) {
+        const row = document.createElement("div"); row.className = "row"; row.dataset.slot = s.slot;
+        const name = document.createElement("span"); name.textContent = s.slot;
+        const when = document.createElement("span"); when.textContent = s.saved ? new Date(s.saved * 1000).toLocaleString() : "";
+        const ex = document.createElement("button"); ex.type = "button"; ex.textContent = T.export;
+        ex.addEventListener("click", () => {
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(new Blob([s.json], { type: "application/json" }));
+          a.download = (document.title || "save") + " - " + s.slot + ".json";
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        });
+        const del = document.createElement("button"); del.type = "button"; del.textContent = T.del;
+        del.addEventListener("click", () => { if (confirm(T.sure.replace("{0}", s.slot))) player().deleteSave(s.slot); });
+        row.append(name, when, ex, del); box.appendChild(row);
+      }
+      const foot = document.createElement("div"); foot.className = "foot";
+      const file = document.createElement("input"); file.type = "file"; file.accept = ".json,application/json"; file.hidden = true;
+      file.addEventListener("change", async () => {
+        const f = file.files && file.files[0];
+        if (!f) return;
+        const json = await f.text();
+        let ok = false; try { const o = JSON.parse(json); ok = !!o && typeof o.values === "object"; } catch (e) {}
+        if (!ok) { alert(T.bad); return; }
+        const guess = f.name.replace(/\.json$/i, "").replace(/^.* - /, "") || "1";
+        const slot = prompt(T.slot, guess);
+        if (slot) player().importSave(slot.trim(), json);
+      });
+      const imp = document.createElement("button"); imp.type = "button"; imp.textContent = T.imp; imp.addEventListener("click", () => file.click());
+      const close = document.createElement("button"); close.type = "button"; close.textContent = T.close;
+      close.addEventListener("click", () => { panel.hidden = true; if (player()) player().focus(); });
+      foot.append(imp, close, file); box.appendChild(foot);
+      window.hzSavePanel = list.map((s) => s.slot);
+    }
+  }
+  // The Controls panel (INPUT-TOUCH-PWA-SPEC-ja.md §3.5): for a stack whose scripts read actions, the keys and controller
+  // buttons the player wants for each, kept in this browser (hzPlayer.setPlayerActions). "+" takes the next key pressed or
+  // controller button; "↺" goes back to the stack's own. The label and the touch controls stay the author's.
+  // File > Game Controls… opens it - a stack's own button with doMenu "Game Controls…" (Hozuki Night's 操作): the page puts
+  // no button of its own beside the card (it was outside the game, 2026-12-06)
+  function controlsPanel() {
+    const panel = document.getElementById("ctlpanel"), box = panel.querySelector(".box");
+    const ja = /^ja\b/i.test(navigator.language || "");
+    const T = ja ? { title: "操作", note: "キーやコントローラーのボタンを変えられます(このブラウザに残ります)。", add: "+", reset: "↺", close: "閉じる", all: "すべて元に戻す", press: "キーかボタンを押してください…", none: "このスタックには変えられる操作がありません。", noShake: "画面を揺らさない", instantText: "文字をすぐに出す", calm: "派手な効果を弱める" }
+      : { title: "Controls", note: "Change the keys and controller buttons (kept in this browser).", add: "+", reset: "↺", close: "Close", all: "Reset All", press: "Press a key or a button…", none: "This stack has no controls to change.", noShake: "Don't shake the screen", instantText: "Show text at once", calm: "Tone down flashy effects" };
+    let actions = null, capturing = null;
+    const parse = (text) => { const m = new Map(); for (const l of (text || "").split("\n")) { const i = l.indexOf(":"); if (i > 0) m.set(l.slice(0, i).trim().toLowerCase().replace(/\s+/g, " "), { name: l.slice(0, i).trim(), rest: l.slice(i + 1).trim() }); } return m; };
+    const plain = (rest) => rest.split(",").map((s) => s.trim()).filter((s) => s && s[0] !== '"' && s.toLowerCase() !== "touch").join(", ");
+    window.addEventListener("hzactions", (e) => { actions = e.detail; if (!panel.hidden) render(); });
+    if (window.hzPlayer && window.hzPlayer.actions) { actions = window.hzPlayer.actions; }
+    // a stack that shakes the screen: the panel offers "don't shake" (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §5.2)
+    let shakes = !!(window.hzPlayer && (window.hzPlayer.shakes || window.hzPlayer.noShake));
+    window.addEventListener("hzshakes", () => { shakes = true; if (!panel.hidden) render(); });
+    // a card with 3D particles: "tone down flashy effects" (PARTICLE-3D-SPEC-ja.md §7.3)
+    let particles = !!(window.hzPlayer && (window.hzPlayer.particles || window.hzPlayer.calmEffects));
+    window.addEventListener("hzparticles", () => { particles = true; if (!panel.hidden) render(); });
+    // a stack that reveals text as a typewriter: "show text at once" (§6.4)
+    let reveals = !!(window.hzPlayer && (window.hzPlayer.reveals || window.hzPlayer.instantText));
+    window.addEventListener("hzreveals", () => { reveals = true; if (!panel.hidden) render(); });
+    window.addEventListener("hzcontrolspanel", () => { panel.hidden = false; render(); });
+    function save(map) {
+      const lines = [...map.values()].map((v) => v.name + ": " + v.rest);
+      if (window.hzPlayer) window.hzPlayer.setPlayerActions(lines.join("\n"));
+    }
+    function render() {
+      // (opened from File > Game Controls… on a stack with nothing to change: says so, with its close button)
+      const nothing = !actions && !shakes && !reveals && !particles;
+      const author = parse(actions ? actions.author : ""), mine = parse(actions ? actions.player : "");
+      const read = new Set(((actions && actions.read) || "").split("\n").filter((x) => x));
+      // (the ones the scripts read; "move x" and "move y" for a vector)
+      const keys = [...author.keys()].filter((k) => read.size === 0 || read.has(k));
+      box.textContent = "";
+      const h = document.createElement("h2"); h.textContent = T.title; box.appendChild(h);
+      if (actions || nothing) { const note = document.createElement("p"); note.className = "note"; note.textContent = nothing ? T.none : T.note; box.appendChild(note); }
+      for (const k of keys) {
+        const a = author.get(k), own = mine.get(k);
+        const row = document.createElement("div"); row.className = "row"; row.dataset.action = k;
+        const name = document.createElement("span"); name.textContent = a.name;
+        const input = document.createElement("input"); input.value = own ? own.rest : plain(a.rest); input.className = own ? "mine" : ""; input.setAttribute("aria-label", a.name);
+        input.addEventListener("change", () => { const m = parse(actions.player); const v = input.value.trim(); if (v === plain(a.rest) || !v) m.delete(k); else m.set(k, { name: a.name, rest: v }); save(m); });
+        const add = document.createElement("button"); add.type = "button"; add.textContent = T.add; add.title = T.press;
+        add.addEventListener("click", () => startCapture(k, a, add));
+        const reset = document.createElement("button"); reset.type = "button"; reset.textContent = T.reset;
+        reset.addEventListener("click", () => { const m = parse(actions.player); m.delete(k); save(m); });
+        row.append(name, input, add, reset); box.appendChild(row);
+      }
+      if (shakes) {
+        const row = document.createElement("label"); row.className = "row noshake";
+        const box2 = document.createElement("input"); box2.type = "checkbox"; box2.checked = !!(window.hzPlayer && window.hzPlayer.noShake);
+        box2.addEventListener("change", () => { if (window.hzPlayer) window.hzPlayer.setNoShake(box2.checked); });
+        const t = document.createElement("span"); t.textContent = T.noShake;
+        row.append(box2, t); box.appendChild(row);
+      }
+      if (particles) {
+        const row = document.createElement("label"); row.className = "row noshake";
+        const box4 = document.createElement("input"); box4.type = "checkbox"; box4.checked = !!(window.hzPlayer && window.hzPlayer.calmEffects);
+        box4.addEventListener("change", () => { if (window.hzPlayer) window.hzPlayer.setCalmEffects(box4.checked); });
+        const t = document.createElement("span"); t.textContent = T.calm;
+        row.append(box4, t); box.appendChild(row);
+      }
+      if (reveals) {
+        const row = document.createElement("label"); row.className = "row noshake";
+        const box3 = document.createElement("input"); box3.type = "checkbox"; box3.checked = !!(window.hzPlayer && window.hzPlayer.instantText);
+        box3.addEventListener("change", () => { if (window.hzPlayer) window.hzPlayer.setInstantText(box3.checked); });
+        const t = document.createElement("span"); t.textContent = T.instantText;
+        row.append(box3, t); box.appendChild(row);
+      }
+      const foot = document.createElement("div"); foot.className = "foot";
+      const all = document.createElement("button"); all.type = "button"; all.textContent = T.all; all.addEventListener("click", () => save(new Map()));
+      all.hidden = !actions;
+      const close = document.createElement("button"); close.type = "button"; close.textContent = T.close; close.addEventListener("click", () => { stopCapture(); panel.hidden = true; if (window.hzPlayer) window.hzPlayer.focus(); });
+      foot.append(all, close); box.appendChild(foot);
+    }
+    // the next key or controller button into an action's bindings
+    const KEYS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", " ": "space", Enter: "return", Escape: "escape",
+      Backspace: "backspace", Delete: "delete", Shift: "shift", Control: "control", Alt: "option", Meta: "command" };
+    function keyName(e) { if (KEYS[e.key]) return KEYS[e.key]; const k = (e.key || "").toLowerCase(); return /^[a-z0-9]$/.test(k) ? k : null; }
+    let poll = 0;
+    function startCapture(k, a, el) {
+      stopCapture();
+      capturing = { k, a, el, pads: snapshot() };
+      el.classList.add("on");
+      const tick = () => { if (!capturing) return; const p = padPressed(capturing.pads); if (p) take(p); else poll = requestAnimationFrame(tick); };
+      poll = requestAnimationFrame(tick);
+    }
+    function stopCapture() { if (capturing) capturing.el.classList.remove("on"); capturing = null; cancelAnimationFrame(poll); }
+    function take(binding) {
+      const { k, a } = capturing; stopCapture();
+      const m = parse(actions.player), now = m.get(k), base = now ? now.rest : plain(a.rest);
+      const list = base.split(",").map((s) => s.trim()).filter((s) => s);
+      if (!list.includes(binding)) list.push(binding);
+      m.set(k, { name: a.name, rest: list.join(", ") }); save(m);
+    }
+    window.addEventListener("keydown", (e) => { if (!capturing) return; const n = keyName(e); e.preventDefault(); e.stopPropagation(); if (n) take(n); }, true);
+    function snapshot() { const s = []; for (const p of (navigator.getGamepads ? navigator.getGamepads() : [])) if (p) s.push({ b: p.buttons.map((x) => x.pressed), a: p.axes.slice() }); return s; }
+    function padPressed(before) {
+      const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter((p) => p) : [];
+      const DIR = { 12: "pad up", 13: "pad down", 14: "pad left", 15: "pad right" }, AX = ["x", "y", "z", "rz"];
+      for (let j = 0; j < pads.length; j++) {
+        const p = pads[j], was = before[j] || { b: [], a: [] };
+        for (let i = 0; i < p.buttons.length && i < 32; i++) if (p.buttons[i].pressed && !was.b[i]) return p.mapping === "standard" && DIR[i] ? DIR[i] : "pad " + (i + 1);
+        for (let i = 0; i < Math.min(4, p.axes.length); i++) if (Math.abs(p.axes[i]) > 0.6 && Math.abs(was.a[i] || 0) <= 0.6) return "pad " + AX[i] + (p.axes[i] > 0 ? "+" : "-");
+      }
+      return null;
+    }
+  }
+  // An export made an app (PwaExport, INPUT-TOUCH-PWA-SPEC-ja.md §5): the service worker that keeps the files for offline and
+  // its "new version" bar, storage the browser keeps, a full screen button and the orientation it holds, a "turn it" screen
+  // (the game stands still while it shows), the screen kept on while the page is seen, the game stopped while it is not.
+  function appShell() {
+    const root = document.documentElement;
+    if (!root.dataset.pwa) return;
+    const ja = /^ja\b/i.test(navigator.language || "");
+    const T = ja ? { update: "新しい版があります。", reload: "開き直す", landscape: "横にしてください", portrait: "縦にしてください" }
+      : { update: "A new version is ready.", reload: "Reload", landscape: "Turn your device sideways", portrait: "Turn your device upright" };
+    const orientation = root.dataset.orientation || "";
+    const inBack = (b) => { if (window.hzPlayer && window.hzPlayer.setInBack) window.hzPlayer.setInBack(b); };
+    // the service worker and the new version
+    if ("serviceWorker" in navigator) {
+      const bar = document.getElementById("updatebar");
+      const offer = (worker) => {
+        bar.querySelector("span").textContent = T.update;
+        const b = bar.querySelector("button");
+        b.textContent = T.reload;
+        b.onclick = () => { b.disabled = true; worker.postMessage({ kind: "skipWaiting" }); };
+        bar.hidden = false;
+        window.hzUpdateOffered = true;
+      };
+      let reloading = false;
+      navigator.serviceWorker.addEventListener("controllerchange", () => { if (window.hzUpdateOffered && !reloading) { reloading = true; location.reload(); } });
+      navigator.serviceWorker.register("sw.js").then((reg) => {
+        window.hzRegistration = reg;
+        if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
+        reg.addEventListener("updatefound", () => {
+          const w = reg.installing;
+          if (w) w.addEventListener("statechange", () => { if (w.state === "installed" && navigator.serviceWorker.controller) offer(w); });
+        });
+        // (an app left open for a long time looks for a new version now and then)
+        setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
+      }).catch((err) => console.warn("sw.js: " + err));
+      // the files for offline: the worker keeps what the page fetched and, once the stack has started (not to slow down its
+      // first start), fetches the rest of the export (sw.js fill; again on every visit, so a cache cleared is filled again)
+      const fill = () => navigator.serviceWorker.ready.then((reg) => { if (reg.active) reg.active.postMessage({ kind: "fill" }); }).catch(() => {});
+      // (with files left for later: once the page has fetched them, which the worker keeps as they come - not twice at once)
+      const filling = () => { if (window.hzLaterPending && !window.hzLaterDone) window.addEventListener("hzlaterdone", fill, { once: true }); else fill(); };
+      if (window.hzLoaded) filling(); else window.addEventListener("hzloaded", filling, { once: true });
+    }
+    // storage the browser does not clear on its own (the changes kept while playing)
+    if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then((p) => p || navigator.storage.persist()).catch(() => {});
+    // full screen (not when it opened from the home screen already full screen) and the orientation held there
+    const fs = document.getElementById("fsbutton");
+    const standalone = matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches || navigator.standalone;
+    const canFull = document.fullscreenEnabled || document.webkitFullscreenEnabled;
+    const lock = () => { if (orientation && screen.orientation && screen.orientation.lock) screen.orientation.lock(orientation).catch(() => {}); };
+    if (canFull && !standalone) {
+      fs.hidden = false;
+      fs.addEventListener("pointerdown", (e) => e.stopPropagation());
+      fs.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        try {
+          if (document.fullscreenElement || document.webkitFullscreenElement) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+          else { await (root.requestFullscreen || root.webkitRequestFullscreen).call(root, { navigationUI: "hide" }); lock(); }
+        } catch (err) {}
+        if (window.hzPlayer) window.hzPlayer.focus();
+      });
+    }
+    if (standalone) lock();
+    // the turn-it screen: a touch screen held the other way round than the stack wants
+    const rotate = document.getElementById("rotate");
+    const touch = navigator.maxTouchPoints > 0 || new URLSearchParams(location.search).get("touch") === "1";
+    let wrongWay = false;
+    function checkWay() {
+      const wide = window.innerWidth > window.innerHeight;
+      const wrong = touch && ((orientation === "landscape" && !wide) || (orientation === "portrait" && wide));
+      if (wrong === wrongWay) return;
+      wrongWay = wrong;
+      rotate.querySelector("span").textContent = orientation === "landscape" ? T.landscape : T.portrait;
+      rotate.hidden = !wrong;
+      inBack(wrong);
+    }
+    if (orientation) { window.addEventListener("resize", checkWay); if (screen.orientation) screen.orientation.addEventListener("change", checkWay); setTimeout(checkWay, 0); }
+    // the screen kept on while the page is seen (after a first touch or key: the browser wants one), the game stopped
+    // while it is not
+    let wake = null;
+    const keepOn = async () => {
+      if (wake || window.hzNativeImmersive || document.visibilityState !== "visible" || !("wakeLock" in navigator)) return;
+      try { wake = await navigator.wakeLock.request("screen"); wake.addEventListener("release", () => { wake = null; }); } catch (err) {}
+    };
+    // (not in the Apple app: the app keeps the screen on, and a request on every tap is needless there)
+    if (!window.hzNativeImmersive) {
+      document.addEventListener("pointerdown", keepOn, { capture: true });
+      document.addEventListener("keydown", keepOn, { capture: true });
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") { keepOn(); if (!wrongWay) inBack(false); }
+      else inBack(true);
+    });
+  }
+  // The touch controls made of the stack's actions (INPUT-TOUCH-PWA-SPEC-ja.md §4.2): the player sends the list (a stick for
+  // the directions and axes, buttons with labels) with a version; each finger on them is sent back as the buttons held and
+  // the stick (hzPlayer.touchControl). Shown on a touch screen (?touch=1 on any, ?touch=0 never); while they show, the key pad
+  // (data-gamepad) does not.
+  function touchControls() {
+    const asked = q.get("touch");
+    const touch = matchMedia("(pointer: coarse)").matches || (navigator.maxTouchPoints > 0 && !matchMedia("(pointer: fine)").matches);
+    // (the visionOS app: made, for the hand pad, but never shown - looking at them to press them was too awkward, and they
+    // took the card's room, 2026-12-03 device check)
+    const inApp = !!window.hzNativeImmersive;
+    const allowed = inApp || asked === "1" || asked === "on" || (asked !== "0" && asked !== "off" && touch);
+    const root = document.getElementById("actpad"), keyPad = document.getElementById("pad"), keyToggle = document.getElementById("padtoggle");
+    const keyPadShown = !keyPad.hidden, keyToggleShown = !keyToggle.hidden;
+    const stage = document.getElementById("stage");
+    let version = 0, feedback = true, stick = null, knob = null, buttons = [], landscape = false, on = false;
+    const fingers = new Map(); // pointerId -> {stick: true} or {button: index}
+    let sx = 0, sy = 0;
+    function send() {
+      let bits = 0;
+      for (const f of fingers.values()) if (f.button !== undefined) bits |= 1 << f.button;
+      buttons.forEach((b, i) => b.classList.toggle("on", (bits & (1 << i)) !== 0));
+      if (stick) { stick.classList.toggle("on", sx !== 0 || sy !== 0); knob.style.transform = "translate(calc(-50% + " + (sx * 62) + "%), calc(-50% + " + (sy * 62) + "%))"; }
+      if (window.hzPlayer) window.hzPlayer.touchControl(version, bits, sx, sy);
+      window.hzTouchState = { version, bits, sx, sy };
+    }
+    function stickAt(x, y) {
+      const r = stick.getBoundingClientRect(), half = r.width / 2;
+      let dx = (x - (r.left + half)) / half, dy = (y - (r.top + half)) / half;
+      const len = Math.hypot(dx, dy);
+      if (len < 0.2) { sx = 0; sy = 0; return; } // (a little round the middle is still)
+      const k = Math.min(1, (len - 0.2) / 0.6) / len;
+      sx = Math.round(dx * k * 1000) / 1000; sy = Math.round(dy * k * 1000) / 1000;
+    }
+    function buttonAt(x, y) {
+      const el = document.elementFromPoint(x, y), b = el && el.closest && el.closest("#actpad .padbtn");
+      return b ? buttons.indexOf(b) : -1;
+    }
+    root.addEventListener("pointerdown", (e) => {
+      const target = e.target.closest(".stick, .padbtn");
+      if (!target) return;
+      e.preventDefault(); e.stopPropagation();
+      try { root.setPointerCapture(e.pointerId); } catch (err) {}
+      if (target === stick) { fingers.set(e.pointerId, { stick: true }); stickAt(e.clientX, e.clientY); }
+      else {
+        const i = buttons.indexOf(target);
+        fingers.set(e.pointerId, { button: i });
+        if (feedback && navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) try { navigator.vibrate(8); } catch (err) {}
+      }
+      send();
+    });
+    root.addEventListener("pointermove", (e) => {
+      const f = fingers.get(e.pointerId);
+      if (!f) return;
+      if (f.stick) stickAt(e.clientX, e.clientY);
+      else { const i = buttonAt(e.clientX, e.clientY); if (i >= 0 && i !== f.button) f.button = i; } // (a finger slides from one button to the next)
+      send();
+    });
+    const lift = (e) => { const f = fingers.get(e.pointerId); if (!f) return; fingers.delete(e.pointerId); if (f.stick) { sx = 0; sy = 0; } send(); };
+    for (const k of ["pointerup", "pointercancel", "lostpointercapture"]) root.addEventListener(k, lift);
+    for (const k of ["touchstart", "touchmove"]) root.addEventListener(k, (e) => { if (e.target.closest(".stick, .padbtn")) e.preventDefault(); }, { passive: false });
+    root.addEventListener("contextmenu", (e) => e.preventDefault());
+    root.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
+    const liftAll = () => { fingers.clear(); sx = 0; sy = 0; if (on) send(); };
+    window.addEventListener("blur", liftAll);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") liftAll(); });
+    // the app's hand pad (hzHandPad): its buttons as fingers of their own on the buttons, its stick the stick's while no finger
+    // holds it. False when these controls do not show (the key pad or the game controller words take it then)
+    function hand(hx, hy, bits) {
+      if (!on) return false;
+      for (const k of [...fingers.keys()]) if (typeof k === "string") fingers.delete(k);
+      buttons.forEach((b, i) => { if (bits & (1 << i)) fingers.set("hand" + i, { button: i }); });
+      if (stick && ![...fingers.values()].some((f) => f.stick)) { sx = hx; sy = hy; }
+      send();
+      return true;
+    }
+    function build(detail) {
+      version = detail.version;
+      const lines = (detail.text || "").split("\n").filter((l) => l);
+      root.textContent = ""; stick = null; knob = null; buttons = []; fingers.clear(); sx = 0; sy = 0;
+      const controls = lines.filter((l) => l.startsWith("stick\t") || l.startsWith("button\t"));
+      on = allowed && controls.length > 0;
+      for (const l of lines) if (l.startsWith("feedback\t")) feedback = l.split("\t")[1] !== "0";
+      if (on) {
+        const left = document.createElement("div"), right = document.createElement("div");
+        right.className = "padbtns";
+        for (const l of controls) {
+          const p = l.split("\t");
+          if (p[0] === "stick") {
+            stick = document.createElement("div"); stick.className = "dpad stick"; stick.setAttribute("aria-hidden", "true");
+            knob = document.createElement("div"); knob.className = "knob"; stick.appendChild(knob);
+            left.appendChild(stick);
+          } else {
+            const b = document.createElement("div"); b.className = "padbtn label"; b.setAttribute("aria-hidden", "true");
+            b.textContent = p[2] || p[1]; b.dataset.action = p[1];
+            right.appendChild(b); buttons.push(b);
+          }
+        }
+        root.appendChild(left); root.appendChild(right);
+      }
+      root.hidden = !on || inApp;
+      keyPad.hidden = on || !keyPadShown; keyToggle.hidden = on || !keyToggleShown;
+      window.hzTouchControls = on ? { version, stick: !!stick, buttons: buttons.map((b) => b.dataset.action) } : null;
+      send();
+      if (typeof refitHook === "function") refitHook();
+    }
+    window.addEventListener("hztouchcontrols", (e) => build(e.detail));
+    if (window.hzPlayer && window.hzPlayer.touchControls) build(window.hzPlayer.touchControls); // (a list sent before this was ready)
+    return {
+      active: () => on,
+      hand,
+      layout() {
+        landscape = window.innerWidth > window.innerHeight * 1.15;
+        root.classList.toggle("landscape", landscape);
+        const r = this.reserve();
+        stage.style.padding = landscape ? "16px " + (16 + r.w / 2) + "px" : "16px 16px " + (16 + r.h) + "px";
+      },
+      reserve() {
+        if (!on || inApp) return { w: 0, h: 0 };
+        const leftW = root.firstChild ? root.firstChild.offsetWidth : 0, rightW = root.lastChild ? root.lastChild.offsetWidth : 0;
+        if (landscape) return { w: 2 * (Math.max(leftW, rightW) + 24), h: 0 };
+        return { w: 0, h: root.offsetHeight };
+      },
+    };
+  }
+  function gamePad() {
+    const none = { reserve: () => ({ w: 0, h: 0 }), layout() {}, hand: () => false };
+    // (the visionOS app: made for the hand pad, never shown)
+    const inApp = !!window.hzNativeImmersive;
+    const asked = q.get("gamepad"), forced = inApp || (asked !== null && asked !== "0" && asked !== "off");
+    if (!inApp && (asked === "0" || asked === "off")) return none;
+    let tokens = (forced && asked !== null && asked !== "1" && asked !== "on" && asked !== "" ? asked : document.documentElement.dataset.gamepad || "")
+      .split(/[\s,]+/).map((t) => t.toLowerCase()).filter((t) => t);
+    const touch = matchMedia("(pointer: coarse)").matches || (navigator.maxTouchPoints > 0 && !matchMedia("(pointer: fine)").matches);
+    if (!forced && (!tokens.length || !touch)) return none;
+    if (!tokens.length) tokens = ["up", "down", "left", "right", "space", "return"];
+    // token -> [browser key code, character, modifier bit, label, its name under it]
+    const NAMED = { up: [38, 0, 0, "▲"], down: [40, 0, 0, "▼"], left: [37, 0, 0, "◀"], right: [39, 0, 0, "▶"],
+      space: [32, 32, 0, "␣", "space"], return: [13, 0, 0, "⏎", "return"], enter: [13, 0, 0, "⌤", "enter", 1], tab: [9, 0, 0, "⇥", "tab"],
+      esc: [27, 0, 0, "esc"], delete: [8, 0, 0, "⌫", "delete"], fwddelete: [46, 0, 0, "⌦", "del"], comma: [188, 44, 0, ","],
+      shift: [16, 0, 1, "⇧", "shift"], option: [18, 0, 2, "⌥", "option"], command: [91, 0, 4, "⌘", "command"], control: [17, 0, 8, "⌃", "control"] };
+    const PUNCT = { ";": 186, "=": 187, "-": 189, ".": 190, "/": 191, "`": 192, "[": 219, "\\": 220, "]": 221, "'": 222 };
+    function keyOf(t) {
+      if (NAMED[t]) { const k = NAMED[t]; return { code: k[0], ch: k[1], mod: k[2], label: k[3], name: k[4] || "", keypad: k[5] || 0 }; }
+      let m = /^num([0-9])$/.exec(t);
+      if (m) return { code: 96 + +m[1], ch: 48 + +m[1], mod: 0, label: m[1], name: "keypad", keypad: 1 };
+      if ([...t].length !== 1) return null;
+      const c = t.codePointAt(0);
+      if (/[a-z0-9]/.test(t)) return { code: t.toUpperCase().charCodeAt(0), ch: c, mod: 0, label: t.toUpperCase(), name: "" };
+      return PUNCT[t] ? { code: PUNCT[t], ch: c, mod: 0, label: t, name: "" } : null;
+    }
+    const has = (t) => tokens.includes(t);
+    const GROUPS = [["up", "down", "left", "right"], ["w", "s", "a", "d"], ["num8", "num2", "num4", "num6"]];
+    let dirs = null; // [up, down, left, right] tokens (null: a direction the stack does not read)
+    if (GROUPS[0].some(has)) dirs = GROUPS[0].map((t) => (has(t) ? t : null));
+    else for (const g of GROUPS.slice(1)) if (!dirs && g.every(has)) dirs = g;
+    // another full set of directions (a second player's) gives its buttons' room to the stack's other keys
+    const left = new Set(dirs || []);
+    for (const g of GROUPS) if (g.every(has) && !(dirs && dirs.includes(g[0]))) g.forEach((t) => left.add(t));
+    const buttons = tokens.filter((t) => !left.has(t) && keyOf(t)).slice(0, 6);
+    if (!dirs && !buttons.length) return none;
+
+    const root = document.getElementById("pad"), toggle = document.getElementById("padtoggle");
+    let dpad = null;
+    const arms = {};
+    if (dirs) {
+      dpad = document.createElement("div"); dpad.className = "dpad"; dpad.setAttribute("aria-hidden", "true");
+      ["up", "down", "left", "right"].forEach((side, i) => {
+        const a = document.createElement("div"); a.className = "arm " + side + (dirs[i] ? "" : " unused");
+        a.textContent = dirs[i] && !GROUPS[0].includes(dirs[i]) ? keyOf(dirs[i]).label : NAMED[side][3];
+        dpad.appendChild(a); if (dirs[i]) arms[dirs[i]] = a;
+      });
+      root.appendChild(dpad);
+    } else root.appendChild(document.createElement("div"));
+    const btns = document.createElement("div"); btns.className = "padbtns";
+    const buttonOf = {};
+    for (const t of buttons) {
+      const k = keyOf(t), b = document.createElement("div");
+      b.className = "padbtn"; b.dataset.key = t; b.setAttribute("aria-hidden", "true");
+      b.textContent = k.label;
+      if (k.name) { const s = document.createElement("small"); s.textContent = k.name; b.appendChild(s); }
+      btns.appendChild(b); buttonOf[t] = b;
+    }
+    root.appendChild(btns);
+    root.hidden = inApp; toggle.hidden = inApp;
+    window.hzPad = { dirs, buttons };
+
+    // the keys held, each with its repeat timer; the fingers on the pad, each with the keys under it
+    const held = new Map(), fingers = new Map();
+    const send = (t, down) => { const k = keyOf(t); if (window.hzPlayer) window.hzPlayer.padKey(down, k.code, k.ch, k.mod, k.keypad); };
+    function sync() {
+      const want = new Set();
+      for (const f of fingers.values()) for (const t of f.keys) want.add(t);
+      for (const [t, timer] of [...held]) if (!want.has(t)) { clearTimeout(timer); clearInterval(timer); held.delete(t); send(t, false); }
+      for (const t of want) {
+        if (held.has(t)) continue;
+        send(t, true);
+        if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) try { navigator.vibrate(6); } catch (e) {}
+        // the keyboard's repeat (not for a modifier key): Return or an arrow held goes on as on a Mac
+        held.set(t, keyOf(t).mod ? 0 : setTimeout(() => { if (held.has(t)) held.set(t, setInterval(() => send(t, true), 83)); }, 500));
+      }
+      for (const [t, el] of Object.entries(arms).concat(Object.entries(buttonOf))) el.classList.toggle("on", held.has(t));
+    }
+    function keysAt(f, x, y) {
+      if (f.dpad) {
+        const r = dpad.getBoundingClientRect(), dx = x - (r.left + r.width / 2), dy = y - (r.top + r.height / 2);
+        if (Math.hypot(dx, dy) < r.width * 0.12) return [];
+        // eight ways round the centre: a diagonal holds both its keys
+        const s = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8;
+        const ways = [[3], [3, 1], [1], [1, 2], [2], [2, 0], [0], [0, 3]][s];
+        return ways.map((i) => dirs[i]).filter((t) => t);
+      }
+      const el = document.elementFromPoint(x, y), b = el && el.closest && el.closest("#pad .padbtn");
+      return b ? [b.dataset.key] : [];
+    }
+    root.addEventListener("pointerdown", (e) => {
+      const on = e.target.closest(".dpad, .padbtn");
+      if (!on || root.classList.contains("off")) return;
+      e.preventDefault(); e.stopPropagation();
+      try { root.setPointerCapture(e.pointerId); } catch (err) {}
+      const f = { dpad: on === dpad, keys: [] };
+      fingers.set(e.pointerId, f);
+      f.keys = keysAt(f, e.clientX, e.clientY); sync();
+    });
+    root.addEventListener("pointermove", (e) => {
+      const f = fingers.get(e.pointerId);
+      if (!f) return;
+      const k = keysAt(f, e.clientX, e.clientY);
+      if (k.join() !== f.keys.join()) { f.keys = k; sync(); }
+    });
+    const lift = (e) => { if (fingers.delete(e.pointerId)) sync(); };
+    for (const k of ["pointerup", "pointercancel", "lostpointercapture"]) root.addEventListener(k, lift);
+    // (no scrolling, zooming, text selection or the long-press menu from the pad; the keyboard keeps its focus)
+    for (const k of ["touchstart", "touchmove"]) root.addEventListener(k, (e) => { if (e.target.closest(".dpad, .padbtn")) e.preventDefault(); }, { passive: false });
+    root.addEventListener("contextmenu", (e) => e.preventDefault());
+    root.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
+    const liftAll = () => { fingers.clear(); sync(); };
+    window.addEventListener("blur", liftAll);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") liftAll(); });
+    // the app's hand pad (hzHandPad): the stick as the d-pad's eight ways (pushed past 0.35), button i as the pad's button i;
+    // one finger of its own, also while the pad is hidden (the stack reads the keys, not the pad)
+    function hand(hx, hy, bits) {
+      const keys = [];
+      if (dirs && Math.hypot(hx, hy) > 0.35) {
+        const s = ((Math.round(Math.atan2(hy, hx) / (Math.PI / 4)) % 8) + 8) % 8;
+        for (const i of [[3], [3, 1], [1], [1, 2], [2], [2, 0], [0], [0, 3]][s]) if (dirs[i]) keys.push(dirs[i]);
+      }
+      // (button i the pad's button i, else Space, Return, Esc: an export finds no Space a stack reads with the keysDown -
+      // 3D Feature Lab 15 jumps with it)
+      for (let i = 0; i < 3; i++) if (bits & (1 << i)) keys.push(buttons[i] || ["space", "return", "esc"][i]);
+      if (keys.length) fingers.set("hand", { dpad: false, keys }); else fingers.delete("hand");
+      sync();
+      return true;
+    }
+
+    let off = false;
+    try { off = localStorage.getItem("hz-gamepad-off") === "1"; } catch (e) {}
+    function setOff(v) {
+      off = v; liftAll();
+      root.classList.toggle("off", off);
+      toggle.setAttribute("aria-label", off ? "Show the game pad" : "Hide the game pad");
+      toggle.setAttribute("aria-pressed", off ? "false" : "true");
+      try { localStorage.setItem("hz-gamepad-off", off ? "1" : "0"); } catch (e) {}
+      refit();
+    }
+    toggle.addEventListener("pointerdown", (e) => e.stopPropagation());
+    toggle.addEventListener("click", (e) => { e.stopPropagation(); setOff(!off); if (window.hzPlayer) window.hzPlayer.focus(); });
+    root.classList.toggle("off", off);
+    toggle.setAttribute("aria-pressed", off ? "false" : "true");
+    if (off) toggle.setAttribute("aria-label", "Show the game pad");
+    const stage = document.getElementById("stage");
+    let landscape = false;
+    if (inApp) return { hand, reserve: () => ({ w: 0, h: 0 }), layout() {} };
+    return {
+      hand,
+      // the room the card leaves the pad: under it when the screen stands, at both sides when it lies
+      layout() {
+        landscape = window.innerWidth > window.innerHeight * 1.15;
+        root.classList.toggle("landscape", landscape);
+        const r = this.reserve();
+        stage.style.padding = landscape ? "16px " + (16 + r.w / 2) + "px" : "16px 16px " + (16 + r.h) + "px";
+      },
+      reserve() {
+        if (off) return { w: 0, h: landscape ? 0 : 44 };
+        if (landscape) return { w: 2 * (Math.max(dpad ? dpad.offsetWidth : 0, btns.offsetWidth) + 24), h: 0 };
+        return { w: 0, h: root.offsetHeight };
+      },
+    };
+  }
+  // the card as large as the window lets it, under the menu bar and above the message box and the status line, keeping its
+  // shape (?zoom=1: at its own size); the worker draws it at that many screen pixels a card pixel, so its text stays sharp
+  const card = document.getElementById("card"), fitting = q.get("zoom") !== "1";
+  let cardW = card.width, cardH = card.height, fitQueued = false;
+  function fit() {
+    fitQueued = false;
+    // the window less the stage's padding, the screen's frame, the menu bar, the message box and the error line (heights that
+    // do not change with the card's size)
+    const PAD = 16, FRAME = 2;
+    const barH = bar.hidden || bar.classList.contains("over") ? 0 : bar.offsetHeight;
+    const msgH = msgbox.style.display === "block" ? msgbox.offsetHeight + 10 : 0;
+    const statusH = status.textContent ? status.offsetHeight + 8 : 0;
+    const shownPad = actionPad.active() ? actionPad : pad;
+    shownPad.layout(); // (the game pad's room: under the card, or at its sides)
+    const room = shownPad.reserve();
+    const availW = document.documentElement.clientWidth - PAD * 2 - FRAME - room.w, availH = window.innerHeight - PAD * 2 - FRAME - barH - msgH - statusH - room.h;
+    const scale = fitting ? Math.max(0.25, Math.min(8, availW / cardW, availH / cardH)) : 1;
+    // (the size and the worker's scale from one rounding: a pixel of the card's picture is a pixel of the screen)
+    const size = HyperZebraPlayer.cardFit(cardW, cardH, scale, window.devicePixelRatio || 1);
+    card.style.width = size.width + "px"; card.style.height = size.height + "px";
+    if (window.hzPlayer) window.hzPlayer.setScale(size.scale);
+    window.hzScale = scale;
+  }
+  const refit = () => { if (!fitQueued) { fitQueued = true; setTimeout(fit, 0); placeCardOffset(); } }; // (not requestAnimationFrame: none in a hidden tab)
+  let cardOffset = [0, 0];
+  function placeCardOffset() {
+    const screenEl = document.getElementById("screen");
+    if (!screenEl) return;
+    const s = card.clientWidth && cardW ? card.clientWidth / cardW : 1;
+    const maxX = Math.max(0, innerWidth / 2), maxY = Math.max(0, innerHeight / 2);
+    const ratio = window.devicePixelRatio || 1, toPixel = (v) => Math.round(v * ratio) / ratio;
+    // (by whole pixels of the screen: moved by half a pixel, the card's picture came with rows and columns left out and others twice)
+    const dx = toPixel(Math.max(-maxX, Math.min(maxX, cardOffset[0] * s))), dy = toPixel(Math.max(-maxY, Math.min(maxY, cardOffset[1] * s)));
+    screenEl.style.transform = dx || dy ? "translate(" + dx + "px," + dy + "px)" : "";
+  }
+  // (and once more a moment after the window changed: the first event can come before the new size is laid out)
+  const resized = () => { refit(); setTimeout(refit, 200); };
+  window.addEventListener("resize", resized);
+  refitHook = refit;
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", resized);
+  // the browser lets the page's sound run only after a click or a key (autoplay rules): a stack that plays music as it opens
+  // (M.J.DASH's QuickTime music, a play in openStack) was silent. When the sound cannot run yet, the stack starts on a click
+  // (?click=0: at once, without its sound until the first click)
+  if (q.get("click") !== "0") await soundAllowed();
+  async function soundAllowed() {
+    const a = ctx();
+    if (!a || running(a)) return;
+    await Promise.race([a.resume().catch(() => {}), new Promise((r) => setTimeout(r, 150))]);
+    if (running(a)) return;
+    const button = document.getElementById("loadstart");
+    loadbar.hidden = true; loadtext.textContent = "This stack may play sound."; button.hidden = false;
+    loading.hidden = false;
+    button.focus({ preventScroll: true });
+    await new Promise((go) => {
+      const start = (e) => { if (e.type === "keydown" && !["Enter", " "].includes(e.key)) return; e.preventDefault(); ctx(); done(); go(); };
+      const done = () => { for (const k of ["pointerdown", "keydown"]) document.removeEventListener(k, start, true); };
+      for (const k of ["pointerdown", "keydown"]) document.addEventListener(k, start, true);
+    });
+    button.hidden = true; loadbar.hidden = false; starting();
+  }
+  const player = await HyperZebraPlayer.start({
+    canvas: document.getElementById("card"), args, stack, name, others, status: show,
+    // the stacks' changes are kept in this browser (?reset: what was kept is forgotten; data-save="off": nothing is kept)
+    keep: document.documentElement.dataset.save !== "off", reset: new URLSearchParams(location.search).has("reset"),
+    wasm, wasmBytes, catalog, extensions, firstFrame: loaded, audioRate: (ctx() || { sampleRate: 0 }).sampleRate,
+    later, laterWait, laterDone: () => { window.hzLaterDone = true; window.dispatchEvent(new Event("hzlaterdone")); },
+    // the page round the card: HyperCard's screen outside the card window (a click there is the running handler's mouseClick)
+    desktop: [document.body, document.getElementById("stage"), document.getElementById("wrap")],
+    cardSized: (w, h) => { cardW = w; cardH = h; refit(); },
+    handlers: {
+      status: (m) => show(m.text),
+      trace: (m) => { window.hzTrace.push(m.text); if (window.hzTrace.length > 200) window.hzTrace.shift(); },
+      title: (m) => { document.title = m.text + " - HyperZebra"; },
+      error: (m) => { loaded(); show("ERROR " + m.text); window.hzError = m.text; },
+      log: (m) => { (window.hzLog = window.hzLog || []).push(m.text); if (window.hzLog.length > 2000) window.hzLog.shift(); console.log(m.text); },
+      scripterror: (m) => { (window.hzScriptErrors = window.hzScriptErrors || []).push(m.text); console.warn(m.text); },
+      loaded: () => { window.hzLoaded = true; window.dispatchEvent(new Event("hzloaded")); },
+      // the card window moved by a script (set the loc of card window: HyperPiece 2's カードフラフラ〜): the card goes that far
+      // from its place on the page, in card pixels, kept on the page
+      cardWindowOffset: (m) => { const v = (m.text || "0,0").split(","); cardOffset = [+v[0] || 0, +v[1] || 0]; placeCardOffset(); },
+      // hide card window / show card window: the card goes (its place stays; a click there is off the card, as on HyperCard's desktop)
+      cardWindowVisible: (m) => { card.style.visibility = m.text === "false" ? "hidden" : ""; },
+      // the stack quit (doMenu "Quit HyperCard"): its changes are kept, nothing runs any more; a click starts it again
+      quit: (m) => {
+        stopSound(); if (audio) audio.suspend().catch(() => {});
+        const ja = /^ja\b/i.test(navigator.language || ""), button = document.getElementById("loadstart");
+        loadbar.hidden = true; loading.hidden = false;
+        loadtext.textContent = ja ? "スタックが終了しました。" : "The stack has quit.";
+        button.textContent = ja ? "もう一度始める" : "Start Again"; button.hidden = false;
+        button.onclick = () => location.reload();
+        button.focus({ preventScroll: true });
+        window.hzQuit = m.text || true;
+      },
+      beep: () => beep(),
+      sound: (m) => soundData(m),
+      soundDrop: (m) => soundDrop(m),
+      note: (m) => note(m),
+      stopSound: (m) => stopSound(m),
+      channel: (m) => channelValues(m),
+      room: (m) => channelRoom(m),
+      voice: (m) => voice(m),
+      voiceStop: (m) => voiceStop(m),
+      voice3D: (m) => voice3D(m),
+      voice3DGains: (m) => voice3DGains(m),
+      voice3DPlace: (m) => voice3DPlace(m),
+      pcm: (m) => pcm(m),
+      dialog: (m, p) => dialog(m, p),
+      popup: (m, p) => popup(m.text, p),
+      partInfo: (m, p) => partInfo(m.text, p, false),
+      partInfoUpdate: (m, p) => partInfo(m.text, p, true),
+      msg: (m) => { msgbox.value = m.text; },
+      // Go > Find…: the insertion point in the message box (between the quotes of find "")
+      msgCaret: (m) => { const n = +m.text || 0; setTimeout(() => { msgbox.focus(); msgbox.setSelectionRange(n, n); }, 0); },
+      busy: (m) => setBusy(m.text === "true"),
+      menus: (m, p) => { const was = bar.hidden; menus(m.text, p); if (bar.hidden !== was) refit(); },
+      msgVisible: (m) => { msgbox.style.display = m.text === "true" ? "block" : "none"; msgover.style.display = m.text === "true" && msgOverlayOn ? "block" : "none"; refit(); },
+      msgOverlay: (m) => msgOverlay(m),
+    },
+  });
+  if (!player) { loaded(); return; }
+  window.hzPlayer = player;
+  refit();
+  msgbox.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") { e.preventDefault(); player.sendText(player.EV.MSG, msgbox.value); }
+  });
+  player.focus();
+})();
+</script>
+</body>
+</html>

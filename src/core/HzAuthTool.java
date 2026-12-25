@@ -16,6 +16,7 @@ final class HzAuthTool {
 
 	private static OObject target;     // the part the press moves or sizes, or null
 	private static boolean making, sizing, sizeLeft, sizeTop, shift;
+	private static final int PANEL = 0xFF2F6FE0; // the frame of the selected part's panel (ShapeTool's)
 	private static int startX, startY, offX, offY, lastX, lastY, fromLeft, fromTop;
 
 	/** the part of the tool's kind under the point: the card's over the background's, the top one first */
@@ -94,7 +95,7 @@ final class HzAuthTool {
 			OObject hit = (mods & PlayerHost.OPTION) == 0 ? Scene3DWorld.targetAt(st.curCard, x, y) : null;
 			if (hit instanceof ONode3D node) {
 				Scene3DPart in = node.part();
-				if (!(HZ.editBackground && (in == null || !(in.shape.parent instanceof OBackground)))) HzEdit3D.start(node);
+				if (!(HZ.editBackground && (in == null || !(in.shape.parent instanceof OBackground)))) HzEdit3D.start(Scene3DEditor.clicked(node, null));
 			}
 			return;
 		}
@@ -125,7 +126,7 @@ final class HzAuthTool {
 		return true;
 	}
 
-	/** the release: a moved part's panel comes along; a new part gets newButton / newField */
+	/** the release: a moved part's panel comes along (unless Objects > Select Parts in Panels is on: OCardBase.movePanelPeers); a new part gets newButton / newField */
 	static void up(int x, int y) {
 		move(x, y);
 		OObject p = target;
@@ -172,6 +173,12 @@ final class HzAuthTool {
 		OObject s = selection();
 		if (s == null) return;
 		int phase = (int) ((nanos / 80_000_000L) % 8);
+		// (a part of a panel, while a drag moves the whole panel: the panel's frame round its parts)
+		OPanel panel = HZ.selectPanelParts ? null : s.panel();
+		if (panel != null) {
+			g.setColor(PANEL);
+			g.drawRect(panel.getLeft() - 4, panel.getTop() - 4, panel.getWidth() + 7, panel.getHeight() + 7);
+		}
 		int l = s.left, t = s.top, w = Math.max(1, s.width), h = Math.max(1, s.height);
 		// round the edge pixel by pixel: the dash a point is in by its distance along the frame
 		int k = 0;

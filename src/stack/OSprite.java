@@ -49,6 +49,17 @@ public class OSprite extends OObject {
 	/** The sides it touched tiles on in the last step (tileContacts) */
 	transient int tileContacts;
 	static final int LEFT = 1, RIGHT = 2, UP = 4, DOWN = 8;
+	/** Walking by itself (walk2D, PATHFINDING-2D-SPEC-ja.md §3.2): pixels a second; 0: any way (free), 8 or 4: from the centre of
+	 *  a cell to the next; the way it faces (stays when it stands). OObject.obstacle: others go round it (a door, a rock) */
+	double walkSpeed = 100;
+	int walkWays;
+	transient String walkDirection = "down";
+	/** The animations it shows while it walks and when it stands (a * in them is the way it faces); empty: none */
+	String walkAnimation = "", idleAnimation = "";
+	/** The side it went to last (for a way it has no animation for); where its walk clip was when it stood, and when (GameClock) */
+	transient String walkSide = "right";
+	transient double walkPhase;
+	transient long walkStood = Long.MIN_VALUE / 2;
 	/** Group names, lower case, without spaces round them */
 	String[] groups = new String[0];
 	/** The hit box round the centre (left, top, right, bottom), or null: the drawn rectangle */
@@ -146,6 +157,10 @@ public class OSprite extends OObject {
 		double hw = width() * ax / 2, hh = height() * ay / 2;
 		return new double[]{x - hw, y - hh, x + hw, y + hh};
 	}
+	/** How far the middle of its hit box is from its loc */
+	double[] hitOffset() {
+		return hitBox == null ? new double[] {0, 0} : new double[] {(hitBox[0] + hitBox[2]) / 2 * Math.abs(scaleX), (hitBox[1] + hitBox[3]) / 2 * Math.abs(scaleY)};
+	}
 	boolean inGroup(String g) {
 		if (g == null || g.isBlank()) return true;
 		String k = g.trim().toLowerCase(java.util.Locale.ROOT);
@@ -160,7 +175,8 @@ public class OSprite extends OObject {
 		"rotation", "scale", "fliph", "flipv", "opacity", "visible", "depth", "icon", "animation", "frame", "animationrate",
 		"looping", "fill", "velocity", "group", "hitbox", "hittest", "hitshape", "pickable", "smooth", "number", "spawned", "template",
 		"blendingmode", "left", "top", "right", "bottom", "topleft", "bottomright", "offscreen", "offscreenmargin", "tilecollide", "tilecontacts",
-		"region", "tint", "keycolor", "keytolerance", "keyfeather");
+		"region", "tint", "keycolor", "keytolerance", "keyfeather",
+		"walkspeed", "walkways", "walking", "walkdirection", "walkanimation", "idleanimation", "obstacle");
 
 	/** A property's value, or null when it is not one of a sprite's (name, id, script: the object's own) */
 	String property(String p) {
@@ -211,6 +227,13 @@ public class OSprite extends OObject {
 			case "template": { OBehavior t = OBehavior.of(this); return t == null || !t.isTemplate2D() ? "" : t.name; }
 			case "offscreen": return offscreenDelete ? "delete" : "keep";
 			case "offscreenmargin": return num(offscreenMargin);
+			case "walkspeed": return num(walkSpeed);
+			case "walkways": return walkWays == 0 ? "free" : Integer.toString(walkWays);
+			case "walking": return Boolean.toString(Walk2D.walking(this));
+			case "walkdirection": return walkDirection;
+			case "walkanimation": return walkAnimation;
+			case "idleanimation": return idleAnimation;
+			case "obstacle": return Boolean.toString(obstacle);
 			case "tilecollide": return tileCollide ? "solid" : "none";
 			case "tilecontacts": { // the sides it touched tiles on in the last step: left, right, top, bottom (a list)
 				StringBuilder b = new StringBuilder();
@@ -330,6 +353,27 @@ public class OSprite extends OObject {
 				changed(); return true;
 			}
 			case "tilecontacts": throw new xTalkException("Can't set the {0} of a {1}", "tileContacts", "sprite");
+			case "walkspeed": {
+				double s = number(p, v);
+				if (!(s > 0) || Double.isInfinite(s)) throw new xTalkException("{0} must be above 0", "walkSpeed");
+				if (s != walkSpeed) { Walk2D.speed(this, s); changed(); }
+				return true;
+			}
+			case "walkways": { // (the next walk2D, or a new way on the way, goes by it)
+				if (v.equalsIgnoreCase("free") || v.isEmpty()) walkWays = 0;
+				else if (v.equals("8") || v.equals("4")) walkWays = v.charAt(0) - '0';
+				else throw new xTalkException("walkWays is free, 8 or 4");
+				changed(); return true;
+			}
+			case "walking": {
+				if (!bool(p, v)) Walk2D.stop(this);
+				else if (!Walk2D.walking(this)) throw new xTalkException("Use walk2D sprite … to … to set it walking");
+				return true;
+			}
+			case "walkdirection": throw new xTalkException("Can't set the {0} of a {1}", "walkDirection", "sprite");
+			case "obstacle": obstacle = bool(p, v); changed(); return true;
+			case "walkanimation": walkAnimation = unquote(v); changed(); return true; // (from the next walk2D or turn on)
+			case "idleanimation": idleAnimation = unquote(v); changed(); return true;
 		}
 		return false;
 	}
@@ -388,8 +432,10 @@ public class OSprite extends OObject {
 		c.keyColors = keyColors == null ? null : keyColors.clone(); c.keyTolerance = keyTolerance; c.keyFeather = keyFeather;
 		c.vx = vx; c.vy = vy; c.groups = groups.clone(); c.hitBox = hitBox == null ? null : hitBox.clone(); c.hitPixels = hitPixels; c.hitCircle = hitCircle;
 		c.setVisibleInternal(getVisible());
-		c.offscreenDelete = offscreenDelete; c.offscreenMargin = offscreenMargin; c.behaviorId = behaviorId;
+		c.offscreenDelete = offscreenDelete; c.offscreenMargin = offscreenMargin; c.tileCollide = tileCollide; c.behaviorId = behaviorId;
+		c.walkSpeed = walkSpeed; c.walkWays = walkWays; c.obstacle = obstacle; c.walkAnimation = walkAnimation; c.idleAnimation = idleAnimation;
 		if (userProps != null) c.userProps = new java.util.LinkedHashMap<>(userProps);
+		States.copy(this, c); // (its state and states, its time from 0: STATE-MACHINE-SPEC-ja.md §3.2)
 		c.setScriptQuietly(String.join("\n", scriptList));
 		return c;
 	}
@@ -400,7 +446,7 @@ public class OSprite extends OObject {
 	static final java.util.Set<String> KNOWN_ATTRIBUTES = java.util.Set.of("id", "name", "loc", "width", "height", "rotation",
 		"scale", "flipH", "flipV", "opacity", "visible", "depth", "icon", "animation", "frame", "animationRate", "looping",
 		"fill", "velocity", "group", "hitBox", "hitTest", "hitShape", "pickable", "smooth", "offscreen", "offscreenMargin", "template", "tileCollide",
-		"blendingMode", "region", "tint", "keyColor", "keyTolerance", "keyFeather");
+		"blendingMode", "region", "tint", "keyColor", "keyTolerance", "keyFeather", "walkSpeed", "walkWays", "obstacle", "walkAnimation", "idleAnimation");
 
 	void writeXML(XmlOut w2) throws XmlException {
 		w2.writeStartElement("sprite");
@@ -438,6 +484,11 @@ public class OSprite extends OObject {
 		if (offscreenDelete) w2.writeAttribute("offscreen", "delete");
 		if (tileCollide) w2.writeAttribute("tileCollide", "solid");
 		if (offscreenMargin != 64) w2.writeAttribute("offscreenMargin", num(offscreenMargin));
+		if (walkSpeed != 100) w2.writeAttribute("walkSpeed", num(walkSpeed)); // (PATHFINDING-2D-SPEC-ja.md §6; an older reader keeps them unknown)
+		if (walkWays != 0) w2.writeAttribute("walkWays", Integer.toString(walkWays));
+		if (obstacle) w2.writeAttribute("obstacle", "true");
+		if (!walkAnimation.isEmpty()) w2.writeAttribute("walkAnimation", walkAnimation);
+		if (!idleAnimation.isEmpty()) w2.writeAttribute("idleAnimation", idleAnimation);
 		if (behaviorId != 0) w2.writeAttribute("template", Integer.toString(behaviorId));
 		XmlKeep.writeAttributes(w2, keptAttrs);
 		if (scriptList != null && !String.join("", scriptList).isEmpty()) { w2.writeStartElement("script"); w2.writeCharacters(String.join("\n", scriptList)); w2.writeEndElement(); }
@@ -449,7 +500,7 @@ public class OSprite extends OObject {
 	/** The owner's sprites element (§7.1): written only when it has sprites or a layer setting of its own */
 	static void writeLayer(OCardBase owner, XmlOut w) throws XmlException {
 		boolean settings = owner.spriteLayer != 0 || owner.spriteScrollX != 0 || owner.spriteScrollY != 0 || !owner.hitGroups.isEmpty()
-			|| owner.spriteZoom != 1 || !owner.spriteFollow.isEmpty() || owner.spriteBounds != null || owner.spriteFollowRect != null || cameraSettings(owner);
+			|| owner.spriteZoom != 1 || !owner.spriteFollow.isEmpty() || owner.spriteBounds != null || owner.spriteFollowRect != null || owner.walkCell != 0 || cameraSettings(owner);
 		boolean kept = false;
 		for (OSprite s : owner.sprites) if (!s.spawned) kept = true;
 		for (OTileLayer l : owner.tileLayers) if (!l.spawned) kept = true;
@@ -470,6 +521,7 @@ public class OSprite extends OObject {
 		if (!owner.spritePixelSnap) w.writeAttribute("pixelSnap", "false");
 		double[] fr = owner.spriteFollowRect; // (an older reader keeps it unknown: the view centred on the whole card)
 		if (fr != null) w.writeAttribute("followRect", num(fr[0]) + "," + num(fr[1]) + "," + num(fr[2]) + "," + num(fr[3]));
+		if (owner.walkCell != 0) w.writeAttribute("walkCell", num(owner.walkCell)); // (walk2D on a card without tile layers)
 		int top = owner.lastSpriteId;
 		for (OSprite s : owner.sprites) if (!s.spawned) top = Math.max(top, s.id);
 		for (OTileLayer l : owner.tileLayers) if (!l.spawned) top = Math.max(top, l.id);
@@ -486,7 +538,7 @@ public class OSprite extends OObject {
 		w.writeEndElement();
 		w.writeCharacters("\n\t\t");
 	}
-	static final java.util.Set<String> LAYER_ATTRIBUTES = java.util.Set.of("layer", "scroll", "lastId", "hitGroups", "zoom", "follow", "bounds", "followLag", "deadzone", "lookAhead", "pixelSnap", "followRect");
+	static final java.util.Set<String> LAYER_ATTRIBUTES = java.util.Set.of("layer", "scroll", "lastId", "hitGroups", "zoom", "follow", "bounds", "followLag", "deadzone", "lookAhead", "pixelSnap", "followRect", "walkCell");
 	private static boolean cameraSettings(OCardBase o) {
 		return o.spriteFollowLag != 0 || o.spriteDeadzoneW != 0 || o.spriteDeadzoneH != 0 || o.spriteLookAheadX != 0 || o.spriteLookAheadY != 0 || !o.spritePixelSnap;
 	}
@@ -510,6 +562,8 @@ public class OSprite extends OObject {
 		owner.spritePixelSnap = !"false".equals(attr(r, "pixelSnap", "true"));
 		double[] fr = decimals(attr(r, "followRect", ""), 4);
 		owner.spriteFollowRect = fr != null && fr[2] > fr[0] && fr[3] > fr[1] ? fr : null;
+		double wc = decimal(attr(r, "walkCell", "0"), 0);
+		owner.walkCell = wc >= 2 && wc <= 1000 ? wc : 0;
 		owner.keptSpriteAttrs = XmlKeep.unknownAttributes(r, LAYER_ATTRIBUTES);
 		while (r.hasNext()) {
 			int e = r.next();
@@ -568,6 +622,12 @@ public class OSprite extends OObject {
 		s.tileCollide = "solid".equals(attr(r, "tileCollide", ""));
 		s.offscreenMargin = Math.max(0, decimal(attr(r, "offscreenMargin", "64"), 64));
 		s.behaviorId = (int) Math.max(0, decimal(attr(r, "template", "0"), 0));
+		double ws = decimal(attr(r, "walkSpeed", "100"), 100);
+		s.walkSpeed = ws > 0 && !Double.isInfinite(ws) ? ws : 100;
+		String ww = attr(r, "walkWays", "").trim();
+		s.walkWays = ww.equals("8") ? 8 : ww.equals("4") ? 4 : 0;
+		s.obstacle = "true".equals(attr(r, "obstacle", ""));
+		s.walkAnimation = attr(r, "walkAnimation", ""); s.idleAnimation = attr(r, "idleAnimation", "");
 		s.keptAttrs = XmlKeep.unknownAttributes(r, KNOWN_ATTRIBUTES);
 		while (r.hasNext()) {
 			int e = r.next();

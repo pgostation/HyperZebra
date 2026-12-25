@@ -29,6 +29,8 @@ final class ReplayDebugPanel extends JPanel {
     private final JTextField filter=new JTextField(14);
     private final JCheckBox hideNoisy=new JCheckBox(t("Hide idle and mouseWithin"),true);
     private final JCheckBox handledOnly=new JCheckBox(t("Only messages a handler took"),false);
+    /** Only the changes of state (STATE-MACHINE-SPEC-ja.md §8): the enterState messages, "new,old" to their object */
+    private final JCheckBox statesOnly=new JCheckBox(t("Only state changes"),false);
     private final JCheckBox follow=new JCheckBox(t("Follow replay"),true);
     private final JLabel summary=new JLabel();
     private final Graph graph=new Graph();
@@ -73,6 +75,9 @@ final class ReplayDebugPanel extends JPanel {
         });
         hideNoisy.setName("replayHideNoisy");
         handledOnly.setName("replayHandledOnly");
+        statesOnly.setName("replayStatesOnly");
+        statesOnly.setToolTipText(t("Only the enterState messages: the new state, the one before, and the object"));
+        statesOnly.addActionListener(e->refilter());
         follow.setName("replayFollow");
         hideNoisy.addActionListener(e->refilter());
         handledOnly.addActionListener(e->refilter());
@@ -86,6 +91,7 @@ final class ReplayDebugPanel extends JPanel {
         tools.add(filter);
         tools.add(hideNoisy);
         tools.add(handledOnly);
+        tools.add(statesOnly);
         tools.add(follow);
         tools.add(export);
         JPanel messages=new JPanel(new BorderLayout());
@@ -140,6 +146,7 @@ final class ReplayDebugPanel extends JPanel {
             String name=trace.string(m.name);
             if (hideNoisy.isSelected() && ReplayTrace.NOISY.contains(name.toLowerCase(Locale.ROOT))) continue;
             if (handledOnly.isSelected() && !m.handled()) continue;
+            if (statesOnly.isSelected() && !name.equalsIgnoreCase("enterState")) continue;
             if (!find.isEmpty() && !name.toLowerCase(Locale.ROOT).contains(find)
                     && !trace.string(m.target).toLowerCase(Locale.ROOT).contains(find)
                     && !trace.path(m).toLowerCase(Locale.ROOT).contains(find)

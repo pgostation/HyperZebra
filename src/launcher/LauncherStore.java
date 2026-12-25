@@ -32,82 +32,82 @@ import java.util.Properties;
  * keeps the program's settings too. Nothing is read or written unless {@link #enabled} (PCARD.main sets it; tests and
  * -Dhz.launcher=false leave it off, so they neither see nor change the user's history).
  */
-final class LauncherStore {
-	static final int MAX_RECENT=500, MAX_DOCUMENTS=10;
-	static final String KIND_APP="app", KIND_STACK="stack", KIND_DOC="doc";
+public final class LauncherStore {
+	public static final int MAX_RECENT=500, MAX_DOCUMENTS=10;
+	public static final String KIND_APP="app", KIND_STACK="stack", KIND_DOC="doc";
 
 	/** A recently opened program, stack or document. */
-	static final class Item {
-		String path; final String kind; long lastUsed;
+	public static final class Item {
+		public String path; public final String kind; public long lastUsed;
 		/** KIND_DOC only: the program that opened the document (its identity path). */
-		String app;
-		Item(String path,String kind,long lastUsed){this.path=path;this.kind=kind;this.lastUsed=lastUsed;}
-		File file(){return new File(path);}
-		boolean isApp(){return KIND_APP.equals(kind);}
-		boolean isDocument(){return KIND_DOC.equals(kind);}
+		public String app;
+		public Item(String path,String kind,long lastUsed){this.path=path;this.kind=kind;this.lastUsed=lastUsed;}
+		public File file(){return new File(path);}
+		public boolean isApp(){return KIND_APP.equals(kind);}
+		public boolean isDocument(){return KIND_DOC.equals(kind);}
 		/** The program a document was opened with, or null for a program or stack. */
-		File appFile(){return app==null?null:new File(app);}
+		public File appFile(){return app==null?null:new File(app);}
 		/** The name shown: a folder stack (.hzb) by its folder name without the extension. */
-		String name(){return StackFiles.displayName(file());}
+		public String name(){return StackFiles.displayName(file());}
 		/** The file is there - or it is a stack just converted (or saved as a new .hzb) whose file the autosave has not written yet. */
-		boolean exists(){File f=file();return f.exists()||StackBundle.folderOf(f)!=null;}
+		public boolean exists(){File f=file();return f.exists()||StackBundle.folderOf(f)!=null;}
 	}
 
 	/** One program's overrides of the VM preferences. */
 	/** A MIPS rate as written in launcher.properties and shown to the user: "2", "12.5" (no trailing ".0"). */
-	static String mipsText(double mips){double r=Math.round(mips*10)/10.0;return r==Math.rint(r)?Long.toString((long)r):Double.toString(r);}
+	public static String mipsText(double mips){double r=Math.round(mips*10)/10.0;return r==Math.rint(r)?Long.toString((long)r):Double.toString(r);}
 
 	/** A tab of the dock (DragThing's tabs): a name (null = the first tab's default name), a colour (RGB, null = none) and its items' identity paths. */
-	static final class DockTab {
-		String name; Integer color;
-		final List<String> items=new ArrayList<String>();
-		DockTab(String name){this.name=name;}
+	public static final class DockTab {
+		public String name; public Integer color;
+		public final List<String> items=new ArrayList<String>();
+		public DockTab(String name){this.name=name;}
 	}
 
-	interface Listener { void storeChanged(); }
+	public interface Listener { void storeChanged(); }
 
 	/** Whether the store is in use at all (see the class comment). */
-	static volatile boolean enabled;
+	public static volatile boolean enabled;
 	private static LauncherStore instance;
 	private static final List<Listener> listeners=new ArrayList<Listener>();
 
-	final List<Item> recent=new ArrayList<Item>();
-	final List<Item> documents=new ArrayList<Item>();
+	public final List<Item> recent=new ArrayList<Item>();
+	public final List<Item> documents=new ArrayList<Item>();
 	/** The dock's tabs, at least one. */
-	final List<DockTab> tabs=new ArrayList<DockTab>(Collections.singletonList(new DockTab(null)));
+	public final List<DockTab> tabs=new ArrayList<DockTab>(Collections.singletonList(new DockTab(null)));
 	/** The tab shown when the launcher shows tabs. */
 	private int selectedTab;
 	/** Whether the launcher shows the tabs (its appearance setting, not saved here): without them the dock is the first tab. */
 	private boolean tabsShown;
-	final Map<String,AppSettings> apps=new LinkedHashMap<String,AppSettings>();
+	public final Map<String,AppSettings> apps=new LinkedHashMap<String,AppSettings>();
 	/** File type (four characters) → identity path of the program that opens documents of that type from now on. */
-	final Map<String,String> openers=new LinkedHashMap<String,String>();
+	public final Map<String,String> openers=new LinkedHashMap<String,String>();
 	private final File file;
 	private boolean loaded;
 
-	LauncherStore(File file){this.file=file;}
+	public LauncherStore(File file){this.file=file;}
 
-	static synchronized LauncherStore get(){
+	public static synchronized LauncherStore get(){
 		if(instance==null)instance=new LauncherStore(new File(AppPaths.stateDirectory(),"launcher.properties"));
 		if(enabled&&!instance.loaded)instance.load(); // the menus ask for the history before PCARD.main enables the store
 		return instance;
 	}
-	static synchronized void addListener(Listener l){listeners.add(l);}
-	static synchronized void removeListener(Listener l){listeners.remove(l);}
+	public static synchronized void addListener(Listener l){listeners.add(l);}
+	public static synchronized void removeListener(Listener l){listeners.remove(l);}
 	private static void notifyChanged(){
 		List<Listener> copy;synchronized(LauncherStore.class){copy=new ArrayList<Listener>(listeners);}
 		for(Listener l:copy)l.storeChanged();
 	}
 
 	/** One path for a file however it was named: a folder stack by its folder (not its _stack.xml), canonical where possible. */
-	static String identity(File f){
+	public static String identity(File f){
 		if(f==null)return null;
 		f=StackBundle.host(f); // a stack file (.hzb ZIP) by its file, not its working folder
 		if(f.getName().equals("_stack.xml")||f.getName().equals("toc.xml")){File p=f.getParentFile();if(p!=null)f=p;}
 		try{return f.getCanonicalPath();}catch(IOException e){return f.getAbsolutePath();}
 	}
 	/** Whether this file would be a stack in the history (anything that is not a 68K program). */
-	static String kindOf(File f){f=MacApp68k.programOf(f);return f.isFile()&&(MacApp68k.isApplication(f)||MacApp68k.isDeskAccessory(f)||MacApp68k.isControlPanel(f))?KIND_APP:KIND_STACK;}
+	public static String kindOf(File f){f=MacApp68k.programOf(f);return f.isFile()&&(MacApp68k.isApplication(f)||MacApp68k.isDeskAccessory(f)||MacApp68k.isControlPanel(f))?KIND_APP:KIND_STACK;}
 
 	// ------------------------------------------------------------------ recent items
 
@@ -117,7 +117,7 @@ final class LauncherStore {
 	 * A self-extracting archive: a program that is run once to unpack what it carries, so the history does not list it
 	 * (nor documents "opened" in it). Known by its creator (MacBinary header, sidecar or extended attribute) or its ".sea" name.
 	 */
-	static boolean isSelfExtracting(File f){
+	public static boolean isSelfExtracting(File f){
 		if(f==null)return false;
 		String n=f.getName().toLowerCase(java.util.Locale.ROOT);
 		for(String suffix:new String[]{".bin",".hqx","_"})if(n.endsWith(suffix))n=n.substring(0,n.length()-suffix.length());
@@ -130,7 +130,7 @@ final class LauncherStore {
 	}
 
 	/** Records a successful open: the item moves to the front (a file is listed once) and the oldest beyond MAX_RECENT are dropped. */
-	synchronized Item recordOpened(File f,String kind){
+	public synchronized Item recordOpened(File f,String kind){
 		String id=identity(f);if(id==null)return null;
 		if(KIND_APP.equals(kind)&&isSelfExtracting(f))return null; // run once to unpack: not a program to come back to
 		Item found=null;
@@ -141,11 +141,11 @@ final class LauncherStore {
 		while(recent.size()>MAX_RECENT)recent.remove(recent.size()-1);
 		save();return item;
 	}
-	synchronized void remove(Item item){if(recent.remove(item)||documents.remove(item))save();}
+	public synchronized void remove(Item item){if(recent.remove(item)||documents.remove(item))save();}
 	/** Removes several history entries at once (one save). */
-	synchronized void removeAll(List<Item> items){boolean any=false;for(Item it:items)any|=recent.remove(it)||documents.remove(it);if(any)save();}
+	public synchronized void removeAll(List<Item> items){boolean any=false;for(Item it:items)any|=recent.remove(it)||documents.remove(it);if(any)save();}
 	/** Clears the whole history: programs, stacks and documents (the dock and the settings stay). */
-	synchronized void clearRecent(){if(recent.isEmpty()&&documents.isEmpty())return;recent.clear();documents.clear();save();}
+	public synchronized void clearRecent(){if(recent.isEmpty()&&documents.isEmpty())return;recent.clear();documents.clear();save();}
 	/**
 	 * The user pointed at the moved file (Locate…): the entry keeps its place and date, and everything else that refers to
 	 * the file follows - its dock button, its Application Settings (speed, keys, colours…, and the folders it was allowed to
@@ -153,7 +153,7 @@ final class LauncherStore {
 	 * at the end of both paths), other entries for files of that folder that are missing now but are found at the same place
 	 * under the new folder follow too (its documents, the other programs of a games folder). Returns how many references changed.
 	 */
-	synchronized int relocate(Item item,File target){
+	public synchronized int relocate(Item item,File target){
 		String id=identity(MacApp68k.programOf(target));if(id==null)return 0; // a Mac OS 9 package: the program inside
 		String old=item.path;
 		List<Item> list=item.isDocument()?documents:recent;
@@ -163,7 +163,7 @@ final class LauncherStore {
 		save();return changed;
 	}
 	/** {@link #relocate(Item,File)} for a file known only by its old path (a dock button whose file is missing). */
-	synchronized int relocate(File oldFile,File target){
+	public synchronized int relocate(File oldFile,File target){
 		String id=identity(MacApp68k.programOf(target));if(id==null||oldFile==null)return 0;
 		String old=identity(oldFile);
 		for(Item it:recent)if(it.path.equals(old)){return relocate(it,target);}
@@ -220,67 +220,67 @@ final class LauncherStore {
 		}
 	}
 	/** Programs, stacks and documents together, newest first (undated entries, imported from recent.txt, last). */
-	synchronized List<Item> recentItems(){
+	public synchronized List<Item> recentItems(){
 		List<Item> all=new ArrayList<Item>(recent);all.addAll(documents);
 		all.sort((a,b)->Long.compare(b.lastUsed,a.lastUsed)); // stable: ties keep programs and stacks before documents
 		return all;
 	}
 	/** The most recent stacks (for the File menu's "Open Recent Stack"). */
-	synchronized List<Item> recentStacks(int max){
+	public synchronized List<Item> recentStacks(int max){
 		List<Item> r=new ArrayList<Item>();for(Item it:recent)if(!it.isApp()){r.add(it);if(r.size()>=max)break;}return r;
 	}
-	synchronized void clearRecentStacks(){boolean any=recent.removeIf(it->!it.isApp());if(any)save();}
+	public synchronized void clearRecentStacks(){boolean any=recent.removeIf(it->!it.isApp());if(any)save();}
 
 	// ------------------------------------------------------------------ dock
 
 	// isInDock, addToDock, removeFromDock, moveInDock and dockItems act on the dock on show: the selected tab, or the first while the tabs are off
-	synchronized boolean isInDock(File f){return isInDockTab(f,shownDockTab());}
-	synchronized void addToDock(File f){addToDockTab(f,shownDockTab());}
-	synchronized void removeFromDock(File f){removeFromDockTab(f,shownDockTab());}
-	synchronized void moveInDock(File f,int index){List<String> dock=tabs.get(shownDockTab()).items;String id=identity(f);if(id==null||!dock.remove(id))return;dock.add(Math.max(0,Math.min(index,dock.size())),id);save();}
-	synchronized List<File> dockItems(){return dockItems(shownDockTab());}
-	synchronized List<File> dockItems(int tab){List<File> r=new ArrayList<File>();for(String p:tabs.get(tab).items)r.add(new File(p));return r;}
+	public synchronized boolean isInDock(File f){return isInDockTab(f,shownDockTab());}
+	public synchronized void addToDock(File f){addToDockTab(f,shownDockTab());}
+	public synchronized void removeFromDock(File f){removeFromDockTab(f,shownDockTab());}
+	public synchronized void moveInDock(File f,int index){List<String> dock=tabs.get(shownDockTab()).items;String id=identity(f);if(id==null||!dock.remove(id))return;dock.add(Math.max(0,Math.min(index,dock.size())),id);save();}
+	public synchronized List<File> dockItems(){return dockItems(shownDockTab());}
+	public synchronized List<File> dockItems(int tab){List<File> r=new ArrayList<File>();for(String p:tabs.get(tab).items)r.add(new File(p));return r;}
 	/** The items of every tab, each once (programs known to the launcher: openers, settings menus). */
-	synchronized List<File> allDockItems(){
+	public synchronized List<File> allDockItems(){
 		List<String> ids=new ArrayList<String>();for(DockTab t:tabs)for(String p:t.items)if(!ids.contains(p))ids.add(p);
 		List<File> r=new ArrayList<File>();for(String p:ids)r.add(new File(p));return r;
 	}
 
 	// ------------------------------------------------------------------ dock tabs
 
-	synchronized void setDockTabsShown(boolean shown){tabsShown=shown;}
-	synchronized boolean dockTabsShown(){return tabsShown;}
+	public synchronized void setDockTabsShown(boolean shown){tabsShown=shown;}
+	public synchronized boolean dockTabsShown(){return tabsShown;}
 	/** The tab whose items the dock shows. */
-	synchronized int shownDockTab(){return tabsShown?selectedTab:0;}
-	synchronized int selectedDockTab(){return selectedTab;}
-	synchronized void selectDockTab(int tab){tab=Math.max(0,Math.min(tab,tabs.size()-1));if(tab==selectedTab)return;selectedTab=tab;save();}
+	public synchronized int shownDockTab(){return tabsShown?selectedTab:0;}
+	public synchronized int selectedDockTab(){return selectedTab;}
+	public synchronized void selectDockTab(int tab){tab=Math.max(0,Math.min(tab,tabs.size()-1));if(tab==selectedTab)return;selectedTab=tab;save();}
 	/** The tabs (a copy of the list; the tabs themselves are read only, changed through the methods here). */
-	synchronized List<DockTab> dockTabs(){return new ArrayList<DockTab>(tabs);}
+	public synchronized List<DockTab> dockTabs(){return new ArrayList<DockTab>(tabs);}
 	/** Adds an empty tab at the end and returns its index. */
-	synchronized int addDockTab(String name){tabs.add(new DockTab(name));save();return tabs.size()-1;}
+	public synchronized int addDockTab(String name){tabs.add(new DockTab(name));save();return tabs.size()-1;}
 	/** Deletes a tab with its items (never the last one left); the selection stays on the same tab, or the one taking the deleted one's place. */
-	synchronized void removeDockTab(int tab){
+	public synchronized void removeDockTab(int tab){
 		if(tabs.size()<=1||tab<0||tab>=tabs.size())return;
 		tabs.remove(tab);
 		if(selectedTab>tab||selectedTab>=tabs.size())selectedTab--;
 		save();
 	}
 	/** Moves a tab to another place (its index after the move); the selected tab stays selected. */
-	synchronized void moveDockTab(int from,int to){
+	public synchronized void moveDockTab(int from,int to){
 		if(from<0||from>=tabs.size())return;to=Math.max(0,Math.min(to,tabs.size()-1));if(from==to)return;
 		DockTab selected=tabs.get(selectedTab),t=tabs.remove(from);tabs.add(to,t);selectedTab=tabs.indexOf(selected);
 		save();
 	}
-	synchronized void renameDockTab(int tab,String name){if(name==null||name.trim().isEmpty())return;tabs.get(tab).name=name.trim();save();}
-	synchronized void setDockTabColor(int tab,Integer rgb){tabs.get(tab).color=rgb==null?null:rgb&0xFFFFFF;save();}
-	synchronized boolean isInDockTab(File f,int tab){String id=identity(f);return id!=null&&tabs.get(tab).items.contains(id);}
-	synchronized void addToDockTab(File f,int tab){List<String> dock=tabs.get(tab).items;String id=identity(MacApp68k.programOf(f));if(id==null||dock.contains(id))return;dock.add(id);save();}
-	synchronized void removeFromDockTab(File f,int tab){String id=identity(f);if(id!=null&&tabs.get(tab).items.remove(id))save();}
+	public synchronized void renameDockTab(int tab,String name){if(name==null||name.trim().isEmpty())return;tabs.get(tab).name=name.trim();save();}
+	public synchronized void setDockTabColor(int tab,Integer rgb){tabs.get(tab).color=rgb==null?null:rgb&0xFFFFFF;save();}
+	public synchronized boolean isInDockTab(File f,int tab){String id=identity(f);return id!=null&&tabs.get(tab).items.contains(id);}
+	public synchronized void addToDockTab(File f,int tab){List<String> dock=tabs.get(tab).items;String id=identity(MacApp68k.programOf(f));if(id==null||dock.contains(id))return;dock.add(id);save();}
+	public synchronized void removeFromDockTab(File f,int tab){String id=identity(f);if(id!=null&&tabs.get(tab).items.remove(id))save();}
 	/**
 	 * Moves an item from one tab into another at an index of that tab (past the end: last); an item already in the target
 	 * tab just moves there; from = -1 (an item in no tab, a running program) only adds it. One save.
 	 */
-	synchronized void moveToDockTab(File f,int from,int to,int index){
+	public synchronized void moveToDockTab(File f,int from,int to,int index){
 		String id=identity(MacApp68k.programOf(f));if(id==null||to<0||to>=tabs.size())return;
 		if(from>=0&&from<tabs.size()&&from!=to)tabs.get(from).items.remove(id);
 		List<String> dock=tabs.get(to).items;dock.remove(id);
@@ -291,9 +291,22 @@ final class LauncherStore {
 	// ------------------------------------------------------------------ per-program settings and documents
 
 	/** This program's settings, or null when it has none. */
-	synchronized AppSettings settingsFor(File app){String id=identity(app);return id==null?null:apps.get(id);}
+	public synchronized AppSettings settingsFor(File app){String id=identity(app);return id==null?null:apps.get(id);}
+	/**
+	 * A program's or stack's settings as launcher.properties has them now, for a process that does not keep the store (hz mcp
+	 * while the app keeps it: the app writes the whole file at each change, so only it writes): read, never written. null when
+	 * there are none.
+	 */
+	public static AppSettings readSettings(File app){
+		LauncherStore s=new LauncherStore(new File(AppPaths.stateDirectory(),"launcher.properties"));
+		Properties p=readStore(s.file);
+		if(p==null)p=readStore(s.backupFile());
+		if(p==null)return null;
+		s.fill(p);
+		return s.settingsFor(app);
+	}
 	/** The stack last exported for Godot to this folder (its settings' godotFolder), or null (GodotOpen) */
-	synchronized File stackExportedTo(File folder){
+	public synchronized File stackExportedTo(File folder){
 		String want=identity(folder);
 		for(Map.Entry<String,AppSettings> e:apps.entrySet()){
 			String g=e.getValue().godotFolder;
@@ -302,9 +315,9 @@ final class LauncherStore {
 		return null;
 	}
 	/** The access policy ("ask", "allow", "deny") stored for the program with this identity path, or null. */
-	synchronized String accessPolicyOf(String id){AppSettings s=id==null?null:apps.get(id);return s==null?null:s.accessPolicy;}
+	public synchronized String accessPolicyOf(String id){AppSettings s=id==null?null:apps.get(id);return s==null?null:s.accessPolicy;}
 	/** Stores only the access policy of a program (the dialog's "always" checkbox), keeping its other settings. */
-	synchronized void putAccessPolicy(File app,String policy){
+	public synchronized void putAccessPolicy(File app,String policy){
 		String id=identity(app);if(id==null)return;
 		AppSettings s=apps.get(id);if(s==null)s=new AppSettings();
 		s.accessPolicy=policy;
@@ -312,14 +325,14 @@ final class LauncherStore {
 		save();
 	}
 	/** Remembers a folder the user allowed the program to use (Sandbox's "Allow Its Folder and Below"), as "level\tpath". */
-	synchronized void addGrant(File app,String grant){
+	public synchronized void addGrant(File app,String grant){
 		String id=identity(app);if(id==null||grant==null)return;
 		AppSettings s=apps.get(id);if(s==null)s=new AppSettings();
 		if(s.grants.contains(grant))return;
 		s.grants.add(grant);apps.put(id,s);save();
 	}
 	/** Forgets one of them (Application Settings' "Remove"). */
-	synchronized void removeGrant(File app,String grant){
+	public synchronized void removeGrant(File app,String grant){
 		String id=identity(app);AppSettings s=id==null?null:apps.get(id);
 		if(s==null||!s.grants.remove(grant))return;
 		if(s.isEmpty())apps.remove(id);
@@ -327,13 +340,13 @@ final class LauncherStore {
 		Sandbox.forgetGrant(app,grant);
 	}
 	/** Gives {@code to} (a working copy of a program) the settings of {@code from}, without the folders it was allowed to use. */
-	synchronized void copySettings(File from,File to){
+	public synchronized void copySettings(File from,File to){
 		AppSettings s=settingsFor(from),t;String id=identity(to);if(s==null||id==null)return;
 		t=s.copy();t.grants.clear();t.readOnly=null;
 		if(!t.isEmpty()){apps.put(id,t);save();}
 	}
 	/** Replaces this program's overrides; empty settings are dropped. */
-	synchronized void putSettings(File app,AppSettings s){
+	public synchronized void putSettings(File app,AppSettings s){
 		String id=identity(app);if(id==null)return;
 		if(s.isEmpty())apps.remove(id);else apps.put(id,s);
 		save();
@@ -342,7 +355,7 @@ final class LauncherStore {
 	 * A document the user opened in the program: to the front of the document history (listed once, with the program
 	 * that opened it last), the oldest beyond MAX_RECENT dropped.
 	 */
-	synchronized Item recordDocument(File app,File document){
+	public synchronized Item recordDocument(File app,File document){
 		String id=identity(app);if(id==null||document==null||!document.isFile()||isSelfExtracting(app))return null;
 		String doc=identity(document);if(doc==null)return null;
 		Item found=null;
@@ -354,7 +367,7 @@ final class LauncherStore {
 		save();return item;
 	}
 	/** The documents this program opened, newest first, at most MAX_DOCUMENTS (the dock's "Recent Documents"). */
-	synchronized List<File> documentsOf(File app){
+	public synchronized List<File> documentsOf(File app){
 		String id=identity(app);if(id==null)return Collections.emptyList();
 		List<File> r=new ArrayList<File>();
 		for(Item it:documents)if(id.equals(it.app)){r.add(it.file());if(r.size()>=MAX_DOCUMENTS)break;}
@@ -362,20 +375,20 @@ final class LauncherStore {
 	}
 
 	/** The program that opened this document last (the document history), or null. */
-	synchronized File openerOf(File document){
+	public synchronized File openerOf(File document){
 		String id=document==null?null:identity(document);if(id==null)return null;
 		for(Item it:documents)if(id.equals(it.path))return it.appFile();
 		return null;
 	}
 	/** The programs chosen for any file type (each once). */
-	synchronized List<File> chosenOpeners(){List<File> r=new ArrayList<File>();for(String p:openers.values()){File f=new File(p);if(!r.contains(f))r.add(f);}return r;}
+	public synchronized List<File> chosenOpeners(){List<File> r=new ArrayList<File>();for(String p:openers.values()){File f=new File(p);if(!r.contains(f))r.add(f);}return r;}
 	/** The program chosen to open documents of this file type, or null (none chosen, or the program is gone). */
-	synchronized File openerFor(int fileType){
+	public synchronized File openerFor(int fileType){
 		String id=openers.get(ResourceFile68k.typeName(fileType));if(id==null)return null;
 		File f=new File(id);return f.isFile()?f:null;
 	}
 	/** Remembers (or with null forgets) the program that opens documents of this file type. */
-	synchronized void setOpenerFor(int fileType,File app){
+	public synchronized void setOpenerFor(int fileType,File app){
 		String key=ResourceFile68k.typeName(fileType),id=app==null?null:identity(app);
 		if(id==null?openers.remove(key)==null:id.equals(openers.put(key,id)))return;
 		save();
@@ -388,11 +401,11 @@ final class LauncherStore {
 	 * file is missing, unreadable or not the launcher's (no recent.count: a test or another program wrote over it), the store
 	 * comes back from this copy instead of starting empty - an empty start was saved over everything at the next change.
 	 */
-	File backupFile(){return new File(file.getPath()+".bak");}
+	public File backupFile(){return new File(file.getPath()+".bak");}
 	/** Where a damaged launcher.properties is kept for a look, once the backup has taken its place. */
-	File damagedFile(){return new File(file.getPath()+".damaged");}
+	public File damagedFile(){return new File(file.getPath()+".damaged");}
 
-	synchronized void load(){
+	public synchronized void load(){
 		loaded=true;
 		Properties p=readStore(file);
 		if(p!=null){fill(p);keepBackup();return;}
@@ -497,7 +510,7 @@ final class LauncherStore {
 		}catch(IOException e){System.err.println("Could not read "+old+": "+e.getMessage());}
 	}
 	/** One program's settings stored under {@code k} ("app.3", a portable program's "settings"): {@code k}.depth, {@code k}.screen... */
-	static AppSettings readSettings(Properties p,String k){
+	public static AppSettings readSettings(Properties p,String k){
 		AppSettings s=new AppSettings();
 		String v=p.getProperty(k+".depth");if(v!=null)try{s.depth=Integer.valueOf(v);}catch(NumberFormatException ignored){}
 		s.screenSize=p.getProperty(k+".screen");
@@ -533,7 +546,7 @@ final class LauncherStore {
 		return s;
 	}
 	/** Stores {@code s} under {@code k}, as {@link #readSettings} reads it. */
-	static void writeSettings(Properties p,String k,AppSettings s){
+	public static void writeSettings(Properties p,String k,AppSettings s){
 		if(s.depth!=null)p.setProperty(k+".depth",s.depth.toString());
 		if(s.screenSize!=null)p.setProperty(k+".screen",s.screenSize);
 		if(s.screenScale!=null)p.setProperty(k+".scale",s.screenScale.toString());
@@ -568,12 +581,12 @@ final class LauncherStore {
 	}
 	private static int intOf(Properties p,String key){try{return Integer.parseInt(p.getProperty(key,"0"));}catch(NumberFormatException e){return 0;}}
 
-	synchronized void save(){
+	public synchronized void save(){
 		if(enabled)write();
 		notifyChanged();
 	}
 	/** Writes the file (also used by the tests, which keep {@link #enabled} off). */
-	synchronized void write(){
+	public synchronized void write(){
 		Properties p=new Properties();
 		p.setProperty("recent.count",Integer.toString(recent.size()));
 		for(int i=0;i<recent.size();i++){Item it=recent.get(i);p.setProperty("recent."+i+".path",it.path);p.setProperty("recent."+i+".kind",it.kind);p.setProperty("recent."+i+".time",Long.toString(it.lastUsed));}

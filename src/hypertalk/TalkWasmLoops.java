@@ -669,6 +669,7 @@ final class TalkWasmLoops {
             markAssigned(top.body);
             need(vars.size() <= MAX_VARS && grids.size() <= 8 && (HEAD + 4 * MAX_VARS + 40 + 2 * statements) * 8 < IO_BYTES);
             for (String g : grids.keySet()) need(!vars.containsKey(g)); // an array of pixels is no number or text here
+            for (String w : words) need(!vars.containsKey(w)); // put 5 into one in the loop: one is the constant only until then
             for (Var v : vars.values()) { v.v = e.local(); byValue.put(v.v, v); }
             for (Var v : scopedVars) { v.v = e.local(); byValue.put(v.v, v); }
             for (Object[] in : inputs) ((TalkWasmStatements.Input) in[0]).value = ((Var) in[1]).v;
@@ -1852,7 +1853,7 @@ final class TalkWasmLoops {
                 scope = outerScope; object = outerObject; script = outerScript; memory = outerMemory;
                 commands = outerCommands; functions = outerFunctions; words = outerWords;
             }
-            for (String w : s.words) need(!s.tokens.treeset.contains(w) && !s.globals.contains(w)); // put 5 into pi in the handler
+            for (String w : s.words) need(!s.tokens.treeset.contains(w) && !s.globals.contains(w) && !s.names.containsKey(w)); // put 5 into pi in the handler
             if (owner == loopObject) { commands.addAll(s.commands); functions.addAll(s.functions); }
             else paths.add(new PathCheck(owner, s.commands, s.functions));
             markAssigned(c.body);

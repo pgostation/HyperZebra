@@ -1,0 +1,20 @@
+[gd_scene load_steps=4 format=3 uid="uid://b7buses0main1"]
+
+[ext_resource type="Script" path="res://main.gd" id="1_main"]
+[ext_resource type="AudioStream" path="res://hum.wav" id="2_hum"]
+[ext_resource type="AudioStream" path="res://tick.wav" id="3_tick"]
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1_main")
+
+[node name="Tune" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("2_hum")
+autoplay = true
+bus = &"Music"
+
+[node name="Drip" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("3_tick")
+bus = &"Cave"
+
+[node name="Click" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("3_tick")

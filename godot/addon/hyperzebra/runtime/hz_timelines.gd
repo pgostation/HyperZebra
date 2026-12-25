@@ -983,8 +983,7 @@ func _pan_bus(pan: float) -> StringName:
 	var bus_name := "HZPan%d" % n
 	var i := AudioServer.get_bus_index(bus_name)
 	if i < 0:
-		AudioServer.add_bus()
-		i = AudioServer.bus_count - 1
+		i = HZChannels.add_bus()
 		AudioServer.set_bus_name(i, bus_name)
 		AudioServer.set_bus_send(i, &"Master")
 		var p := AudioEffectPanner.new()

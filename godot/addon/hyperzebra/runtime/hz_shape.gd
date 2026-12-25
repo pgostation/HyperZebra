@@ -54,6 +54,8 @@ extends HZPart
 	set(value):
 		path = value
 		_changed()
+## A floor: with one on the card sprites walk (walk2D) inside the walkable shapes only (PATHFINDING-2D-SPEC-ja.md §3.2)
+@export var walkable: bool = false
 @export var sides: int = 5:
 	set(value):
 		sides = value

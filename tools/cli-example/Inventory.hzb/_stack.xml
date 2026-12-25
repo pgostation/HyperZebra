@@ -1,0 +1,236 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<stackfile>
+	<stack>
+		<stackID>-1</stackID>
+		<format>11</format>
+		<legacyTextEncoding>JAPANESE</legacyTextEncoding>
+		<backgroundCount>1</backgroundCount>
+		<firstBackgroundID>2305</firstBackgroundID>
+		<cardCount>2</cardCount>
+		<firstCardID>3001</firstCardID>
+		<listID>12363</listID>
+		<password>0</password>
+		<userLevel>5</userLevel>
+		<cantModify> <false /> </cantModify>
+		<cantDelete> <false /> </cantDelete>
+		<privateAccess> <false /> </privateAccess>
+		<cantAbort> <false /> </cantAbort>
+		<cantPeek> <false /> </cantPeek>
+		<createdByVersion>3.0.4</createdByVersion>
+		<lastCompactedVersion>3.0.4</lastCompactedVersion>
+		<modifyVersion>3.0.4</modifyVersion>
+		<openVersion>3.0.4</openVersion>
+		<fontTableID>12646</fontTableID>
+		<styleTableID>8552</styleTableID>
+		<cardSize>
+			<width>512</width>
+			<height>342</height>
+		</cardSize>
+		<resourceOrder>map</resourceOrder>
+		<patterns>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			<pattern></pattern>
+			</patterns>
+		<script>-- Inventory: a list of items and how many of each, one per line of field "Items" (name tab quantity)
+on openStack
+  global gOpened
+  put "yes" into gOpened
+end openStack
+
+on addItem pName, pQty
+  if pName is empty then
+    answer "An item needs a name."
+    exit addItem
+  end if
+  if pQty is empty then put 1 into pQty
+  if pQty is not a number then return "bad quantity"
+  if cd fld "Items" of cd "Main" is not empty then put return after cd fld "Items" of cd "Main"
+  put pName &amp; tab &amp; pQty after cd fld "Items" of cd "Main"
+  return empty
+end addItem
+
+function itemCount
+  return the number of lines of cd fld "Items" of cd "Main"
+end itemCount
+
+function totalQuantity
+  put 0 into total
+  set the itemDelimiter to tab
+  repeat for each line l in cd fld "Items" of cd "Main"
+    add item 2 of l to total
+  end repeat
+  return total
+end totalQuantity
+
+on clearItems
+  put empty into cd fld "Items" of cd "Main"
+end clearItems
+
+on restock
+  checkSupplier "north"
+end restock
+
+on checkSupplier pName
+  put supplierCode(pName) into code
+end checkSupplier</script>
+	</stack>
+	<nextStyleID>0</nextStyleID>
+	<background>
+		<id>2305</id>
+		<bitmap></bitmap>
+		<cantDelete> <false /> </cantDelete>
+		<showPict> <true /> </showPict>
+		<dontSearch> <false /> </dontSearch>
+		<name></name>
+		<script></script>
+	</background>
+	<card>
+		<id>3001</id>
+		<bitmap></bitmap>
+		<cantDelete> <false /> </cantDelete>
+		<showPict> <true /> </showPict>
+		<dontSearch> <false /> </dontSearch>
+		<background>2305</background>
+		<part>
+			<id>1</id>
+			<type>field</type>
+			<visible> <true /> </visible>
+			<dontWrap> <false /> </dontWrap>
+			<dontSearch> <false /> </dontSearch>
+			<sharedText> <false /> </sharedText>
+			<fixedLineHeight> <false /> </fixedLineHeight>
+			<autoTab> <false /> </autoTab>
+			<lockText> <true /> </lockText>
+			<rect>
+				<left>20</left>
+				<top>20</top>
+				<right>320</right>
+				<bottom>220</bottom>
+			</rect>
+			<style>rectangle</style>
+			<autoSelect> <false /> </autoSelect>
+			<showLines> <false /> </showLines>
+			<wideMargins> <false /> </wideMargins>
+			<multipleLines> <false /> </multipleLines>
+			<textAlign>left</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<textHeight>16</textHeight>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<name>Items</name>
+			<script></script>
+		</part>
+		<part>
+			<id>2</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>340</left>
+				<top>20</top>
+				<right>460</right>
+				<bottom>44</bottom>
+			</rect>
+			<style>transparent</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>Add</name>
+			<script>on mouseUp
+  ask "Which item?"
+  if it is not empty then addItem it
+end mouseUp</script>
+		</part>
+		<content>
+			<layer>card</layer>
+			<id>1</id>
+			<text>apple	3pear	2</text>
+		</content>
+		<name>Main</name>
+		<script></script>
+	</card>
+	<card>
+		<id>3002</id>
+		<bitmap></bitmap>
+		<cantDelete> <false /> </cantDelete>
+		<showPict> <true /> </showPict>
+		<dontSearch> <false /> </dontSearch>
+		<background>2305</background>
+		<name>Settings</name>
+		<script>on openCard
+  global gSettingsShown
+  add 1 to gSettingsShown
+end openCard</script>
+	</card>
+	</stackfile>

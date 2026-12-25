@@ -143,10 +143,19 @@ final class PortableExport {
 			PortableProgram.copyTree(p.folder, new File(input, "Portable"), true);
 			AssetCredits.addTo(new File(input, "Portable"));
 			if(progress!=null) progress.update("Java (jlink)");
-			String modules = "java.base,java.desktop,java.prefs,java.logging,java.management,java.naming,java.net.http,java.scripting,java.sql,java.xml,jdk.charsets,jdk.crypto.ec,jdk.localedata,jdk.unsupported,jdk.zipfs,jdk.xml.dom,jdk.httpserver";
+			// as jpackage.sh: the modules by name, no --bind-services (it pulls in javac, jshell, jlink, jpackage and more: about
+			// 30 MB of the application), the dates and sorting of the UI's languages only
+			String modules = "java.base,java.desktop,java.prefs,java.logging,java.management,java.naming,java.net.http,java.xml,jdk.charsets,jdk.localedata,jdk.management,jdk.naming.dns,jdk.httpserver";
 			StringBuilder present = new StringBuilder();
 			for(String m: modules.split(",")) if(ModuleLayer.boot().findModule(m).isPresent() || java.lang.module.ModuleFinder.ofSystem().find(m).isPresent()){ if(present.length()>0) present.append(','); present.append(m); }
-			run("jlink", "--add-modules", present.toString(), "--bind-services", "--strip-debug", "--no-header-files", "--no-man-pages", "--compress", "zip-6", "--output", runtime.getPath());
+			java.util.LinkedHashSet<String> locales = new java.util.LinkedHashSet<String>();
+			locales.add("en");
+			for(String tag: International.availableLanguages()) locales.add(Locale.forLanguageTag(tag).getLanguage());
+			locales.remove("");
+			List<String> link = new ArrayList<String>(java.util.Arrays.asList("--add-modules", present.toString()));
+			if((","+present+",").contains(",jdk.localedata,")){ link.add("--include-locales"); link.add(String.join(",", locales)); }
+			link.addAll(java.util.Arrays.asList("--strip-debug", "--no-header-files", "--no-man-pages", "--compress", "zip-6", "--output", runtime.getPath()));
+			run("jlink", link.toArray(new String[0]));
 			List<String> args = new ArrayList<String>(java.util.Arrays.asList("--type", "app-image", "--name", name, "--input", input.getPath(),
 				"--main-jar", "HyperZebra.jar", "--main-class", "HyperZebra", "--dest", dest.getPath(), "--runtime-image", runtime.getPath(),
 				"--app-version", HZ.longVersion, "--vendor", "HyperZebra",

@@ -1,0 +1,127 @@
+-- Sprite and tile words the Godot runtime's port turned up (GODOT-INTEROP-SPEC-ja.md §17 G3). Run by test.sh, or with:
+--   hz test tests/hts/sprite-tile-words.test.hts --stack "tests/data/HyperTalk Probe.hzb"
+-- - delete other: a variable holding a sprite's long id (spriteHit's other) deletes that sprite (SPRITES-ja.md: it only
+--   emptied the variable, and Sprite Shooter's shots flew on through the enemies they hit)
+-- - the platform of cell c,r of tileLayer2D … / of tile n of tileset2D …: the tile's property (it was read as the platform
+--   function: "Cannot interpret 3"), also with other cells joined by && on one line
+-- - the columns of tileset2D … / the cells of [card] tileLayer2D …: the object's property, not a table chunk (the table chunks
+--   of TalkTable made columns a chunk word: "Cannot interpret columns")
+
+on setUp
+  create tileset2D "T" from picture 30001 with size 8,8
+  create tileLayer2D "G" with tileset2D "T" size 10,10
+  set the solid of tile 1 of tileset2D "T" to true
+  set the platform of tile 2 of tileset2D "T" to true
+  set the type of tile 3 of tileset2D "T" to "coin"
+  set the tile of cell 1,1 of tileLayer2D "G" to 1
+  set the tile of cell 2,1 of tileLayer2D "G" to 3
+  set the tile of cell 3,2 of tileLayer2D "G" to 2
+end setUp
+
+on shotHit other
+  delete other
+end shotHit
+
+on testDeleteOtherSprite
+  create sprite "Shot"
+  create sprite "Enemy"
+  put the long id of sprite "Shot" into other
+  assertContains other, "sprite id"
+  delete other
+  assertEqual the number of sprites, 1
+  assertEqual the short name of sprite 1, "Enemy"
+  assertContains other, "sprite id", "the variable keeps the reference"
+end testDeleteOtherSprite
+
+on testDeleteParameterAndGlobal
+  global gShot
+  create sprite "A"
+  create sprite "B"
+  shotHit the long id of sprite "A" -- (as spriteHit gets it)
+  assertEqual the number of sprites, 1
+  put the long id of sprite "B" into gShot
+  delete gShot
+  assertEqual the number of sprites, 0
+end testDeleteParameterAndGlobal
+
+on testDeleteShortSpriteReferenceAndIt
+  create sprite "C"
+  put "sprite" && quote & "C" & quote into s
+  delete s
+  assertEqual the number of sprites, 0
+  create sprite "E" -- (it is the new sprite's reference)
+  delete it
+  assertEqual the number of sprites, 0
+end testDeleteShortSpriteReferenceAndIt
+
+on testDeleteGoneSprite
+  create sprite "D"
+  put the long id of sprite "D" into other
+  delete sprite "D"
+  try
+    delete other
+  catch e
+    put e into err
+  end try
+  assertContains err, "Cannot identify the part to delete", "as delete sprite id n of a sprite that is gone"
+end testDeleteGoneSprite
+
+on testDeleteOtherVariables
+  put "card sprites" into v -- (not a sprite's reference: the variable is emptied as before)
+  delete v
+  assertEqual v, ""
+  put "abc" & return & "def" into w
+  put "line 1 of w" into ref -- (a chunk's reference: that chunk, the variable kept)
+  delete ref
+  assertEqual w, "def"
+  assertEqual ref, "line 1 of w"
+end testDeleteOtherVariables
+
+on testPlatformOfCell
+  -- (a cell's c,r is put into a variable first: as an argument of assertEqual its comma would end the argument)
+  assertEqual the platform of tile 2 of tileset2D "T", "true"
+  assertEqual the platform of tile 1 of tileset2D "T", "false"
+  put the platform of cell 3,2 of tileLayer2D "G" into a
+  assertEqual a, "true"
+  put the platform of cell 1,1 of tileLayer2D "G" into a
+  assertEqual a, "false"
+  put the platform of cell 0,0 of tileLayer2D "G" into a
+  assertEqual a, "false"
+  put 3 into c
+  put 2 into r
+  put the platform of cell c,r of tileLayer2D "G" into a
+  assertEqual a, "true"
+  put the platform of cell c, r of card tileLayer2D "G" into a
+  assertEqual a, "true"
+  put 0 into n
+  repeat 200 times -- (hot enough for the JIT)
+    if the platform of cell c,r of tileLayer2D "G" then add 1 to n
+  end repeat
+  assertEqual n, 200
+  -- the function is still the function
+  assertEqual the platform, platform()
+  assertNotEqual the platform, ""
+end testPlatformOfCell
+
+on testCellsJoinedWithAnd
+  -- the line GodotInteropTest had to cut into six
+  put the tile of cell 1,1 of tileLayer2D "G" && the type of cell 2, 1 of tileLayer2D "G" && the solid of cell 1,1 of tileLayer2D "G" && the rect of cell 1,1 of tileLayer2D "G" && the platform of cell 3,2 of tileLayer2D "G" && the loc of cell 3,2 of tileLayer2D "G" into x
+  assertEqual x, "1 coin true 8,8,16,16 true 28,20"
+  put the platform of cell 3,2 of tileLayer2D "G" && the platform of cell 1,1 of tileLayer2D "G" && the platform of tile 2 of tileset2D "T" into y
+  assertEqual y, "true false true"
+end testCellsJoinedWithAnd
+
+on testColumnsAndCellsProperties
+  -- (picture 30001 is 32 pixels wide: four tiles of 8 in a row)
+  assertEqual the columns of tileset2D "T", 4
+  assertEqual the columns of tileset2D 1, 4
+  put the cells of tileLayer2D "G" into a
+  put the cells of card tileLayer2D "G" into b
+  assertEqual b, a
+  assertEqual item 1 to 3 of line 1 of a, "0,0,0"
+  assertEqual item 1 to 3 of line 2 of a, "0,1,3"
+  -- a table's columns are still the chunk
+  put "a" & tab & "b" & return & "c" & tab & "d" into t
+  assertEqual column 2 of t, "b" & return & "d"
+  assertEqual the number of columns of t, 2
+end testColumnsAndCellsProperties

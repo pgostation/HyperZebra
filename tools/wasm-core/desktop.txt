@@ -1,0 +1,103 @@
+# P1: what is NOT core. CoreGate leaves these classes out of TeaVM's class path, so every reference the core still makes
+# to them is reported with its call site (the work list). Everything else in src/ counts as core or pure helpers.
+#   folder:<src sub-folder>   all classes compiled from it
+#   file:<Name.java>          all classes compiled from that file
+#   class:<Name>              one top-level class (and its nested classes), e.g. a Swing view declared in a model file
+#   allow:<Name>              a class from a desktop folder/file that the core may use (pure code)
+
+folder:ui
+folder:launcher
+folder:paint
+folder:script
+folder:resedit
+folder:ffm
+folder:shape
+folder:vm68k
+folder:ppc
+folder:media
+# movies/: movie export, recordings (replays), the desktop's media playback
+folder:movies
+# hz's host with the desktop's services (CliUiHost.make finds it by name)
+file:CliDesktopHost.java
+folder:app
+# web/: the web export itself (it writes the player's folder; src/layers.txt: the web layer)
+folder:web
+folder:webrtc
+allow:International
+allow:ShapePath
+allow:SvgFilter
+allow:TextFile68k
+allow:ScriptDebugger
+# media/: the decoders the player uses for game-engine assets (ENGINE-ASSETS-SPEC-ja.md F3): no AWT, no javax.sound
+allow:VorbisDecoder
+allow:WebpDecoder
+allow:WebpTables
+allow:PsdReader
+# arrayToImage(…, "gif") in the player
+allow:GifWriter
+
+# hypertalk/: the JIT, externals, sound, movies, printing, pictures, speech, OSA, web
+file:TalkJitAot.java
+# the desktop's javax.crypto and ImageIO for TalkBinary (encrypt/decrypt, image data): SwingUiHost calls it
+file:TalkCrypt.java
+file:TalkWasmJvm.java
+file:WasmVm.java
+file:TXcmd.java
+file:TSound.java
+file:TQTMovie.java
+file:TMP3.java
+file:Printing.java
+file:TalkImage.java
+file:Speech.java
+file:OsaScript.java
+file:ScriptWeb.java
+
+# stack/: saving, protection, pictures, fonts, editing, guards, the ZIP working folder
+file:AuthoringUndo.java
+file:CardClipboard.java
+file:Downloads.java
+file:HomeGuard.java
+file:PictureCache.java
+file:PictureFile.java
+file:PictureOcr.java
+file:PictureSaver.java
+file:PictureTranslation.java
+file:ShadowFieldBorder.java
+file:StackBundle.java
+file:StackFileIcon.java
+file:StackGuard.java
+file:StackIcon.java
+file:StackProgress.java
+file:StackProtection.java
+file:StackSeal.java
+file:StackSaving.java
+file:StackStrikeFont.java
+file:StackVirusScan.java
+file:TesseractInstall.java
+file:XMLwrite.java
+file:XmlSafe.java
+
+# Swing views declared inside model files
+class:MyButton
+class:RoundedCornerButton
+class:RectButton
+class:RoundButton
+class:ClassicToggleIcon
+class:EditToolInertToggleModel
+class:MyRadio
+class:MyCheck
+class:MyPopup
+class:MyPopupNameLabel
+class:btnOutlineListen
+class:fldOutlineListen
+class:MyScrollPane
+class:MyTextArea
+class:MyLabel
+
+# Swing views of table and outline fields (they extend MyScrollPane)
+file:FieldTable.java
+file:FieldOutline.java
+
+# Swing views nested in core classes
+class:OButton$ScaledButtonIcon
+class:OShape$ShapeView

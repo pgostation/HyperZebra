@@ -3,6 +3,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -36,6 +37,9 @@ final class GodotExport {
 	static final int FORMAT = 1;
 	/** The runtime's version the GDScript is made for (addons/hyperzebra/plugin.cfg) */
 	static final String RUNTIME = "1";
+	/** A script that sets what a sound channel does to its sounds (SOUND-MIXER-SPEC-ja.md §3.3) */
+	private static final java.util.regex.Pattern DIALOGUE_SKIP = java.util.regex.Pattern.compile("(?i)\\bdialogueskip\\b");
+	private static final java.util.regex.Pattern SOUND_EFFECTS = java.util.regex.Pattern.compile("(?i)\\b(muffle|reverb)\\b");
 	static final String STACK = "stack/", FILES = "stack/files/", TEXT = "hz/text/", RECORD = "hz/hzgodot.json", ADDON = "addons/hyperzebra/";
 
 	/** The runtime class a script of the project extends, by where it is in stack/ (stack.hts, cards/3001/button-2.hts…) */
@@ -91,7 +95,7 @@ final class GodotExport {
 	static final java.util.regex.Pattern GODOT_PICTURE = java.util.regex.Pattern.compile("(?i).*\\.(png|jpe?g|webp|svg|bmp|tga)");
 	/** The sounds Godot's editor imports as they are */
 	static final java.util.regex.Pattern GODOT_SOUND = java.util.regex.Pattern.compile("(?i).*\\.(wav|ogg|mp3)");
-	/** The .import file of a model's file: Godot keeps it as it is (not imported; exported as a file, read by the runtime) */
+	/** The .import file of a model's file, and of a JPEG Godot's importer refuses (badProfile): Godot keeps it as it is (not imported; exported as a file, read by the runtime) */
 	static final String KEEP_IMPORT = "[remap]\n\nimporter=\"keep\"\n";
 
 	/** A model's file of the stack (assets/3d/….glb, a path among the stack's files) */
@@ -100,9 +104,31 @@ final class GodotExport {
 		return l.startsWith("assets/3d/") && l.endsWith(".glb");
 	}
 
-	/** The export's .import file of a model's file (a project path): not one of the stack's files */
+	/** A 3D picture of the stack (assets/3d/….jpg) whose colour profile's parts are numbered wrongly: Godot refuses the whole
+	 *  picture. Kept as it is, the runtime reads it without the profile (HZTextures3D.plain_jpeg) */
+	static boolean badProfile(String rel, byte[] b) {
+		if (!isJpeg3D(rel) || b.length < 4 || (b[0] & 0xFF) != 0xFF || (b[1] & 0xFF) != 0xD8) return false;
+		for (int p = 2; p + 18 <= b.length && (b[p] & 0xFF) == 0xFF && (b[p + 1] & 0xFF) != 0xDA; ) {
+			int length = (b[p + 2] & 0xFF) << 8 | b[p + 3] & 0xFF;
+			if ((b[p + 1] & 0xFF) == 0xE2 && length >= 16 && new String(b, p + 4, 12, StandardCharsets.ISO_8859_1).equals("ICC_PROFILE\0")) {
+				int part = b[p + 16] & 0xFF, parts = b[p + 17] & 0xFF;
+				if (part == 0 || part > parts) return true;
+			}
+			p += 2 + Math.max(2, length);
+		}
+		return false;
+	}
+
+	private static boolean isJpeg3D(String rel) {
+		String l = rel.toLowerCase(Locale.ROOT);
+		return l.startsWith("assets/3d/") && (l.endsWith(".jpg") || l.endsWith(".jpeg"));
+	}
+
+	/** The export's .import file of a model's file or a 3D JPEG (a project path): not one of the stack's files */
 	static boolean isModelImport(String rel) {
-		return rel.startsWith(FILES) && rel.endsWith(".import") && isModelFile(rel.substring(FILES.length(), rel.length() - ".import".length()));
+		if (!rel.startsWith(FILES) || !rel.endsWith(".import")) return false;
+		String of = rel.substring(FILES.length(), rel.length() - ".import".length());
+		return isModelFile(of) || isJpeg3D(of);
 	}
 
 	// ------------------------------------------------------------------------------------------------ the result
@@ -316,6 +342,8 @@ final class GodotExport {
 		final Result r = new Result();
 		final HashSet<String> textUsed = new HashSet<>();
 		final HashMap<Integer, String> fonts = new HashMap<>();
+		/** The stack's style table, of its fields' styled characters: id → styleentry */
+		final HashMap<Integer, StackText.Node> styles = new HashMap<>();
 		final List<StackText.Node> media = new ArrayList<>();
 		final HashMap<Integer, StackText.Node> backgrounds = new HashMap<>();
 		final HashMap<Integer, String> bgScene = new HashMap<>();
@@ -402,6 +430,7 @@ final class GodotExport {
 			if (size != null) { width = integer(size, "width", 512); height = integer(size, "height", 342); }
 			for (StackText.Node k : root.elements()) {
 				if (k.tag.equals("font")) fonts.put(integer(k, "id", 0), leaf(k, "name", ""));
+				else if (k.tag.equals("styleentry")) styles.put(integer(k, "id", 0), k);
 				else if (k.tag.equals("media")) media.add(k);
 				else if (k.tag.equals("background")) backgrounds.put(integer(k, "id", 0), k);
 			}
@@ -416,8 +445,9 @@ final class GodotExport {
 				}
 				r.put(FILES + e.getKey(), e.getValue());
 			}
-			for (String f : others.keySet())
-				if (isModelFile(f) && !f.startsWith(GodotKept.FOLDER)) r.put(FILES + f + ".import", KEEP_IMPORT);
+			for (Map.Entry<String, byte[]> e : others.entrySet())
+				if ((isModelFile(e.getKey()) || badProfile(e.getKey(), e.getValue())) && !e.getKey().startsWith(GodotKept.FOLDER))
+					r.put(FILES + e.getKey() + ".import", KEEP_IMPORT);
 			for (GodotKept.Entry e : kept)
 				if (!e.own) r.issues.add(new Issue("kept", e.node.isEmpty() ? "stack" : e.node, 0, "only the name of " + e.path + " is kept (someone else's code is not in the stack): it is not in the project"));
 				else if (!others.containsKey(GodotKept.FOLDER + e.path)) r.issues.add(new Issue("kept", e.node.isEmpty() ? "stack" : e.node, 0, "the kept Godot file " + e.path + " is not in the stack's folder " + GodotKept.FOLDER + ": it is not in the project"));
@@ -635,8 +665,21 @@ final class GodotExport {
 			}
 			data.resource.put("sounds", GodotTextWriter.dict(sounds));
 			if (!notes.isEmpty()) data.resource.put("sound_notes", GodotTextWriter.dict(notes));
+			// (a muffle or a reverb somewhere: a browser's sounds are mixed by Godot then, HZChannels)
+			if (text.entrySet().stream().anyMatch(e -> e.getKey().endsWith(".hts") && SOUND_EFFECTS.matcher(new String(e.getValue(), StandardCharsets.UTF_8)).find())) data.resource.put("sound_effects", "true");
+			// (dialogueSkip somewhere: the lines of dialogues read are kept, HZGame.read_line)
+			if (text.entrySet().stream().anyMatch(e -> e.getKey().endsWith(".hts") && DIALOGUE_SKIP.matcher(new String(e.getValue(), StandardCharsets.UTF_8)).find())) data.resource.put("dialogue_skip", "true");
 			data.resource.put("icons", GodotTextWriter.dict(icons));
 			if (!pictures.isEmpty()) data.resource.put("pictures", GodotTextWriter.dict(pictures));
+			// (what sprites show for their animation, walkAnimation and idleAnimation: the runtime reads the files, HZAnimation)
+			java.util.TreeMap<String, String> animations = new java.util.TreeMap<>();
+			for (StackText.Node md : media) {
+				String f = leaf(md, "file", "").trim(), nm = leaf(md, "name", "").trim().toLowerCase(Locale.ROOT);
+				if (!mediaType(md).equals("ANIM") || !others.containsKey(f)) continue;
+				animations.putIfAbsent(Integer.toString(integer(md, "id", 0)), "res://" + FILES + f);
+				if (!nm.isEmpty()) animations.putIfAbsent(nm, "res://" + FILES + f);
+			}
+			if (!animations.isEmpty()) data.resource.put("animations", GodotTextWriter.dict(animations));
 			String tilesets = tilesetsJson(st);
 			if (!tilesets.isEmpty()) data.resource.put("tilesets_json", GodotTextWriter.str(tilesets));
 			// the timelines and card animations (GODOT-INTEROP-SPEC-ja.md §5.6: HZTimelines plays them)
@@ -654,6 +697,8 @@ final class GodotExport {
 			if (saveVersion > 0) data.resource.put("save_version", Integer.toString(saveVersion));
 			int spawnLimit = st == null ? 0 : integer(st, "spawnLimit", 0);
 			if (spawnLimit > 0) data.resource.put("spawn_limit", Integer.toString(Math.min(1_000_000, spawnLimit)));
+			if (st != null && leaf(st, "pauseWhenInactive", "").trim().equalsIgnoreCase("false")) data.resource.put("pause_when_inactive", "false");
+			if (st != null && leaf(st, "showStats", "").trim().equalsIgnoreCase("true")) data.resource.put("show_stats", "true");
 			// the touch controls (INPUT-TOUCH-PWA-SPEC-ja.md §4.2; a card's own are in its metadata/hz)
 			String touchControls = st == null ? "" : leaf(st, "touchControls", "").trim();
 			if (!touchControls.isEmpty()) data.resource.put("touch_controls", GodotTextWriter.str(touchControls));
@@ -915,6 +960,7 @@ final class GodotExport {
 						String t = text.containsKey(file) ? plainOf(file) : leaf(c, "text", "");
 						GodotTextWriter.Node o = doc.override(fieldNode, "Background");
 						o.set("text", GodotTextWriter.str(t));
+						textLook(o, c, t);
 						if (text.containsKey(file)) {
 							o.set("metadata/hz_card_text", GodotTextWriter.str(file));
 							o.set("metadata/hz_card_text_base", GodotTextWriter.str(digest(t)));
@@ -986,7 +1032,8 @@ final class GodotExport {
 			r.put(GodotShading3D.TABLE, GodotShading3D.table(graphs));
 			materialPresets();
 			shapePresets();
-			noiseTextures();
+			GodotPresets3D.Used shapes = bakedShapes();
+			noiseTextures(shapes);
 			skies();
 		}
 
@@ -994,7 +1041,7 @@ final class GodotExport {
 		 * The shape presets' table as HZPresets3D reads it (stack/3d/presets3d.json): each preset's id, layer, look, material,
 		 * version and parameters (name, kind, range, default, choices, colour, a points parameter's default), so a recipe reads
 		 * and is written back in Godot as in HyperZebra. The makers themselves are the runtime's (hz_presets3d.gd and the files
-		 * it calls).
+		 * it calls), but for the shapes of version 2 (bakedShapes).
 		 */
 		void shapePresets() {
 			StringBuilder b = new StringBuilder("[");
@@ -1004,46 +1051,39 @@ final class GodotExport {
 				first = false;
 				b.append("{\"id\": ").append(Json.quote(i.id)).append(", \"layer\": ").append(Json.quote(i.layer))
 					.append(", \"look\": ").append(Json.quote(i.look)).append(", \"material\": ").append(Json.quote(i.material))
-					.append(", \"version\": ").append(i.kind.version).append(", \"params\": [");
-				boolean f1 = true;
-				for (Recipe3D.Param p : i.kind.params) {
-					b.append(f1 ? "" : ", ");
-					f1 = false;
-					b.append("{\"name\": ").append(Json.quote(p.name)).append(", \"kind\": ").append(p.kind)
-						.append(", \"min\": ").append(GodotShading3D.num(p.min)).append(", \"max\": ").append(GodotShading3D.num(p.max))
-						.append(", \"def\": ").append(GodotShading3D.num(p.def));
-					if (p.choices != null) {
-						b.append(", \"choices\": [");
-						for (int c = 0; c < p.choices.length; c++) b.append(c == 0 ? "" : ", ").append(Json.quote(p.choices[c]));
-						b.append(']');
-					}
-					if (p.kind == Recipe3D.COLOUR) b.append(", \"colour\": ").append(p.defColour);
-					if (p.defaultValue != null) b.append(", \"default\": ").append(Json.quote(p.defaultValue));
-					b.append('}');
-				}
-				b.append("]}");
+					.append(", \"version\": ").append(i.kind.version).append(", \"params\": ").append(GodotPresets3D.params(i.kind)).append('}');
 			}
 			r.put(THREE_D + "presets3d.json", b.append("\n]\n").toString());
 		}
 
 		/**
+		 * The version-2 shapes the stack names (3D-MODELER-SPEC-ja.md §19), made here for the runtime to read (GodotPresets3D): its
+		 * nodes' recipes, those its scripts have in quotes, and shapes near those its scripts put together
+		 */
+		GodotPresets3D.Used bakedShapes() {
+			GodotPresets3D.Used used = GodotPresets3D.used(root);
+			for (Map.Entry<String, String> f : used.files.entrySet()) r.put(f.getKey(), f.getValue());
+			for (String id : used.atRunTime)
+				r.issues.add(new Issue("approximated", "preset " + id, 0, "A script puts this preset's recipe together while it runs: a value not in the stack "
+					+ "as written shows the nearest of the shapes made at the export in Godot (sizes and colours are exact)"));
+			return used;
+		}
+
+		/**
 		 * The material presets a shape preset gives its model and its other slots (its parts' too): its own material, then
-		 * what the default recipe makes, then each choice of its choice parameters (a flower's colour, a tree's kind)
+		 * what the default recipe makes, then each choice of its choice parameters (a flower's colour, a tree's kind). The
+		 * recipes are version 1's, the shapes the runtime makes; a version-2 shape's looks are its own (bakedShapes).
 		 */
 		static java.util.Set<String> presetLooks(Presets3D.Info i) {
 			java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
 			if (!i.material.isEmpty()) out.add(i.material);
 			List<Recipe3D> rs = new ArrayList<>();
-			Recipe3D d = Recipe3D.defaults(i.kind);
+			Recipe3D d = Presets3D.recipe(i.id + "@1", null);
 			rs.add(d);
 			for (Recipe3D.Param p : i.kind.params)
 				if (p.kind == Recipe3D.CHOICE) for (String c : p.choices) rs.add(d.with(Map.of(p.name, c), null));
 			for (Recipe3D rc : rs) {
-				Presets3D.Made m;
-				try { m = Presets3D.made(rc); } catch (RuntimeException e) { continue; }
-				out.add(Presets3D.materialFor(rc));
-				out.addAll(m.slotLooks);
-				for (Presets3D.Part p : m.parts) { if (p.light <= 0) out.add(p.material); out.addAll(p.slotLooks); }
+				try { GodotPresets3D.looks(rc, out); } catch (RuntimeException e) { continue; }
 			}
 			out.remove("");
 			return out;
@@ -1072,19 +1112,19 @@ final class GodotExport {
 			r.put(THREE_D + "materials3d.json", b.append("\n]\n").toString());
 		}
 
-		static final String[] NOISE_MAPS = {"colour", "normal", "occlusion", "roughness"};
 		static final java.util.regex.Pattern QUOTED = java.util.regex.Pattern.compile("\"([^\"\\n]{1,400})\"");
 
 		/**
-		 * The made textures ("noise …", NoiseTexture) the stack's 3D and scripts name, themselves or by a material preset: each
-		 * one's four maps (its colour, normal, occlusion and roughness) as pictures, and stack/3d/noise.json: {"texts": {text as
-		 * written: its texture value}, "maps": {"value|map": picture}}. One a script makes of pieces is not among them: the
-		 * runtime says so when it is set.
+		 * The made textures ("noise …", NoiseTexture) the stack's 3D and scripts name, themselves or by a material preset, and
+		 * some of those its scripts put together: pictures and stack/3d/noise.json (GodotNoise)
 		 */
-		void noiseTextures() {
+		void noiseTextures(GodotPresets3D.Used shapes) {
 			TreeMap<String, String> texts = new TreeMap<>();
 			java.util.TreeSet<String> words = new java.util.TreeSet<>();
 			wordsOf(root, words);
+			java.util.TreeSet<String> baked = new java.util.TreeSet<>();
+			for (Recipe3D rc : shapes.recipes.values()) GodotPresets3D.looks(rc, baked);
+			words.addAll(baked);
 			for (String w : words) {
 				String t = w.trim();
 				if (t.regionMatches(true, 0, "noise", 0, 5) && (t.length() == 5 || Character.isWhitespace(t.charAt(5)))) {
@@ -1106,36 +1146,11 @@ final class GodotExport {
 					}
 				}
 			}
-			if (texts.isEmpty()) return;
-			TreeMap<String, String> maps = new TreeMap<>();
-			for (String c : new java.util.TreeSet<>(texts.values())) {
-				Recipe3D rc = NoiseTexture.recipe(c.substring(6), null);
-				if (rc == null) continue;
-				int size = NoiseTexture.picture(rc).size;
-				String h = GodotTextWriter.hex(GodotTextWriter.sha256(c.getBytes(StandardCharsets.UTF_8)), 8);
-				for (int m = 0; m < NOISE_MAPS.length; m++) {
-					java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_ARGB);
-					img.setRGB(0, 0, size, size, NoiseTexture.pixels(rc, m), 0, size);
-					java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
-					try { javax.imageio.ImageIO.write(img, "png", png); } catch (IOException e) { continue; }
-					String path = THREE_D + "noise/" + h + "-" + NOISE_MAPS[m] + ".png";
-					r.put(path, png.toByteArray());
-					maps.put(c + "|" + NOISE_MAPS[m], "res://" + path);
-				}
-			}
-			StringBuilder b = new StringBuilder("{\n  \"texts\": {");
-			boolean first = true;
-			for (Map.Entry<String, String> e : texts.entrySet()) {
-				b.append(first ? "\n    " : ",\n    ").append(Json.quote(e.getKey())).append(": ").append(Json.quote(e.getValue()));
-				first = false;
-			}
-			b.append("\n  },\n  \"maps\": {");
-			first = true;
-			for (Map.Entry<String, String> e : maps.entrySet()) {
-				b.append(first ? "\n    " : ",\n    ").append(Json.quote(e.getKey())).append(": ").append(Json.quote(e.getValue()));
-				first = false;
-			}
-			r.put(THREE_D + "noise.json", b.append("\n  }\n}\n").toString());
+			GodotNoise made = GodotNoise.of(texts, shapes);
+			for (Map.Entry<String, byte[]> f : made.files().entrySet()) r.put(f.getKey(), f.getValue());
+			for (String id : made.atRunTime)
+				r.issues.add(new Issue("approximated", "texture noise " + id, 0, "A script puts this made texture's text together while it runs: a value not in the "
+					+ "stack as written shows the nearest of the pictures made at the export in Godot (colours are exact)"));
 		}
 
 		/**
@@ -1311,8 +1326,6 @@ final class GodotExport {
 				// (kept and read back in Godot, not yet drawn: GODOT-INTEROP-SPEC-ja.md §6.1)
 				if (!a.getOrDefault("gaze", "").isBlank())
 					r.issues.add(new Issue("approximated", where + " node3D " + id, 0, "its gaze is kept, but the head and eyes do not turn to it in Godot yet"));
-				if (!a.getOrDefault("attachBone", "").isBlank())
-					r.issues.add(new Issue("approximated", where + " node3D " + id, 0, "its attachBone is kept, but it does not follow the bone in Godot yet"));
 				List<String> mats = new ArrayList<>();
 				for (StackText.Node e : k.elements()) {
 					if (e.tag.equals("script")) continue;
@@ -1320,6 +1333,11 @@ final class GodotExport {
 					for (String[] x : e.attrs) ea.put(x[0], StackText.unescape(x[1]));
 					if (e.tag.equals("material3d")) mats.add(GodotTextWriter.dict(ea));
 					else if (e.tag.equals("emitter")) g.set("hz_emitter", GodotTextWriter.dict(ea));
+					else if (e.tag.equals("userProps")) {
+						states(g, e);
+						if (ownProps(k))
+							r.issues.add(new Issue("kept", where + " node3D " + id, 0, "A node's own properties are kept for HyperZebra and not in Godot yet"));
+					}
 					else r.issues.add(new Issue("kept", where + " node3D " + id, 0, "<" + e.tag + "> of a node is kept for HyperZebra and not shown in Godot yet"));
 				}
 				if (!mats.isEmpty()) g.set("hz_materials", "[" + String.join(", ", mats) + "]");
@@ -1399,6 +1417,8 @@ final class GodotExport {
 			if (fr != null && fr[2] > fr[0] && fr[3] > fr[1]) root.set("follow_rect", packedFloats(fr));
 			int last = (int) number(sps, "lastId", 0);
 			if (last > 0) root.set("last_sprite_id", Integer.toString(last));
+			double wc = number(sps, "walkCell", 0);
+			if (wc >= 2 && wc <= 1000) root.set("walk_cell", GodotTextWriter.real(wc));
 			boolean holder = false;
 			Names names = new Names();
 			for (StackText.Node k : sps.elements()) {
@@ -1714,10 +1734,7 @@ final class GodotExport {
 			String icon = attr(k, "icon", "");
 			if (!icon.isEmpty()) s.set("icon", GodotTextWriter.str(icon));
 			String anim = attr(k, "animation", "");
-			if (!anim.isEmpty()) {
-				s.set("animation", GodotTextWriter.str(anim));
-				r.issues.add(new Issue("approximated", where, 0, "Sprite animation \"" + anim + "\" shows its icon or fill in Godot for now"));
-			}
+			if (!anim.isEmpty()) s.set("animation", GodotTextWriter.str(anim));
 			int frame = (int) Math.max(0, number(k, "frame", 0));
 			if (frame > 0) s.set("frame", Integer.toString(frame));
 			double ar = Math.max(0, number(k, "animationRate", 0));
@@ -1759,12 +1776,31 @@ final class GodotExport {
 			if ("true".equals(attr(k, "smooth", ""))) s.set("smooth", "true");
 			if ("delete".equals(attr(k, "offscreen", ""))) s.set("offscreen_delete", "true");
 			if ("solid".equals(attr(k, "tileCollide", ""))) s.set("tile_collide", "true");
+			// (walking by itself: PATHFINDING-2D-SPEC-ja.md §3.2)
+			double ws = number(k, "walkSpeed", 100);
+			if (ws > 0 && ws != 100) s.set("walk_speed", GodotTextWriter.real(ws));
+			String ww = attr(k, "walkWays", "").trim();
+			if (ww.equals("8") || ww.equals("4")) s.set("walk_ways", ww);
+			if ("true".equals(attr(k, "obstacle", ""))) s.set("obstacle", "true");
+			String wa = attr(k, "walkAnimation", ""), ia = attr(k, "idleAnimation", "");
+			if (!wa.isEmpty()) s.set("walk_animation", GodotTextWriter.str(wa));
+			if (!ia.isEmpty()) s.set("idle_animation", GodotTextWriter.str(ia));
 			double om = Math.max(0, number(k, "offscreenMargin", 64));
 			if (om != 64) s.set("offscreen_margin", GodotTextWriter.real(om));
 			int t = (int) Math.max(0, number(k, "template", 0));
 			if (t != 0) s.set("template_id", Integer.toString(t));
-			if (k.child("userProps") != null || k.child("properties") != null)
+			states(s, k.child("userProps"));
+			if (ownProps(k))
 				r.issues.add(new Issue("kept", where, 0, "A sprite's own properties are kept for HyperZebra and not in Godot yet"));
+		}
+
+		/** Whether a sprite or a node has custom properties of its own (not only a state: those go over, states) */
+		static boolean ownProps(StackText.Node k) {
+			if (k.child("properties") != null) return true;
+			StackText.Node u = k.child("userProps");
+			if (u == null) return false;
+			for (StackText.Node e : u.elements()) if (e.tag.equals("p")) return true;
+			return false;
 		}
 
 		/** A sprite's fill as written (r,g,b[,a], #RGB, #RRGGBB, #AARRGGBB, a name): r, g, b, a; null when not one */
@@ -1829,6 +1865,8 @@ final class GodotExport {
 			StackText.Node st = root.child("stack");
 			StackText.Node bs = st == null ? null : st.child("behaviors");
 			if (bs == null) return;
+			// (the last id given, when the last ones are gone: create template2D counts on from it, OBehavior.create)
+			int last = (int) number(bs, "next", 0);
 			List<Integer> ids = new ArrayList<>(), plainIds = new ArrayList<>();
 			List<String> names = new ArrayList<>(), scenes = new ArrayList<>(), scripts = new ArrayList<>();
 			List<String> plainNames = new ArrayList<>(), plainScripts = new ArrayList<>();
@@ -1874,6 +1912,8 @@ final class GodotExport {
 				scenes.add("res://" + scene);
 				scripts.add(scriptPath.startsWith(RT) ? "" : scriptPath);
 			}
+			for (List<Integer> l : List.of(ids, plainIds)) if (!l.isEmpty() && Collections.max(l) >= last) last = 0;
+			if (last > 0) data.resource.put("last_behavior_id", Integer.toString(last));
 			if (!plainIds.isEmpty()) {
 				data.resource.put("behavior_ids", GodotTextWriter.packedInts(plainIds));
 				data.resource.put("behavior_names", GodotTextWriter.packedStrings(plainNames));
@@ -2023,6 +2063,42 @@ final class GodotExport {
 				r.issues.add(new Issue("approximated", where, 0, (text.startsWith("<") ? "an SVG filter" : "a pixel filter") + " is kept but not drawn in Godot"));
 		}
 
+		/**
+		 * The styles of a field's characters and the readings over them (HZField's runs and rubies): a stylerun goes on to the
+		 * next, and says only what is not the field's own; the places are Godot's, a letter outside the BMP one of them
+		 */
+		void textLook(GodotTextWriter.Node n, StackText.Node content, String t) {
+			TreeMap<Integer, StackText.Node> at = new TreeMap<>();
+			List<String> rubies = new ArrayList<>();
+			for (StackText.Node k : content.elements()) {
+				if (k.tag.equals("stylerun")) at.put(Math.max(0, integer(k, "offset", 0)), styles.get(integer(k, "id", -1)));
+				if (!k.tag.equals("ruby")) continue;
+				try {
+					int start = Integer.parseInt(attr(k, "start", "-1")), end = start + Integer.parseInt(attr(k, "length", "0"));
+					if (start < 0 || end <= start || end > t.length()) continue;
+					rubies.add("[" + t.codePointCount(0, start) + ", " + t.codePointCount(start, end) + ", " + GodotTextWriter.str(StackText.unescape(k.leaf())) + "]");
+				} catch (NumberFormatException e) { /* (not a reading) */ }
+			}
+			List<String> runs = new ArrayList<>();
+			for (Map.Entry<Integer, StackText.Node> e : at.entrySet()) {
+				Integer next = at.higherKey(e.getKey());
+				int from = e.getKey(), to = next == null ? t.length() : Math.min(next, t.length());
+				StackText.Node st = e.getValue();
+				if (st == null || to <= from) continue;
+				StringBuilder b = new StringBuilder("{\"from\": " + t.codePointCount(0, from) + ", \"to\": " + t.codePointCount(0, to));
+				int plain = b.length();
+				String style = styles(st), font = fonts.getOrDefault(integer(st, "font", -1), ""), color = leaf(st, "color", "").trim();
+				int size = integer(st, "size", -1);
+				if (!style.isEmpty()) b.append(", \"style\": ").append(GodotTextWriter.str(style));
+				if (!font.isEmpty()) b.append(", \"font\": ").append(GodotTextWriter.str(font));
+				if (size >= 0) b.append(", \"size\": ").append(size == 0 ? 12 : size); // (0: QuickDraw's system size)
+				if (!color.isEmpty()) b.append(", \"color\": ").append(GodotTextWriter.str(color));
+				if (b.length() > plain) runs.add(b.append("}").toString());
+			}
+			if (!runs.isEmpty()) n.set("runs", "[" + String.join(", ", runs) + "]");
+			if (!rubies.isEmpty()) n.set("rubies", "[" + String.join(", ", rubies) + "]");
+		}
+
 		String font(StackText.Node p) {
 			// (0 is a font too: the stack's font list names it, Chicago in HyperCard's stacks)
 			int id = integer(p, "textFontID", -1);
@@ -2058,6 +2134,7 @@ final class GodotExport {
 			n.set("script", GodotTextWriter.extResource(sid));
 			attach(doc, n, where + " " + type + " " + id, scriptPath, where + " " + type + " " + id);
 			n.set("hz_id", Integer.toString(id));
+			if (bool(p, "obstacle", false)) n.set("obstacle", "true");
 			int panelId = integer(p, "panel", 0);
 			if (panelId != 0) n.set("panel_id", Integer.toString(panelId));
 			int behavior = integer(p, "behavior", 0);
@@ -2159,11 +2236,9 @@ final class GodotExport {
 					if (!t.isEmpty()) n.set("text", GodotTextWriter.str(t));
 					if (text.containsKey(tf)) n.set("metadata/hz_text", GodotTextWriter.str(tf));
 					base.add(new String[] {"text", GodotTextWriter.str(digest(t))});
-					if (c.child("stylerun") != null)
-						r.issues.add(new Issue("approximated", where + " field " + id, 0, "the field's text styles are shown in one style"));
-					// (rubies, TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.1: the base text shows, the readings not yet)
-					if (c.child("ruby") != null)
-						r.issues.add(new Issue("approximated", where + " field " + id, 0, "the field's rubies are not drawn in Godot yet (its text shows)"));
+					textLook(n, c, t);
+					if ((c.child("stylerun") != null || c.child("ruby") != null) && !bool(p, "lockText", false))
+						r.issues.add(new Issue("approximated", where + " field " + id, 0, "a field typed into shows its text in one style, without readings"));
 				}
 			}
 			String own = textOf(file);
@@ -2325,7 +2400,8 @@ final class GodotExport {
 		}
 
 		/** The words the runtime keeps of its own in a node's metadata (hz_…): a custom property of that name is not written */
-		static final Set<String> OWN_METADATA = Set.of("", "base", "file", "order", "rect_as_set", "card_text", "card_text_base", "has_texture");
+		static final Set<String> OWN_METADATA = Set.of("", "base", "file", "order", "rect_as_set", "card_text", "card_text_base", "has_texture",
+			"state_saved", "states_saved", "statetimeout_saved");
 
 		/**
 		 * A part's, card's, background's or the stack's custom properties (userProps: {@code <p n="cnote">64</p>}, OpenXTalk's
@@ -2335,11 +2411,28 @@ final class GodotExport {
 		static void userProps(GodotTextWriter.Node n, StackText.Node p) {
 			StackText.Node u = p.child("userProps");
 			if (u == null) return;
+			states(n, u);
 			for (StackText.Node k : u.elements()) {
 				if (!k.tag.equals("p")) continue;
 				String name = attr(k, "n", "").toLowerCase(java.util.Locale.ROOT);
 				if (!name.matches("[a-z_][a-z0-9_]*") || OWN_METADATA.contains(name)) continue;
 				n.set("metadata/hz_" + name, GodotTextWriter.str(StackText.unescape(k.leaf())));
+			}
+		}
+
+		/**
+		 * The state, the states and the stateTimeout an object was saved with (<state>, <states>, <stateTimeout> after the custom
+		 * properties: States.write) as metadata/hz_state_saved, hz_states_saved and hz_statetimeout_saved, where hz_states.gd
+		 * starts its record (STATE-MACHINE-SPEC-ja.md §7, §15)
+		 */
+		static void states(GodotTextWriter.Node n, StackText.Node userProps) {
+			if (userProps == null) return;
+			for (StackText.Node k : userProps.elements()) {
+				if (k.hasElements()) continue;
+				String v = StackText.unescape(k.leaf());
+				if (k.tag.equals("state") && !v.isBlank()) n.set("metadata/hz_state_saved", GodotTextWriter.str(v.replaceAll("[\r\n]+", " ")));
+				else if (k.tag.equals("states") && !v.isBlank()) n.set("metadata/hz_states_saved", GodotTextWriter.str(States.names(v)));
+				else if (k.tag.equals("stateTimeout") && v.indexOf(',') > 0) n.set("metadata/hz_statetimeout_saved", GodotTextWriter.str(v.replaceAll("[\r\n]+", " ")));
 			}
 		}
 
@@ -2387,6 +2480,8 @@ final class GodotExport {
 			if (!path.isEmpty()) n.set("path", GodotTextWriter.str(path));
 			// (a timeline's motion path shown only while editing shapes: not drawn, takes no clicks)
 			if (Boolean.parseBoolean(attr(s, "pathGuide", "false"))) n.set("path_guide", "true");
+			if ("true".equals(attr(s, "walkable", ""))) n.set("walkable", "true");
+			if ("true".equals(attr(s, "obstacle", ""))) n.set("obstacle", "true");
 			int sides = (int) number(s, "sides", 5);
 			if (sides != 5) n.set("sides", Integer.toString(sides));
 			String t = attr(s, "text", "");

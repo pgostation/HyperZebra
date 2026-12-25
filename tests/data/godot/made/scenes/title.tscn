@@ -1,0 +1,59 @@
+[gd_scene load_steps=3 format=3 uid="uid://btitle0000001"]
+
+[ext_resource type="Script" uid="uid://dtitlescript1" path="res://ui/title.gd" id="1_title"]
+[ext_resource type="Texture2D" path="res://art/player.png" id="2_logo"]
+
+[node name="Title" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_title")
+
+[node name="Back" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.1, 0.2, 0.4, 1)
+
+[node name="Logo" type="TextureRect" parent="."]
+layout_mode = 0
+offset_left = 8.0
+offset_top = 8.0
+offset_right = 40.0
+offset_bottom = 40.0
+texture = ExtResource("2_logo")
+expand_mode = 1
+
+[node name="Heading" type="Label" parent="."]
+layout_mode = 0
+offset_left = 40.0
+offset_top = 30.0
+offset_right = 280.0
+offset_bottom = 64.0
+theme_override_font_sizes/font_size = 24
+text = "Garden"
+horizontal_alignment = 1
+
+[node name="Menu" type="VBoxContainer" parent="."]
+layout_mode = 0
+offset_left = 110.0
+offset_top = 90.0
+offset_right = 210.0
+offset_bottom = 160.0
+
+[node name="Start" type="Button" parent="Menu"]
+layout_mode = 2
+text = "Start"
+
+[node name="Sound" type="CheckBox" parent="Menu"]
+layout_mode = 2
+button_pressed = true
+text = "Sound"
+
+[connection signal="pressed" from="Menu/Start" to="." method="_on_start_pressed"]

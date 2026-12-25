@@ -84,6 +84,7 @@ static func start(n: HZNode3D, to: Variant, toward: HZNode3D, within: float) -> 
 	if wk is Dictionary:
 		return wk
 	_walks[n] = wk
+	HZ.tweens.was_set(n, "transform") # (the walk places it from here on: TWEEN-SPEC-ja.md §5)
 	n.walk_started()
 	wk.update()
 	return "" if wk.reached else "unreachable"

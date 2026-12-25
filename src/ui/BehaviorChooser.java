@@ -176,8 +176,8 @@ final class BehaviorChooser {
 
 	/** The stack's behaviors: New…, Rename…, Delete, Script… (double-click opens the script too) */
 	static void openWindow(Frame owner){
-		OStack stack = PCARD.pc==null ? null : PCARD.pc.stack;
-		if(stack==null) return;
+		if(PCARD.pc==null || PCARD.pc.stack==null) return;
+		OStack[] shown = {PCARD.pc.stack}; //(another stack opened in the card window: its list)
 		if(window!=null) window.dispose();
 		JDialog d = new JDialog(owner, International.t("Behaviors"), false);
 		window = d;
@@ -195,28 +195,31 @@ final class BehaviorChooser {
 				return this;
 			}
 		});
+		JLabel empty = new JLabel();
 		Runnable reload = () -> {
 			OBehavior was = list.getSelectedValue();
 			model.clear();
-			for(OBehavior b : stack.behaviors) model.addElement(b);
+			if(shown[0]!=null) for(OBehavior b : shown[0].behaviors) model.addElement(b);
 			if(was!=null && model.contains(was)) list.setSelectedValue(was, true);
+			int missing = shown[0]==null ? 0 : OBehavior.missingUsers(shown[0]).size();
+			empty.setText(missing==0 ? International.t("Choose a behavior in Button, Field, Shape or Panel Info.")
+				: International.t("{0} objects have a behavior this stack does not define.", missing));
 		};
 		reload.run();
 		JButton make = new JButton(International.t("New…"));
 		JButton rename = new JButton(International.t("Rename…"));
 		JButton delete = new JButton(PCARD.pc.intl.getText("Delete"));
 		JButton script = new JButton(PCARD.pc.intl.getDialogText("Script…"));
-		boolean canEdit = editable(stack);
-		make.setEnabled(canEdit);
 		Runnable enable = () -> {
-			boolean one = list.getSelectedValue()!=null;
+			boolean one = list.getSelectedValue()!=null, canEdit = editable(shown[0]);
+			make.setEnabled(canEdit);
 			rename.setEnabled(canEdit && one); delete.setEnabled(canEdit && one);
 			script.setEnabled(one && StackProtection.canOpenScripts());
 		};
 		enable.run();
 		list.addListSelectionListener(e -> enable.run());
 		make.addActionListener(e -> {
-			OBehavior b = askNew(stack);
+			OBehavior b = askNew(shown[0]);
 			reload.run();
 			if(b!=null){ list.setSelectedValue(b, true); ScriptEditor.openScriptEditor(PCARD.pc, b); }
 		});
@@ -257,9 +260,6 @@ final class BehaviorChooser {
 		});
 		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
 		buttons.add(make); buttons.add(rename); buttons.add(delete); buttons.add(script);
-		int missing = OBehavior.missingUsers(stack).size();
-		JLabel empty = new JLabel(missing==0 ? International.t("Choose a behavior in Button, Field, Shape or Panel Info.")
-			: International.t("{0} objects have a behavior this stack does not define.", missing));
 		empty.setFont(empty.getFont().deriveFont(empty.getFont().getSize2D()-1f));
 		empty.setForeground(java.awt.Color.GRAY);
 		JPanel south = new JPanel(new BorderLayout(0, 6));
@@ -273,6 +273,8 @@ final class BehaviorChooser {
 		d.addWindowFocusListener(new java.awt.event.WindowAdapter(){
 			@Override public void windowGainedFocus(java.awt.event.WindowEvent e){ reload.run(); }
 		});
+		ListFollower.follow(d, () -> { shown[0] = PCARD.pc.stack; return ListFollower.state(shown[0], editable(shown[0]), shown[0]==null ? null : shown[0].behaviors); },
+			() -> { reload.run(); enable.run(); });
 		d.pack();
 		d.setMinimumSize(new Dimension(Math.max(360, d.getWidth()), 240));
 		d.setLocationRelativeTo(owner);

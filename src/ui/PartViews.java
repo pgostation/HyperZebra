@@ -1071,15 +1071,23 @@ final class PartViews {
 	 * A part made on the card shown (SPRITE-GAMELOOP-SPEC-ja.md §4.4): a card part out of any panel, the card not being edited
 	 * as its background, gets its view in front of the others (a new part is the top one) - the card is not built again, which
 	 * cost a whole card's views per create. Else the card is built again, as before.
+	 * With an editing tool the view is made on the event thread: it may be making the card's views again right then, with the
+	 * new part's among them (the card fitted to the IDE that Objects > New Button has just opened). The part had two views, and
+	 * the one left over stayed where it was when the part moved.
 	 */
 	static void partAdded(OObject part) {
+		if(Host.get().authToolActive() && !SwingUtilities.isEventDispatchThread()){ Host.get().runOnEDT(() -> partAdded(part)); return; }
 		PCARD pc = PCARD.pc;
 		OCard cd = HZ.stack()==null ? null : HZ.stack().curCard;
 		if(cd==null || pc==null || pc.mainPane==null) return;
 		if(part.parent!=cd || HZ.editBackground || part.panel()!=null){ OCard.reloadCurrentCard(); return; }
-		if(part instanceof OShape sh) build(sh);
-		else if(part instanceof OButton b) buildOButton(b);
-		else if(part instanceof OField f) buildOField(f);
+		if(part instanceof OField f && f.fld!=null && f.getComponent().getParent()!=null) rebuildComponent(f);
+		else{
+			removeView(part);
+			if(part instanceof OShape sh) build(sh);
+			else if(part instanceof OButton b) buildOButton(b);
+			else if(part instanceof OField f) buildOField(f);
+		}
 		Runnable front = () -> {
 			for(JComponent c : views3D(part)){
 				java.awt.Component top = c;
@@ -1089,6 +1097,15 @@ final class PartViews {
 			pc.mainPane.repaint();
 		};
 		if(SwingUtilities.isEventDispatchThread()) front.run(); else SwingUtilities.invokeLater(front);
+	}
+
+	/** Takes the view a button or shape has on the card pane off it (a new one is made) */
+	private static void removeView(OObject part) {
+		java.awt.Container pane = PCARD.pc.mainPane;
+		JComponent view = part instanceof OButton b ? b.getComponent() : part instanceof OShape s ? s.view : null;
+		if(view==null || view.getParent()!=pane) return;
+		pane.remove(view);
+		if(part instanceof OButton b && b.popupNameLabel!=null) pane.remove(b.popupNameLabel);
 	}
 
 	/** The Swing views of a part (a field's scroll pane round it) */
@@ -1523,6 +1540,7 @@ final class PartViews {
 	/** Lines of OCardBase.removeData (the core calls this in their place). */
 	static void dropFieldViews(OCardBase self) {
 		for(int i=0; i<self.fldList.size(); i++) {
+			HostFieldLook.keep(self.fldList.get(i));
 			if(self.fldList.get(i).fld!=null){
 				//PCARD.pc.mainPane.remove(fldList.get(i).fld);
 				self.fldList.get(i).fld.fldData = null;

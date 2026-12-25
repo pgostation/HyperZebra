@@ -1125,7 +1125,7 @@ static func poll(view: HZView3D) -> void:
 	var found := []
 	if view != null and view.is_inside_tree():
 		for n in view.shown_nodes():
-			if n is HZNode3D and is_instance_valid(n) and n.kind == HZNode3D.EMITTER and n.is_inside_tree():
+			if is_instance_valid(n) and n is HZNode3D and n.kind == HZNode3D.EMITTER and n.is_inside_tree():
 				if n.particles()._gone:
 					var w: HZWorld3D = n.world()
 					if w != null:
@@ -1422,7 +1422,7 @@ void fragment() {
 	vec3 c = toLinear(vColor.rgb) * light;
 	if (hzFrame(6).w > 0.5) {
 		float f = clamp((vDist - hzFrame(8).x) / (hzFrame(8).y - hzFrame(8).x), 0.0, 1.0);
-		c = c + (hzFrame(7).xyz - c) * f;
+		c = c + (%s - c) * f;
 	}
 	c = c * toLinear(smp.rgb);
 	c = grade(c, FRAGCOORD.xy, VIEWPORT_SIZE);
@@ -1436,7 +1436,8 @@ static func _shader(add: bool) -> Shader:
 	var key := "add" if add else "mix"
 	if not _shaders.has(key):
 		var sh := Shader.new()
-		sh.code = SHADER % ("blend_add" if add else "blend_mix")
+		# (added ones fade to black in the fog: Shading3D.shade)
+		sh.code = SHADER % (["blend_add", "vec3(0.0)"] if add else ["blend_mix", "hzFrame(7).xyz"])
 		_shaders[key] = sh
 	return _shaders[key]
 

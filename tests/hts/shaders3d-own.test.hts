@@ -1,0 +1,76 @@
+-- A stack's own shaders from HyperZebraTalk (SHADER-SPEC-ja.md §5.3, H2): made from text, chosen by name, edited (what
+-- chose it draws the new one), given up (drawn as if none were chosen, the name kept). Run by StackShader3DTest, or with:
+--   hz test tests/hts/shaders3d-own.test.hts --stack "tests/data/HyperTalk Probe.hzb"
+
+function pulseText
+  put "shader3D" && quote & "pulse" & quote & return into t
+  put "  lighting pbr" & return after t
+  put "  param glow color 255,40,30" & return after t
+  put "  param speed number 0..10 default 2" & return after t
+  put "  emissive = glow * fresnel(3) * (0.5 + 0.5 * sin(time * speed))" & return after t
+  put "end shader3D" & return after t
+  return t
+end pulseText
+
+on setUp
+  create shader3D "pulse" with pulseText()
+  create model3D "Ball"
+  set the primitive of model3D "Ball" to "sphere 0.4"
+end setUp
+
+on tearDown
+  if "pulse" is among the lines of the shaders3D then delete shader3D "pulse"
+  if "glow ring" is among the lines of the shaders3D then delete shader3D "glow ring"
+end tearDown
+
+on testMadeAndChosenByName
+  create shader3D with "shader3D" && quote & "pulse" & quote & return & "emissive = baseColor" & return & "end shader3D"
+  assertEqual it, "pulse", "the name in the text"
+  create shader3D "pulse" with pulseText()
+  assertEqual it, "pulse"
+  assertContains the shaders3D, "pulse"
+  assertContains the shaders3D, "toon", "the built-in ones too"
+  set the shader of model3D "Ball" to "pulse"
+  assertEqual the shader of model3D "Ball", "pulse"
+  assertEqual the shaderParam "speed" of model3D "Ball", 2
+  set the shaderParam "speed" of model3D "Ball" to 4
+  assertEqual the shaderParams of model3D "Ball", "speed=4"
+  assertEqual the shaderColor of model3D "Ball", "255,40,30"
+  set the shaderParam "glow" of model3D "Ball" to "200,0,0"
+  assertEqual the shaderColor of model3D "Ball", "200,0,0"
+end testMadeAndChosenByName
+
+on testWithoutItsFirstAndLastLines
+  create shader3D "glow ring" with "param ring number 0..4 default 1" & return & "emissive = baseColor * fresnel(ring)"
+  assertEqual it, "glow ring"
+  set the shader of model3D "Ball" to "glow ring"
+  assertEqual the shaderParam "ring" of model3D "Ball", 1
+end testWithoutItsFirstAndLastLines
+
+on testEditedKeepsTheChoice
+  set the shader of model3D "Ball" to "pulse"
+  set the shaderParam "speed" of model3D "Ball" to 3
+  put "shader3D" && quote & "pulse" & quote & return into t
+  put "  param amount number 0..1 default 0.5" & return after t
+  put "  param speed number 0..10 default 2" & return after t
+  put "  emissive = baseColor * amount * sin(time * speed)" & return after t
+  put "end shader3D" after t
+  create shader3D "pulse" with t
+  assertEqual the shaderParam "speed" of model3D "Ball", 3, "kept by name"
+  assertEqual the shaderParam "amount" of model3D "Ball", 0.5
+end testEditedKeepsTheChoice
+
+on testErrorsHaveLines
+  assertError "create shader3D" && quote & "bad" & quote && "with" && quote & "emissive = nosuch(1)" & quote, "line 1"
+  assertError "create shader3D" && quote & "toon" & quote && "with" && quote & "emissive = baseColor" & quote, "built-in"
+  assertFalse "bad" is among the lines of the shaders3D
+end testErrorsHaveLines
+
+on testDeletedDrawsAsStandard
+  set the shader of model3D "Ball" to "pulse"
+  delete shader3D "pulse"
+  assertFalse "pulse" is among the lines of the shaders3D
+  assertEqual the shader of model3D "Ball", "pulse", "the name is kept"
+  assertError "set the shader of model3D" && quote & "Ball" & quote && "to" && quote & "pulse" & quote, "No such shader"
+  assertError "delete shader3D" && quote & "toon" & quote, "built-in"
+end testDeletedDrawsAsStandard

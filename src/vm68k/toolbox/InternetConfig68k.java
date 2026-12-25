@@ -192,8 +192,8 @@ final class InternetConfig68k implements Components68k.Native {
 	private int launch(String url){
 		if(Mac68kApi.TRACE)System.err.println("[68K] ICLaunchURL "+url);
 		try{java.net.URI uri=new java.net.URI(url);
-			if(uri.getScheme()==null||!Sandbox68k.allowOther(requester(),Sandbox68k.OPEN_URL,url)||!java.awt.Desktop.isDesktopSupported())return PREF_NOT_FOUND;
-			java.awt.Desktop.getDesktop().browse(uri);return NO_ERR;}
+			if(uri.getScheme()==null||!Sandbox68k.allowOther(requester(),Sandbox68k.OPEN_URL,url))return PREF_NOT_FOUND;
+			String failed=UiHost.get().browseUrl(uri);return failed==null||failed.isEmpty()?NO_ERR:PREF_NOT_FOUND;}
 		catch(Exception e){return PREF_NOT_FOUND;}
 	}
 	/** Who asks: the program, or for an external the stack it belongs to. */

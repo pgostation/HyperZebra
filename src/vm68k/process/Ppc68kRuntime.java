@@ -26,6 +26,16 @@ final class Ppc68kRuntime extends Ppc68k {
 	@Override boolean doCarbonProgram(PpcRuntime rt) { return rt.libraries.carbon != null && rt.libraries.carbon.carbonProgram(); }
 	@Override PpcCpu.Context doSaveContext(PpcRuntime rt) { return rt.cpu.saveContext(); }
 	@Override void doRestoreContext(PpcRuntime rt, PpcCpu.Context c) { rt.cpu.restoreContext(c); }
+	@Override int doMainLevel(PpcRuntime rt) { return rt.mainLevel; }
+	@Override int doLevel(PpcRuntime rt) { return rt.cpu.nestingDepth(); }
+	@Override boolean doCalledFromLoop(PpcRuntime rt, int level) { return rt.calledFromLoop(level); }
+	@Override PpcCpu.Context doThreadStart(PpcRuntime rt, int entry, int param, int sp, boolean task) throws M68kException { return rt.threadStart(entry, param, sp, task); }
+	@Override PpcCpu.Context doThreadRegisters(PpcRuntime rt, boolean waits) throws M68kCpuException { return rt.threadRegisters(waits); }
+	@Override void doResume(PpcRuntime rt, PpcCpu.Context c) { if (c == null) rt.leaveThreadLoop(); else rt.cpu.resume(c); }
+	@Override void doSwitched(PpcRuntime rt) { rt.cpu.switched = true; }
+	@Override void doRunThreads(PpcRuntime rt, int base) throws M68kException { rt.runThreads(base); }
+	@Override M68kException doUnwind(int level, Runnable apply) { return new PpcCpu.Unwind(level, apply); }
+	@Override int doStackPointer(PpcRuntime rt, PpcCpu.Context c) { return c == null ? rt.cpu.r[1] : c.stackPointer(); }
 	@Override String doDescribeLastPc(PpcRuntime rt) { return rt.describe(rt.cpu.lastPc()); }
 	@Override int doLaunchInProcess(PpcRuntime rt, File target, int serial) throws M68kException { return rt.launchInProcess(target, serial); }
 	@Override String doToolboxCall(PpcRuntime rt) { return rt.toolboxCall; }

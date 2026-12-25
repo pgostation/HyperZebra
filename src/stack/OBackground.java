@@ -7,6 +7,23 @@ import javax.imageio.ImageIO;
 
 
 public class OBackground extends OCardBase {
+	/** A background part was deleted: what each card of the background has for it (a field's text, a button's hilite) goes too.
+	 *  Left there, it was written with the stack, and shown in the next part that got the same id. */
+	static void removeCardData(OObject part) {
+		if(part==null || !(part.parent instanceof OBackground)) return;
+		OBackground bg = (OBackground)part.parent;
+		OStack st = bg.stack!=null ? bg.stack : HZ.stack();
+		if(st==null || st.cdCacheList==null) return;
+		for(OCard cd : st.cdCacheList){
+			if(cd.bgid!=bg.id) continue;
+			boolean removed = false;
+			if(part instanceof OButton) removed = cd.bgbtnList.removeIf(d -> d.id==part.id);
+			else if(part instanceof OField) removed = cd.bgfldList.removeIf(d -> d.id==part.id);
+			if(removed) cd.changed = true;
+		}
+		bg.changed = true;
+	}
+
 	//プロパティ
 	Boolean cantDelete=false;
 	Boolean cantModify=false;
@@ -303,6 +320,7 @@ public class OBackground extends OCardBase {
 			    if(XMLRead.readError(ex)) break;
 	        }
 	    }
+	    if(!shapeList.isEmpty()) normalizeLayers(); //(a shape saved without a layer: over the parts read, under those made later)
 	    return reader;
 	}
 	

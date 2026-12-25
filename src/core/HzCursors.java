@@ -86,12 +86,26 @@ final class HzCursors {
 		HzImage img = null;
 		try { img = b == null ? null : r.type.equals("crsr") ? crsr(b) : curs(b); } catch (RuntimeException e) { img = null; }
 		String css = null;
-		if (img != null) {
-			int hx = Math.max(0, Math.min(img.width - 1, r.hotsporleft)), hy = Math.max(0, Math.min(img.height - 1, r.hotsportop));
-			css = "url(\"data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(HzPng.encode(img)) + "\") " + hx + " " + hy + ", auto";
-		}
+		if (img != null) css = css(img, r.hotsporleft, r.hotsportop);
 		synchronized (cache) { cache.put(key, css); }
 		return css;
+	}
+	private static String css(HzImage img, int hotX, int hotY) {
+		int hx = Math.max(0, Math.min(img.width - 1, hotX)), hy = Math.max(0, Math.min(img.height - 1, hotY));
+		return "url(\"data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(HzPng.encode(img)) + "\") " + hx + " " + hy + ", auto";
+	}
+	/** A classic program's cursor (ClassicVmHost): the 68 bytes of a CURS - picture, mask, hot spot (v, h) - and a crsr's 16x16
+	 *  colours where its mask is set (null: black and white) */
+	static String css(byte[] curs, int[] colors) {
+		HzImage img = curs(curs);
+		if (img == null) return "default";
+		boolean any = false;
+		for (int i = 0; i < 256; i++) {
+			if (colors != null && bit(curs, 32 + (i >> 4) * 2, i & 15)) img.argb[i] = 0xFF000000 | colors[i];
+			any |= img.argb[i] != 0;
+		}
+		if (!any) return "none"; // (an empty one: how programs hide the pointer)
+		return curs.length < 68 ? css(img, 0, 0) : css(img, (short) u2(curs, 66), (short) u2(curs, 64));
 	}
 
 	/** A CURS: 16 rows of 16 one-bit pixels, then the mask. Black where both are set, white where only the mask is,

@@ -171,8 +171,9 @@ names only to report that they were replaced.
 library of [wgpu-native](https://github.com/gfx-rs/wgpu-native) release
 v29.0.1.1: Vulkan on Windows and Linux, Metal on the Mac. HyperZebra calls it
 through Java's Foreign Function API
-([`src/ffm/Wgpu3dRenderer.java`](src/ffm/Wgpu3dRenderer.java)); without it, 3D
-is drawn in Java. The library is not part of this repository or of
+([`src/ffm/Wgpu3dRenderer.java`](src/ffm/Wgpu3dRenderer.java)); without it,
+the desktop application shows why in place of each 3D scene, and only the
+command line draws 3D in Java. The library is not part of this repository or of
 `HyperZebra.jar`: the release packages carry it in `wgpu/` beside the jar,
 with its license as `wgpu/LICENSE.MIT`. wgpu-native is dual-licensed under the
 MIT License and the Apache License 2.0; HyperZebra uses it under the MIT
@@ -183,15 +184,29 @@ the Apache License 2.0, a few under the BSD 3-Clause, ISC, zlib, CC0 or
 Unicode licenses. `wgpu/NOTICES.txt` in the release packages lists them and
 gives their license texts.
 
-## Archive expanders — separate from the source jar
+## Archive expanders — separate programs (sources in `expanders/`)
 
-The release packages carry `Expanders/Peeler.jar` (a Java port of
-[Peeler](https://github.com/pappadf/peeler), MIT License, Copyright (c) 2026
-pappadf) for StuffIt, Compact Pro, BinHex and MacBinary, and
-`Expanders/jLHA.jar` (the jLHA library by Michel Ishizuka, BSD-style license,
-Copyright (C) 2001-2002) for LHA and MacLHA archives. They are separate
-programs that HyperZebra loads at run time; their license texts are in
-`Expanders/` of the release package.
+`expanders/peeler/` is a Java port of the Peeler C library
+(https://github.com/pappadf/peeler), Copyright (c) 2026 pappadf, MIT License:
+[`expanders/peeler/LICENSE`](expanders/peeler/LICENSE). The archives in
+`tests/data/archives/` come from Peeler's own test suite, under the same license.
+
+`expanders/jlha/` contains the jLHA library, Copyright (C) 2001-2002 Michel
+Ishizuka, under its BSD-style license:
+[`expanders/jlha/LICENSE`](expanders/jlha/LICENSE).
+
+## Brotli (the Brotli Authors) — MIT License (`unbrotli.js`)
+
+`tools/wasm-core/web/unbrotli.js`, part of the Web player's page, is
+HyperZebra's own decoder and carries Brotli's static dictionary, word
+transforms, and context lookup table (https://github.com/google/brotli). The
+license is in the first lines of the file.
+
+## Sample stacks — models and voices under other terms
+
+The sample stack Hozuki Night contains 3D models made with Meshy 6 Lite (CC BY
+4.0), and Neon Stack contains a singing voice made with VOICEVOX. The credits
+and terms are in [`samples/README.md`](samples/README.md) and in the stacks.
 
 ## Tesseract OCR — Apache License 2.0 (separate download)
 

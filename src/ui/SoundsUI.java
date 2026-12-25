@@ -54,14 +54,17 @@ final class SoundsUI {
 
 	// from TTalk (instance)
 	/** Lines of TTalk.CommandExec13 (the core calls this in their place). */
-	static void stopSound(TTalk self, ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException {
-				sound().PlayStop();
-	}
-
-	// from TTalk (instance)
-	/** Lines of TTalk.CommandExec13 (the core calls this in their place). */
 	static void stopSpeech(TTalk self, ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException {
 				Speech.stopAll();
+	}
+
+	/** dial's touch-tones through the mixer, as HyperTalk's play */
+	static boolean playTones(short[] samples, double rate, double gain) {
+		if(!TSound.use) return false;
+		SoundMixer68k.Voice v = new SoundMixer68k.Voice(samples, samples, rate, 1);
+		v.gainLeft = v.gainRight = (float)gain;
+		SoundMixer68k.get().start(v);
+		return true;
 	}
 
 	// from TTalk (instance)
@@ -99,18 +102,19 @@ final class SoundsUI {
 
 	/** HyperTalk's sound queue (channel 1: play, play stop, the sound) */
     static TSound tsound = new TSound();
+    static { tsound.bus = ChannelSound.bus(1); }
 	/** the soundChannel(HyperCard 2.3以降)ごとの再生キュー。チャンネル1は tsound。
 	 *  play / play stop / the sound は現在のチャンネルにだけ効くので、効果音用のチャンネルを
 	 *  play stop しても別チャンネルのBGMは止まらない。 */
     static final java.util.HashMap<Integer,TSound> soundChannels = new java.util.HashMap<Integer,TSound>();
 
 	/** The current soundChannel's queue */
-    static TSound sound(){
-    	int channel = TTalk.soundChannel();
+    static TSound sound(){ return sound(TTalk.soundChannel()); }
+    static TSound sound(int channel){
     	if(channel<=1) return tsound;
     	synchronized(soundChannels){
     		TSound s = soundChannels.get(channel);
-    		if(s==null){ s = new TSound(); soundChannels.put(channel, s); }
+    		if(s==null){ s = new TSound(); s.bus = ChannelSound.bus(channel); soundChannels.put(channel, s); }
     		return s;
     	}
     }

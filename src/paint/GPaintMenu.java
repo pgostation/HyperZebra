@@ -617,20 +617,12 @@ class GMenuPaint implements ActionListener {
 			}
 		}
 		else if(cmd.equalsIgnoreCase("Reverse Selection")){
-			FloatingSelection f = PaintTool.floating();
-			if(f!=null && !f.isRectangular()){
-				//選択範囲を逆転する: 今の絵を確定し、その形の外側を持ち上げる
-				BufferedImage surface = PaintTool.owner.getSurface();
-				BufferedImage inside = f.surfaceMask(surface.getWidth(), surface.getHeight());
-				PaintTool.commitFloating();
+			//選択範囲を逆転する: 今の形(矩形でも投げなわでも)の外側を持ち上げる。ぼかした縁は濃さが逆になる
+			PaintTool.reshapeSelection(inside -> {
 				int[] px = PaintTool.directPixels(inside);
-				for(int i=0; i<px.length; i++) px[i] = (px[i]&0xFF000000)==0 ? 0xFF000000 : 0;
-				PaintTool.liftMask(inside);
-				PaintTool.repaintOwner();
-			}
-			else{
-				//選択範囲がありません!
-			}
+				for(int i=0; i<px.length; i++) px[i] = (255-(px[i]>>>24))<<24;
+				return inside;
+			});
 		}
 		else if(cmd.equalsIgnoreCase("Scale Selection…") || cmd.equalsIgnoreCase("Stretch")){
 			FloatingSelection f = PaintTool.floating();
@@ -938,9 +930,8 @@ class GMenuPaint implements ActionListener {
 			GMenu.changeEnabled("Edit","Redo Paint",redoEnabled);
 			GMenu.changeEnabled("Edit","Undo Paint",undoEnabled);
 		}else if(owner instanceof IconEditor){
-			if(IEMenu.owner==null || IEMenu.owner.getJMenuBar()==null) return;
-			IEMenu.changeEnabled("Edit","Redo Paint",redoEnabled);
-			IEMenu.changeEnabled("Edit","Undo Paint",undoEnabled);
+			IEMenu.changeEnabled((IconEditor)owner,"Edit","Redo Paint",redoEnabled);
+			IEMenu.changeEnabled((IconEditor)owner,"Edit","Undo Paint",undoEnabled);
 		}
 	}
 }

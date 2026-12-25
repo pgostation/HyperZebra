@@ -2,10 +2,8 @@ import java.awt.AlphaComposite;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -13,7 +11,7 @@ import java.util.Map;
  * The native graphics importer components ('grip' PNGf, JPEG, GIFf, BMPf, TIFF, PICT) of the native Movie Toolbox, present
  * only when no QuickTime extension is installed. Programs that draw their artwork from PNG resources (iTunes: 'PNGf' 5000...)
  * open one with OpenADefaultComponent, give it the data (GraphicsImportSetDataHandle / SetDataFile), ask for the natural
- * bounds and draw it into a GWorld. Decoding is Java's ImageIO; the pixels are copied (srcCopy: the alpha channel included)
+ * bounds and draw it into a GWorld. Decoding is Java's ImageIO (the browser's player: its own PNG, JPEG and GIF decoders); the pixels are copied (srcCopy: the alpha channel included)
  * into a GWorld, composited (srcOver) into anything else. A PICT is played by the program's own QuickDraw (DrawPicture into
  * the importer's port), as QuickTime's PICT importer does. Whatever the file is called or typed, the data decides which
  * importer serves it: MacBeat's skin has PICT files named and typed as PNG (Star.png, 'PNGf') and draws them this way.
@@ -155,7 +153,7 @@ class GraphicsImporter68k implements Components68k.Native {
 			case ALIAS_REF:{
 				File f=tb.files.resolveAlias(ref);
 				if(f==null||!f.isFile())return new Reference(null,null,-43);
-				try{if(f.length()>MAX_FILE)return new Reference(null,null,-108);return new Reference(Files.readAllBytes(f.toPath()),f.getName(),0);}
+				try{if(f.length()>MAX_FILE)return new Reference(null,null,-108);return new Reference(Files68k.read(f),f.getName(),0);}
 				catch(IOException e){return new Reference(null,null,-36);}}
 			default:return null;
 		}
@@ -164,7 +162,7 @@ class GraphicsImporter68k implements Components68k.Native {
 	static BufferedImage imageOfFile(Toolbox68k tb,File f){GraphicsImporter68k g=new GraphicsImporter68k(tb);State s=new State();return g.setFile(s,f)!=0?null:g.image(s);}
 	private int setFile(State s,File f){
 		if(!f.isFile())return -43;
-		try{if(f.length()>MAX_FILE)return -108;setData(s,Files.readAllBytes(f.toPath()));}catch(IOException e){return -36;}
+		try{if(f.length()>MAX_FILE)return -108;setData(s,Files68k.read(f));}catch(IOException e){return -36;}
 		return 0;
 	}
 	private void setData(State s,byte[] data){s.data=data;s.image=null;s.decoded=false;s.imageIndex=1;s.picture=subTypeOf(data,null)==SUBTYPES[5]?pictureOf(data):null;}
@@ -173,7 +171,7 @@ class GraphicsImporter68k implements Components68k.Native {
 		if(s.picture!=null){byte[] p=s.picture;int top=(short)((p[2]&0xff)<<8|p[3]&0xff),left=(short)((p[4]&0xff)<<8|p[5]&0xff),bottom=(short)((p[6]&0xff)<<8|p[7]&0xff),right=(short)((p[8]&0xff)<<8|p[9]&0xff);return new int[]{0,0,bottom-top,right-left};}
 		BufferedImage image=image(s);return image==null?null:natural(image);
 	}
-	/** The decoded image as ARGB (null when the data is not a picture ImageIO reads; a PICT played into a 32-bit world). */
+	/** The decoded image as ARGB (null when the data is not a picture the host reads; a PICT played into a 32-bit world). */
 	private BufferedImage image(State s){
 		if(s.decoded)return s.image;
 		s.decoded=true;if(s.data==null)return null;
@@ -184,12 +182,12 @@ class GraphicsImporter68k implements Components68k.Native {
 			return s.image;
 		}
 		try{
-			BufferedImage read=javax.imageio.ImageIO.read(new ByteArrayInputStream(s.data));
+			BufferedImage read=Toolbox68k.PARTS.readImage(s.data);
 			if(read==null)return null;
 			BufferedImage argb=new BufferedImage(read.getWidth(),read.getHeight(),BufferedImage.TYPE_INT_ARGB);
 			Graphics2D g=argb.createGraphics();g.setComposite(AlphaComposite.Src);g.drawImage(read,0,0,null);g.dispose();
 			s.image=argb;
-		}catch(IOException|RuntimeException e){s.image=null;}
+		}catch(RuntimeException e){s.image=null;}
 		return s.image;
 	}
 	private static int[] natural(BufferedImage image){return new int[]{0,0,image.getHeight(),image.getWidth()};}
@@ -226,6 +224,12 @@ class GraphicsImporter68k implements Components68k.Native {
 	static void blit(Toolbox68k tb,int port,BufferedImage image,int[] src,int[] dest) throws M68kException {
 		boolean offscreen=tb.api.quickDraw().isGWorld(port);
 		Graphics2D g=offscreen?tb.quickDraw.alphaSurface(port,dest):tb.quickDraw.surface(port,dest);
+		if(g==null&&offscreen){ // the browser's player: drawn aside, then stored with its alpha
+			int w=dest[3]-dest[1],h=dest[2]-dest[0];if(w<=0||h<=0||(long)w*h>16_777_216L)return;
+			BufferedImage drawn=new BufferedImage(w,h,BufferedImage.TYPE_INT_ARGB);Graphics2D d=drawn.createGraphics();
+			d.setComposite(AlphaComposite.Src);d.drawImage(image,0,0,w,h,src[1],src[0],src[3],src[2],null);d.dispose();
+			tb.quickDraw.storeAlpha(port,dest,drawn);return;}
+		if(g==null)g=tb.quickDraw.imageSurface(port,dest);
 		if(g==null)return;
 		try{
 			g.setComposite(offscreen?AlphaComposite.Src:AlphaComposite.SrcOver);

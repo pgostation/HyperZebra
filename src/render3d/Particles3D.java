@@ -191,6 +191,7 @@ final class Particles3D {
 		float[] cam=scene.camera.position;
 		float fogR=Shading3D.SRGB_TO_LINEAR[scene.fogColor>>16&255],fogG=Shading3D.SRGB_TO_LINEAR[scene.fogColor>>8&255],fogB=Shading3D.SRGB_TO_LINEAR[scene.fogColor&255];
 		boolean fog=scene.fogFar>scene.fogNear;
+		if(ps.blend==Render3DScene.Particles.ADD)fogR=fogG=fogB=0; // (added ones fade out in the fog: Shading3D.shade)
 		float[] c=new float[12],clip=new float[16],smp=new float[4],shaded=new float[3];
 		float[] d=ps.data;
 		int[] order=order(scene,ps,eye);

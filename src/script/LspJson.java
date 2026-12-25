@@ -24,6 +24,9 @@ final class LspJson {
 	private static final class Reader {
 		final String s;
 		int i;
+		/** the arrays and objects open now: text nested deeper than MAX_DEPTH is refused (it would use up the stack) */
+		private int depth;
+		private static final int MAX_DEPTH = 1000;
 		Reader(String s){ this.s = s; }
 
 		void space(){ while(i<s.length() && s.charAt(i)<=' ') i++; }
@@ -32,8 +35,12 @@ final class LspJson {
 			if(i>=s.length()) throw new IllegalArgumentException("JSON: value missing");
 			char c = s.charAt(i);
 			switch(c){
-			case '{': return object();
-			case '[': return array();
+			case '{': case '[': {
+				if(++depth>MAX_DEPTH) throw new IllegalArgumentException("JSON: nested too deeply at "+i);
+				Object v = c=='{' ? object() : array();
+				depth--;
+				return v;
+			}
 			case '"': return string();
 			case 't': word("true"); return Boolean.TRUE;
 			case 'f': word("false"); return Boolean.FALSE;

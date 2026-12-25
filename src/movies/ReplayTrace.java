@@ -95,8 +95,11 @@ final class ReplayTrace {
     private static volatile Recorder active;
 
     /** Starts the trace of a recording that began at startNanos (System.nanoTime) */
-    static Recorder begin(long startNanos) {
-        Recorder recorder=new Recorder(startNanos);
+    static Recorder begin(long startNanos) { return begin(startNanos,System::nanoTime); }
+
+    /** The same on another clock (nanos): hz mcp's make_recording keeps the times of play's clock */
+    static Recorder begin(long startNanos,java.util.function.LongSupplier clock) {
+        Recorder recorder=new Recorder(startNanos,clock);
         active=recorder;
         TTalk.traceMessages=true;
         recorder.sample();
@@ -141,15 +144,18 @@ final class ReplayTrace {
             Open(Message message,int index) { this.message=message; this.index=index; }
         }
 
-        private Recorder(long start) {
+        private final java.util.function.LongSupplier clock;
+
+        private Recorder(long start,java.util.function.LongSupplier clock) {
             this.start=start;
+            this.clock=clock;
             var bean=ManagementFactory.getOperatingSystemMXBean();
             os=bean instanceof com.sun.management.OperatingSystemMXBean sun?sun:null;
             try { if (threads.isThreadCpuTimeSupported() && !threads.isThreadCpuTimeEnabled()) threads.setThreadCpuTimeEnabled(true); }
             catch (UnsupportedOperationException | SecurityException ignored) {}
         }
 
-        private long now() { return Math.max(0,(System.nanoTime()-start)/1000); }
+        private long now() { return Math.max(0,(clock.getAsLong()-start)/1000); }
 
         private int string(String text) {
             if (text==null) text="";

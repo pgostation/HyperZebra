@@ -60,23 +60,19 @@ final class QuickTimeVideo {
 		final QuickTimeFile.Track track;final QuickTimeFile.Media media;
 		int width,height;int[] frame;long current=-1;
 		private final Map<String,Codec> own=new HashMap<String,Codec>();
-		/** The sample shown could not be decoded: a frame-differenced sample whose description is not its key frame's -
-		 *  QuickTime then draws nothing (the erased movie shows). */
-		boolean blank;
 		TrackDecoder(QuickTimeFile.Track track){
 			this.track=track;media=track.media;
 			QuickTimeFile.VideoDescription d=(QuickTimeFile.VideoDescription)media.description(media.chunkCount()>0?media.chunkDescription(0):1);
 			width=Math.max(1,d==null?(track.width>>16):d.width);height=Math.max(1,d==null?(track.height>>16):d.height);
 			frame=new int[width*height];
 		}
-		/** Shows sample {@code n}: decoded from the sync sample at or before it (or on from the current one). */
+		/** Shows sample {@code n}: decoded from the sync sample at or before it (or on from the current one), whatever image
+		 *  description each sample has. QuickTime draws a sample whose description is not its key frame's like any other
+		 *  (video-descriptions.mov); it left the movie white only while the VM's NewGWorld gave a world the screen's GDevice. */
 		void show(long n) throws IOException {
 			if(n==current||n<0)return;
 			long sync=media.syncBefore(n),from=sync;
-			int key=media.chunkDescription(media.chunkOf(sync));
-			for(long s=sync+1;s<=n;s++)if(media.chunkDescription(media.chunkOf(s))!=key){blank=true;current=n;return;}
-			if(!blank&&current>=sync&&current<n)from=current+1; // go on from the picture shown
-			blank=false;
+			if(current>=sync&&current<n)from=current+1; // go on from the picture shown
 			for(long s=from;s<=n;s++)decode(s);
 			current=n;
 		}
@@ -171,7 +167,7 @@ final class QuickTimeVideo {
 				int py=(int)((long)(y-top)*dec.height/dh);
 				for(int x=Math.max(0,left);x<Math.min(w,right);x++){
 					int px=(int)((long)(x-left)*dec.width/dw);
-					if(dec.blank)out[y*w+x]=0xffffff;else out[y*w+x]=dec.frame[py*dec.width+px];
+					out[y*w+x]=dec.frame[py*dec.width+px];
 				}
 			}
 			return;
@@ -182,7 +178,7 @@ final class QuickTimeVideo {
 			double u=(X*d2-Y*c2)/det,v=(Y*a2-X*b2)/det;
 			int px=(int)Math.floor(u),py=(int)Math.floor(v);
 			if(px<0||py<0||px>=dec.width||py>=dec.height)continue;
-			out[y*w+x]=dec.blank?0xffffff:dec.frame[py*dec.width+px];
+			out[y*w+x]=dec.frame[py*dec.width+px];
 		}
 	}
 

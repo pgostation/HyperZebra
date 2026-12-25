@@ -238,6 +238,7 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 
 	private GAppSettingsDialog(Frame owner, File app, AppSettings current) {
 		super(owner, GPreferencesDialog.dialogText(isStack(app) ? "Individual Stack Settings" : "Application Settings")+" - "+StackFiles.displayName(app), true);
+		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		stack = isStack(app);
 		getContentPane().setLayout(new BorderLayout());
 		GridBagConstraints c = new GridBagConstraints();
@@ -511,7 +512,7 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 		left.add(translation);
 		bottom.add(left, BorderLayout.WEST);
 		JPanel btmPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-		JButton cancelBtn = new JButton("Cancel");
+		JButton cancelBtn = DialogPlace.cancelButton();
 		cancelBtn.addActionListener(this);
 		btmPanel.add(cancelBtn);
 		JButton okBtn = new JButton("OK");
@@ -690,7 +691,7 @@ class GAppSettingsDialog extends JDialog implements ActionListener {
 		if(!dialog.stack){ s.fontSubstitutions.clear(); for(int k=0; k<dialog.fontModel.size(); k++) s.fontSubstitutions.add(dialog.fontModel.get(k)); }
 		store.putSettings(app, s);
 		for(String g: current.grants) if(!s.grants.contains(g)) Sandbox.forgetGrant(app, g); //取り消した場所は今すぐ使えなくなる
-		if(dialog.stack){ StackSettings.changed(app); return; } //開いているスタックには拡大表示・キーもすぐ反映
+		if(dialog.stack){ StackSettings.changed(app); StackSpace.othersStackSettingsChanged(app); return; } //開いているスタックには拡大表示・キーもすぐ反映
 		//the speed, the dialog layout, the zoom and the smooth zoom reach a running instance; the screen size is fixed at launch
 		MacApp68k running = MacApp68k.runningFrom(app);
 		if(running!=null){ running.realSpeedOverride = s.realSpeed; running.mipsOverride = s.mips; running.ppcJitOverride = s.ppcJit; running.wideDialogsOverride = s.wideDialogs; running.controlKeysOverride = s.controlKeys; running.modifierKeysOverride = s.modifierKeys; running.zoomChanged(s.screenScale); running.screenPlaceChanged(s.screenTopLeft); running.smoothChanged(s.smoothZoom); running.translationChanged();

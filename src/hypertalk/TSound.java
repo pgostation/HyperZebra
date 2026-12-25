@@ -16,6 +16,8 @@ public class TSound {
     private final ArrayList<String> names = new ArrayList<String>();
     public volatile String name = "";
 	static boolean use = true;
+	/** The sound channel of this queue, whose level its notes have (SoundsUI.sound); null: none */
+	SoundMixer68k.Bus bus;
     
 	static int sampleRateForNote(float originalRate, int noteCode) {
 		double rate = originalRate * Math.pow(2.0, (noteCode - 48) / 12.0);
@@ -28,6 +30,9 @@ public class TSound {
     public String lastError = "";
 
     public boolean Play(OStack stack, String soundRsrc, String[] neiro, int tempo, int vol)
+	throws xTalkException { return Play(stack, soundRsrc, neiro, tempo, vol, SoundChannels.NO_FADE); }
+    /** One play in this queue, coming in over fade seconds (with fade) */
+    boolean Play(OStack stack, String soundRsrc, String[] neiro, int tempo, int vol, double fade)
 	throws xTalkException {
     	lastError = "";
     	if(!use){ lastError = "Sound is off"; return false; }
@@ -129,6 +134,8 @@ public class TSound {
 		float gain = Math.max(0f, vol/100f) * HzSound.playLoudness/100f;
 		if(gain != 1f) voice.gainLeft = voice.gainRight = gain;
 		voice.replayOwner = stack;
+		voice.bus = bus;
+		if(fade > 0) voice.fadeIn = (int)Math.min(Integer.MAX_VALUE, fade*SoundMixer68k.RATE);
 		enqueue(voice, soundRsrc);
 				return true;
     }
@@ -145,11 +152,20 @@ public class TSound {
 	/**
 	 * Decoded sounds by file (path and modification time): a script that plays the same sound over and over
 	 * (WARASIBE's title loops "play loop_1" until a click) decoded the 'snd ' resource for every play — most of a CPU.
+	 * The last 24 short ones, and of the long ones (music) as many as HzSound.makeRoom lets stay.
 	 */
 	private static final java.util.LinkedHashMap<String,SoundMixer68k.Voice> decodedCache =
-		new java.util.LinkedHashMap<String,SoundMixer68k.Voice>(16, 0.75f, true){
-			@Override protected boolean removeEldestEntry(java.util.Map.Entry<String,SoundMixer68k.Voice> e){ return size() > 24; }
-		};
+		new java.util.LinkedHashMap<String,SoundMixer68k.Voice>(16, 0.75f, true);
+	private static final int SHORT_KEPT = 24;
+	private static int samples(SoundMixer68k.Voice v){ return v.right == v.left ? v.left.length : v.left.length*2; }
+	/** The files of the sounds kept, the one played longest ago first (the checks) */
+	static java.util.List<String> decodedFiles(){
+		synchronized(decodedCache){
+			java.util.List<String> all = new ArrayList<String>();
+			for(String key: decodedCache.keySet()) all.add(new File(key.substring(0, key.indexOf('|'))).getName());
+			return all;
+		}
+	}
 	private String lastDecodedPath;
 
 	private static String decodeKey(String path){
@@ -166,7 +182,18 @@ public class TSound {
 
 	private static void rememberDecode(String key, SoundMixer68k.Voice decoded){
 		if(decoded.source != null) return; //streaming voices are not samples in memory
-		synchronized(decodedCache){ decodedCache.put(key, decoded); }
+		int coming = samples(decoded);
+		synchronized(decodedCache){
+			//one that plays stays: its samples are in memory all the same
+			HzSound.makeRoom(decodedCache, TSound::samples, coming, e -> !SoundMixer68k.get().plays(e.getValue().left));
+			if(coming < HzSound.LONG_SAMPLES){
+				int count = 1;
+				for(SoundMixer68k.Voice v: decodedCache.values()) if(samples(v) < HzSound.LONG_SAMPLES) count++;
+				for(java.util.Iterator<SoundMixer68k.Voice> i = decodedCache.values().iterator(); count > SHORT_KEPT && i.hasNext(); )
+					if(samples(i.next()) < HzSound.LONG_SAMPLES){ i.remove(); count--; }
+			}
+			decodedCache.put(key, decoded);
+		}
 	}
 
 	/** The MIDI note a sound was recorded at (its 'snd ' header's baseFrequency) and its loop in sample frames (0, 0: none). */
@@ -347,8 +374,10 @@ public class TSound {
     /** play stop: the playing note fades out over {@link #FADE_SECONDS}, the queued ones are dropped. */
     public void PlayStop() { PlayStop(false); }
     /** With release (the stack closed) the playing note goes on for a moment and fades (SoundMixer68k.release). */
-    public void PlayStop(boolean release) {
-    	stopLooping();
+    public void PlayStop(boolean release) { PlayStop(release, SoundChannels.NO_FADE); }
+    /** play stop with fade: the playing note and the looping sound go out over so many seconds */
+    void PlayStop(boolean release, double fade) {
+    	stopLooping(fade);
     	ArrayList<SoundMixer68k.Voice> drop;
     	synchronized(this){
     		drop = new ArrayList<SoundMixer68k.Voice>(queue);
@@ -359,67 +388,64 @@ public class TSound {
     	SoundMixer68k mixer = SoundMixer68k.get();
     	for(SoundMixer68k.Voice v: drop){
     		if(release) mixer.release(v);
-    		else mixer.fadeOut(v, (int)(FADE_SECONDS*SoundMixer68k.RATE));
+    		else out(v, fade);
     	}
     }
+    /** A voice goes out: over {@link #FADE_SECONDS}, or along a longer fade */
+    static void out(SoundMixer68k.Voice v, double fade) {
+    	if(fade > FADE_SECONDS) SoundMixer68k.get().fadeAway(v, (int)Math.min(Integer.MAX_VALUE, fade*SoundMixer68k.RATE));
+    	else SoundMixer68k.get().fadeOut(v, (int)(FADE_SECONDS*SoundMixer68k.RATE));
+    }
 
-	/**
-	 * A sound played from a 3D node (Scene3DSound): a voice of its own beside the queue, silent until its gains come; looping,
-	 * the next round is linked behind the one playing (no gap) at the gains it has then.
-	 */
-	static final class Voice3D {
-		private final SoundMixer68k.Voice base;
-		private final boolean looping;
-		private final OStack owner;
-		private volatile SoundMixer68k.Voice now;
-		private volatile boolean stopped;
-		private volatile float left, right;
-		Voice3D(SoundMixer68k.Voice base, boolean looping, OStack owner){ this.base = base; this.looping = looping && base.source == null; this.owner = owner; }
-		private SoundMixer68k.Voice round(){
-			SoundMixer68k.Voice v = base.source != null ? base : new SoundMixer68k.Voice(base.left, base.right, base.sourceRate, 1);
-			v.gainLeft = left; v.gainRight = right; v.replayOwner = owner;
-			if(looping) v.onNearEnd(() -> {
-				if(stopped) return;
-				SoundMixer68k.Voice next = round();
-				now = next;
-				if(!SoundMixer68k.get().link(v, next)) SoundMixer68k.get().start(next);
-			});
-			return v;
-		}
-		void start(){ now = round(); SoundMixer68k.get().start(now); }
-		void gains(float l, float r){ left = l; right = r; SoundMixer68k.Voice v = now; if(v != null){ v.gainLeft = l; v.gainRight = r; } }
-		void stop(){ stopped = true; SoundMixer68k.Voice v = now; if(v != null) SoundMixer68k.get().fadeOut(v, (int)(FADE_SECONDS*SoundMixer68k.RATE)); }
-		boolean playing(){ SoundMixer68k.Voice v = now; return !stopped && v != null && (looping || !v.ended); }
-	}
-
-	/** play … looping: the one sound playing over and over beside the queue (null: none) */
-	private Voice3D looping;
+	/** play … looping: the one sound playing over and over beside the queue (null: none) and its name */
+	private SoundMixer68k.Voice looping;
+	private String loopingName = "";
 	/** play <sound> looping: the sound (a name, as play finds it, or sound data) round after round beside the queue, in place
 	 *  of the one looping before; false when there is no such sound (lastError) */
-	boolean playLooping(OStack stack, String name){
-		stopLooping();
-		Voice3D v = start3D(stack, name, true);
-		if(v == null) return false;
-		v.gains(HzSound.playLoudness/100f, HzSound.playLoudness/100f);
-		synchronized(this){ looping = v; }
+	boolean playLooping(OStack stack, String name){ return playLooping(stack, name, SoundChannels.NO_FADE); }
+	/** The same coming in over fade seconds as the one before goes out (when there is no such sound that one goes on) */
+	boolean playLooping(OStack stack, String name, double fade){
+		if(fade < 0) stopLooping();
+		SoundChannels.Sound s = find(stack, name);
+		if(s == null) return false;
+		if(fade >= 0) stopLooping(fade);
+		SoundMixer68k.Voice base = (SoundMixer68k.Voice)s.samples();
+		SoundMixer68k.Voice v = new SoundMixer68k.Voice(base.left, base.right, base.sourceRate, 1);
+		v.loop = true;
+		v.gainLeft = v.gainRight = HzSound.playLoudness/100f;
+		v.replayOwner = stack;
+		v.bus = bus;
+		if(fade > 0) v.fadeIn = (int)Math.min(Integer.MAX_VALUE, fade*SoundMixer68k.RATE);
+		synchronized(this){ looping = v; loopingName = HzSound.isData(name) ? HzSound.DATA_NAME : name; }
+		SoundMixer68k.get().start(v);
 		return true;
 	}
 	/** play stop looping, play stop: the looping sound fades out */
-	void stopLooping(){
-		Voice3D v;
+	void stopLooping(){ stopLooping(SoundChannels.NO_FADE); }
+	void stopLooping(double fade){
+		SoundMixer68k.Voice v;
 		synchronized(this){ v = looping; looping = null; }
-		if(v != null) v.stop();
+		if(v != null) out(v, fade);
+	}
+	/** The sounds of the queue, the one playing first, and the looping one (playingSounds) */
+	synchronized java.util.List<String> playing(){
+		ArrayList<String> all = new ArrayList<String>(names);
+		if(looping != null && !looping.ended) all.add(loopingName);
+		return all;
 	}
 
-	/** a sound of the stack (as play finds it) played from a 3D node; null when there is none (lastError) */
-	Voice3D start3D(OStack stack, String name, boolean looping){
+	/** A sound as play finds it, with the note it was recorded at and its loop; null when there is none (lastError) */
+	SoundChannels.Sound find(OStack stack, String name){
 		lastError = "";
 		if(!use){ lastError = "Sound is off"; return null; }
-		SoundMixer68k.Voice base = samplesOf(stack, name);
-		if(base == null){ lastError = "Couldn't load sound"; return null; }
-		Voice3D v = new Voice3D(base, looping, stack);
-		v.start();
-		return v;
+		SoundMixer68k.Voice v = samplesOf(stack, name);
+		if(v == null){ lastError = "Couldn't load sound"; return null; }
+		boolean data = HzSound.isData(name);
+		String path = data ? null : soundPath(stack, name);
+		if(path == null && !data) path = "resource"+File.separatorChar+name+".wav";
+		NoteInfo info = noteInfo(path, data ? HzSound.DATA_NAME : name);
+		boolean loops = info.loops(v.frameLength());
+		return new SoundChannels.Sound(v, v.frameLength(), v.sourceRate, info.baseNote, loops ? info.loopStart : 0, loops ? info.loopEnd : 0);
 	}
 	/** A sound's samples by name, as play finds them (the stack's 'snd ', else HyperCard's own), decoded once; null: none */
 	private SoundMixer68k.Voice samplesOf(OStack stack, String name){

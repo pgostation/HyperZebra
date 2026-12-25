@@ -35,8 +35,14 @@ final class WebExport {
 	static final String PLAYER_3D = "scene3d.js";
 	/** With it: VR (xr.js: WebXR) and its drawing (scene3d-gl.js: WebXR draws only with WebGL), each copied when there */
 	static final String[] PLAYER_3D_MORE = {"scene3d-gl.js", "xr.js"};
+	/** The browser's side of the Calls & Network Play extension (WebRTC), copied only for a stack that declares it */
+	static final String PLAYER_RTC = "rtc.js";
 	/** The official extensions' modules beside the player (extensions/box2d.wasm…), copied only for a stack that declares them */
 	static final String EXTENSIONS_FOLDER = "extensions";
+	/** Brotli decompression in JavaScript (tools/wasm-core/web/unbrotli.js): the prebuilt players come Brotli-compressed
+	 *  (tools/wasm-core/build.sh) and worker.js loads it for a browser whose DecompressionStream cannot unpack them (Chrome);
+	 *  copied when the player folder has it */
+	static final String UNBROTLI = "unbrotli.js";
 	/** HyperZebra's language catalogs beside the player (lang/<tag>.po and index.txt), copied when the player folder has them */
 	static final String LANG_FOLDER = "lang";
 	private static final Pattern EXTERNAL_68K = Pattern.compile("<externalcommand\\b[^>]*\\bplatform=\"[^\"]*68k[^\"]*\"");
@@ -88,10 +94,17 @@ final class WebExport {
 		boolean handPad = false;
 		/** The page as an app for phones (PwaExport: a manifest, icons, the files kept for offline, a new version offered) */
 		boolean pwa = true;
+		/** The stacks' big pictures, sounds and 3D models that their first card does not use beside the page, downloaded while
+		 *  the stack plays (WebLater): the page starts sooner. Off: everything comes before the stack starts (the Apple app's
+		 *  files are on the device) */
+		boolean later = true;
 		/** Told where compiling the scripts is (another thread), or null */
 		WebAotBuild.Progress progress;
 		/** Set by the export: what compiling the scripts did (null: not tried) */
 		WebAotBuild.Outcome compiled;
+		/** The folder the stack's other stacks are looked for in, and the stack's own file or folder there; null: its file's
+		 *  (hz export on the copy hz mcp writes: the original's place) */
+		File around, self;
 	}
 
 
@@ -133,6 +146,7 @@ final class WebExport {
 	 */
 	static List<String> export(OStack stack, File player, File out) throws IOException { return export(stack, player, out, new Options()); }
 	static List<String> export(OStack stack, File player, File out, Options options) throws IOException {
+		if (options.around != null) return export(stack, player, out, options.around, options.self, options);
 		File host = StackBundle.host(stack.file); // …/X.hzb/_stack.xml, the packed file's place for a single-file stack
 		if (host != null && host.getName().equals("_stack.xml")) host = host.getParentFile();
 		return export(stack, player, out, StackBundle.folderAround(stack.file), host == null ? null : host.getAbsoluteFile(), options);
@@ -144,7 +158,7 @@ final class WebExport {
 		if (out.exists()) throw new IOException("It exists already: " + out.getPath());
 		if (!hasPlayer(player)) throw new IOException("The web player's files are missing: " + player);
 		List<String> notes = new ArrayList<>();
-		File work = TempFiles.createDirectory("webexport");
+		File work = TempFiles.createDirectory("webexport"), conversions = TempFiles.createDirectory("webexport-converted");
 		Path parent = out.getAbsoluteFile().getParentFile().toPath();
 		Path temp = Files.createTempDirectory(parent, "." + out.getName() + ".");
 		try {
@@ -171,14 +185,20 @@ final class WebExport {
 			Set<String> powerPc = new LinkedHashSet<>(powerPcOnlyExternals(work));
 			boolean othersHave68k = false;
 			String mainXml = new String(Files.readAllBytes(new File(work, stackFile).toPath()), StandardCharsets.UTF_8);
-			for (File other : otherStacks(around, self, file, mainXml)) {
+			Set<File> converted = new LinkedHashSet<>(); // the HyperCard stacks that go as .hzb: not as files of their own below
+			for (Other o : otherStacks(around, self, file, mainXml, stack.legacyTextEncoding, conversions, notes)) {
+				File other = o.file;
+				if (o.original != null) converted.add(o.original);
 				File otherWork = new File(work.getParentFile(), work.getName() + "-" + others.size());
-				// beside it, or in its folder there (DATA/fvr2_engine.hzb: the scripts give "DATA:fvr2_engine")
-				String place = other.getParentFile().getAbsoluteFile().equals(around.getAbsoluteFile()) ? other.getName() : other.getParentFile().getName() + "/" + other.getName();
+				String place = o.place;
 				try {
 					if (other.isDirectory()) copyStackFolder(other.toPath(), otherWork.toPath());
 					else unzip(other, otherWork);
 					StackSeal.unsealCopy(otherWork);
+					// (the icons and sounds it borrows from Home, as the main stack's)
+					Rsrc homes = HZ.home != null && HZ.home.file != null ? HZ.home.rsrc : null;
+					notes.addAll(addUsedIcons(homes, new File(otherWork, "_stack.xml")));
+					addUsedSounds(homes, new File(otherWork, "_stack.xml"));
 					notes.addAll(LinkedMediaExport.icons(other, new File(otherWork, "_stack.xml")));
 					othersHave68k |= has68kExternals(new File(otherWork, "_stack.xml"));
 					powerPc.addAll(powerPcOnlyExternals(otherWork));
@@ -223,6 +243,7 @@ final class WebExport {
 			for (String o : others) { String x = stackXml(temp.resolve(o).toFile()); if (x != null) stackTexts.add(x); }
 			long total = 0;
 			for (File media : namedFiles(around, scriptText(withoutOwnFiles(String.join("\n", stackTexts))), stack.name == null ? null : stack.name.trim(), self)) {
+				if (converted.contains(media)) continue;
 				if (total + media.length() > MAX_FILES_BYTES) { notes.add(String.format(dialogText("A file this stack uses was left out: %s"), media.getName() + " (" + (media.length() >> 20) + " MB)")); continue; }
 				String place = media.getParentFile().getAbsoluteFile().equals(around.getAbsoluteFile()) ? media.getName() : media.getParentFile().getName() + "/" + media.getName();
 				File copy = temp.resolve(place).toFile();
@@ -254,7 +275,9 @@ final class WebExport {
 			StackBundle.packFolder(work, temp.resolve(file).toFile());
 			// the assets' credits and licence documents beside the page (ENGINE-ASSETS-SPEC-ja.md §7.4)
 			AssetCredits.write(AssetLedger.of(stack, false), stack.name, temp);
-			for (String n : PLAYER_FILES) Files.copy(new File(player, n).toPath(), temp.resolve(n), StandardCopyOption.COPY_ATTRIBUTES);
+			// (a page with the 68K player loads that one alone: player.wasm would only take room, and a PWA's download time)
+			for (String n : PLAYER_FILES) if (!(with68k && n.equals("player.wasm"))) Files.copy(new File(player, n).toPath(), temp.resolve(n), StandardCopyOption.COPY_ATTRIBUTES);
+			if (new File(player, UNBROTLI).isFile()) Files.copy(new File(player, UNBROTLI).toPath(), temp.resolve(UNBROTLI), StandardCopyOption.COPY_ATTRIBUTES);
 			boolean has3d = has3D(stackTexts);
 			if (has3d && new File(player, PLAYER_3D).isFile()) {
 				Files.copy(new File(player, PLAYER_3D).toPath(), temp.resolve(PLAYER_3D), StandardCopyOption.COPY_ATTRIBUTES);
@@ -263,7 +286,7 @@ final class WebExport {
 			// the official extensions the stacks declare (Box2D: extensions/box2d.wasm and its license), and only those: a page
 			// without one downloads nothing of it
 			List<String> extensionIds = new ArrayList<>();
-			// the built-in ones (Timelines, Pixel Editing) the stacks declare: the player compiled for the page has only those
+			// the built-in ones (Timelines, Pixel Editing, Calls & Network Play) the stacks declare: the player compiled for the page has only those
 			List<Extensions.Info> builtIns = new ArrayList<>();
 			Set<Extensions.Info> declared = new LinkedHashSet<>();
 			for (String x : stackTexts) declared.addAll(Extensions.declaredIn(x));
@@ -278,7 +301,14 @@ final class WebExport {
 					}
 					continue;
 				}
-				if (info.builtIn()) { builtIns.add(info); continue; }
+				if (info.builtIn()) {
+					builtIns.add(info);
+					if (info == Extensions.RTC) {
+						if (new File(player, PLAYER_RTC).isFile()) Files.copy(new File(player, PLAYER_RTC).toPath(), temp.resolve(PLAYER_RTC), StandardCopyOption.COPY_ATTRIBUTES);
+						else notes.add(String.format(dialogText("The %s extension is not in this copy of HyperZebra's web player: its words are errors in the browser."), info.shownName()));
+					}
+					continue;
+				}
 				File module = new File(player, EXTENSIONS_FOLDER + "/" + info.module());
 				if (!module.isFile()) { notes.add(String.format(dialogText("The %s extension is not in this copy of HyperZebra's web player: its words are errors in the browser."), info.name())); continue; }
 				Files.createDirectories(temp.resolve(EXTENSIONS_FOLDER));
@@ -301,9 +331,20 @@ final class WebExport {
 			// the stack's own Languages/*.po translations)
 			File langs = new File(player, LANG_FOLDER);
 			if (langs.isDirectory()) copyStackFolder(langs.toPath(), temp.resolve(LANG_FOLDER));
+			// the stacks' big files the first card does not use, beside the page: fetched while the stack plays (WebLater). Not with
+			// the 68K player, whose externals read the stack's files from a folder of them
+			List<WebLater.Entry> later = new ArrayList<>();
+			String laterFolder = WebLater.folderFor(others);
+			if (options.later && !with68k) {
+				List<String> stacks = new ArrayList<>();
+				stacks.add(file);
+				for (String o : others) if (o.toLowerCase(java.util.Locale.ROOT).endsWith(".hzb")) stacks.add(o);
+				for (String place : stacks) later.addAll(WebLater.split(temp, place, laterFolder));
+			}
 			// the page opens the stack by its own name (HyperCard names a stack after its file), with the 68K player when it needs it
 			Path index = temp.resolve("index.html");
 			String page = new String(Files.readAllBytes(index), StandardCharsets.UTF_8);
+			if (!later.isEmpty()) page = WebLater.withScript(page, WebLater.script(laterFolder, later));
 			// the CD the stack came on, by the name its scripts give it ("Cosmic Osmo CD:Cosmic Osmo Files:CO.Resource"): the
 			// stack's folder in the browser (namedVolumes)
 			List<String> volumes = namedVolumes(around, withoutOwnFiles(String.join("\n", stackTexts)).replace("&quot;", "\"").replace("&amp;", "&"));
@@ -351,6 +392,16 @@ final class WebExport {
 					+ EXTENSIONS_FOLDER + "/" + id + "-LICENSE.txt)\n";
 			}
 			for (String x : thirdParty) readmeText += "- " + file + " carries the third-party extension " + x + " the stack uses (" + ThirdPartyExtension.EMBEDDED_FOLDER + "/)\n";
+			if (!later.isEmpty()) {
+				long bytes = 0;
+				for (WebLater.Entry e : later) bytes += e.size();
+				readmeText += "- " + laterFolder + "/: " + later.size() + " big files of the stack (pictures, sounds, 3D models; " + String.format(java.util.Locale.ROOT, "%.1f", bytes / 1048576.0)
+					+ " MB) that its first card does not use. The page starts without them and downloads them while the stack plays;\n"
+					+ "  one the stack needs before it came is downloaded at once. Keep the folder beside index.html.\n";
+			}
+			if (Files.isRegularFile(temp.resolve(PLAYER_RTC))) readmeText += "- rtc.js: calls and network play (WebRTC). Those who play connect directly with each other; they find each other through a\n"
+				+ "  signaling server (hz signal of HyperZebra, or rtcHost in the program), which an https:// page reaches only at a wss:// address.\n"
+				+ "  The microphone works on https:// (or this computer's localhost) only.\n";
 			if (has3d && Files.isRegularFile(temp.resolve(PLAYER_3D))) readmeText += "- scene3d.js: the card's 3D drawn with the graphics card (WebGPU; without it, in the player)\n"
 				+ (Files.isRegularFile(temp.resolve("xr.js")) ? "- xr.js, scene3d-gl.js: VR (WebXR, drawn with WebGL) - in a headset's browser (Meta Quest, Apple Vision Pro) the page has a VR button (and AR on Quest 3):\n"
 					+ "  the card's 3D all round you from its camera's place; a controller, a hand or a look-and-pinch clicks what it points at,\n"
@@ -360,6 +411,7 @@ final class WebExport {
 		} finally {
 			deleteTree(temp);
 			deleteTree(work.toPath());
+			deleteTree(conversions.toPath());
 		}
 		return notes;
 	}
@@ -447,8 +499,9 @@ final class WebExport {
 		}
 		return called;
 	}
-	private static final Pattern HOME_STACK = Pattern.compile("(?<![a-z0-9_])stack[ \\t]+(?:\"home\"|home)(?![a-z0-9_])");
-	/** Whether a stack's scripts name stack Home as an object (the script of stack Home, stack "Home"): HyperCard always has one */
+	private static final Pattern HOME_STACK = Pattern.compile("(?<![a-z0-9_])(?:stack[ \\t]+(?:\"home\"|home)|(?:script|name|id|size|cards|cds|backgrounds|bkgnds|bgs|\\d|\")[ \\t]+(?:of|in)[ \\t]+home)(?![a-z0-9_])");
+	/** Whether a stack's scripts name stack Home as an object (the script of stack Home, stack "Home", the script of home: E.A.T.):
+	 *  HyperCard always has one */
 	static boolean namesHomeStack(List<String> stackXmls) {
 		for (String x : stackXmls) if (HOME_STACK.matcher(scripts(x).toLowerCase(java.util.Locale.ROOT)).find()) return true;
 		return false;
@@ -490,10 +543,10 @@ final class WebExport {
 		if (folders != null) for (File folder : folders) { File[] in = folder.listFiles(plain); if (in != null) candidates.addAll(java.util.Arrays.asList(in)); }
 		java.util.Collections.sort(candidates);
 		for (File f : candidates) {
-			String name = f.getName().toLowerCase(java.util.Locale.ROOT);
+			String name = scriptName(f.getName());
 			boolean inFolder = !f.getParentFile().getAbsoluteFile().equals(around.getAbsoluteFile());
-			String path = inFolder ? f.getParentFile().getName().toLowerCase(java.util.Locale.ROOT) + ":" + name : name;
-			if (!inFolder && stackName != null && f.getName().equalsIgnoreCase(stackName) || new File(f.getParentFile(), f.getName() + ".hzb").exists()) continue;
+			String path = inFolder ? scriptName(f.getParentFile().getName()) + ":" + name : name;
+			if (!inFolder && stackName != null && name.equals(scriptName(stackName)) || new File(f.getParentFile(), f.getName() + ".hzb").exists()) continue;
 			boolean named = inFolder && namesFolder(text, f.getParentFile().getName()) || text.contains("\"" + name + "\"") || text.contains(":" + name + "\"") || inFolder && text.contains(path + "\"")
 				// the whole text of a field or button, or a line of it (M.J.DASH's song list: cd fld "songs" holds justice-gu.Movie)
 				|| text.contains(">" + name + "<") || text.contains(">" + name + "\n") || text.contains("\n" + name + "<") || text.contains("\n" + name + "\n");
@@ -528,44 +581,87 @@ final class WebExport {
 	/** At most this many other stacks go with a stack */
 	static final int MAX_OTHER_STACKS = 30;
 
+	/** A stack that goes with the exported one: its .hzb (a file or a folder), the HyperCard stack it was converted from for
+	 *  the export (null: it is an .hzb already), its place in the export ("Items.hzb", "DATA/fvr2_engine.hzb") */
+	static final class Other {
+		final File file, original; final String place;
+		Other(File file, File original, String place) { this.file = file; this.original = original; this.place = place; }
+	}
 	/**
-	 * The other stacks of a stack's work: the stacks beside it (.hzb in its folder) whose names its scripts give, quoted
-	 * ("DD lib") or after the word stack (go stack Items), the stacks in a folder beside it that the scripts give by that
-	 * folder and name ("DATA:fvr2_engine": FROMINE VR2 and KYMG keep their engines there), and the stacks those name in
-	 * turn. Names a script puts together while it runs are not known here. self (the stack's own file or folder) and a
-	 * stack with the main stack's name are left out.
+	 * The other stacks of a stack's work: the stacks beside it whose names its scripts give, quoted ("DD lib") or after the
+	 * word stack (go stack Items) or put together from a quoted part and a value ("Mission" & n: stackNameParts), the stacks in a
+	 * folder beside it that the scripts give by that folder and name
+	 * ("DATA:fvr2_engine": FROMINE VR2 and KYMG keep their engines there), and the stacks those name in turn. Names a script
+	 * puts together from values alone are not known here. self (the stack's own file or folder) and a stack with the main stack's
+	 * name are left out.
+	 * Beside the .hzb stacks, the HyperCard stacks as they came (a work of several stacks of which only the first was opened
+	 * yet: the desktop converts the others when a script goes to them): converted into convertIn, which has no such desktop
+	 * after the export. One that cannot be converted (Private Access) is a note. encoding: what one whose text does not tell
+	 * its encoding takes (the main stack's).
 	 */
-	static List<File> otherStacks(File around, File self, String mainFile, String mainXml) {
-		List<File> found = new ArrayList<>();
-		java.io.FileFilter stackFile = f -> { String n = f.getName(); return n.toLowerCase(java.util.Locale.ROOT).endsWith(".hzb") && !n.startsWith("._") && !n.startsWith("."); };
+	static List<Other> otherStacks(File around, File self, String mainFile, String mainXml, StackTextEncoding encoding, File convertIn, List<String> notes) {
+		List<Other> found = new ArrayList<>();
+		java.io.FileFilter hzb = f -> { String n = f.getName(); return n.toLowerCase(java.util.Locale.ROOT).endsWith(".hzb") && !n.startsWith("."); };
+		java.io.FileFilter plain = f -> f.isFile() && !f.getName().startsWith(".") && !hzb.accept(f) && f.length() <= MAX_FILES_BYTES
+			&& !new File(f.getParentFile(), f.getName() + ".hzb").exists() && StackConverter.isHyperCardStack(f);
+		java.io.FileFilter stackFile = f -> hzb.accept(f) || plain.accept(f);
 		File[] beside = around == null ? null : around.listFiles(stackFile);
 		if (beside == null) return found;
 		List<File> list = new ArrayList<>(java.util.Arrays.asList(beside));
-		File[] folders = around.listFiles(f -> f.isDirectory() && !stackFile.accept(f) && !f.getName().startsWith(".") && !f.getName().equals("_unpacked"));
+		File[] folders = around.listFiles(f -> f.isDirectory() && !hzb.accept(f) && !f.getName().startsWith(".") && !f.getName().equals("_unpacked"));
 		if (folders != null) for (File folder : folders) { File[] in = folder.listFiles(stackFile); if (in != null) list.addAll(java.util.Arrays.asList(in)); }
-		File[] all = list.toArray(new File[0]);
-		java.util.Arrays.sort(all);
+		// (the .hzb stacks first: a HyperCard stack of the same name is what one was made from)
+		list.sort((a, b) -> hzb.accept(a) != hzb.accept(b) ? (hzb.accept(a) ? -1 : 1) : a.compareTo(b));
 		Set<File> left = new LinkedHashSet<>();
-		for (File f : all) if (self == null || !f.getAbsoluteFile().equals(self)) left.add(f);
+		Set<String> places = new LinkedHashSet<>();
+		for (File f : list) if (self == null || !f.getAbsoluteFile().equals(self)) left.add(f);
 		java.util.ArrayDeque<String> texts = new java.util.ArrayDeque<>();
 		texts.add(scriptText(mainXml));
 		while (!texts.isEmpty() && found.size() < MAX_OTHER_STACKS) {
 			String text = texts.poll();
+			List<String[]> parts = stackNameParts(text);
 			for (java.util.Iterator<File> it = left.iterator(); it.hasNext() && found.size() < MAX_OTHER_STACKS; ) {
 				File f = it.next();
-				String base = f.getName().substring(0, f.getName().length() - 4);
-				boolean inFolder = !f.getParentFile().getAbsoluteFile().equals(around.getAbsoluteFile());
-				if (!inFolder && f.getName().equalsIgnoreCase(mainFile)) { it.remove(); continue; }
-				if (inFolder ? !text.contains((f.getParentFile().getName() + ":" + base).toLowerCase(java.util.Locale.ROOT) + "\"")
-						&& !namesFolder(text, f.getParentFile().getName())
-					: !namesStack(text, base.toLowerCase(java.util.Locale.ROOT))) continue;
+				boolean inFolder = !f.getParentFile().getAbsoluteFile().equals(around.getAbsoluteFile()), raw = !hzb.accept(f);
+				String folder = f.getParentFile().getName(), named = null;
+				for (String base : baseNames(f, raw)) {
+					if (!inFolder && (base + ".hzb").equalsIgnoreCase(mainFile)) { named = null; break; }
+					if (named == null && (inFolder ? text.contains(scriptName(folder + ":") + scriptName(base) + "\"") || namesFolder(text, folder)
+						: namesStack(text, scriptName(base)) || namesByPart(parts, scriptName(base)))) named = base;
+				}
+				if (named == null) continue;
 				it.remove();
-				found.add(f);
-				String xml = stackXml(f);
+				String place = (inFolder ? folder + "/" : "") + named + ".hzb";
+				if (!places.add(place.toLowerCase(java.util.Locale.ROOT))) continue;
+				File stack = f;
+				if (raw) try {
+					File in = new File(convertIn, Integer.toString(found.size()));
+					if (!in.mkdirs()) throw new IOException("Could not make a folder to convert in");
+					stack = StackConverter.convert(f, new File(in, named + ".hzb"), null, null, encoding).out();
+				} catch (IOException | RuntimeException e) {
+					notes.add(String.format(dialogText("A stack this stack uses was left out: %s"), f.getName() + " (" + (e.getMessage() == null ? e.toString() : e.getMessage()) + ")"));
+					continue;
+				}
+				found.add(new Other(stack, raw ? f : null, place));
+				String xml = stackXml(stack);
 				if (xml != null) texts.add(scriptText(xml));
 			}
 		}
 		return found;
+	}
+	/** The names scripts may give a stack file: an .hzb's without that; a HyperCard stack's own, then without the ending an
+	 *  archive or a download gave it ("Items.stak") */
+	private static List<String> baseNames(File f, boolean raw) {
+		String n = f.getName();
+		if (!raw) return List.of(n.substring(0, n.length() - 4));
+		String bare = n.replaceFirst("(?i)\\.(stak|stack|bin|hc)$", "");
+		return bare.equals(n) || bare.isEmpty() ? List.of(n) : List.of(bare, n);
+	}
+	/** A host file's name as scripts give it, in lower case: composed (a disk gives ガ as two characters), "/" for the host's ":" */
+	static String scriptName(String hostName) {
+		boolean end = hostName.endsWith(":"); // (a folder with its colon)
+		String n = Platform.get().normalize(end ? hostName.substring(0, hostName.length() - 1) : hostName, UnicodeNorm.Form.NFC).replace(':', '/');
+		return (end ? n + ":" : n).toLowerCase(java.util.Locale.ROOT);
 	}
 	/**
 	 * Whether a script text gives a folder's name as a path part ("Resource Stacks", ":Maps:", the list
@@ -574,7 +670,7 @@ final class WebExport {
 	 * is in them goes with it.
 	 */
 	static boolean namesFolder(String text, String folder) {
-		String name = folder.toLowerCase(java.util.Locale.ROOT);
+		String name = scriptName(folder);
 		if (name.length() < 3) return false;
 		for (int at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
 			int end = at + name.length();
@@ -670,7 +766,7 @@ final class WebExport {
 		return b.toString();
 	}
 	private static String scriptText(String xml) {
-		return xml.replace("&quot;", "\"").replace("&amp;", "&").toLowerCase(java.util.Locale.ROOT);
+		return Platform.get().normalize(xml.replace("&quot;", "\"").replace("&amp;", "&"), UnicodeNorm.Form.NFC).toLowerCase(java.util.Locale.ROOT);
 	}
 	/** Whether a script text gives that stack name: "name", or stack name / stack "name" ending there */
 	static boolean namesStack(String text, String name) {
@@ -683,8 +779,44 @@ final class WebExport {
 			int end = at + key.length();
 			if (end >= text.length() || !Character.isLetterOrDigit(text.charAt(end))) return true;
 		}
+		// go Verb Conjugation, go to File Index: the bare words of the line, a stack's name (TTalk: goDestinationAsWritten)
+		for (int at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
+			int end = at + name.length(), line = text.lastIndexOf('\n', at) + 1;
+			while (end < text.length() && (text.charAt(end) == ' ' || text.charAt(end) == '\t')) end++;
+			if (end < text.length() && text.charAt(end) != '\n' && text.charAt(end) != '\r' && text.charAt(end) != '<' && !text.startsWith("--", end)) continue;
+			if (GO_BEFORE.matcher(text.substring(Math.max(line, at - 200), at)).find()) return true;
+		}
 		return false;
 	}
+	private static final Pattern STACK_LINE = Pattern.compile("(?<![a-z0-9_])(?:go|stack|using)(?![a-z0-9_])");
+	/**
+	 * The quoted parts of stack names the scripts put together: go to stack ("Mission" & n) (OneShot), go cd "Pref" of stack
+	 * (the destination & ".Help") (MarukanSTACK), in the statements that go to a stack or name one: {start, end} of a name, one
+	 * of them null. Of three letters or more, and not the word stack itself (do "go stack " & it).
+	 */
+	static List<String[]> stackNameParts(String text) {
+		List<String[]> found = new ArrayList<>();
+		for (String line : text.split("[\r\n]")) {
+			if (line.indexOf('&') < 0 || line.indexOf('"') < 0 || line.length() > 1000 || !STACK_LINE.matcher(line).find()) continue;
+			for (int at = line.indexOf('"'); at >= 0; ) {
+				int end = line.indexOf('"', at + 1);
+				if (end < 0) break;
+				String part = line.substring(line.lastIndexOf(':', end) > at ? line.lastIndexOf(':', end) + 1 : at + 1, end);
+				boolean joinedBefore = line.substring(0, at).stripTrailing().endsWith("&"), joinedAfter = line.substring(end + 1).stripLeading().startsWith("&");
+				if (part.strip().length() >= 3 && !part.strip().equals("stack")) {
+					if (joinedAfter) found.add(new String[] {part, null});
+					if (joinedBefore) found.add(new String[] {null, part});
+				}
+				at = line.indexOf('"', end + 1);
+			}
+		}
+		return found;
+	}
+	private static boolean namesByPart(List<String[]> parts, String name) {
+		for (String[] p : parts) if (p[0] != null && name.length() > p[0].length() && name.startsWith(p[0]) || p[1] != null && name.length() > p[1].length() && name.endsWith(p[1])) return true;
+		return false;
+	}
+	private static final Pattern GO_BEFORE = Pattern.compile("(?:^|[ \\t>])go[ \\t]+(?:to[ \\t]+)?$");
 	/** The _stack.xml of a stack folder or a single-file .hzb, unsealed with HyperZebra's key; null when it cannot be read */
 	private static String stackXml(File stack) {
 		try {
@@ -911,27 +1043,32 @@ final class WebExport {
 
 	/**
 	 * The icons the stack's buttons show that are not its own (HyperCard's standard ones live in Home): their files copied
-	 * into the stack's folder and listed in its stack file, so that the browser, which has no Home, finds them. Icons a
-	 * script sets while it runs are not known here.
+	 * into the stack's folder and listed in its stack file, so that the browser, which has no Home, finds them. With them the
+	 * ones its scripts set while they run, where a script gives the id or the name (iconsSetByScripts).
 	 */
-	static List<String> addUsedIcons(OStack stack, File xml) throws IOException {
+	static List<String> addUsedIcons(OStack stack, File xml) throws IOException { return addUsedIcons(stack.rsrc, xml); }
+	/** addUsedIcons with the resources to look in: the stack's (its own, then Home's and the stacks' it uses), or Home's for
+	 *  another stack of the work, which the export does not open */
+	static List<String> addUsedIcons(Rsrc rsrc, File xml) throws IOException {
 		List<String> notes = new ArrayList<>();
 		String text = new String(Files.readAllBytes(xml.toPath()), StandardCharsets.UTF_8);
 		Set<Integer> own = new LinkedHashSet<>(), used = new LinkedHashSet<>();
 		for (Matcher m = ICON_MEDIA.matcher(text); m.find(); ) own.add(Integer.parseInt(m.group(1)));
 		for (Matcher m = ICON_OF_BUTTON.matcher(text); m.find(); ) { int id = Integer.parseInt(m.group(1)); if (id != 0 && id != -1) used.add(id); } // (-1: a button that shows its picture)
+		Set<Integer> shown = new LinkedHashSet<>(used);
+		used.addAll(iconsSetByScripts(scripts(text), rsrc));
 		StringBuilder media = new StringBuilder();
 		List<Integer> missing = new ArrayList<>();
 		File dir = xml.getParentFile();
 		for (int id : used) {
 			if (own.contains(id)) continue;
-			String path = stack.rsrc == null ? null : stack.rsrc.getFilePathAll(id, "ICON");
+			String path = rsrc == null ? null : rsrc.getFilePathAll(id, "ICON"), title = path == null ? null : rsrc.getNameAll(id, "ICON");
 			File f = path == null ? null : new File(path);
-			if (f == null || !f.isFile()) { missing.add(id); continue; }
+			if (f == null || !f.isFile()) { if (shown.contains(id)) missing.add(id); continue; }
 			String name = "ICON_" + id + ".data";
 			for (int k = 2; new File(dir, name).exists(); k++) name = "ICON_" + id + "_" + k + ".data";
 			Files.copy(f.toPath(), new File(dir, name).toPath());
-			media.append("\t<media>\n\t\t<id>").append(id).append("</id>\n\t\t<type>ICON</type>\n\t\t<name></name>\n\t\t<file>")
+			media.append("\t<media>\n\t\t<id>").append(id).append("</id>\n\t\t<type>ICON</type>\n\t\t<name>").append(title == null ? "" : htmlAttribute(title)).append("</name>\n\t\t<file>")
 				.append(name).append("</file>\n\t\t<attrs>32</attrs>\n\t</media>\n");
 		}
 		if (media.length() > 0) {
@@ -944,7 +1081,33 @@ final class WebExport {
 		return notes;
 	}
 
+	private static final Pattern SETS_ICON = Pattern.compile("(?im)\\bicon\\b[^\\r\\n]*\\bto\\b");
+	private static final Pattern ICON_NUMBER = Pattern.compile("(?<![\\w.])-?\\d{1,5}(?![\\w.])");
+	/**
+	 * The icons scripts may set (set the icon of me to 2162, to "Next Arrow", or a value put together from such ones: a list
+	 * "1011,1013" a loop goes through) and the stack has from Home or a stack it uses: every number and every quoted text of
+	 * the scripts that is the id or the name of one. None when no script sets an icon.
+	 */
+	static Set<Integer> iconsSetByScripts(String scripts, Rsrc rsrc) {
+		Set<Integer> found = new LinkedHashSet<>();
+		if (rsrc == null || !SETS_ICON.matcher(scripts).find()) return found;
+		Set<String> tried = new java.util.HashSet<>();
+		for (Matcher m = ICON_NUMBER.matcher(scripts); m.find(); ) {
+			if (!tried.add(m.group())) continue;
+			int id = Integer.parseInt(m.group());
+			if (id != 0 && id != -1 && id >= -32768 && id <= 32767 && rsrc.getFilePathAll(id, "ICON") != null) found.add(id);
+		}
+		for (Matcher m = QUOTED.matcher(scripts); m.find(); ) {
+			String name = m.group(1);
+			if (name.isBlank() || !tried.add("\"" + name)) continue;
+			int id = rsrc.getRsrcIdAll(name, "ICON");
+			if (id != 0 && id != -1) found.add(id);
+		}
+		return found;
+	}
+
 	private static final Pattern PLAY_NAME = Pattern.compile("(?i)\\bplay\\s+(?:\"|&quot;)([^\"&\\r\\n]+)(?:\"|&quot;)|(?i)\\bplay\\s+([A-Za-z_][A-Za-z0-9_]*)");
+	private static final Pattern VOICE_NAME = Pattern.compile("(?i)\\[\\s*voice\\s+(?:\"|&quot;)([^\"&\\r\\n]+)(?:\"|&quot;)\\s*\\]");
 	private static final Pattern QUOTED = Pattern.compile("(?:\"|&quot;)([^\"&<\\r\\n]{1,63}?)(?:\"|&quot;)");
 	private static final Pattern SND_MEDIA = Pattern.compile("<media>\\s*<id>\\s*(-?\\d+)\\s*</id>\\s*<type>\\s*SND\\s*</type>\\s*<name>([^<]*)</name>");
 
@@ -954,8 +1117,10 @@ final class WebExport {
 	 * as addUsedIcons does for icons. When a word after play names no sound (a variable), the quoted words of the scripts
 	 * that name one are taken instead. Names a script builds from pieces while it runs are not known here.
 	 */
-	static void addUsedSounds(OStack stack, File xml) throws IOException {
-		if (stack.rsrc == null) return;
+	static void addUsedSounds(OStack stack, File xml) throws IOException { addUsedSounds(stack.rsrc, xml); }
+	/** addUsedSounds with the resources to look in (Home's for another stack of the work) */
+	static void addUsedSounds(Rsrc rsrc, File xml) throws IOException {
+		if (rsrc == null) return;
 		String text = new String(Files.readAllBytes(xml.toPath()), StandardCharsets.UTF_8);
 		Set<String> own = new LinkedHashSet<>(), used = new LinkedHashSet<>();
 		Set<Integer> ownIds = new LinkedHashSet<>();
@@ -965,20 +1130,22 @@ final class WebExport {
 			String n = (m.group(1) != null ? m.group(1) : m.group(2)).trim();
 			String low = n.toLowerCase(java.util.Locale.ROOT);
 			if (!n.isEmpty() && !low.equals("stop") && !low.equals("movie") && !own.contains(low)) used.add(n);
-			if (m.group(2) != null && !own.contains(low) && stack.rsrc.findByNameAll(n, "SND") == null) byVariable = true;
+			if (m.group(2) != null && !own.contains(low) && rsrc.findByNameAll(n, "SND") == null) byVariable = true;
 		}
+		// (the voices of dialogues: [voice "guard-01"], DIALOGUE-SPEC-ja.md §3.5)
+		for (Matcher m = VOICE_NAME.matcher(text); m.find(); ) { String n = m.group(1).trim(); if (!n.isEmpty() && !own.contains(n.toLowerCase(java.util.Locale.ROOT))) used.add(n); }
 		// play inst … with the name in a variable (HyperMusic: put "flute" into inst): the scripts' quoted words that name a
 		// sound of a stack in use are taken as well
 		if (byVariable) for (Matcher s = SCRIPT.matcher(text); s.find(); )
 			for (Matcher q = QUOTED.matcher(s.group(1)); q.find(); ) {
 				String n = q.group(1).trim();
-				if (!n.isEmpty() && !own.contains(n.toLowerCase(java.util.Locale.ROOT)) && stack.rsrc.findByNameAll(n, "SND") != null) used.add(n);
+				if (!n.isEmpty() && !own.contains(n.toLowerCase(java.util.Locale.ROOT)) && rsrc.findByNameAll(n, "SND") != null) used.add(n);
 			}
 		StringBuilder media = new StringBuilder();
 		File dir = xml.getParentFile();
 		for (String n : used) {
-			Rsrc.rsrcClass r = stack.rsrc.findByNameAll(n, "SND");
-			String path = r == null ? null : stack.rsrc.getFilePathAll(n, "SND");
+			Rsrc.rsrcClass r = rsrc.findByNameAll(n, "SND");
+			String path = r == null ? null : rsrc.getFilePathAll(n, "SND");
 			File f = path == null ? null : new File(path);
 			if (f == null || !f.isFile() || ownIds.contains(r.id)) continue;
 			String ext = f.getName().contains(".") ? f.getName().substring(f.getName().lastIndexOf('.')) : ".data";
@@ -1049,13 +1216,14 @@ final class WebExport {
 		lines.addAll(List.of(
 			"",
 			"Not yet",
-			"- Speech, the paint tools, shapes' SVG filters, PowerPC external commands"
+			"- The paint tools, shapes' SVG filters, PowerPC external commands"
 				+ (with68k ? "." : ", 68K external commands, movies."),
 			"",
 			"Files",
-			"- index.html, player.js, worker.js, sw.js: the page and its scripts",
-			"- player.wasm: HyperZebraTalk core, built with TeaVM"));
-		if (with68k) lines.add("- " + PLAYER_68K + ": the same with HyperZebra's 68K Macintosh emulation, for the stack's external commands");
+			"- index.html, player.js, worker.js, sw.js: the page and its scripts"));
+		if (with68k) lines.add("- " + PLAYER_68K + ": HyperZebraTalk core with HyperZebra's 68K Macintosh emulation, for the stack's external commands, built with TeaVM");
+		else lines.add("- player.wasm: HyperZebraTalk core, built with TeaVM");
+		lines.add("  (compressed - Brotli, or gzip when the scripts were compiled - and unpacked by the page: unbrotli.js where the browser cannot)");
 		lines.addAll(List.of(
 			"- wasm-gc-runtime.min.js: TeaVM's runtime (Apache License 2.0, see TeaVM-LICENSE.txt)",
 			"- " + stackFileName(stack) + ": the stack",

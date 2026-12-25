@@ -88,14 +88,13 @@ class SoundTypeEditor extends TableTypeEditor {
 			duration = String.format("%.2f s", data.durationSeconds());
 			format = Math.round(data.sampleRate)+" Hz / "+data.channels+" ch";
 		} catch(Exception error) {
-			format = "Unreadable";
+			format = "("+StrUI.dialogText("unreadable")+")";
 		}
 		return new Object[]{resource.id, resource.name, duration, format};
 	}
 
 	private Rsrc.rsrcClass selectedResource() {
-		int id = primarySelectedId();
-		return id==0 ? null : rsrc.getResource1(id, "SND");
+		return selection.isEmpty() ? null : rsrc.getResource1(primarySelectedId(), "SND");
 	}
 
 	private void playSelected() {
@@ -107,7 +106,7 @@ class SoundTypeEditor extends TableTypeEditor {
 			previewClip = data.openClip();
 			previewClip.start();
 		} catch(Exception error) {
-			showError("The sound could not be played.", error);
+			showError(International.t("The sound could not be played."), error);
 		}
 	}
 
@@ -121,8 +120,8 @@ class SoundTypeEditor extends TableTypeEditor {
 	}
 
 	private void showError(String message, Exception error) {
-		JOptionPane.showMessageDialog(this, message+"\n"+error.getMessage(),
-			"Sound Editor", JOptionPane.ERROR_MESSAGE);
+		JOptionPane.showMessageDialog(DialogPlace.over(this), message+"\n"+error.getMessage(),
+			SoundUI.text("Sound Editor"), JOptionPane.ERROR_MESSAGE);
 	}
 
 	private void stopPreview() {
@@ -140,11 +139,13 @@ class SoundTypeEditor extends TableTypeEditor {
 }
 
 /** Editor for one sound resource: select a range, then cut/copy/paste it or insert silence. */
-class SoundResourceEditor extends JFrame {
+class SoundResourceEditor extends JFrame implements UnappliedEdits {
 	private static final long serialVersionUID = 1L;
 	private final SoundTypeEditor owner;
 	private Rsrc.rsrcClass resource;
 	private SoundData sound;
+	/** The sound as it was opened or last applied to the resource. */
+	private SoundData applied;
 	private final ArrayDeque<SoundData> undo = new ArrayDeque<SoundData>();
 	private final WaveformPanel waveform = new WaveformPanel();
 	private final JLabel status = new JLabel(" ");
@@ -178,7 +179,7 @@ class SoundResourceEditor extends JFrame {
 		playRow.add(new JLabel(SoundUI.text("Volume")));
 		playRow.add(gain);
 		playRow.add(new JLabel("%"));
-		playRow.add(button(SoundUI.text("Apply"), e -> applyGain()));
+		playRow.add(button(SoundUI.text("Apply"), e -> applyPitchAndVolume()));
 
 		//下段: 波形上でドラッグした範囲の削除・複製と、クリック位置への挿入
 		JPanel editRow = new JPanel(new FlowLayout(FlowLayout.LEFT));
@@ -213,15 +214,16 @@ class SoundResourceEditor extends JFrame {
 				sound = SoundData.read(new File(path));
 			}
 			setSound(sound);
+			applied = sound;
 		} catch(Exception error) {
-			JOptionPane.showMessageDialog(owner, "The sound could not be opened.\n"+error.getMessage(),
-				"Sound Editor", JOptionPane.ERROR_MESSAGE);
+			JOptionPane.showMessageDialog(DialogPlace.over(owner), International.t("The sound could not be opened.")+"\n"+error.getMessage(),
+				SoundUI.text("Sound Editor"), JOptionPane.ERROR_MESSAGE);
 			dispose();
 			return;
 		}
 		setTitle(resource == null ? SoundUI.text("New Sound") : resource.id+" "+resource.name);
 		pack();
-		setLocationRelativeTo(owner);
+		setLocationRelativeTo(DialogPlace.over(owner));
 		setVisible(true);
 	}
 
@@ -283,12 +285,26 @@ class SoundResourceEditor extends JFrame {
 		waveform.setSelection(start, start+(inserted.frameCount()-base.frameCount()));
 	}
 
-	private void applyGain() {
+	/** The pitch heard with Play and the volume are made into the selection (or the whole sound), one step of Undo. The pitch goes
+	 *  back to 0 then: Play would move what is moved already once more. */
+	private void applyPitchAndVolume() {
+		int semitones = ((Number)pitch.getValue()).intValue();
+		double volume = ((Number)gain.getValue()).doubleValue()/100.0;
+		if(semitones == 0 && volume == 1.0) return;
 		rememberUndo();
 		int start = waveform.selectionStart();
 		int end = waveform.selectionEnd();
-		if(end <= start) { start = 0; end = sound.frameCount(); }
-		setSound(sound.amplify(start, end, ((Number)gain.getValue()).doubleValue()/100.0));
+		boolean part = end > start;
+		if(!part) { start = 0; end = sound.frameCount(); }
+		SoundData changed = sound.amplify(start, end, volume);
+		if(semitones != 0) {
+			SoundData shifted = changed.slice(start, end).shiftPitch(semitones);
+			changed = part ? changed.cut(start, end).insert(start, shifted) : shifted;
+			if(part) end = start+shifted.frameCount();
+		}
+		setSound(changed);
+		if(part) waveform.setSelection(start, end);
+		pitch.setValue(0);
 	}
 
 	private void undo() {
@@ -305,8 +321,8 @@ class SoundResourceEditor extends JFrame {
 			previewClip = playback.openClip();
 			previewClip.start();
 		} catch(Exception error) {
-			JOptionPane.showMessageDialog(this, "The sound could not be played.\n"+error.getMessage(),
-				"Sound Editor", JOptionPane.ERROR_MESSAGE);
+			JOptionPane.showMessageDialog(this, International.t("The sound could not be played.")+"\n"+error.getMessage(),
+				SoundUI.text("Sound Editor"), JOptionPane.ERROR_MESSAGE);
 		}
 	}
 
@@ -323,7 +339,7 @@ class SoundResourceEditor extends JFrame {
 	//保存していたため、エクスポートのたびに(せっかく再現できる本物のsnd
 	//形式ではなく)このアプリ独自の変換を通すことになっていた。
 	//書き込み先はリソースエディタの作業用コピー(スタックには保存(Cmd-S)で書き戻される)。
-	private void save() {
+	private boolean save() {
 		try {
 			byte[] sndData = HCResourceExport.sound(sound);
 			if(resource == null) {
@@ -342,11 +358,26 @@ class SoundResourceEditor extends JFrame {
 			owner.reload();
 			owner.selectIds(new int[]{resource.id});
 			status.setText(status.getText()+"   "+SoundUI.text("Applied"));
+			applied = sound;
+			return true;
 		} catch(Exception error) {
-			JOptionPane.showMessageDialog(this, "The sound could not be saved.\n"+error.getMessage(),
-				"Sound Editor", JOptionPane.ERROR_MESSAGE);
+			JOptionPane.showMessageDialog(this, International.t("The sound could not be saved.")+"\n"+error.getMessage(),
+				SoundUI.text("Sound Editor"), JOptionPane.ERROR_MESSAGE);
+			return false;
 		}
 	}
+
+	// edits not applied to the resource: asked about when the window, the resource editor or the stack closes
+	@Override public boolean belongsTo(OStack stack) { return owner.rsrc != null && owner.rsrc.ownerstack == stack; }
+	@Override public String unapplied() {
+		return applied == null || sound.sameAs(applied) ? null : UnappliedQuestion.line(getTitle());
+	}
+	@Override public boolean applyEdits() { return save(); }
+	@Override public void dropEdits() {
+		rememberUndo();
+		setSound(applied);
+	}
+	@Override public boolean keptWhenParked() { return true; }
 
 	private void writeRawSoundResource(String filename, byte[] data) throws IOException {
 		try(java.io.FileOutputStream fos = new java.io.FileOutputStream(owner.rsrc.fileToWrite(filename))){
@@ -355,6 +386,12 @@ class SoundResourceEditor extends JFrame {
 	}
 
 	private void closeEditor() {
+		String edits = unapplied();
+		if(edits != null) {
+			int answer = UnappliedQuestion.ask(this, getTitle(), edits, true, true);
+			if(answer == UnappliedQuestion.CANCEL || answer == UnappliedQuestion.APPLY && !applyEdits()) return;
+			if(answer == UnappliedQuestion.DONT_APPLY) dropEdits();
+		}
 		if(owner.session != null && !owner.session.confirmClose(this)) return;
 		stop();
 		dispose();
@@ -403,6 +440,9 @@ class SoundData {
 
 	int frameCount() { return samples.length/channels; }
 	double durationSeconds() { return frameCount()/sampleRate; }
+	boolean sameAs(SoundData other) {
+		return sampleRate == other.sampleRate && channels == other.channels && java.util.Arrays.equals(samples, other.samples);
+	}
 	SoundData copy() { return new SoundData(sampleRate, channels, samples); }
 
 	SoundData slice(int startFrame, int endFrame) {
@@ -644,8 +684,9 @@ class WaveformPanel extends JPanel {
 		g.setColor(new Color(88, 220, 170));
 		g.setStroke(new BasicStroke(1.2F));
 		for(int x=0; x<getWidth(); x++) {
-			int start = x*sound.frameCount()/getWidth();
-			int end = Math.max(start+1, (x+1)*sound.frameCount()/getWidth());
+			//(long: 60秒を超える音ではintからあふれる)
+			int start = (int)(x*(long)sound.frameCount()/getWidth());
+			int end = Math.max(start+1, (int)((x+1)*(long)sound.frameCount()/getWidth()));
 			int peak = 0;
 			for(int frame=start; frame<end && frame<sound.frameCount(); frame++) {
 				for(int channel=0; channel<sound.channels; channel++)
@@ -665,7 +706,7 @@ class WaveformPanel extends JPanel {
 		if(selectionEnd > selectionStart) {
 			double begin = selectionStart/sound.sampleRate;
 			double end = selectionEnd/sound.sampleRate;
-			g.drawString(String.format("Selection %.3f – %.3f s", begin, end), 10, getHeight()-10);
+			g.drawString(International.t("Selection: {0} – {1} s", String.format("%.3f", begin), String.format("%.3f", end)), 10, getHeight()-10);
 		}
 		g.dispose();
 	}

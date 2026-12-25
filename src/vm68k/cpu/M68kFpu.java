@@ -39,11 +39,13 @@ final class M68kFpu {
 	final double[] fp=new double[8];
 	int fpcr,fpsr,fpiar;
 	private boolean used;
+	/** An instruction ran since the last reset: FSAVE then writes an idle frame, not the null one. */
+	private boolean live;
 
 	M68kFpu(M68kCpu cpu){this.cpu=cpu;this.memory=cpu.memory;reset();}
 
 	/** The state after RESET or a null-frame FRESTORE: every data register a NaN, control registers zero. */
-	void reset(){Arrays.fill(fp,Double.NaN);fpcr=0;fpsr=0;fpiar=0;}
+	void reset(){Arrays.fill(fp,Double.NaN);fpcr=0;fpsr=0;fpiar=0;live=false;}
 	/** True once the program has executed a coprocessor instruction (crash dumps then include the FPU state). */
 	boolean used(){return used;}
 	String dumpState(){
@@ -58,7 +60,7 @@ final class M68kFpu {
 	void execute(int op,int instructionPc) throws M68kException {
 		used=true;
 		switch((op>>>6)&7){
-			case 0:general(op,instructionPc);return;
+			case 0:live=true;general(op,instructionPc);return;
 			case 1:
 				if((op&0x38)==0x08){fdbcc(op,instructionPc);return;}
 				if((op&0x38)==0x38&&(op&7)>=2&&(op&7)<=4){ftrapcc(op,instructionPc);return;}
@@ -109,7 +111,7 @@ final class M68kFpu {
 			case 0x09:result=Math.tanh(src);break;                        // FTANH
 			case 0x0a:result=Math.atan(src);break;                        // FATAN
 			case 0x0c:result=Math.asin(src);break;                        // FASIN
-			case 0x0d:result=0.5*Math.log((1+src)/(1-src));break;         // FATANH
+			case 0x0d:result=SaneMath.atanh(src);break;                   // FATANH
 			case 0x0e:result=Math.sin(src);break;                         // FSIN
 			case 0x0f:result=Math.tan(src);break;                         // FTAN
 			case 0x10:result=Math.exp(src);break;                         // FETOX
@@ -117,7 +119,7 @@ final class M68kFpu {
 			case 0x12:result=Math.pow(10,src);break;                      // FTENTOX
 			case 0x14:result=Math.log(src);break;                         // FLOGN
 			case 0x15:result=Math.log10(src);break;                       // FLOG10
-			case 0x16:result=Math.log(src)/LN2;break;                     // FLOG2
+			case 0x16:result=SaneMath.log2(src);break;                    // FLOG2
 			case 0x18:result=Math.abs(src);break;                         // FABS
 			case 0x19:result=Math.cosh(src);break;                        // FCOSH
 			case 0x1a:result=-src;break;                                  // FNEG
@@ -212,8 +214,7 @@ final class M68kFpu {
 		q=nearest?Math.rint(q):q<0?Math.ceil(q):Math.floor(q);
 		double r=nearest?Math.IEEEremainder(dst,src):dst%src;
 		if(r==0)r=Math.copySign(0.0,dst);
-		long quotient=(long)Math.abs(q);
-		fpsr|=(int)((quotient&0x7f)<<16);if(q<0)fpsr|=1<<23;
+		fpsr|=SaneMath.quotient7(dst,src,nearest)<<16;if(q<0)fpsr|=1<<23;
 		return r;
 	}
 
@@ -500,13 +501,20 @@ final class M68kFpu {
 		if(condition(predicate))throw new M68kCpuException(instructionPc,"FTRAPcc");
 	}
 
-	/** FSAVE writes the 4-byte null frame (version byte 0): the unit has no internal state to preserve. */
+	/** The 68882's idle frame: version $1F, 56 bytes after the header word, the last long the BIU flags (nothing pending). */
+	private static final int IDLE_FRAME=0x1f380000,IDLE_FRAME_BYTES=60,BIU_FLAGS=0x70000000;
+	/**
+	 * FSAVE: the 4-byte null frame (version byte 0) while the unit is as RESET left it, else the idle frame - the unit has no
+	 * internal state to preserve, but programs look at the version byte to tell whether FMOVEM has registers to save (pro Fit
+	 * takes a null frame for "the FPU was not used" and lost its results).
+	 */
 	private void fsave(int op) throws M68kException {
-		int address=cpu.operandAddress(op&0x3f,4);
-		memory.writeLong(address,0);
+		int address=cpu.operandAddress(op&0x3f,live?IDLE_FRAME_BYTES:4);
+		if(!live){memory.writeLong(address,0);return;}
+		memory.fill(address,IDLE_FRAME_BYTES,0);memory.writeLong(address,IDLE_FRAME);memory.writeLong(address+IDLE_FRAME_BYTES-4,BIU_FLAGS);
 	}
 
-	/** FRESTORE: a null frame resets the unit; any other frame (an idle frame this unit never writes) is skipped by its size byte. */
+	/** FRESTORE: a null frame resets the unit; any other frame is skipped by its size byte. */
 	private void frestore(int op) throws M68kException {
 		int spec=op&0x3f,mode=(spec>>>3)&7,reg=spec&7;
 		int address=mode==3?cpu.a[reg]:cpu.operandAddress(spec,4);

@@ -200,7 +200,8 @@ final class Town3D {
 			if(r.flag("trees"))for(int t=0;t<4;t++){
 				float edge=inner/2-1.2f;
 				float x=blk[0]+(t%2==0?-edge:edge),z=blk[2]+(t<2?-edge:edge);
-				Recipe3D tr=Presets3D.recipe("nature/tree height "+Recipe3D.num(Math.round(rng.range(4,7)))+" seed "+(r.seed*31+trees),null);
+				// (always the first version's tree: a saved town keeps its shape, and a town's many trees stay light)
+				Recipe3D tr=Presets3D.recipe("nature/tree@1 height "+Recipe3D.num(Math.round(rng.range(4,7)))+" seed "+(r.seed*31+trees),null);
 				Presets3D.Made tm=flatten(Presets3D.made(tr),"nature/bark");
 				Presets3D.Part p=new Presets3D.Part("tree-"+trees,"Tree",trees,null,new float[]{x,blk[1],z},new float[]{0,rng.range(0,360),0},tm.mesh,tm.slotLooks.get(0),false);
 				for(int s=1;s<tm.slotLooks.size();s++)p.slotLooks.add(tm.slotLooks.get(s));

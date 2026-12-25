@@ -1,0 +1,72 @@
+# The steps of the follow-camera checks (FOLLOW-CAMERA-3D-SPEC-ja.md §10): the same stack played by HyperZebra
+# (tests/FollowExportCheck.java) and by Godot (tests/data/godot/tween.gd, the words of tests/data/tween/steps.txt). The camera's
+# place and turn at each of 90 steps (gLog) and where a point falls on the picture (gShot) have to be the same; and the
+# properties as scripts read them, and the texts of the errors.
+card Follow
+case plain
+ticks 100
+near 0.002 gLog
+near 1 gShot
+show the following of camera3D "Eye"
+case behind
+ticks 100
+near 0.002 gLog
+near 1 gShot
+show the followLag of camera3D "Eye"
+show the followBounds of camera3D "Eye"
+show the followOffset of camera3D "Eye"
+case front
+ticks 100
+near 0.002 gLog
+near 0.0001 gAt
+case walls
+ticks 100
+near 0.002 gLog
+near 1 gShot
+case several
+ticks 100
+near 0.002 gLog
+near 1 gShot
+show the followTarget of camera3D "Eye"
+show the followDistance of camera3D "Eye"
+case aside
+ticks 100
+near 0.002 gLog
+show gAt
+case retarget
+ticks 100
+near 0.002 gLog
+case offset
+ticks 100
+near 0.002 gLog
+near 1 gShot
+show the viewOffset of camera3D "Eye"
+case blend
+ticks 30
+near 20 screenLoc3D(0, 1, -2)
+ticks 45
+near 1 screenLoc3D(0, 1, -2)
+show the camera of this card
+show the view of camera3D "Side"
+# the errors
+case clean
+do set the followLag of camera3D "Eye" to 2
+show gErr
+do set the followBehind of camera3D "Eye" to sideways
+show gErr
+do set the followBounds of camera3D "Eye" to 1,2
+show gErr
+do set the followDistance of camera3D "Eye" to -1
+show gErr
+do set the followPitch of camera3D "Eye" to 95
+show gErr
+do set the followTarget of camera3D "Eye" to "1,2"
+show gErr
+do set the viewOffset of camera3D "Eye" to 1,2
+show gErr
+do set the blocksCamera of model3D "Wall" to maybe
+show gErr
+do set the blocksCamera of model3D "Wall" to false
+show the blocksCamera of model3D "Wall"
+do set the turnToWalk of model3D "Boy" to true
+show the turnToWalk of model3D "Boy"

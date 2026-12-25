@@ -36,6 +36,7 @@ class ColorConvertDialog extends JFrame implements ActionListener {
 	
 	ColorConvertDialog(PCARDFrame owner) {
 		super();
+		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		setModalExclusionType(ModalExclusionType.APPLICATION_EXCLUDE);
 		this.owner = owner;
 		getContentPane().setLayout(null);
@@ -44,9 +45,14 @@ class ColorConvertDialog extends JFrame implements ActionListener {
 		//浮動選択があればそれに、無ければサーフェース全体に掛ける。どちらも1回のUndo単位
 		GMenuPaint.setUndo();
 		
+		//閉じるボタンも「キャンセル」と同じ(見本を残さない)
+		addWindowListener(new java.awt.event.WindowAdapter() {
+			@Override public void windowClosing(java.awt.event.WindowEvent e) { cancel(); }
+		});
+		
 		makeColors(30); //類似度の初期値30で開く
 		
-		setBounds(owner.getX()+owner.getWidth()/2-200,owner.getY()+owner.getHeight()/2-160+12,400,320);
+		DialogPlace.center(this, owner, 400, 320, 12);
 		
 		setResizable(false);
 		setVisible(true);
@@ -64,8 +70,8 @@ class ColorConvertDialog extends JFrame implements ActionListener {
 		BufferedImage bi;
 		if(owner.floating!=null)
 		{
-			bi = owner.floating.image;
-			if(save_bi==null) save_bi = bi;
+			if(save_bi==null) save_bi = owner.floating.image;
+			bi = save_bi; //(見本に変えた絵からではなく、元の絵から色を拾う)
 		}else{
 			bi = owner.getSurface();
 		}
@@ -265,12 +271,9 @@ class ColorConvertDialog extends JFrame implements ActionListener {
 	@Override
 	public void actionPerformed(ActionEvent e) {
 		String name = ((JButton)e.getSource()).getName();
-		String cmd = PCARD.pc.intl.getDialogEngText(name);
+		String cmd = name; //(the parts' names are not translated)
 		if(cmd!=null && cmd.equals("Cancel")){
-			if(save_bi!=null && owner.floating!=null) owner.floating.replaceImage(save_bi);
-			PaintTool.endPreview();
-			this.dispose();
-			owner.mainPane.repaint();
+			cancel();
 			return;
 		}
 		else if(cmd!=null && cmd.equals("Divide")){
@@ -283,6 +286,14 @@ class ColorConvertDialog extends JFrame implements ActionListener {
 		//キャプチャでの色選択を実現するために別スレッド
 		ColorConvertThread thread = new ColorConvertThread(this, name, cmd, e);
 		thread.start();
+	}
+	
+	//見本をやめて元の絵に戻し、閉じる
+	private void cancel(){
+		if(save_bi!=null && owner.floating!=null) owner.floating.replaceImage(save_bi);
+		PaintTool.endPreview();
+		this.dispose();
+		owner.mainPane.repaint();
 	}
 	
 	class ColorConvertThread extends Thread {
@@ -338,7 +349,8 @@ class ColorConvertDialog extends JFrame implements ActionListener {
 		private void applyColors(){
 			if(owner.owner.floating!=null)
 			{
-				//まず新しいバッファを作成してクリア
+				if(save_bi==null) save_bi = owner.owner.floating.image; //(開いてから範囲を選んだ)
+				//見本でもOKでも、元の絵を新しいバッファに写して変換する(見本の絵にもう一度掛けない)
 				BufferedImage bi2 = new BufferedImage(save_bi.getWidth(), save_bi.getHeight(), BufferedImage.TYPE_INT_ARGB);
 				Graphics2D dst_g = bi2.createGraphics();
 				dst_g.setComposite(AlphaComposite.getInstance(AlphaComposite.CLEAR, 0.0f));
@@ -349,9 +361,6 @@ class ColorConvertDialog extends JFrame implements ActionListener {
 
 				//操作
 				DataBuffer surbuf = bi2.getRaster().getDataBuffer();
-				if(cmd.equals("OK")){
-					surbuf = owner.owner.floating.image.getRaster().getDataBuffer();
-				}
 				int width = bi2.getWidth();
 				int height = bi2.getHeight();
 				float[] srchsb = new float[3];
@@ -385,15 +394,12 @@ class ColorConvertDialog extends JFrame implements ActionListener {
 					}
 				}
 				
+				//選択領域を新しくする
+				owner.owner.floating.replaceImage(bi2);
 				if(cmd.equals("OK")){
 					MyPanel.invalidateBlendCache();
 					owner.dispose();//this.dispose();
-					owner.owner.mainPane.repaint();
-					return;
 				}
-
-				//選択領域を新しくする
-				owner.owner.floating.replaceImage(bi2);
 				owner.owner.mainPane.repaint();
 			}
 			else{
@@ -493,6 +499,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 	
 	EmbossDialog(PCARDFrame owner) {
 		super();
+		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		setModalExclusionType(ModalExclusionType.APPLICATION_EXCLUDE);
 		this.owner = owner;
 		getContentPane().setLayout(new BorderLayout());
@@ -500,7 +507,11 @@ class EmbossDialog extends JFrame implements ActionListener {
 		
 		SetDialogContents();
 		
-		setBounds(owner.getX()+owner.getWidth()/2-240,owner.getY()+owner.getHeight()/2-240-20,480,480);
+		DialogPlace.center(this, owner, 480, 480, -20);
+		//閉じるボタンも「キャンセル」と同じ(見本を残さない)
+		addWindowListener(new java.awt.event.WindowAdapter() {
+			@Override public void windowClosing(java.awt.event.WindowEvent e) { cancel(); }
+		});
 		
 		setResizable(false);
 		setVisible(true);
@@ -698,6 +709,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 				String[] value = new String[]{name+"0",name+"1",name+"2",name+"3",name+"4",name+"5",name+"6",name+"7",name+"8"};
 				JComboBox<String> combo = new JComboBox<>(value);
 				combo.setName("Highlight-Brightness");
+				combo.setEnabled(useHighlight);
 				combo.setSelectedIndex(highlBright);
 				combo.setMaximumRowCount(16);
 				combo.addActionListener(this);
@@ -709,6 +721,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 				String[] value = new String[]{name+"0",name+"1",name+"2",name+"3",name+"4",name+"5",name+"6",name+"7",name+"8"};
 				JComboBox<String> combo = new JComboBox<>(value);
 				combo.setName("Highlight-Area");
+				combo.setEnabled(useHighlight);
 				combo.setSelectedIndex(highlArea);
 				combo.setMaximumRowCount(16);
 				combo.addActionListener(this);
@@ -723,6 +736,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 			{
 				JButton button = new JButton("◀");
 				button.setName("Highlight-Left");
+				button.setEnabled(useHighlight);
 				button.setPreferredSize(new Dimension(32,25));
 				button.addActionListener(this);
 				arrowpanel.add(button);
@@ -730,6 +744,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 			{
 				JButton button = new JButton("▶");
 				button.setName("Highlight-Right");
+				button.setEnabled(useHighlight);
 				button.setPreferredSize(new Dimension(32,25));
 				button.addActionListener(this);
 				arrowpanel.add(button);
@@ -737,6 +752,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 			{
 				JButton button = new JButton("▲");
 				button.setName("Highlight-Up");
+				button.setEnabled(useHighlight);
 				button.setPreferredSize(new Dimension(32,25));
 				button.addActionListener(this);
 				arrowpanel.add(button);
@@ -744,6 +760,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 			{
 				JButton button = new JButton("▼");
 				button.setName("Highlight-Down");
+				button.setEnabled(useHighlight);
 				button.setPreferredSize(new Dimension(32,25));
 				button.addActionListener(this);
 				arrowpanel.add(button);
@@ -773,7 +790,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 						PCARD.pc.intl.getDialogText("Fit")};
 				JComboBox<String> combo = new JComboBox<>(value);
 				combo.setName("Reflection-Style");
-				combo.setSelectedIndex(1);
+				combo.setSelectedIndex(reflStyle);
 				combo.addActionListener(this);
 				panel.add(combo);
 			}
@@ -783,7 +800,8 @@ class EmbossDialog extends JFrame implements ActionListener {
 				String[] value = new String[]{name+"0",name+"1",name+"2",name+"3",name+"4",name+"5",name+"6",name+"7",name+"8"};
 				JComboBox<String> combo = new JComboBox<>(value);
 				combo.setName("Reflection-Brightness");
-				combo.setSelectedIndex(3);
+				combo.setSelectedIndex(reflBright);
+				combo.setEnabled(reflStyle!=0);
 				combo.setMaximumRowCount(16);
 				combo.addActionListener(this);
 				panel.add(combo);
@@ -797,7 +815,8 @@ class EmbossDialog extends JFrame implements ActionListener {
 				}
 				JComboBox<String> combo = new JComboBox<>(value);
 				combo.setName("Reflection-Angle");
-				combo.setSelectedIndex(3);
+				combo.setSelectedIndex(reflAngle);
+				combo.setEnabled(reflStyle!=0);
 				combo.setMaximumRowCount(16);
 				combo.addActionListener(this);
 				panel.add(combo);
@@ -811,6 +830,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 			{
 				JButton button = new JButton("◀");
 				button.setName("Reflection-Left");
+				button.setEnabled(reflStyle!=0);
 				button.setPreferredSize(new Dimension(32,25));
 				button.addActionListener(this);
 				arrowpanel.add(button);
@@ -818,6 +838,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 			{
 				JButton button = new JButton("▶");
 				button.setName("Reflection-Right");
+				button.setEnabled(reflStyle!=0);
 				button.setPreferredSize(new Dimension(32,25));
 				button.addActionListener(this);
 				arrowpanel.add(button);
@@ -825,6 +846,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 			{
 				JButton button = new JButton("▲");
 				button.setName("Reflection-Up");
+				button.setEnabled(reflStyle!=0);
 				button.setPreferredSize(new Dimension(32,25));
 				button.addActionListener(this);
 				arrowpanel.add(button);
@@ -832,6 +854,7 @@ class EmbossDialog extends JFrame implements ActionListener {
 			{
 				JButton button = new JButton("▼");
 				button.setName("Reflection-Down");
+				button.setEnabled(reflStyle!=0);
 				button.setPreferredSize(new Dimension(32,25));
 				button.addActionListener(this);
 				arrowpanel.add(button);
@@ -864,6 +887,12 @@ class EmbossDialog extends JFrame implements ActionListener {
 	}
 	
 	private BufferedImage saveImage;
+
+	private void cancel(){
+		if(saveImage!=null && owner.floating!=null) owner.floating.replaceImage(saveImage);
+		dispose();
+		owner.mainPane.repaint();
+	}
 	
 	private boolean useThick = true;
 	private int thickBright = 3;
@@ -882,20 +911,20 @@ class EmbossDialog extends JFrame implements ActionListener {
 	private int highlArea = 3;
 	private Point highlOffset = new Point(0,0);
 	
+	private int reflStyle = 1; //なし, 直線, 弧, 形に合わせる
+	private int reflBright = 3;
+	private int reflAngle = 3; //10度ずつ
+	private Point reflOffset = new Point(0,0);
+	
 	@Override
 	public void actionPerformed(ActionEvent e) {
 		String name = ((JComponent)e.getSource()).getName();
-		String cmd = PCARD.pc.intl.getDialogEngText(name);
+		String cmd = name; //(the parts' names are not translated)
 
 		if(cmd==null) return;
 		
 		if(cmd.equals("Cancel")){
-			if(saveImage!=null && owner.floating!=null){
-				owner.floating.replaceImage(saveImage);
-				owner.mainPane.repaint();
-			}
-			this.dispose();
-			owner.mainPane.repaint();
+			cancel();
 			return;
 		}
 		else if(cmd.equals("Thick-Use")){
@@ -960,6 +989,30 @@ class EmbossDialog extends JFrame implements ActionListener {
 		else if(cmd.equals("Highlight-Right")){
 			highlOffset.x++;
 		}
+		else if(cmd.equals("Reflection-Style")){
+			reflStyle = ((JComboBox)e.getSource()).getSelectedIndex();
+			SetDialogContents();
+		}
+		else if(cmd.equals("Reflection-Brightness")){
+			reflBright = ((JComboBox)e.getSource()).getSelectedIndex();
+			SetDialogContents();
+		}
+		else if(cmd.equals("Reflection-Angle")){
+			reflAngle = ((JComboBox)e.getSource()).getSelectedIndex();
+			SetDialogContents();
+		}
+		else if(cmd.equals("Reflection-Up")){
+			reflOffset.y--;
+		}
+		else if(cmd.equals("Reflection-Down")){
+			reflOffset.y++;
+		}
+		else if(cmd.equals("Reflection-Left")){
+			reflOffset.x--;
+		}
+		else if(cmd.equals("Reflection-Right")){
+			reflOffset.x++;
+		}
 		
 		this.getContentPane().setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
 
@@ -967,6 +1020,74 @@ class EmbossDialog extends JFrame implements ActionListener {
 	}
 	
 	
+	//絵のある(透明でない)範囲。何も無ければnull
+	private static Rectangle opaqueBounds(BufferedImage img){
+		DataBuffer db = img.getRaster().getDataBuffer();
+		int w = img.getWidth(), h = img.getHeight(), left = w, top = h, right = -1, bottom = -1;
+		for(int y=0; y<h; y++) for(int x=0; x<w; x++){
+			if((db.getElem(x+y*w)&0xFF000000)==0) continue;
+			left = Math.min(left, x); right = Math.max(right, x);
+			top = Math.min(top, y); bottom = y;
+		}
+		return right<0 ? null : new Rectangle(left, top, right-left+1, bottom-top+1);
+	}
+	//矢印1回で動く画素数(大きな絵では大きく)
+	private static int arrowStep(Rectangle r){
+		return Math.max(1, Math.min(r.width, r.height)/40);
+	}
+	//0..1の割合だけ白に近づける(透明度はそのまま)
+	private static int lighter(int c, double white){
+		int r = (c>>16)&0xFF, g = (c>>8)&0xFF, b = c&0xFF;
+		r += (int)Math.round((255-r)*white); g += (int)Math.round((255-g)*white); b += (int)Math.round((255-b)*white);
+		return (c&0xFF000000) | r<<16 | g<<8 | b;
+	}
+
+	//てかり: 絵の上寄りに、縁に向かって消えていく明るい楕円。bright(0-8)は明るさ、area(0-8)は広さ
+	static void highlight(BufferedImage src, BufferedImage dst, int bright, int area, Point offset){
+		Rectangle r = opaqueBounds(src);
+		if(r==null || bright<=0) return;
+		DataBuffer db = dst.getRaster().getDataBuffer();
+		int w = dst.getWidth(), h = dst.getHeight(), step = arrowStep(r);
+		double cx = r.x + r.width/2.0 + offset.x*step, cy = r.y + r.height*0.28 + offset.y*step;
+		double rx = Math.max(1.5, r.width*(0.12+0.07*area)), ry = Math.max(1.5, r.height*(0.08+0.05*area));
+		double strongest = bright/8.0*0.95;
+		for(int y=0; y<h; y++) for(int x=0; x<w; x++){
+			int c = db.getElem(x+y*w);
+			if((c&0xFF000000)==0) continue;
+			double dx = (x+0.5-cx)/rx, dy = (y+0.5-cy)/ry, d = dx*dx+dy*dy;
+			if(d>=1.0) continue;
+			db.setElem(x+y*w, lighter(c, strongest*(1.0-d)*(1.0-d)));
+		}
+	}
+
+	//映り込み: 絵の半分が、境目をはっきり残して明るくなる。style 1=直線の境目、2=弧の境目、3=絵の形を内側に縮めたもの。
+	//angle(度)が0なら上半分、時計回りに傾く。bright(0-8)は明るさ
+	static void reflection(BufferedImage src, BufferedImage dst, int style, int bright, int angle, Point offset){
+		Rectangle r = opaqueBounds(src);
+		if(r==null || style<=0 || bright<=0) return;
+		DataBuffer sb = src.getRaster().getDataBuffer(), db = dst.getRaster().getDataBuffer();
+		int w = dst.getWidth(), h = dst.getHeight(), step = arrowStep(r);
+		double mx = r.x + r.width/2.0, my = r.y + r.height/2.0, ox = offset.x*step, oy = offset.y*step;
+		double nx = Math.sin(Math.toRadians(angle)), ny = -Math.cos(Math.toRadians(angle)); //明るい側へ向かう向き
+		double deep = Math.max(1.0, (r.width*Math.abs(nx) + r.height*Math.abs(ny))/2.0); //境目から端まで
+		double wide = Math.max(1.0, (r.width*Math.abs(ny) + r.height*Math.abs(nx))/2.0);
+		double strongest = bright/8.0*0.8;
+		final double inner = 0.84;
+		for(int y=0; y<h; y++) for(int x=0; x<w; x++){
+			int c = db.getElem(x+y*w);
+			if((c&0xFF000000)==0) continue;
+			double dx = x+0.5-mx-ox, dy = y+0.5-my-oy;
+			double s = (dx*nx + dy*ny)/deep, along = (dx*-ny + dy*nx)/wide;
+			double edge = style==2 ? 0.55*along*along-0.3 : 0.0;
+			if(s<=edge) continue;
+			if(style==3){
+				int ix = (int)Math.floor(mx+dx/inner), iy = (int)Math.floor(my+dy/inner);
+				if(ix<0 || iy<0 || ix>=src.getWidth() || iy>=src.getHeight() || (sb.getElem(ix+iy*src.getWidth())&0xFF000000)==0) continue;
+			}
+			db.setElem(x+y*w, lighter(c, strongest*(0.4+0.6*Math.min(1.0, s-edge))));
+		}
+	}
+
 	private void previewImage(String cmd)
 	{
 		if(owner.floating==null) return;
@@ -1344,50 +1465,9 @@ class EmbossDialog extends JFrame implements ActionListener {
 			}
 		}
 		
-		if(useHighlight){
-			//Highlight
-			//てかり
-
-			Point topPoint = null;
-			Point bottomPoint = null;
-			for(int y=srcRect.y; y<srcRect.y+srcRect.height; y++){
-				for(int x=srcRect.x; x<srcRect.x+srcRect.width; x++){
-					if((0xFF000000&srcdb.getElem(0, x+y*width))!=0){
-						if(topPoint==null){
-							topPoint = new Point(x,y);
-							bottomPoint = new Point(x,y);
-						}
-						if(x*Math.sin(gradAngle)+y*Math.cos(gradAngle) < topPoint.x*Math.sin(gradAngle)+topPoint.y*Math.cos(gradAngle)){
-							topPoint.x = x;
-							topPoint.y = y;
-						}
-						if(x*Math.sin(gradAngle)+y*Math.cos(gradAngle) > bottomPoint.x*Math.sin(gradAngle)+bottomPoint.y*Math.cos(gradAngle)){
-							bottomPoint.x = x;
-							bottomPoint.y = y;
-						}
-					}
-				}
-			}
-
-			newdb = newimg.getRaster().getDataBuffer();
-			for(int y=srcRect.y; y<srcRect.y+srcRect.height; y++){
-				for(int x=srcRect.x; x<srcRect.x+srcRect.width; x++){
-					int newc = newdb.getElem(x+y*width);
-					if((newc&0xFF000000)!=0){
-						int c = 0;
-						double percent;
-						percent = (x*Math.sin(gradAngle)+y*Math.cos(gradAngle) - (topPoint.x*Math.sin(gradAngle)+topPoint.y*Math.cos(gradAngle)))
-							/ (bottomPoint.x*Math.sin(gradAngle)+bottomPoint.y*Math.cos(gradAngle) - (topPoint.x*Math.sin(gradAngle)+topPoint.y*Math.cos(gradAngle)));
-						percent=1.0-(1.0-percent)/(10-gradBright);
-						if(percent>1.0) percent = 1.0;
-						c = ((int)(((newc>>16)&0xFF)*percent+255*(1.0-percent)))<<16;
-						c += ((int)(((newc>>8)&0xFF)*percent+255*(1.0-percent)))<<8;
-						c += ((int)(((newc>>0)&0xFF)*percent+255*(1.0-percent)));
-						newdb.setElem(0, x+y*width, 0xFF000000+c);
-					}
-				}
-			}
-		}
+		//映り込みの上にてかりを重ねる
+		if(reflStyle!=0) reflection(srcimg, newimg, reflStyle, reflBright, reflAngle*10, reflOffset);
+		if(useHighlight) highlight(srcimg, newimg, highlBright, highlArea, highlOffset);
 		
 		//選択領域を新しくする
 		owner.floating.replaceImage(newimg);
@@ -1416,6 +1496,7 @@ class PaintScaleDialog extends JDialog implements ActionListener {
 	
 	PaintScaleDialog(PCARDFrame owner) {
 		super(owner, true);
+		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		setModalExclusionType(ModalExclusionType.APPLICATION_EXCLUDE);
 		this.owner = owner;
 		save_af = owner.selectaf;
@@ -1423,11 +1504,31 @@ class PaintScaleDialog extends JDialog implements ActionListener {
 		setTitle(PCARD.pc.intl.getDialogText("Scale Selection"));
 		
 		SetDialogContents();
+		//the close box and Escape are Cancel: the preview's scaling stayed on the selection
+		addWindowListener(new java.awt.event.WindowAdapter() {
+			@Override public void windowClosing(java.awt.event.WindowEvent e) { cancel(); }
+		});
 		
-		setBounds(owner.getX()+owner.getWidth()/2-100,owner.getY()+owner.getHeight()/2-100-20,200,200);
+		DialogPlace.center(this, owner, 200, 200, -20);
 		
 		setResizable(false);
 		setVisible(true);
+	}
+
+	private void cancel(){
+		owner.selectaf = save_af;
+		dispose();
+		owner.mainPane.repaint();
+	}
+
+	/** A size the selection can be made (99999 × 99999 has no room in the memory) */
+	static boolean usable(long width, long height){
+		return width>0 && height>0 && width*height <= 16_000_000L;
+	}
+	/** The number in the field, 0 when it holds none or too long a one */
+	private static int number(JTextField field){
+		String s = field.getText().trim();
+		return s.matches("[0-9]{1,6}") ? Integer.parseInt(s) : 0;
 	}
 
 	private void SetDialogContents()
@@ -1484,6 +1585,7 @@ class PaintScaleDialog extends JDialog implements ActionListener {
 			button.setName("Cancel");
 			button.addActionListener(this);
 			okpanel.add(button);
+			DialogPlace.escape(this, button);
 		}
 		{
 			JButton button = new JButton(PCARD.pc.intl.getDialogText("OK"));
@@ -1510,35 +1612,28 @@ class PaintScaleDialog extends JDialog implements ActionListener {
 			if(owner.floating==null) return;
 			Rectangle rect = owner.floating.bounds();
 
-			String widthstr = widthfield.getText();
-			if(!widthstr.matches("^[0-9]{1,5}$")) return;
-			String heightstr = heightfield.getText();
-			if(!heightstr.matches("^[0-9]{1,5}$")) return;
-			int newwidth = Integer.valueOf(widthstr);
-			int newheight = Integer.valueOf(heightstr);
-			if(newwidth==0&&newheight==0) return;
-
 			if(flag) return;
+			int newwidth = number(widthfield), newheight = number(heightfield);
+			if((jfield==widthfield ? newwidth : newheight)==0) return;
+
 			flag = true;
 			
 			if(jfield.getName().equals("width")){
 				if(keepRatio.isSelected()){
-					heightfield.setText(""+newwidth*rect.height/rect.width);
+					heightfield.setText(""+Math.max(1, (long)newwidth*rect.height/rect.width));
 				}
 			}
 			else if(jfield.getName().equals("height")){
 				if(keepRatio.isSelected()){
-					widthfield.setText(""+newheight*rect.width/rect.height);
+					widthfield.setText(""+Math.max(1, (long)newheight*rect.width/rect.height));
 				}
 			}
 			
 			flag = false;
 
-			widthstr = widthfield.getText();
-			heightstr = heightfield.getText();
-			newwidth = Integer.valueOf(widthstr);
-			newheight = Integer.valueOf(heightstr);
-			if(newwidth==0||newheight==0) return;
+			newwidth = number(widthfield);
+			newheight = number(heightfield);
+			if(!usable(newwidth, newheight)) return;
 			
 			double xrate, yrate;
 			if(keepRatio.isSelected()){
@@ -1576,25 +1671,21 @@ class PaintScaleDialog extends JDialog implements ActionListener {
 	@Override
 	public void actionPerformed(ActionEvent e) {
 		String name = ((JComponent)e.getSource()).getName();
-		String cmd = PCARD.pc.intl.getDialogEngText(name);
+		String cmd = name; //(the parts' names are not translated)
 
 		if(cmd==null) return;
 		
 		if(cmd.equals("Cancel")){
-			owner.selectaf = save_af;
-			this.dispose();
-			owner.mainPane.repaint();
+			cancel();
 			return;
 		}
 		else if(cmd.equals("OK")){
 			//拡大縮小を反映
-			String widthstr = widthfield.getText();
-			if(!widthstr.matches("^[0-9]{1,5}$")) return;
-			String heightstr = heightfield.getText();
-			if(!heightstr.matches("^[0-9]{1,5}$")) return;
-			int newwidth = Integer.valueOf(widthstr);
-			int newheight = Integer.valueOf(heightstr);
-			if(newwidth==0||newheight==0) return;
+			int newwidth = number(widthfield), newheight = number(heightfield);
+			if(!usable(newwidth, newheight)){
+				new GDialog(owner, PCARD.pc.intl.getDialogText("Illegal size."), null, "OK", null, null);
+				return; //(what was typed stays, to be put right)
+			}
 			
 			if(owner.floating!=null){
 				GMenuPaint.setUndo();
@@ -1618,7 +1709,7 @@ class PaintBlendDialog extends JDialog implements ActionListener {
 	static void showPaintBlendDialog(PCARDFrame owner) {
 		if(dialog!=null && dialog.owner == owner){
 			dialog.SetDialogContents();
-			dialog.setBounds(owner.getX()+owner.getWidth()/2-150,owner.getY()+20,300,150);
+			DialogPlace.top(dialog, owner, 300, 150);
 			dialog.setVisible(true);
 			return;
 		}
@@ -1638,7 +1729,7 @@ class PaintBlendDialog extends JDialog implements ActionListener {
 		
 		SetDialogContents();
 		
-		setBounds(owner.getX()+owner.getWidth()/2-150,owner.getY()+20,300,150);
+		DialogPlace.top(this, owner, 300, 150);
 		
 		setResizable(false);
 		setVisible(true);
@@ -1709,14 +1800,13 @@ class PaintBlendDialog extends JDialog implements ActionListener {
 	@Override
 	public void actionPerformed(ActionEvent e) {
 		String name = ((JComponent)e.getSource()).getName();
-		String cmd = PCARD.pc.intl.getDialogEngText(name);
+		String cmd = name; //(the parts' names are not translated)
 
 		if(cmd==null) return;
 		
 		if(cmd!=null && cmd.equals("Mode")){
-			String str = (String)((JComboBox)e.getSource()).getSelectedItem();
-			String selectedMode = PCARD.pc.intl.getDialogEngText(str);
-			owner.blendMode = owner.mainPane.getBlendMode(selectedMode);
+			//the pop-up is in the modes' order (MyPanel.blendMode). By its text, two modes that are one word in a language were one
+			owner.blendMode = ((JComboBox)e.getSource()).getSelectedIndex();
 		}
 		if(cmd!=null && cmd.equals("Level")){
 			int index = ((JComboBox)e.getSource()).getSelectedIndex();

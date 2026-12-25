@@ -90,6 +90,7 @@ class ImageCompression68k {
 			case 0x12:{OwnCodecSequence q=ownCodecSequences.get(memory.readLong(sp+4));if(q!=null){q.mask=memory.readLong(sp);err=0;}break;} // SetDSequenceMask(seqID, mask)
 			case 0x13:{OwnCodecSequence q=ownCodecSequences.get(memory.readLong(sp+6));if(q!=null){q.mode=(short)memory.readWord(sp+4);int c=memory.readLong(sp);if(c!=0)q.opColor=new int[]{memory.readWord(c),memory.readWord(c+2),memory.readWord(c+4)};err=0;}break;} // SetDSequenceTransferMode(seqID, mode, opColor)
 			case 0x1b:{int id=memory.readLong(sp);if(sequences().has(id))err=sequences().end(id);else if(ownCodecSequences.remove(id)!=null||compressions.remove(id)!=null)err=0;break;} // CDSequenceEnd
+			case 0x03:err=codecInfo(memory.readLong(sp+8),memory.readLong(sp+4));break; // GetCodecInfo(VAR info, cType, codec)
 			case 0x04:{ // GetMaxCompressionSize(src, srcRect, colorDepth, quality, cType, codec, VAR size)
 				int sizePtr=memory.readLong(sp),cType=memory.readLong(sp+8);int[] r=rect(memory.readLong(sp+18));
 				if(!ImageCodecs68k.supported(cType))break;
@@ -142,6 +143,25 @@ class ImageCompression68k {
 		cpu.a[7]+=Math.abs(size);
 		if(size>0)tb.memory.writeWord(cpu.a[7],CODEC_UNIMP_ERR);
 		return true;
+	}
+
+	/** Compressors by type: name, the flags of the depths they take, whether they are made here too. */
+	private static final Object[][] CODECS={{"jpeg","Photo - JPEG",0x60,true},{"rle ","Animation",0x3f,true},{"smc ","Graphics",0x08,true},{"raw ","None",0x7f,true},
+		{"rpza","Video",0x10,false},{"cvid","Cinepak",0x60,false}};
+	/**
+	 * GetCodecInfo: the CodecInfo record (72 bytes) of a compressor whose images are decoded here. Big Brother 1.1 asks for
+	 * 'jpeg' before it draws its title picture, and ended when told there was none.
+	 */
+	private int codecInfo(int info,int type) throws M68kCpuException {
+		if(info==0)return PictureCompression68k.PARAM_ERR;
+		for(Object[] c:CODECS)if(ResourceFile68k.fourcc((String)c[0])==type){
+			memory.fill(info,72,0);tb.writePascal(info,(String)c[1],31);
+			memory.writeWord(info+32,1);memory.writeWord(info+34,1);memory.writeLong(info+36,0x6170706c); // version, revision, 'appl'
+			int does=0x3f|0x40|0x80|0x100|0x200; // every depth, dither, stretch, shrink, mask
+			memory.writeLong(info+40,does);memory.writeLong(info+44,(Boolean)c[3]?0x3f:0);memory.writeLong(info+48,(Integer)c[2]);
+			memory.writeByte(info+52,128);memory.writeByte(info+53,128);memory.writeWord(info+54,100);memory.writeWord(info+56,100);memory.writeByte(info+58,128);
+			memory.writeWord(info+60,1);memory.writeWord(info+62,1);return 0;}
+		return CODEC_UNIMP_ERR;
 	}
 
 	/**

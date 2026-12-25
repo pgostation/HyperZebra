@@ -246,9 +246,9 @@ class AppleEvents68k {
 				int[] desc=lookup(event,keyword,selector==0x0e15);result=desc==null?ERR_DESC_NOT_FOUND:copyOut(desc,desired,typePtr,dataPtr,max,actualPtr);break;}
 			case 0x0407:{int countPtr=memory.readLong(sp),list=memory.readLong(sp+4);Record r=record(list);if(r==null||!(r.isList||r.isRecord)){if(Mac68kApi.TRACE){int h=memory.readLong(list+4);byte[] raw=h==0?null:tb.api.handleContents(h);StringBuilder b=new StringBuilder();if(raw!=null)for(int i=0;i<Math.min(64,raw.length);i++)b.append(String.format("%02x",raw[i]));System.err.println("[ae] AECountItems on "+fourcc(memory.readLong(list))+" handle $"+Integer.toHexString(h)+" ("+(raw==null?-1:raw.length)+" bytes: "+b+")");}result=ERR_NOT_A_LIST;}else{memory.writeLong(countPtr,r.isList?r.list.size():r.items.size());result=0;}break;}
 			case 0x100a:{int actualPtr=memory.readLong(sp),max=memory.readLong(sp+4),dataPtr=memory.readLong(sp+8),typePtr=memory.readLong(sp+12),keywordPtr=memory.readLong(sp+16),desired=memory.readLong(sp+20),index=memory.readLong(sp+24),list=memory.readLong(sp+28);
-				int[] desc=nth(list,index,keywordPtr);result=desc==null?ERR_ILLEGAL_INDEX:copyOut(desc,desired,typePtr,dataPtr,max,actualPtr);break;}
+				int[] desc=nth(list,index,keywordPtr);result=desc==null?ERR_DESC_NOT_FOUND:copyOut(desc,desired,typePtr,dataPtr,max,actualPtr);break;}
 			case 0x0a0b:{int resultDesc=memory.readLong(sp),keywordPtr=memory.readLong(sp+4),desired=memory.readLong(sp+8),index=memory.readLong(sp+12),list=memory.readLong(sp+16);
-				int[] desc=nth(list,index,keywordPtr);if(desc==null)result=ERR_ILLEGAL_INDEX;else result=coerceInto(desc,desired,resultDesc);
+				int[] desc=nth(list,index,keywordPtr);if(desc==null)result=ERR_DESC_NOT_FOUND;else result=coerceInto(desc,desired,resultDesc);
 				if(Mac68kApi.TRACE&&desc!=null){int h=memory.readLong(resultDesc+4);byte[] raw=h==0?null:tb.api.handleContents(h);StringBuilder b=new StringBuilder();if(raw!=null)for(int i=0;i<Math.min(24,raw.length);i++)b.append(String.format("%02x",raw[i]));System.err.println("[ae] nth "+index+" -> "+(keywordPtr==0?"":fourcc(memory.readLong(keywordPtr))+" ")+fourcc(memory.readLong(resultDesc))+" ("+(raw==null?0:raw.length)+" bytes: "+b+")");}break;}
 			case 0x0204:{int desc=memory.readLong(sp);disposeDesc(desc);result=0;break;}
 			// The Apple Event Manager's private handler-table entry points (HyperCard 2.2 keeps its own dispatch tables through
@@ -280,12 +280,12 @@ class AppleEvents68k {
 				result=0;break;}
 			case 0x0a0f:case 0x0a16:{int size=memory.readLong(sp),dataPtr=memory.readLong(sp+4),type=memory.readLong(sp+8),keyword=memory.readLong(sp+12),event=memory.readLong(sp+16);Record r=record(event);if(r==null)result=ERR_DESC_NOT_FOUND;else{int h=tb.api.createHandle(size>0?memory.readBytes(dataPtr,size):new byte[0]);(selector==0x0a16?r.attributes:r.items).put(keyword,new int[]{type,h});result=0;}break;}
 			case 0x0610:case 0x0627:{int desc=memory.readLong(sp),keyword=memory.readLong(sp+4),event=memory.readLong(sp+8);Record r=record(event);if(r==null)result=ERR_DESC_NOT_FOUND;else{int[] copy=copyDesc(desc);(selector==0x0627?r.attributes:r.items).put(keyword,copy);result=0;}break;}
-			case 0x0a08:{int size=memory.readLong(sp),dataPtr=memory.readLong(sp+4),type=memory.readLong(sp+8),index=memory.readLong(sp+12),list=memory.readLong(sp+16);Record r=record(list);if(r==null||!r.isList)result=ERR_NOT_A_LIST;else{int[] item={type,tb.api.createHandle(size>0?memory.readBytes(dataPtr,size):new byte[0])};putNth(r,index,item);result=0;}break;}
-			case 0x0609:{int desc=memory.readLong(sp),index=memory.readLong(sp+4),list=memory.readLong(sp+8);Record r=record(list);if(r==null||!r.isList)result=ERR_NOT_A_LIST;else{putNth(r,index,copyDesc(desc));result=0;}break;}
+			case 0x0a08:{int size=memory.readLong(sp),dataPtr=memory.readLong(sp+4),type=memory.readLong(sp+8),index=memory.readLong(sp+12),list=memory.readLong(sp+16);Record r=record(list);if(r==null||!r.isList)result=ERR_NOT_A_LIST;else{int[] item={type,tb.api.createHandle(size>0?memory.readBytes(dataPtr,size):new byte[0])};result=putNth(r,index,item);}break;}
+			case 0x0609:{int desc=memory.readLong(sp),index=memory.readLong(sp+4),list=memory.readLong(sp+8);Record r=record(list);if(r==null||!r.isList)result=ERR_NOT_A_LIST;else{result=putNth(r,index,copyDesc(desc));}break;}
 			case 0x0413:{int keyword=memory.readLong(sp),event=memory.readLong(sp+4);Record r=record(event);result=r==null||r.items.remove(keyword)==null?ERR_DESC_NOT_FOUND:0;break;}
-			case 0x040e:{int index=memory.readLong(sp),list=memory.readLong(sp+4);Record r=record(list);if(r==null||!r.isList||index<1||index>r.list.size())result=ERR_ILLEGAL_INDEX;else{r.list.remove(index-1);result=0;}break;}
+			case 0x040e:{int index=memory.readLong(sp),list=memory.readLong(sp+4);Record r=record(list);if(r==null||!r.isList||index<1||index>r.list.size())result=ERR_DESC_NOT_FOUND;else{r.list.remove(index-1);result=0;}break;}
 			case 0x0829:case 0x0828:{int sizePtr=memory.readLong(sp),typePtr=memory.readLong(sp+4),keyword=memory.readLong(sp+8),event=memory.readLong(sp+12);int[] desc=lookup(event,keyword,selector==0x0828);if(desc==null)result=ERR_DESC_NOT_FOUND;else{if(typePtr!=0)memory.writeLong(typePtr,desc[0]);if(sizePtr!=0)memory.writeLong(sizePtr,tb.api.handleSize(desc[1]));result=0;}break;}
-			case 0x082a:{int sizePtr=memory.readLong(sp),typePtr=memory.readLong(sp+4),index=memory.readLong(sp+8),list=memory.readLong(sp+12);int[] desc=nth(list,index,0);if(desc==null)result=ERR_ILLEGAL_INDEX;else{if(typePtr!=0)memory.writeLong(typePtr,desc[0]);if(sizePtr!=0)memory.writeLong(sizePtr,tb.api.handleSize(desc[1]));result=0;}break;}
+			case 0x082a:{int sizePtr=memory.readLong(sp),typePtr=memory.readLong(sp+4),index=memory.readLong(sp+8),list=memory.readLong(sp+12);int[] desc=nth(list,index,0);if(desc==null)result=ERR_DESC_NOT_FOUND;else{if(typePtr!=0)memory.writeLong(typePtr,desc[0]);if(sizePtr!=0)memory.writeLong(sizePtr,tb.api.handleSize(desc[1]));result=0;}break;}
 			case 0x0d17:{int timeout=memory.readLong(sp+8),sendMode=memory.readLong(sp+14),replyDesc=memory.readLong(sp+18),event=memory.readLong(sp+22);result=send(event,replyDesc,sendMode,timeout);break;}
 			case 0x061c:result=0;break;
 			case 0x011e:result=0;break;
@@ -573,7 +573,9 @@ class AppleEvents68k {
 		int i=1;for(Map.Entry<Integer,int[]> e:r.items.entrySet()){if(i++==index){if(keywordPtr!=0)memory.writeLong(keywordPtr,e.getKey());return e.getValue();}}
 		return null;
 	}
-	private void putNth(Record r,int index,int[] item){if(index<=0||index>r.list.size())r.list.add(item);else r.list.set(index-1,item);}
+	private int putNth(Record r,int index,int[] item){
+		if(index>r.list.size()+1)return ERR_ILLEGAL_INDEX; // no gaps in a list
+		if(index<=0||index>r.list.size())r.list.add(item);else r.list.set(index-1,item);return 0;}
 
 	/** Copies (and coerces) a descriptor's data to the application's buffer. */
 	private int copyOut(int[] desc,int desired,int typePtr,int dataPtr,int max,int actualPtr) throws M68kException {

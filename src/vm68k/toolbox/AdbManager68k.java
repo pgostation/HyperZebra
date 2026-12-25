@@ -93,7 +93,7 @@ final class AdbManager68k {
 	}
 
 	/** The pointer jumped (RawMouse warp through the cursor task): no packets for the jump, like a real bus. */
-	void pointerWarped(int h,int v){lastH=h;lastV=v;}
+	void pointerWarped(int h,int v){if(mouse.serviceRoutine!=0&&tb.hosted()&&tb.host().handPointer()!=null)return;lastH=h;lastV=v;}
 
 	/**
 	 * Interrupt-time work: the mouse's Talk-register-0 packets for the movement and button change since the last poll
@@ -105,7 +105,7 @@ final class AdbManager68k {
 		// Once a tick: the poll comes every 4096 instructions and reading the host pointer is a native call (it can starve a
 		// music mixer); a real mouse reports at about that rate anyway.
 		int tick=tb.tickCount();if(tick==lastPollTick)return;lastPollTick=tick;
-		VmHost host=tb.host();java.awt.Point p=host.mouseLocation();boolean down=host.isMouseDown();
+		VmHost host=tb.host();java.awt.Point p=host.handPointer();if(p==null)p=host.mouseLocation();boolean down=host.isMouseDown();
 		if(lastH==Integer.MIN_VALUE){lastH=p.x;lastV=p.y;lastDown=down;return;}
 		int dx=p.x-lastH,dy=p.y-lastV;boolean changed=down!=lastDown;
 		if(dx==0&&dy==0&&!changed)return;

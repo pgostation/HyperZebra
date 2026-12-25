@@ -54,6 +54,9 @@ class Body:
 	var character := false
 	var walk := Vector3.ZERO
 	var max_slope := 45.0
+	## turnToWalk: turned toward its walk by at most turn_speed degrees a second (FOLLOW-CAMERA-3D-SPEC-ja.md §3.1)
+	var turn_to_walk := false
+	var turn_speed := 540.0
 	var grounded := false
 	## the collision objects it touched at the last step, the pushes their contacts gave it (N·s) and their turn (N·m·s)
 	var touching: Array = []
@@ -66,6 +69,22 @@ class Body:
 	var started := false
 	var held := Vector3.ZERO
 	var held_turn := Vector3.ZERO
+
+	## Turned toward the way its walk goes (+Z ahead), upright; standing still, the way it faces (ScenePhysics3D.turnToWalk)
+	func _turn_to_walk(s: PhysicsDirectBodyState3D) -> void:
+		if Vector2(walk.x, walk.z).length() < 1e-3:
+			return
+		var q := s.transform.basis.get_rotation_quaternion()
+		var f := q * Vector3(0, 0, 1)
+		var now := 0.0 if Vector2(f.x, f.z).length() < 1e-9 else atan2(f.x, f.z)
+		var want := atan2(walk.x, walk.z)
+		var diff := want - now
+		diff -= TAU * roundf(diff / TAU)
+		var most := deg_to_rad(maxf(0, turn_speed)) * s.step
+		var y := now + clampf(diff, -most, most)
+		if absf(y - now) < 1e-9 and absf(q.x) < 1e-9 and absf(q.z) < 1e-9:
+			return
+		s.transform = Transform3D(Basis(Vector3.UP, y), s.transform.origin)
 
 	## A script changed its speed or spin (push3D, set the velocity): not a joint's doing
 	func told(dv: Vector3, dw: Vector3) -> void:
@@ -114,6 +133,8 @@ class Body:
 				v.x += (walk.x - v.x) * f
 				v.z += (walk.z - v.z) * f
 			s.linear_velocity = v
+			if turn_to_walk:
+				_turn_to_walk(s)
 		last_v = s.linear_velocity
 		last_w = s.angular_velocity
 
@@ -178,7 +199,7 @@ func _physics_process(_delta: float) -> void:
 	if view == null:
 		clear()
 		return
-	PhysicsServer3D.set_active(not HZ.game.paused)
+	PhysicsServer3D.set_active(not HZ.game.still())
 	# (only while no handler runs, as HyperZebra checks them in its idle loop (GameLoop.poll): in the middle of an openCard
 	# that deletes and makes the level's nodes again, an enter of a node about to go would come after it has gone)
 	if HZ._busy == 0:
@@ -364,8 +385,8 @@ func _place(r: Rec, p: Vector3, q: Quaternion) -> void:
 ## Its mass, friction, bounce, damping, force, groups and a character's walk, as the node says now
 func _tune(r: Rec, n: HZNode3D, masks: Dictionary) -> void:
 	var b := r.body
-	var key := "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [n.mass, n.friction, n.bounce, n.damping, n.force, n.torque, n.collision_group,
-		masks.get(n, 0), n.physics, n.max_slope, n.walk]
+	var key := "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [n.mass, n.friction, n.bounce, n.damping, n.force, n.torque, n.collision_group,
+		masks.get(n, 0), n.physics, n.max_slope, n.walk, n.turn_to_walk, n.turn_speed]
 	if key == r.tuned:
 		return
 	r.tuned = key
@@ -384,6 +405,8 @@ func _tune(r: Rec, n: HZNode3D, masks: Dictionary) -> void:
 		rb.constant_torque = n.torque
 		rb.character = n.physics == "character"
 		rb.walk = Vector3(n.walk.x, 0, n.walk.z)
+		rb.turn_to_walk = n.turn_to_walk
+		rb.turn_speed = n.turn_speed
 		rb.max_slope = n.max_slope
 		rb.axis_lock_angular_x = rb.character
 		rb.axis_lock_angular_y = rb.character

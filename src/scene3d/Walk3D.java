@@ -87,6 +87,7 @@ final class Walk3D {
 		WALKS.remove(node);
 		Walk3D w=plan(node,g,to,toward,within);
 		WALKS.put(node,w);
+		Tweens.wasSet(node,"transform"); // (the walk places it from here on: TWEEN-SPEC-ja.md §5)
 		node.walkStarted(w);
 		w.update();
 		return w.reached?"":"unreachable";

@@ -393,6 +393,19 @@ final class ErrorHelp {
 		add("A panel template can only go into a card or a background.",
 			"Name a card or a background as the place it goes, such as this card or bg 1.", null,
 			"A panel template is inserted into a card or a background");
+		//会話(DIALOGUE-SPEC-ja.md)
+		add("There is no dialogue named “{0}”.",
+			"Check the name, or write it outside on … end: dialogue \"{0}\" … end dialogue. It is looked for in this script, then on the card, the background and the stack.", null,
+			"There is no dialogue named {0}", "There is no dialogue named \"{0}\" in this stack");
+		add("This card has no window for the dialogue: a panel named “{0}”.",
+			"Make one with Objects > New Dialogue Window. One on the background serves all its cards.", null,
+			"There is no panel {0} for the dialogue on this card. Make one with Objects > New Dialogue Window");
+		add("This line of the dialogue cannot be read.",
+			"Start a line of talk with the speaker and a colon: Guard: Halt. One without a speaker starts with a colon, a statement with !", null,
+			"This line of the dialogue cannot be read. A line is name: text, : text, & text, - a choice, ! HyperZebraTalk, => a dialogue, choose or end choose");
+		add("A script cannot wait for a dialogue.",
+			"The dialogue goes on only after the running script has ended. Write what comes next in the dialogue, or in on dialogueDone.", null,
+			"A handler cannot wait for a dialogue, which goes on only after it. Write what comes next in the dialogue, or in on dialogueDone");
 		//50. close とメニュー名(実行時)
 		add("close does not say what to close.",
 			"For example: close window \"Tools\", or close file \"notes.txt\"", null,

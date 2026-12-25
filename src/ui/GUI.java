@@ -206,7 +206,7 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 
     static synchronized void installGlobalKeyDispatcher() {
 		if(globalKeyDispatcherInstalled) return;
-		KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(e -> {
+		OwnWindows.keys(e -> {
 			//キーの解放はどのウインドウで起きても key[] に反映する(カードウインドウ自身の分と重なっても結果は同じ)
 			//修飾キーの押下/解放はダイアログ表示中などに取りこぼすので、どのキーイベントでも実際の状態に合わせる
 			if(e.getID()==KeyEvent.KEY_RELEASED || e.getID()==KeyEvent.KEY_PRESSED) syncModifiers(e);
@@ -243,7 +243,7 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 	//Toolkitレベルのグローバルリスナーで実際の押下/解放を直接監視する。
 	static synchronized void installGlobalMouseWatcher() {
 		if(globalMouseWatcherInstalled) return;
-		Toolkit.getDefaultToolkit().addAWTEventListener(e -> {
+		OwnWindows.listen(e -> {
 			if(!(e instanceof MouseEvent)) return;
 			int id = e.getID();
 			if(id==MouseEvent.MOUSE_PRESSED || id==MouseEvent.MOUSE_RELEASED) syncModifiers((MouseEvent)e);
@@ -321,7 +321,7 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 		return false;
 	}
 	/**
-	 * Delete (Backspace, Forward Delete) in the IDE for the part the button, field or shape tool has chosen, while the part
+	 * Delete (Backspace, Forward Delete) in the IDE for the part the button, field or shape tool (or the 3D node the 3D tool) has chosen, while the part
 	 * tree or the card tab has the focus and not the card window itself: the tool's keyDown as the card window's listener
 	 * calls it. The window's listener hears keys only while the frame is the focus owner, and in the IDE the part tree takes
 	 * the focus first: a part chosen there or on the card stayed when Delete was pressed. The arrows stay the tree's.
@@ -332,6 +332,11 @@ public class GUI implements MouseListener, MouseMotionListener, KeyListener {
 		if((e.getModifiersEx()&(InputEvent.META_DOWN_MASK|InputEvent.CTRL_DOWN_MASK|InputEvent.ALT_DOWN_MASK))!=0) return false;
 		PCARD pc = PCARD.pc;
 		Component c = e.getComponent();
+		if(pc!=null && Scene3DCardEdit.active() && GIde.partKeysFrom(c)){ // (the 3D editing: the node chosen in the tree)
+			if(Scene3DCardEdit.chosen()==null) return false;
+			Scene3DCardEdit.deleteChosen();
+			return true;
+		}
 		if(pc==null || c==pc || pc.tool!=null || !partToolChosen() || !GIde.partKeysFrom(c) || !partChosen()) return false;
 		gui.keyPressed(e);
 		return true;
@@ -1638,7 +1643,10 @@ class GCheckBox implements ActionListener, MouseListener, MouseMotionListener {
 	//「どのラジオボタンが点いていたか」を調べるスクリプトでは、クリックで
 	//勝手に点くと自分自身を記憶してしまい、キャンセル時に元へ戻せなかった。
 	//ハイライトの反映はmouseUpを積む前に済ませる(スクリプトスレッドとの競合を避ける)。
-	static void clicked(OButton btn, AbstractButton source, boolean secondClick){
+	/** pressSentMouseDown: this click's press sent mouseDown, whose handler may still be running (a quick click, a busy script
+	 *  thread): HyperCard takes the click after that handler, its hilite and then mouseUp, as GButton does (callPendingMouseUp).
+	 *  Before, such a click was only the mouseClick and its mouseUp was lost (NavigationTest under load: DUWD for DUWDU). */
+	static void clicked(OButton btn, AbstractButton source, boolean secondClick, boolean pressSentMouseDown){
 		if(btn==null) return; //its mouseDown rebuilt the card (set the style of a field): the new button is on the screen
 		if(TTalk.idleForClicks()){
 			if(btn.getAutoHilite()){
@@ -1648,6 +1656,11 @@ class GCheckBox implements ActionListener, MouseListener, MouseMotionListener {
 			}
 			TTalk.CallMessage(secondClick ? "mouseDoubleClick" : "mouseUp", btn);
 		}
+		else if(pressSentMouseDown && !secondClick){
+			boolean selected = source.isSelected();
+			source.setSelected(btn.storedHilite());
+			TTalk.callPendingMouseUp(btn, () -> { if(btn.getAutoHilite()) btn.setHilite(selected); });
+		}
 		else{
 			//スクリプト実行中のクリックはmouseClickとして記録するだけで、ボタンは変えない
 			source.setSelected(btn.storedHilite());
@@ -1656,20 +1669,23 @@ class GCheckBox implements ActionListener, MouseListener, MouseMotionListener {
 	}
 
 	public void actionPerformed (ActionEvent e) {
-		clicked(((MyCheck)e.getSource()).btnData, (MyCheck)e.getSource(), e.getSource()==doublePressed);
+		clicked(((MyCheck)e.getSource()).btnData, (MyCheck)e.getSource(), e.getSource()==doublePressed, e.getSource()==mouseDownSent);
 	}
 	/** The check box whose press is the second click of a double-click (GUI.doublePress): mouseDoubleClick, no mouseDown/mouseUp. */
 	private Object doublePressed;
+	/** The check box whose press sent mouseDown: its click sends mouseUp even while that handler still runs (clicked) */
+	private Object mouseDownSent;
 
     public void mouseClicked(MouseEvent e) {
     	//
     }
     public void mousePressed(MouseEvent e) {
 		doublePressed = null;
+		mouseDownSent = null;
 		if(TTalk.idleForClicks()){
 			if(((MyCheck)e.getSource()).btnData.getAutoHilite()) TTalk.closeOpenFieldByUser();
 			if(GUI.doublePress(e, ((MyCheck)e.getSource()).btnData)) doublePressed = e.getSource();
-			else{ TTalk.CallMessage("mouseDown", ((MyCheck)e.getSource()).btnData); GUI.notePressedPart(((MyCheck)e.getSource()).btnData, (Component)e.getSource()); }
+			else{ TTalk.CallMessage("mouseDown", ((MyCheck)e.getSource()).btnData); mouseDownSent = e.getSource(); GUI.notePressedPart(((MyCheck)e.getSource()).btnData, (Component)e.getSource()); }
 			GUI.mouseDowned();
 			if(doublePressed==null) GUI.startStillDown(((MyCheck)e.getSource()).btnData);
     	}else
@@ -1677,6 +1693,7 @@ class GCheckBox implements ActionListener, MouseListener, MouseMotionListener {
     }
     public void mouseReleased(MouseEvent e) {
     	doublePressed = null; //Swing's action (actionPerformed) came first
+    	mouseDownSent = null;
     	GUI.mouseUped();
     }
 	//while held, a check box or radio button whose press sent mouseDown gets mouseStillDown from GUI.startStillDown,
@@ -1743,20 +1760,23 @@ class GPopup implements ActionListener, PopupMenuListener {
 class GRadio implements ActionListener, MouseListener, MouseMotionListener {
 	public void actionPerformed (ActionEvent e) {
 		//autoHiliteの扱いはチェックボックスと同じ(GCheckBox.clicked参照)
-		GCheckBox.clicked(((MyRadio)e.getSource()).btnData, (MyRadio)e.getSource(), e.getSource()==doublePressed);
+		GCheckBox.clicked(((MyRadio)e.getSource()).btnData, (MyRadio)e.getSource(), e.getSource()==doublePressed, e.getSource()==mouseDownSent);
 	}
 	/** The radio button whose press is the second click of a double-click (as GCheckBox). */
 	private Object doublePressed;
+	/** The radio button whose press sent mouseDown (as GCheckBox) */
+	private Object mouseDownSent;
 
     public void mouseClicked(MouseEvent e) {
     	//
     }
     public void mousePressed(MouseEvent e) {
 		doublePressed = null;
+		mouseDownSent = null;
 		if(TTalk.idle==true){
 			if(((MyRadio)e.getSource()).btnData.getAutoHilite()) TTalk.closeOpenFieldByUser();
 			if(GUI.doublePress(e, ((MyRadio)e.getSource()).btnData)) doublePressed = e.getSource();
-			else{ TTalk.CallMessage("mouseDown", ((MyRadio)e.getSource()).btnData); GUI.notePressedPart(((MyRadio)e.getSource()).btnData, (Component)e.getSource()); }
+			else{ TTalk.CallMessage("mouseDown", ((MyRadio)e.getSource()).btnData); mouseDownSent = e.getSource(); GUI.notePressedPart(((MyRadio)e.getSource()).btnData, (Component)e.getSource()); }
 			GUI.mouseDowned();
 			if(doublePressed==null) GUI.startStillDown(((MyRadio)e.getSource()).btnData);
     	}else
@@ -1764,6 +1784,7 @@ class GRadio implements ActionListener, MouseListener, MouseMotionListener {
     }
     public void mouseReleased(MouseEvent e) {
     	doublePressed = null; //Swing's action (actionPerformed) came first
+    	mouseDownSent = null;
     	GUI.mouseUped();
     }
 	public void mouseDragged(MouseEvent e) {
@@ -1800,7 +1821,7 @@ class GField implements MouseListener, MouseMotionListener {
     	//ロックしていないフィールドでも、ハンドラの実行中(wait until the mouseClick 等)のクリックでも記録する
     	//(HyperCard J-2.3/2.4。勇者の石の［Ｘ］［○］選択は実行中のクリックの clickChunk を見る)
     	GUI.noteFieldClick(fld, e.getX(), e.getY());
-		if(TTalk.idle==true){
+		if(TTalk.idle==true || fld.locked() && TTalk.idleForClicks()){ //(also while a stepFrame runs, as buttons)
 			if(!fld.locked()){
 				TTalk.openFieldByUser(fld); //openField (the field open before closes)
 				fillToClickedLine(fld, e.getY());
@@ -2006,7 +2027,8 @@ final class GShape implements MouseListener, MouseMotionListener {
 			if(Board3DInput.isBoard(t)){ pressed = t; Board3DInput.press(e, t, cp[0], cp[1]); return; }
 		}
 		GUI.noteClickLoc(e);
-		mouseDownSent = TTalk.idle;
+		//(a press while a stepFrame ran was lost here, unlike on a button or the card: the talk and the walk of a 3D game missed clicks)
+		mouseDownSent = TTalk.idleForClicks();
 		if(mouseDownSent) TTalk.closeOpenFieldByUser();
 		secondClick = mouseDownSent && GUI.doublePress(e, v.shape); //as a button: mouseDoubleClick at the release, nothing now
 		pressed = target(e, true);
@@ -2014,6 +2036,8 @@ final class GShape implements MouseListener, MouseMotionListener {
 			TTalk.CallMessage("mouseDown", pressed);
 			GUI.startStillDown(pressed); //mouseStillDown while held, dragged or not
 		}
+		int[] lp = cardPoint(e);
+		Follow3D.lookPress(pressed, lp[0], lp[1]); //a drag may turn a camera that follows (FOLLOW-CAMERA-3D-SPEC-ja.md §3.3)
 	}
 	private boolean secondClick;
 	@Override
@@ -2024,6 +2048,8 @@ final class GShape implements MouseListener, MouseMotionListener {
 		boolean inside = v.contains(e.getX(), e.getY());
 		boolean sent = mouseDownSent;
 		mouseDownSent = false;
+		int[] lp = cardPoint(e);
+		if(Follow3D.lookRelease(lp[0], lp[1])) return; //a drag that turned the camera: no mouseUp (§3.3)
 		if(HZ.editMode!=0){
 			//ピーク: Command-Option を押したままのクリックだけがスクリプトを開く。
 			//key[]に Command-Option が残っていただけの普通のクリックならピークを終える
@@ -2037,7 +2063,8 @@ final class GShape implements MouseListener, MouseMotionListener {
 		if(!inside) return;
 		OObject to = pressed!=null ? pressed : v.shape;
 		//in a 3D scene the release must be over the node that was pressed (as over a button)
-		if(v.shape.scene3d!=null && to!=v.shape && target(e, false)!=to) return;
+		//(but for a dialogue's window: its click is anywhere, whoever walks under the pointer)
+		if(v.shape.scene3d!=null && to!=v.shape && !Dialogues.takesClicks() && target(e, false)!=to) return;
 		if(sent){
 			TTalk.CallMessage(secondClick ? "mouseDoubleClick" : "mouseUp", to);
 			GUI.mouseDown = false; //as for buttons: the click that sends mouseUp is not the mouseClick of its handler
@@ -2065,7 +2092,9 @@ final class GShape implements MouseListener, MouseMotionListener {
 	@Override
 	public void mouseDragged(MouseEvent e) {
 		//mouseStillDown comes from GUI.startStillDown while held, dragged or not (as for buttons)
-		if(Board3DInput.pressing()){ int[] cp = cardPoint(e); Board3DInput.drag(e, cp[0], cp[1]); }
+		if(Board3DInput.pressing()){ int[] cp = cardPoint(e); Board3DInput.drag(e, cp[0], cp[1]); return; }
+		int[] lp = cardPoint(e);
+		Follow3D.lookDrag(lp[0], lp[1]); //a camera that follows turned by the drag (§3.3)
 	}
 	/** The wheel over a shape: over the card's 3D space, a scrolling field put in it scrolls (Board3DInput); else as if the
 	 *  shape took no wheel (its container's: the card window's) */

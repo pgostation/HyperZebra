@@ -114,6 +114,14 @@ final class GodotUiHelpers {
 			    put 1 into gdObjects[o]["speed_scale"]
 			    gdPartList o
 			  end if
+			  -- (on its way through the walkable shapes: PATHFINDING-2D-SPEC-ja.md §8)
+			  if c is "NavigationAgent2D" then
+			    put 20 into gdObjects[o]["path_desired_distance"]
+			    put 10 into gdObjects[o]["target_desired_distance"]
+			    put 100 into gdObjects[o]["path_max_distance"]
+			    put 100 into gdObjects[o]["max_speed"]
+			    put false into gdObjects[o]["avoidance_enabled"]
+			  end if
 			  if c is "Timer" then
 			    put 1 into gdObjects[o]["wait_time"]
 			    put false into gdObjects[o]["one_shot"]
@@ -1322,8 +1330,26 @@ final class GodotUiHelpers {
 			  if gdObjects[n]["local_coords"] is true then put return & "space: local" after r
 			  else put return & "space: stage" after r
 			  put return & "maxParticles: " & max(1, min(2000, gdObjects[n]["amount"] * 2)) after r
+			  -- (a scene's particles as the import made them look, while their texture is the scene's: gdPartLook)
+			  if gdObjects[n]["@emLike"] is not empty and t is gdObjects[n]["@emTex"] then put return & gdObjects[n]["@emLike"] after r
 			  return r
 			end gdPartProps""");
+		h("""
+			-- The look of the emitter2D id e the import made of the node k (its sheet's first frame, its size and colours over its
+			-- life, added light): the node's own while it plays
+			on gdPartLook k, e
+			  global gdNodes, gdObjects
+			  put gdNodes[k] into n
+			  if n is empty or not (there is an emitter2D id e) then exit gdPartLook
+			  put empty into r
+			  repeat for each item p in "particle,size,color,opacity,tint,blend,spin,angle"
+			    do "put the " & p & " of emitter2D id " & e & " into v"
+			    put return & p & ": " & v after r
+			  end repeat
+			  delete char 1 of r
+			  put r into gdObjects[n]["@emLike"]
+			  put gdObjects[n]["texture"] into gdObjects[n]["@emTex"]
+			end gdPartLook""");
 		h("""
 			-- emitting set true: all at once (a one-shot with explosiveness), else amount over each lifetime; set false: no more
 			on gdPartEmit n
@@ -4372,16 +4398,6 @@ final class GodotUiHelpers {
 			  if f is empty then return gdObjects[n]["text"]
 			  return card field id f
 			end gdUiEdited""");
-		h("""
-			-- AudioServer.set_bus_mute: the master bus muted makes the sounds started from now on silent
-			on gdBusMute b, v
-			  global gdBusMute
-			  put v into gdBusMute[b]
-			  if b is 0 then
-			    if v is true then set the playLoudness to 0
-			    else set the playLoudness to 100
-			  end if
-			end gdBusMute""");
 		// ---- AnimationPlayer (GODOT-NODES-SPEC-ja.md §12): animations made in code, their value tracks played each frame
 		// (an animation: "@n" tracks; track i: "path/i" a node's property by its path, "kt/i" its keys' times in order, "v/i/k" the k-th
 		// key's value, "in/i" its interpolation; a library: "a/<name>" its animations; a player: "@lib/<name>" its libraries)

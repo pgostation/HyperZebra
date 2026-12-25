@@ -1,0 +1,39 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1_main"]
+[ext_resource type="PackedScene" path="res://rock.tscn" id="2_rock"]
+
+[sub_resource type="Curve2D" id="Curve2D_1"]
+_data = {
+"points": PackedVector2Array(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 320, 0)
+}
+point_count = 2
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_1"]
+radius = 10.0
+
+[node name="Main" type="Node"]
+script = ExtResource("1_main")
+rock_scene = ExtResource("2_rock")
+
+[node name="Ship" type="Area2D" parent="."]
+position = Vector2(160, 200)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Ship"]
+shape = SubResource("CircleShape2D_1")
+
+[node name="RockTimer" type="Timer" parent="."]
+wait_time = 0.5
+
+[node name="RockPath" type="Path2D" parent="."]
+curve = SubResource("Curve2D_1")
+
+[node name="Spawn" type="PathFollow2D" parent="RockPath"]
+
+[node name="Score" type="Label" parent="."]
+offset_right = 100.0
+offset_bottom = 20.0
+text = "0"
+
+[connection signal="timeout" from="RockTimer" to="." method="_on_rock_timer_timeout"]
+[connection signal="body_entered" from="Ship" to="." method="_on_ship_hit"]

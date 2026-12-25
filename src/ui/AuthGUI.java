@@ -140,6 +140,8 @@ class ButtonGUI implements MouseListener, MouseMotionListener
 	Component target;
 	OButton tgtOBtn;
 	boolean newButton;
+	/** The drag is an Option-drag's copy: it leaves the panel it was copied in where it is */
+	private boolean dragsCopy;
 	/** The IDE's button sub-tool: the style a drag on the card draws (OButton.style), or -1 (pick and move parts). */
 	static int drawStyle = -1;
 	/** This press draws a new button with a plain drag (a drawing sub-tool), not a Command-drag. */
@@ -276,6 +278,7 @@ class ButtonGUI implements MouseListener, MouseMotionListener
     	}
 
     	newButton = false;
+    	dragsCopy = false;
     	boolean commandDrag = (e.getModifiersEx()&InputEvent.META_DOWN_MASK)>0 || (e.getModifiersEx()&InputEvent.CTRL_DOWN_MASK)>0;
     	drawnBySubTool = !commandDrag && drawStyle>=0 && e.getSource()==PCARDFrame.pc.mainPane && (e.getModifiersEx()&InputEvent.ALT_DOWN_MASK)==0;
     	if(commandDrag || drawnBySubTool){ //新規透明ボタン(IDEのサブツールなら、その種類のボタンを描く)
@@ -308,75 +311,23 @@ class ButtonGUI implements MouseListener, MouseMotionListener
 				}
 			}
     	}
-    	else if((e.getModifiersEx()&InputEvent.ALT_DOWN_MASK)>0){
+    	else if((e.getModifiersEx()&InputEvent.ALT_DOWN_MASK)>0 && PartCopy.buttonOf(e.getSource())!=null){ //複製(部品のない所では何も作らない)
     		OCardBase cdbase = PCARDFrame.pc.stack.curCard;
 			if(HZ.editBackground){
 				cdbase = PCARDFrame.pc.stack.curCard.bg;
 			}
-        	newButton = true;
-        	int newid = cdbase.newPartId();
-        	OButton obtn = null;
-			obtn = new OButton(cdbase, newid);
-			((OCardBase)obtn.parent).partsList.add(obtn);
-			((OCardBase)obtn.parent).btnList.add(obtn);
-			if(obtn != null){
-	    		OButton obtn2 = null;
-	    		Component target = (Component) e.getSource();
-	        	if(target.getClass() == MyButton.class) obtn2 = ((MyButton)target).btnData;
-	        	if(target.getClass() == RoundedCornerButton.class) obtn2 = ((RoundedCornerButton)target).btnData;
-	        	if(target.getClass() == RectButton.class) obtn2 = ((RectButton)target).btnData;
-	        	if(target.getClass() == RoundButton.class) obtn2 = ((RoundButton)target).btnData;
-	        	if(target.getClass() == MyRadio.class) obtn2 = ((MyRadio)target).btnData;
-	        	if(target.getClass() == MyCheck.class) obtn2 = ((MyCheck)target).btnData;
-	        	if(target.getClass() == MyPopup.class) obtn2 = ((MyPopup)target).btnData;
-	        	
-				obtn.card = obtn2.card;
-				obtn.color = obtn2.color;
-				obtn.bgColor = obtn2.bgColor;
-				obtn.hiliteColor = obtn2.hiliteColor;
-				obtn.group = obtn2.group;
-				obtn.check_hilite = obtn2.check_hilite;
-				obtn.setAutoHilite(obtn2.getAutoHilite());
-				if(obtn2.getAutoHilite()){
-					obtn.setHilite(false);
-				}else{
-					obtn.setHilite(obtn2.getHilite());
-				}
-				obtn.icon = obtn2.icon;
-				obtn.media = obtn2.media;
-				obtn.left = obtn2.left;
-				obtn.top = obtn2.top;
-				obtn.width = obtn2.width;
-				obtn.height = obtn2.height;
-				obtn.sharedHilite = obtn2.sharedHilite;
-				obtn.showName = obtn2.showName;
-				obtn.style = obtn2.style;
-				obtn.textAlign = obtn2.textAlign;
-				obtn.textFont = obtn2.textFont;
-				obtn.textHeight = obtn2.textHeight;
-				obtn.textSize = obtn2.textSize;
-				obtn.textStyle = obtn2.textStyle;
-				obtn.titleWidth = obtn2.titleWidth;
-				
-				obtn.parent = obtn2.parent;
-				//obtn.id = obtn2;
-				obtn.name = obtn2.name;
-				obtn.panelId = obtn2.panelId;
-				obtn.setText(obtn2.getText());
-				obtn.scriptList = (ArrayList<String>)obtn2.scriptList.clone();
-				obtn.osaScript = obtn2.osaScript;
-				obtn.stringList = new ArrayList[obtn2.scriptList.size()];
-				obtn.typeList = new ArrayList[obtn2.scriptList.size()];
-				obtn.enabled = obtn2.enabled;
-				obtn.setVisible(obtn2.getVisible());
-				
-				//外観変更
-				{
-					OButton.buildOButton(obtn);
-		        	tgtOBtn = obtn;
-					this.target = obtn.getComponent();
-					PCARDFrame.pc.mainPane.add(this.target, 0);
-				}
+			this.target = null;
+			try {
+				OButton obtn = PartCopy.button(PartCopy.buttonOf(e.getSource()), cdbase);
+				newButton = true;
+				dragsCopy = true;
+				sizeChange = false;
+				OButton.buildOButton(obtn);
+				tgtOBtn = obtn;
+				this.target = obtn.getComponent();
+				PCARDFrame.pc.mainPane.add(this.target, 0);
+			} catch (Exception err) {
+				err.printStackTrace();
 			}
     	}
     	else if(e.getSource().getClass() == MyButton.class ||
@@ -466,18 +417,13 @@ class ButtonGUI implements MouseListener, MouseMotionListener
 	        		obtn.top = PCARD.toLogical(target.getBounds().y);
 	        		obtn.width = (PCARD.toLogical(target.getBounds().x+target.getBounds().width)-PCARD.toLogical(target.getBounds().x));
 	        		obtn.height = (PCARD.toLogical(target.getBounds().y+target.getBounds().height)-PCARD.toLogical(target.getBounds().y));
-					if(!sizeChange) ((OCardBase)obtn.parent).movePanelPeers(obtn, obtn.left-oldLeft, obtn.top-oldTop);
+					if(!sizeChange && !dragsCopy) ((OCardBase)obtn.parent).movePanelPeers(obtn, obtn.left-oldLeft, obtn.top-oldTop);
             	}
             	
             	if(newButton && drawnBySubTool && obtn.width<4 && obtn.height<4){
-            		//a click with a drawing sub-tool, not a drag: nothing is drawn (the click lets go of the chosen part)
-            		((OCardBase)obtn.parent).partsList.remove(obtn);
-            		((OCardBase)obtn.parent).btnList.remove(obtn);
-            		PCARDFrame.pc.mainPane.remove(target);
-            		PCARDFrame.pc.mainPane.repaint();
-            		newButton = false; drawnBySubTool = false;
-            		target = null; tgtOBtn = null;
-            		return;
+            		//a click with a drawing sub-tool, not a drag: a button of the usual size (Objects > New Button's 128×32) there
+            		java.awt.Point at = GIde.clickedPartPlace(obtn.left, obtn.top, 128, 32);
+            		obtn.left = at.x; obtn.top = at.y; obtn.width = 128; obtn.height = 32;
             	}
             	if(newButton && drawStyle>=0){
             		//the IDE's sub-tool: the kind chosen there, named as Objects > New Button names one (a transparent one stays nameless, as a Command-drag makes it)
@@ -560,7 +506,11 @@ class ButtonGUI implements MouseListener, MouseMotionListener
 							else if(target instanceof MyPopup) moving=((MyPopup)target).btnData;
 							if(moving!=null && moving.panelId!=0 &&
 								(moving.left!=PCARD.toLogical(newr.x) || moving.top!=PCARD.toLogical(newr.y)))
+							{
+								int fromLeft=moving.left, fromTop=moving.top;
 								moving.setTopLeft(PCARD.toLogical(newr.x),PCARD.toLogical(newr.y));
+								if(!dragsCopy) ((OCardBase)moving.parent).movePanelPeers(moving, moving.left-fromLeft, moving.top-fromTop);
+							}
 					}
 			    		if(target instanceof MyButton){
 			    			((MyButton)target).setAutoHilite(false);
@@ -675,16 +625,16 @@ class ButtonGUI implements MouseListener, MouseMotionListener
 		}
 		else if(GUI.key[14]==0 && (GUI.key[0]>0 || GUI.key[1]>0 || GUI.key[2]>0 || GUI.key[3]>0)){ //ARROW
 			if(GUI.key[0]>0){
-				tgtOBtn.setTopLeft(tgtOBtn.left, tgtOBtn.top-1);
+				((OCardBase)tgtOBtn.parent).moveByHand(tgtOBtn, 0, -1);
 			}
 			else if(GUI.key[1]>0){
-				tgtOBtn.setTopLeft(tgtOBtn.left, tgtOBtn.top+1);
+				((OCardBase)tgtOBtn.parent).moveByHand(tgtOBtn, 0, 1);
 			}
 			else if(GUI.key[2]>0){
-				tgtOBtn.setTopLeft(tgtOBtn.left-1, tgtOBtn.top);
+				((OCardBase)tgtOBtn.parent).moveByHand(tgtOBtn, -1, 0);
 			}
 			else if(GUI.key[3]>0){
-				tgtOBtn.setTopLeft(tgtOBtn.left+1, tgtOBtn.top);
+				((OCardBase)tgtOBtn.parent).moveByHand(tgtOBtn, 1, 0);
 			}
 		}
 		else if(GUI.key[14]>0 && (GUI.key[0]>0 || GUI.key[1]>0 || GUI.key[2]>0 || GUI.key[3]>0)){ //ARROW
@@ -779,6 +729,9 @@ class ButtonGUI implements MouseListener, MouseMotionListener
 	//残らない。
 	static void paintAnts(Graphics2D g, Component target){
 		if(target==null || !target.isShowing()) return;
+		//a part of a panel, while a drag moves the whole panel: the panel's frame and name round it, as the shape tool's
+		OObject part = AuthTool.tool instanceof ButtonTool ? ButtonGUI.gui.tgtOBtn : FieldGUI.gui.tgtOFld;
+		if(!HZ.selectPanelParts && part!=null && part.panel()!=null) ShapeTool.paintPanel(g, part.panel(), part, PCARDFrame.pc.mainPane);
 		Rectangle r2 = target.getBounds();
 		if(r2.width>0) r2.width--;
 		if(r2.height>0) r2.height--;
@@ -918,6 +871,8 @@ class FieldGUI implements MouseListener, MouseMotionListener
 	Component target;
 	OField tgtOFld;
 	boolean newField;
+	/** The drag is an Option-drag's copy: it leaves the panel it was copied in where it is */
+	private boolean dragsCopy;
 	/** The IDE's field sub-tool: the style a drag on the card draws (OField.style; 6 table, 7 outline view), or -1 (pick and move parts). */
 	static int drawStyle = -1;
 	private boolean drawnBySubTool;
@@ -1056,6 +1011,7 @@ class FieldGUI implements MouseListener, MouseMotionListener
     	}
 
     	newField = false;
+    	dragsCopy = false;
     	boolean commandDrag = (e.getModifiersEx()&InputEvent.META_DOWN_MASK)>0 || (e.getModifiersEx()&InputEvent.CTRL_DOWN_MASK)>0;
     	drawnBySubTool = !commandDrag && drawStyle>=0 && e.getSource()==PCARD.pc.mainPane && (e.getModifiersEx()&InputEvent.ALT_DOWN_MASK)==0;
     	if(commandDrag || drawnBySubTool){ //新規フィールド(IDEのサブツールなら、その種類のフィールドを描く)
@@ -1088,77 +1044,23 @@ class FieldGUI implements MouseListener, MouseMotionListener
 				}
 			}
     	}
-    	else if((e.getModifiersEx()&InputEvent.ALT_DOWN_MASK)>0){
+    	else if((e.getModifiersEx()&InputEvent.ALT_DOWN_MASK)>0 && PartCopy.fieldOf(e.getSource())!=null){ //複製(部品のない所では何も作らない)
     		OCardBase cdbase = PCARD.pc.stack.curCard;
 			if(HZ.editBackground){
 				cdbase = PCARD.pc.stack.curCard.bg;
 			}
-			newField = true;
-        	int newid = cdbase.newPartId();
-        	OField ofld = null;
-			ofld = new OField(cdbase, newid);
-			((OCardBase)ofld.parent).partsList.add(ofld);
-			((OCardBase)ofld.parent).fldList.add(ofld);
-			if(ofld != null){
-	    		OField obtn2 = null;
-	    		Component target = (Component) e.getSource();
-	        	if(target.getClass() == MyTextArea.class) obtn2 = ((MyTextArea)target).fldData;
-	        	else if(target.getClass() == MyScrollPane.class) obtn2 = ((MyScrollPane)target).fldData;
-	        	ofld.card = obtn2.card;
-	        	ofld.color = obtn2.color;
-	        	ofld.bgColor = obtn2.bgColor;
-	        	ofld.left = obtn2.left;
-	        	ofld.top = obtn2.top;
-	        	ofld.width = obtn2.width;
-	        	ofld.height = obtn2.height;
-	        	ofld.style = obtn2.style;
-	        	ofld.textAlign = obtn2.textAlign;
-	        	ofld.textFont = obtn2.textFont;
-	        	ofld.textHeight = obtn2.textHeight;
-				ofld.textSize = obtn2.textSize;
-				ofld.textStyle = obtn2.textStyle;
-				ofld.autoSelect = obtn2.autoSelect;
-				ofld.fixedLineHeight = obtn2.fixedLineHeight;
-				ofld.autoTab = obtn2.autoTab;
-				ofld.dontSearch = obtn2.dontSearch;
-				ofld.dontWrap = obtn2.dontWrap;
-				ofld.scroll = obtn2.scroll;
-				ofld.sharedText = obtn2.sharedText;
-				ofld.showLines = obtn2.showLines;
-				ofld.hilite = obtn2.hilite;
-				ofld.multipleLines = obtn2.multipleLines;
-				ofld.wideMargins = obtn2.wideMargins;
-				ofld.tableStyle = obtn2.tableStyle;
-				ofld.outlineStyle = obtn2.outlineStyle;
-				ofld.outlineLevel = obtn2.outlineLevel;
-				ofld.columnWidths = obtn2.columnWidths;
-				ofld.columnNames = obtn2.columnNames;
-				ofld.sortable = obtn2.sortable;
-				ofld.gridLines = obtn2.gridLines;
-				if(obtn2.styleList!=null){
-					ofld.styleList = new ArrayList<styleClass>();
-					for(styleClass run : obtn2.styleList)
-						ofld.styleList.add(new styleClass(run.textPosition, run.styleId));
-				}
-				
-				ofld.parent = obtn2.parent;
-				ofld.name = obtn2.name;
-				ofld.panelId = obtn2.panelId;
-				ofld.setText(obtn2.getText());
-				ofld.scriptList = (ArrayList<String>)obtn2.scriptList.clone();
-				ofld.osaScript = obtn2.osaScript;
-				ofld.stringList = new ArrayList[obtn2.scriptList.size()];
-				ofld.typeList = new ArrayList[obtn2.scriptList.size()];
-				ofld.enabled = obtn2.enabled;
-				ofld.setVisible(obtn2.getVisible());
-				
-				//外観変更
-				{
-					OField.buildOField(ofld);
-		        	tgtOFld = ofld;
-					this.target = ofld.getComponent();
-					PCARD.pc.mainPane.add(this.target, 0);
-				}
+			this.target = null;
+			try {
+				OField ofld = PartCopy.field(PartCopy.fieldOf(e.getSource()), cdbase);
+				newField = true;
+				dragsCopy = true;
+				sizeChange = false;
+				OField.buildOField(ofld);
+				tgtOFld = ofld;
+				this.target = ofld.getComponent();
+				PCARD.pc.mainPane.add(this.target, 0);
+			} catch (Exception err) {
+				err.printStackTrace();
 			}
     	}
     	else if(e.getSource().getClass() == MyTextArea.class ||
@@ -1238,18 +1140,13 @@ class FieldGUI implements MouseListener, MouseMotionListener
             		ofld.top = PCARD.toLogical(target.getBounds().y);
             		ofld.width = (PCARD.toLogical(target.getBounds().x+target.getBounds().width)-PCARD.toLogical(target.getBounds().x));
             		ofld.height = (PCARD.toLogical(target.getBounds().y+target.getBounds().height)-PCARD.toLogical(target.getBounds().y));
-					if(!sizeChange) ((OCardBase)ofld.parent).movePanelPeers(ofld, ofld.left-oldLeft, ofld.top-oldTop);
+					if(!sizeChange && !dragsCopy) ((OCardBase)ofld.parent).movePanelPeers(ofld, ofld.left-oldLeft, ofld.top-oldTop);
             	}
             	
             	if(newField && drawnBySubTool && ofld.width<4 && ofld.height<4){
-            		//a click with a drawing sub-tool, not a drag: nothing is drawn
-            		((OCardBase)ofld.parent).partsList.remove(ofld);
-            		((OCardBase)ofld.parent).fldList.remove(ofld);
-            		PCARD.pc.mainPane.remove(target);
-            		PCARD.pc.mainPane.repaint();
-            		newField = false; drawnBySubTool = false;
-            		target = null; tgtOFld = null;
-            		return;
+            		//a click with a drawing sub-tool, not a drag: a field of the usual size (Objects > New Field's 128×128) there
+            		java.awt.Point at = GIde.clickedPartPlace(ofld.left, ofld.top, 128, 128);
+            		ofld.left = at.x; ofld.top = at.y; ofld.width = 128; ofld.height = 128;
             	}
             	if(newField && drawStyle>=0){
             		//6 and 7: a table and an outline view (a rectangle field with tableStyle / outlineStyle), as Field Info's last two styles
@@ -1322,7 +1219,11 @@ class FieldGUI implements MouseListener, MouseMotionListener
 							else if(target instanceof MyScrollPane) moving=((MyScrollPane)target).fldData;
 							if(moving!=null && moving.panelId!=0 &&
 								(moving.left!=PCARD.toLogical(newr.x) || moving.top!=PCARD.toLogical(newr.y)))
+							{
+								int fromLeft=moving.left, fromTop=moving.top;
 								moving.setTopLeft(PCARD.toLogical(newr.x),PCARD.toLogical(newr.y));
+								if(!dragsCopy) ((OCardBase)moving.parent).movePanelPeers(moving, moving.left-fromLeft, moving.top-fromTop);
+							}
 					}
 					target.setEnabled(false);
 		    		}
@@ -1423,16 +1324,16 @@ class FieldGUI implements MouseListener, MouseMotionListener
 		}
 		else if(GUI.key[14]==0 && (GUI.key[0]>0 || GUI.key[1]>0 || GUI.key[2]>0 || GUI.key[3]>0)){ //ARROW
 			if(GUI.key[0]>0){
-				tgtOFld.setTopLeft(tgtOFld.left, tgtOFld.top-1);
+				((OCardBase)tgtOFld.parent).moveByHand(tgtOFld, 0, -1);
 			}
 			else if(GUI.key[1]>0){
-				tgtOFld.setTopLeft(tgtOFld.left, tgtOFld.top+1);
+				((OCardBase)tgtOFld.parent).moveByHand(tgtOFld, 0, 1);
 			}
 			else if(GUI.key[2]>0){
-				tgtOFld.setTopLeft(tgtOFld.left-1, tgtOFld.top);
+				((OCardBase)tgtOFld.parent).moveByHand(tgtOFld, -1, 0);
 			}
 			else if(GUI.key[3]>0){
-				tgtOFld.setTopLeft(tgtOFld.left+1, tgtOFld.top);
+				((OCardBase)tgtOFld.parent).moveByHand(tgtOFld, 1, 0);
 			}
 		}
 		else if(GUI.key[14]>0 && (GUI.key[0]>0 || GUI.key[1]>0 || GUI.key[2]>0 || GUI.key[3]>0)){ //ARROW

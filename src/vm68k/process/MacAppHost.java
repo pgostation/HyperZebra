@@ -488,7 +488,7 @@ final class MacAppHost implements VmHost {
 	static void applyGray(int[] row,int offset,int width){for(int p=offset,end=offset+width;p<end;p++){int rgb=row[p];int y=((rgb>>>16&255)*30+(rgb>>>8&255)*59+(rgb&255)*11+50)/100;row[p]=y<<16|y<<8|y;}}
 	/** 16-bit (xRGB 1:5:5:5) pixel values expanded to packed RGB. */
 	private static final int[] RGB555=new int[32768];
-	static{for(int v=0;v<32768;v++)RGB555[v]=(v>>>10&31)*255/31<<16|(v>>>5&31)*255/31<<8|(v&31)*255/31;}
+	static{for(int v=0;v<32768;v++)RGB555[v]=ColorMatch.rgb555(v);}
 
 	private int[] deviceSpan(int[] frame,HostWindow hw,int y){return screenWrites.deviceSpan(frame,hw,y);}
 	private boolean deviceChangedSince(int[] frame,HostWindow hw,long since){return screenWrites.deviceChangedSince(frame,hw,since);}
@@ -706,6 +706,7 @@ final class MacAppHost implements VmHost {
 		// ticks from the pacing thread at the exact rate (a Swing Timer of 16 ms fired about 51 times a second), one queued at a time
 		refresh=PRESENT_DELAY.scheduleAtFixedRate(new Runnable(){@Override public void run(){tick();}},FRAME_NANOS,FRAME_NANOS,java.util.concurrent.TimeUnit.NANOSECONDS);
 		globalMouse=new AWTEventListener(){@Override public void eventDispatched(AWTEvent event){
+			if(!OwnWindows.ours(event.getSource())){if(event.getID()==MouseEvent.MOUSE_RELEASED)mouseDown=false;return;} // another stack that runs beside this one
 			if(event instanceof MouseEvent){MouseEvent me=(MouseEvent)event;
 				if(me.getID()==MouseEvent.MOUSE_RELEASED&&(me.getModifiersEx()&InputEvent.BUTTON1_DOWN_MASK)==0)mouseDown=false;
 				if(me.getID()==MouseEvent.MOUSE_DRAGGED||me.getID()==MouseEvent.MOUSE_MOVED||me.getID()==MouseEvent.MOUSE_RELEASED||me.getID()==MouseEvent.MOUSE_PRESSED){
@@ -726,7 +727,7 @@ final class MacAppHost implements VmHost {
 			// application has the keyboard sends no release: K-0Fighters' KStealKeyX (GetKeys) saw it held for the rest of the
 			// battle. Every key and modifier is up again then (a key still held comes back with its auto-repeat), as the card's
 			// key[] (GUI.cardDeactivated). A program's own windows release their keys when they are deactivated.
-			if(external&&event.getID()==WindowEvent.WINDOW_DEACTIVATED&&((WindowEvent)event).getOppositeWindow()==null){releaseAllKeys();modifierState&=0x80;}
+			if(external&&event.getID()==WindowEvent.WINDOW_DEACTIVATED&&(((WindowEvent)event).getOppositeWindow()==null||!OwnWindows.ours(((WindowEvent)event).getOppositeWindow()))){releaseAllKeys();modifierState&=0x80;}
 			if(external&&event.getID()==WindowEvent.WINDOW_ACTIVATED&&((WindowEvent)event).getWindow()==PCARD.pc)cardActivated();
 		}};
 		Toolkit.getDefaultToolkit().addAWTEventListener(globalMouse,AWTEvent.MOUSE_EVENT_MASK|AWTEvent.MOUSE_MOTION_EVENT_MASK|AWTEvent.KEY_EVENT_MASK|AWTEvent.WINDOW_EVENT_MASK);
@@ -903,7 +904,7 @@ final class MacAppHost implements VmHost {
 	}
 	private void placeScreenBar(){
 		ScreenWindowFrame frame=screenBar;Rectangle r=screenRect;if(frame==null||r==null)return;
-		Window active=java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+		Window active=OwnWindows.active();
 		frame.show(r,screenWidth,screenHeight,scPct,screenLookShown,active!=null&&ownsWindow(active));
 	}
 	/** Moves the whole screen to host position {@code o}: every window goes along, the program notices nothing (EDT only). */
@@ -1904,6 +1905,7 @@ final class MacAppHost implements VmHost {
 		final HostWindow hw=window(record);if(hw==null)return;hw.systemWindow=true;hw.floatingLayer=true;if(headless)return;
 		runOnEdt(new Runnable(){@Override public void run(){applySystemWindow(hw);}},false);
 	}
+	private boolean isGhost(HostWindow hw){try{return memory.readLong(0xa84)==hw.record;}catch(M68kCpuException e){return false;}}
 	private static void applySystemWindow(HostWindow hw){if(hw.window==null||!hw.systemWindow)return;hw.window.setFocusableWindowState(false);hw.window.setAlwaysOnTop(true);}
 	void activateHost(HostWindow hw){
 		// the OS activating a window BringToFront just raised: the Window Manager changed the stacking only, the active window stays
@@ -1913,6 +1915,11 @@ final class MacAppHost implements VmHost {
 			if(!hw.activePosted){hw.activePosted=true;listener.postActivate(hw.record,true);}
 			return;
 		}
+		// the window the program declares never to be the front one (WindowManager68k.ghostWindow: Excel 1.0's formula bar, which
+		// the OS activates when an alert over it closes): the document behind it is the active window
+		if(isGhost(hw)){HostWindow document=null;
+			synchronized(windows){for(HostWindow o:order)if(o!=hw&&o.visible&&!o.floatingLayer&&!isGhost(o)){document=o;break;}}
+			if(document!=null&&document!=frontWindow)activateHost(document);return;}
 		HostWindow previous=frontWindow;
 		boolean echo=System.nanoTime()-programmaticRaise<500_000_000L&&!isFrontmostVisible(hw);
 		if(echo){if(HOST_TRACE)System.err.println("[host] activation of $"+Integer.toHexString(hw.record)+" ignored (programmatic raise)");return;}
@@ -1928,19 +1935,19 @@ final class MacAppHost implements VmHost {
 		// with SendBehind(document, last palette) only when the front document changes, so a document activated by the host
 		// (back from another application) covered the tool palette for good.
 		boolean floats=floats(hw);
-		frontWindow=hw;synchronized(windows){int old=order.indexOf(hw);order.remove(hw);int at=order.size();for(int i=0;i<order.size();i++){HostWindow o=order.get(i);if(o.visible&&(floats||!floats(o))){at=i;break;}}if(old>=0&&old<at)at=old;order.add(at,hw);}
+		frontWindow=hw;synchronized(windows){int old=order.indexOf(hw);order.remove(hw);int at=order.size();for(int i=0;i<order.size();i++){HostWindow o=order.get(i);if(o.visible&&(floats||!floats(o))&&!isGhost(o)){at=i;break;}}if(old>=0&&old<at)at=old;order.add(at,hw);}
 		if(HOST_TRACE)System.err.println("[host] activateHost $"+Integer.toHexString(hw.record)+" -> "+describeOrder());
 		if(previous!=null&&previous!=hw)deactivateHost(previous);
 		if(!hw.activePosted){hw.activePosted=true;listener.postActivate(hw.record,true);}
 	}
 	/** True when no visible window of the host's stacking list is in front of {@code hw} (hidden ones do not count). */
 	/** Whether only floating windows (see {@link #floats}) are visible in front of {@code hw}: activating it leaves the stacking as it is. */
-	private boolean onlyFloatersAhead(HostWindow hw){synchronized(windows){for(HostWindow w:order){if(w==hw)return true;if(w.visible&&!floats(w)&&!w.floatingLayer)return false;}}return false;}
+	private boolean onlyFloatersAhead(HostWindow hw){synchronized(windows){for(HostWindow w:order){if(w==hw)return true;if(w.visible&&!floats(w)&&!w.floatingLayer&&!isGhost(w))return false;}}return false;}
 	/** Whether no visible document window is in front of {@code hw}. A window the program has just created visible counts before
 	 *  its frame is up: the OS activating the window that was in front (a modal dialog just closed - Wingz's Open dialog) is
 	 *  dispatched before the new frame shows, and was taken for the user's choice; Wingz then brought its old sheet back
 	 *  over the document it had just opened. */
-	private boolean isFrontmostVisible(HostWindow hw){synchronized(windows){for(HostWindow w:order){if(w==hw)return true;if((w.visible||w.showPending)&&!w.floatingLayer&&!outOfSight(w))return false;}}return false;} // a window out of sight covers nothing
+	private boolean isFrontmostVisible(HostWindow hw){synchronized(windows){for(HostWindow w:order){if(w==hw)return true;if((w.visible||w.showPending)&&!w.floatingLayer&&!outOfSight(w)&&!isGhost(w))return false;}}return false;} // a window out of sight covers nothing
 	public void deactivateHost(VmWindow vw){HostWindow hw=(HostWindow)vw;if(hw.activePosted){hw.activePosted=false;listener.postActivate(hw.record,false);}}
 
 	/** ModalDialog runs a guest-side modal loop, but dialog-kind windows with a Mac menu bar must be host JFrames.
@@ -3185,7 +3192,8 @@ final class MacAppHost implements VmHost {
 	/**
 	 * HyperZebra's own items under the program's Apple menu, as the launcher's dock menu has them: the dock, the documents the
 	 * program opened (handed to it as Open Documents events; disabled for a program that takes none while it runs), its Application
-	 * Settings and Resource Translation (when this Mac can translate). They act host-side: the program never sees them.
+	 * Settings, Fix Garbled Text (a Japanese System), Translation Settings and Export as Application. They act host-side: the
+	 * program never sees them.
 	 */
 	private void addHostAppleItems(final JMenu menu,boolean separator){
 		final MacApp68k app=owner;
@@ -3193,7 +3201,7 @@ final class MacAppHost implements VmHost {
 		int before=menu.getMenuComponentCount();
 		if(separator&&!(before>0&&menu.getMenuComponent(before-1) instanceof JSeparator))menu.add(new JSeparator()); // the program's list may end in one (no desk accessories after it)
 		JMenuItem mi;
-		if(GLauncher.enabled())menu.add(GLauncher.instance.dockMenu());
+		if(GLauncher.enabled())menu.add(GLauncher.dockMenuHere());
 		if(LauncherStore.enabled){
 			final JMenu docs=new JMenu(International.t("Recent Documents"));
 			fillRecentDocuments(docs,app);
@@ -3211,14 +3219,15 @@ final class MacAppHost implements VmHost {
 			mi.setToolTipText(International.t("Click garbled text to show it in a Japanese font"));
 			mi.addActionListener(new ActionListener(){@Override public void actionPerformed(ActionEvent e){pickGarbledText();}});
 		}
-		if(Translation.unavailableReason()==null){
-			menu.add(mi=new JMenuItem(International.t("Resource Translation…")));
-			mi.setToolTipText(International.t("Translates its menus and dialogs into a copy of its resources."));
-			mi.addActionListener(new ActionListener(){@Override public void actionPerformed(ActionEvent e){GTranslateAheadDialog.show(ownerFrame(),app.file);}});
-		}
-		menu.add(mi=new JMenuItem(International.t("Resource Translation with AI Chat…")));
-		mi.setToolTipText(International.t("Copy a request into ChatGPT or another AI chat and paste its answer back."));
-		mi.addActionListener(new ActionListener(){@Override public void actionPerformed(ActionEvent e){GLlmTranslationDialog.show(ownerFrame(),app.file);}});
+		// the one translation item, as the launcher's menu and a stack's File menu have it: Resource Translation… and AI Chat… are
+		// at the foot of its dialog
+		menu.add(mi=new JMenuItem(International.t("Translation Settings…")));
+		mi.addActionListener(new ActionListener(){@Override public void actionPerformed(ActionEvent e){GTranslationSettingsDialog.show(ownerFrame(),app.file);}});
+		// as the launcher's menu of the program has it last (GLauncher.addPortableItem), and a stack window's File > Export has its own
+		menu.add(mi=new JMenuItem(International.t("Export as Application…")));
+		mi.setToolTipText(International.t("Makes an application that starts it with a double-click, with the System Folder items, disks and settings it needs."));
+		mi.setEnabled(MacApp68k.isApplication(MacApp68k.programOf(app.file)));
+		mi.addActionListener(new ActionListener(){@Override public void actionPerformed(ActionEvent e){PortableMaker.show(ownerFrame(),app.file);}});
 		menu.putClientProperty(HOST_ITEMS,menu.getMenuComponentCount()-before);
 	}
 	private static void fillRecentDocuments(JMenu docs,final MacApp68k app){

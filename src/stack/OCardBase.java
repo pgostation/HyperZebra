@@ -91,6 +91,8 @@ public class OCardBase extends OObject {
 	double spriteScrollX, spriteScrollY;
 	/** The layer's zoom (1: as it is): a sprite at loc x,y is drawn at (x - scrollX) * zoom (SPRITE-GAMELOOP-SPEC-ja.md §11) */
 	double spriteZoom = 1;
+	/** The squares walk2D goes by on a card without tile layers (walkCell, pixels); 0: not set (Walk2D.DEFAULT_CELL) */
+	double walkCell;
 	/** The sprite the layer's scroll follows at every game step (its name, or sprite id n; empty: none), and the stage's
 	 *  rectangle the view stays in while it follows (null: anywhere) */
 	String spriteFollow = "";
@@ -137,26 +139,35 @@ public class OCardBase extends OObject {
 		stack = st;
 	}
 
-	private boolean movingPanel;
-	/** 一つの部品の移動量を、同じ Panel の残りの部品へ適用する。 */
+	/**
+	 * A part was moved by hand (dragged or by the arrow keys, with a part tool): the other parts of its panel go with it, unless
+	 * Objects > Select Parts in Panels is on. As a group in LiveCode and OpenXTalk (selectGroupedControls); a script or an info
+	 * window that sets the place of a part moves that part alone, and one that moves the panel moves them all (OPanel.setTopLeft).
+	 */
 	void movePanelPeers(OObject anchor, int dx, int dy){
-		if(movingPanel || (dx==0 && dy==0) || anchor.panelId==0) return;
-		if(stack!=null && stack.oxtOrigin) return; //OpenXTalk: moving a control in a group leaves the others where they are
-		movingPanel = true;
-		try{
-			ArrayList<OObject> members=new ArrayList<OObject>();
-			if(partsList!=null) members.addAll(partsList);
-			if(shapeList!=null) members.addAll(shapeList);
-			//部品ごとにEDTへ同期で渡すと、数千部品のPanel(スクロールするマップ)では1回の移動に数十msかかる
-			Host.get().batchOnEDT(() -> {
-				for(OObject part : members){
-					if(part==anchor || part.panelId!=anchor.panelId) continue;
-					if(part instanceof OButton) ((OButton)part).setTopLeft(part.left+dx, part.top+dy);
-					else if(part instanceof OField) ((OField)part).setTopLeft(part.left+dx, part.top+dy);
-					else if(part instanceof OShape) ((OShape)part).setTopLeft(part.left+dx, part.top+dy);
-				}
-			});
-		}finally{ movingPanel = false; }
+		if(HZ.selectPanelParts || (dx==0 && dy==0)) return;
+		OPanel panel = panelOf(anchor);
+		if(panel==null) return;
+		ArrayList<OObject> peers = panel.members();
+		peers.remove(anchor);
+		moveParts(peers, dx, dy);
+	}
+	/** Moves a part by dx, dy as the arrow keys do: with its panel, or alone (see movePanelPeers). */
+	void moveByHand(OObject part, int dx, int dy){
+		moveParts(java.util.List.of(part), dx, dy);
+		movePanelPeers(part, dx, dy);
+	}
+	/** Moves each of these parts by dx, dy. */
+	static void moveParts(java.util.List<OObject> parts, int dx, int dy){
+		if(parts.isEmpty() || (dx==0 && dy==0)) return;
+		//部品ごとにEDTへ同期で渡すと、数千部品のPanel(スクロールするマップ)では1回の移動に数十msかかる
+		Host.get().batchOnEDT(() -> {
+			for(OObject part : parts){
+				if(part instanceof OButton) ((OButton)part).setTopLeft(part.left+dx, part.top+dy);
+				else if(part instanceof OField) ((OField)part).setTopLeft(part.left+dx, part.top+dy);
+				else if(part instanceof OShape) ((OShape)part).setTopLeft(part.left+dx, part.top+dy);
+			}
+		});
 	}
 
 	/** The panels of this card or background, in the order they were made (panel 1 first). */
@@ -198,8 +209,16 @@ public class OCardBase extends OObject {
 	 *  HyperZebra used to take the lowest free id - コリントゲームミニ's pasted pins got id 1, 2…). 0 while unknown (a stack
 	 *  saved before it was kept): the highest id + 1 then. */
 	int nextPartId;
-	/** The id for a button or field made here now (see {@link #nextPartId}). */
+	/** The id for a button or field made here now (see {@link #nextPartId}); while hz mcp does a 3D change again, the id it
+	 *  gave the first time (GivenIds: a preset's boards), when that one is free. */
 	int newPartId(){
+		Integer again = GivenIds.partAgain();
+		int id = again!=null && again>0 && again<=32767 && !partOrShapeIdInUse(again) ? again : newPartIdAsUsual();
+		if(again!=null && id==again) nextPartId = Math.max(nextPartId, id+1);
+		GivenIds.gavePart(id);
+		return id;
+	}
+	private int newPartIdAsUsual(){
 		if(stack!=null && stack.mergeSafeIds){
 			//a free id anywhere in 1…32767 (OStack.mergeSafeIds): not "the next", which two copies of the stack would both take.
 			//(unlike HyperCard, a deleted part's id may come again: keeping them out would leave fewer and fewer ids)
@@ -242,7 +261,10 @@ public class OCardBase extends OObject {
 	OPanel newPanel(String name){
 		int id = lastPanelId+1;
 		for(OPanel p : panelList) id = Math.max(id, p.id+1);
-		lastPanelId = id;
+		Integer again = GivenIds.partAgain(); //(hz mcp doing a change again: the id it gave the first time, when free)
+		if(again!=null && again>0){ boolean free = true; for(OPanel p : panelList) if(p.id==again) free = false; if(free) id = again; }
+		GivenIds.gavePart(id);
+		lastPanelId = Math.max(lastPanelId, id);
 		OPanel p = new OPanel(this, id, name);
 		panelList.add(p);
 		changed = true;
@@ -316,6 +338,7 @@ public class OCardBase extends OObject {
 	 * partsList as it was when the shapes' layers were last worked out. A shape's layer (OShape.layer) is the number of parts beneath
 	 * it; a part deleted since then leaves the count, so a shape keeps its place among the parts that remain. null until first used
 	 * (a card that was just read: its layers are taken as they are).
+	 * A shape made now is added with addShapeOnTop.
 	 */
 	ArrayList<OObject> layeredParts;
 
@@ -328,6 +351,18 @@ public class OCardBase extends OObject {
 	}
 
 	/**
+	 * Adds a shape just made over every button, field and shape there is now, under those made after it. Its layer is worked out
+	 * here: left unset (Integer.MAX_VALUE) until the layers were next needed (a redraw, a save), the shape came out under the
+	 * buttons and fields made since the time before ("create button" and "create shape" in one run), or, on a card or background
+	 * not drawn yet, over those made after it (hz mcp's new_part).
+	 */
+	void addShapeOnTop(OShape shape){
+		normalizeLayers();
+		shape.layer = partsList==null ? 0 : partsList.size();
+		shapeList.add(shape);
+	}
+
+	/**
 	 * The layers worked out on copies of partsList and shapeList (Object[] from ArrayList.toArray, which a change made at the
 	 * same time cannot make throw; a place it had not yet filled reads null): the EDT draws the card (stacking) while the
 	 * script thread spawns parts and shapes, Box2D publishes a new shape list, or the stack closes and the lists go
@@ -336,7 +371,10 @@ public class OCardBase extends OObject {
 		java.util.List<Object> partsNow = java.util.Arrays.asList(parts);
 		ArrayList<OObject> layered = layeredParts;
 		boolean same = layered!=null && layered.equals(partsNow);
-		if(layered!=null && !same){
+		//parts only added at the end: the count beneath each shape stays (spawn may add hundreds a frame)
+		boolean grown = layered!=null && !same && partsNow.size()>layered.size() && partsNow.subList(0, layered.size()).equals(layered);
+		if(grown){ for(Object o : shapes) if(o instanceof OShape shape) shape.layer = Math.min(Math.max(0, shape.layer), layered.size()); }
+		else if(layered!=null && !same){
 			for(Object o : shapes){
 				if(!(o instanceof OShape shape)) continue;
 				int below = Math.min(Math.max(0, shape.layer), layered.size()), kept = 0;

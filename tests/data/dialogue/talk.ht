@@ -1,0 +1,325 @@
+local sCount
+global gSpots
+
+on setSpots
+  put "p1,here" & return & "p2,there" into gSpots
+end setSpots
+
+on setCount n
+  put n into sCount
+end setCount
+
+function count
+  return sCount
+end count
+
+function greet
+  return "旅の人"
+end greet
+
+function say x
+  return "<" & x & ">"
+end say
+
+on stepFrame
+  global gSeen, gKeys, gCounts
+  if actionPressed("ok") then put "j" after gSeen
+  if gCounts is true then add 1 to gKeys
+end stepFrame
+
+on startsHere
+  start dialogue "both"
+end startsHere
+
+on counts
+  global gCounts
+  put true into gCounts
+end counts
+
+on note x
+  global gLog
+  put "N" & x & ";" after gLog
+end note
+
+on mouseUp
+  global gSeen
+  put "u" after gSeen
+end mouseUp
+
+on keyDown k
+  global gSeen
+  put "k" & k after gSeen
+end keyDown
+
+on arrowKey k
+  global gSeen
+  put "a" & k after gSeen
+end arrowKey
+
+on startsInside
+  global gLog
+  start dialogue "gate"
+  put the currentDialogue & ";" after gLog
+end startsInside
+
+on advances
+  global gLog
+  start dialogue "gate"
+  advance dialogue
+  advance dialogue with choice "話を聞く"
+  put the currentDialogue & "=" & card field "Text" & ";" after gLog
+end advances
+
+on tooSoon
+  start dialogue "gate"
+  advance dialogue with choice 9
+end tooSoon
+
+on waitsForIt
+  start dialogue "gate"
+  wait until the currentDialogue is empty
+end waitsForIt
+
+on replaces
+  start dialogue "gate"
+  start dialogue "story"
+end replaces
+
+on clicksIt
+  global gLog
+  click at 10,10
+  put "c;" after gLog
+end clicksIt
+
+on byValue
+  put "wi" into a
+  start dialogue a & "th" with "りんご", 100 + 20
+end byValue
+
+dialogue "gate"
+  ! global gKeys
+  門番 (Worried): ｜止《と》まれ。{greet()}か。
+  & 何かが来る。
+  choose
+    - 鍵を見せる [if gKeys > 0]
+      ! subtract 1 from gKeys
+      門番: よし、通れ。
+    - 話を聞く
+      => story
+    - 金をわたす [enabled if gKeys > 9]
+      : わたした。
+    - 帰る [cancel]
+      : 門番は黙っている。
+  end choose
+  : 鍵は{gKeys}本。
+end dialogue
+
+dialogue "story"
+  門番: むかし、
+end dialogue
+
+dialogue "with" item, price
+  ! put 1 into n
+  ! add 1 to n
+  {item}屋: {item}は{price}、{n} {{1} {"}"} "quoted" \n
+  ! setCount 5
+  : {count()} {sCount} {say("a")}
+  ! if n = 2 then
+    : two
+  ! else if n = 3 then
+    : three
+  ! else
+    : other
+  ! end if
+  ! repeat with i = 1 to 3
+    ! if i = 2 then next repeat
+    : i{i}
+  ! end repeat
+  ! repeat for each word w in "a b c"
+    ! if w = "b" then exit repeat
+    : w{w}
+  ! end repeat
+  ! repeat 2 times
+    : r
+  ! end repeat
+  ! put 0 into k
+  ! repeat while k < 2
+    ! add 1 to k
+    : k{k}
+  ! end repeat
+  ! put item into ¬
+  other
+  : {other}! [if n = 2]
+  : never [if n = 3]
+  ! switch n
+  !   case 2
+  !     put "S" into s
+  !     break
+  !   default
+  !     put "T" into s
+  ! end switch
+  ! do "put s & 1 into s"
+  ! sort items of other
+  : {s}{the number of chars of other}
+  ! if n = 2 then exit dialogue
+  : never
+end dialogue
+
+dialogue "waits"
+  : before
+  ! wait 0.5 seconds
+  : after
+  ! wait until sCount = 9
+  : nine
+end dialogue
+
+dialogue "input"
+  : one
+  choose
+    - A
+    - B [enabled if false]
+    - C
+    - D [cancel]
+  end choose
+  : two
+end dialogue
+
+dialogue "nested"
+  ! repeat with i = 1 to 2
+    : q{i}
+    choose
+      - x{i} [if i = 1]
+        : took x
+        choose
+          - y
+            : took y
+          - z
+        end choose
+      - out
+        ! exit repeat
+    end choose
+    : end{i}
+  ! end repeat
+  : last
+end dialogue
+
+dialogue "once"
+  : first time [once]
+  A: hello
+  choose
+    - ask [once]
+      : asked
+    - bye
+  end choose
+end dialogue
+
+dialogue "none"
+  ! global gKeys
+  : nothing to choose
+  choose
+    - never [if gKeys > 0]
+      : it came
+  end choose
+  : after it
+end dialogue
+
+dialogue "lines"
+  B (Happy): one
+  C: two
+  : three
+end dialogue
+
+dialogue "jumps"
+  : j
+  => with 1 + 1, "x,y"
+end dialogue
+
+dialogue "starts"
+  : s
+  ! if sCount is not empty then start dialogue "story"
+  : never
+end dialogue
+
+dialogue "wrong"
+  : fine
+  ! put 1 + "a" into x
+  : never
+end dialogue
+
+dialogue "wrongvalue"
+  : {1 + "a"}
+  : never
+end dialogue
+
+dialogue "leavesit"
+  : fine
+  ! exit to HyperCard
+  : never
+end dialogue
+
+dialogue "translated" n
+  店主: {n}枚だ。
+  choose
+    - 買う
+  end choose
+end dialogue
+
+dialogue "infield"
+  A: in the field
+  : more
+end dialogue
+
+dialogue "chooses"
+  : x
+  choose
+    - y
+  end choose
+end dialogue
+
+dialogue "both"
+  : the card's
+end dialogue
+
+dialogue "empty"
+end dialogue
+
+dialogue "chunks" list
+  ! repeat with i = the number of words in list down to 2
+    ! put word i of list & "-" after back
+  ! end repeat
+  {word 1 of list} ({item 2 of "x,Happy"}): {back}{i} {the long name of this card contains "Talk"}
+  ! put "x" into char 1 of list
+  : {list} {1 + 2 * 3}{empty}. {char 1 to 3 of "abcdef"}
+  ! -- a remark
+  ! if list contains "x" then
+    ! if i = 2 then put "two" into y else put "more" into y
+    -- and one in the talk
+    # : {y}
+    : [{y}] {the result is empty}
+  ! end if
+end dialogue
+
+dialogue "tells"
+  ! note "a"
+  ! send "note b" to me
+  : told
+  ! repeat until sCount = 12
+    ! put 12 into sCount
+    : once round
+  ! end repeat
+  ! note sCount
+end dialogue
+
+-- (the global at the top of the script, outside the handlers)
+dialogue "spots"
+  ! note line 2 of gSpots
+  : {item 2 of line 1 of gSpots} {the number of lines of gSpots}
+  ! put "p3,far" into line 3 of gSpots
+  : {last line of gSpots}
+end dialogue
+
+dialogue "heard"
+  A: hear this [voice "boing"]
+  : and not this [voice "nosuch"]
+  : last
+end dialogue

@@ -539,7 +539,7 @@ class ResourceManager68k {
 	 * 'dnrp': the MacTCP Domain Name Resolver. The DNR glue linked into programs (dnr.c's OpenResolver) opens the resource fork
 	 * of the file of type 'cdev' and creator 'ztcp' in the Control Panels or System Folder - MacTCP, or Open Transport's TCP/IP
 	 * control panel - and takes Get1IndResource('dnrp', 1) from it, the current file. The VM has no such control panel; its
-	 * resolver lives in the System file (MacTCP68k.installDnr), so a 'dnrp' the current file lacks is the System's. Anarchie
+	 * resolver lives in the System file (MacTcpCore.installDnr), so a 'dnrp' the current file lacks is the System's. Anarchie
 	 * 2.0 (68K) gave up with "Failed to startup (-192)".
 	 */
 	private static final int DNRP=0x646e7270;
@@ -609,7 +609,8 @@ class ResourceManager68k {
 		if(r==null){setError(RES_NOT_FOUND);return 0;}
 		if(r.handle!=0&&byHandle.get(r.handle)==r){
 			// a Handle left empty by an earlier SetResLoad(false) lookup is filled in now that loading is on
-			if(loadResources()&&memory.readLong(r.handle)==0){try{tb.api.loadHandle(r.handle,data(r));}catch(M68kCpuException e){setError(MEM_FULL_ERR);return 0;}}
+			if(loadResources()&&memory.readLong(r.handle)==0){rawPreloads.remove(r);try{tb.api.loadHandle(r.handle,data(r));}catch(M68kCpuException e){setError(MEM_FULL_ERR);return 0;}}
+			else if(!rawPreloads.isEmpty())expandPreloaded(r); // (with SetResLoad(FALSE) too: the Handle is loaded, and programs read it)
 			if(Mac68kApi.TRACE&&r.type==0x434f4445)System.err.println("[68K] CODE "+r.id+" data at $"+Integer.toHexString(memory.readLong(r.handle)));
 			setError(NO_ERR);return r.handle;}
 		try{
@@ -630,7 +631,7 @@ class ResourceManager68k {
 	/** ReleaseResource for a Handle obtained through handleFor; returns false when it is not a resource Handle. */
 	boolean release(int handle){
 		ResourceFile68k.Resource r=byHandle.remove(handle);if(r==null)return false;
-		r.handle=0;patchMapEntry(r);
+		r.handle=0;patchMapEntry(r);rawPreloads.remove(r);
 		// a loaded CODE segment stays in memory: UnloadSeg is a no-op here, so its jump-table entries still point into it
 		if(!tb.isLoadedSegment(handle))tb.api.disposeHandleAndFree(handle);
 		return true;
@@ -765,7 +766,7 @@ class ResourceManager68k {
 	/** The chosen printer's resource file the PrLink glue opens by name (PrintManager68k.printerFile), a fresh one each time it is not open. */
 	private int openPrinterFile() throws M68kCpuException {
 		for(ResourceFile68k f:files.values())if(f.printer){setCurrent(f.refNum);setError(NO_ERR);return f.refNum;}
-		if(tb.print==null){setError(-193);return -1;} // no Printing Manager (the browser player's VM): resFNotFound
+		if(tb.print==null){setError(-193);return -1;} // no Printing Manager: resFNotFound
 		ResourceFile68k rf=tb.print.printerFile();rf.printer=true;rf.writable=false;
 		int ref=open(rf);setCurrent(ref);setError(NO_ERR);return ref;
 	}
@@ -785,7 +786,8 @@ class ResourceManager68k {
 	 * each plug-in's signature through such a second path and closes it; with one shared refNum the plug-in's own resource
 	 * file was gone, and the plug-ins looked for their language files next to whatever file was current.
 	 */
-	int openFile(File file,int permission) throws M68kCpuException {
+	int openFile(File file,int permission) throws M68kCpuException {return openFile(file,permission,true);}
+	private int openFile(File file,int permission,boolean preload) throws M68kCpuException {
 		followGuest();
 		// a stack's own path ("the long name of this stack": its .hzb without the extension) where no HyperCard file it was converted
 		// from lies: the stack's resource file (G-XCollection's installer copies its XCMDs out of MtCRX pathThis())
@@ -811,8 +813,52 @@ class ResourceManager68k {
 			ResourceFile68k rf=ResourceFile68k.open(file);
 			if(rf.storage==ResourceFile68k.Storage.NONE&&rf.ordered.isEmpty()){setError(EOF_ERR);return -1;}
 			rf.writable=HostFileAttributes68k.mayBecomeWritable(file); // a read-only copy from a CD is made writable at the first write (flush)
-			int ref=open(rf);if(permission==FS_RD_PERM)readOnlyRefs.add(ref);setCurrent(ref);setError(NO_ERR);return ref;
+			int ref=open(rf);if(permission==FS_RD_PERM)readOnlyRefs.add(ref);setCurrent(ref);if(preload)preload(rf);setError(NO_ERR);return ref;
 		}catch(IOException e){setError(MAP_READ_ERR);return -1;}
+	}
+
+	/**
+	 * Reads a newly opened file's resPreload resources, as OpenResFile does while ResLoad is on. The System 7.5 Finder builds a
+	 * menu only for the 'fmnu' resources it finds loaded already - it looks them up with ResLoad off (GetIndResource) and tests
+	 * the master pointer - so without this its menu bar had Help alone. CODE stays with the Segment Loader. Files a loader opens
+	 * for an extension or component (openFileNoChain) keep their resources on disk as before.
+	 */
+	private void preload(ResourceFile68k f) throws M68kCpuException {
+		if(f==null||!loadResources())return;
+		boolean engine=tb.cpu!=null&&tb.cpu.patchedTrap(0xa0fc)!=0; // no CPU yet: a Toolbox made on its own (tests)
+		for(ResourceFile68k.Resource r:new java.util.ArrayList<ResourceFile68k.Resource>(f.ordered))
+			if((r.attributes&ResourceFile68k.RES_PRELOAD)!=0&&r.type!=CODE_TYPE){
+				boolean fresh=r.handle==0;int h=handleFor(r);
+				if(fresh&&h!=0&&!engine&&!r.expanded){byte[] raw=tb.api.handleContents(h);if(raw!=null&&raw.length>0)rawPreloads.put(r,fingerprint(raw));}
+			}
+	}
+	/**
+	 * resPreload resources read before the program installed its own resource decompressor ($A0FC), with a fingerprint of
+	 * the bytes the file has, until the program first gets them. A self-expanding compressed application patches $A0FC at
+	 * its start and expands what it loads from then on: F/A-18 Hornet Classic ('SALN' data, 'DKH™' expander resources) had
+	 * its preloaded 'Wict' and 'Witl' still compressed, and its window code read a text size of 8924 from them. Such a
+	 * resource goes through the decompressor at its first GetResource after the patch, as if the patch had been there when
+	 * the file was opened - unless the program has changed the Handle's bytes itself.
+	 */
+	private final java.util.Map<ResourceFile68k.Resource,Long> rawPreloads=new java.util.IdentityHashMap<ResourceFile68k.Resource,Long>();
+	private static long fingerprint(byte[] b){java.util.zip.CRC32 c=new java.util.zip.CRC32();c.update(b);return (long)b.length<<32^c.getValue();}
+	private void expandPreloaded(ResourceFile68k.Resource r) throws M68kCpuException {
+		Long raw=rawPreloads.get(r);
+		if(raw==null||tb.cpu==null||tb.cpu.patchedTrap(0xa0fc)==0)return;
+		rawPreloads.remove(r);
+		byte[] before=tb.api.handleContents(r.handle);
+		if(before==null||fingerprint(before)!=raw)return;
+		byte[] out=data(r);
+		if(!java.util.Arrays.equals(out,before)){
+			if(Mac68kApi.TRACE)System.err.println("[68K] preloaded "+ResourceFile68k.typeName(r.type)+" "+r.id+" expanded by the program's $A0FC: "+before.length+" -> "+out.length+" bytes");
+			tb.api.loadHandle(r.handle,out);
+		}
+	}
+	private static final int CODE_TYPE=0x434f4445;
+	/** The launch: the program's own file was opened before its heap existed; its resPreload resources are read now, before its code runs. */
+	void preloadApplication() throws M68kCpuException {
+		if(tb.app==null)return;
+		preload(files.get(applicationRefNum));setError(NO_ERR);
 	}
 
 	/**
@@ -839,7 +885,7 @@ class ResourceManager68k {
 		for(Integer ref:files.keySet())if(ref!=systemRefNum&&ref!=applicationRefNum)belowApplication.add(ref);
 		current=applicationRefNum;relinkMaps();
 	}
-	int openFileNoChain(File file) throws M68kCpuException {int saved=current;int ref=openFile(file);setCurrent(saved);if(ref>=0){belowApplication.add(ref);raisedByProgram.remove(ref);relinkMaps();}return ref;}
+	int openFileNoChain(File file) throws M68kCpuException {int saved=current;int ref=openFile(file,FS_CUR_PERM,false);setCurrent(saved);if(ref>=0){belowApplication.add(ref);raisedByProgram.remove(ref);relinkMaps();}return ref;}
 
 	/** OpenComponentResFile on a component file the loader already holds open: on a real Mac that is a fresh OpenResFile,
 	 *  so the copy sits ABOVE the application (its chain still reaches the program's own resources) until CloseResFile puts
@@ -862,6 +908,10 @@ class ResourceManager68k {
 
 	void closeResFile(int ref) throws M68kCpuException {
 		followGuest();
+		// The System file stays open, but closing the current file gives its place to the program's. Solitaire of Champions, at its
+		// first start, uses and closes a reference number nobody set (no preferences file yet): 0 here, where a Mac's stack
+		// has something else. With the System file left current it found none of its own texts and ended
+		if((ref==0||ref==systemRefNum)&&current==systemRefNum&&files.containsKey(applicationRefNum))setCurrent(applicationRefNum);
 		if(ref==applicationRefNum||ref==systemRefNum||ref==0){setError(NO_ERR);return;}
 		// Closing the current file makes the next file down the chain current (the ROM follows the map's mNext), not the
 		// application's: some programs open auxiliary art and sound files, then preferences, close the
@@ -925,11 +975,29 @@ class ResourceManager68k {
 		// The built-in System file takes changes for as long as the program runs and is never written (Font/DA Mover's copies
 		// into the System: ChangedResource/UpdateResFile answering permErr ended it with "a serious problem")
 		if(f==system){setError(NO_ERR);return;}
+		// Nothing changed is nothing written (the Resource Manager writes changed resources and a changed map; CloseResFile here
+		// writes a dirty file only): the System 7.5 Finder's Get Info opens the selected file's resources - for the Finder itself
+		// its own open file - reads its 'vers' and calls UpdateResFile. Rewriting the fork then stored the compressed CODE pages
+		// expanded and moved them, and the pages the Finder reads straight from the fork at the offsets it noted before were
+		// other code: it crashed on the next page it loaded.
+		if(!pendingWrite(f)){setError(NO_ERR);return;}
 		if(!f.writable){setError(PERM_ERR);return;}
 		try{flush(f);setError(codeRefused?PERM_ERR:NO_ERR);}catch(IOException e){setError(OP_WR_ERR);}
+		f.attributes&=~MAP_CHANGED; // written: the map is as the fork has it
 		// the map in memory describes the fork as just written: THINK C 5 puts offsets of its own into it before
 		// UpdateResFile and reads the lengths of unloaded resources from the fork at the map's offsets afterwards
 		syncMap(f);relinkMaps();
+	}
+	/** mapChanged, the resource file attribute that has UpdateResFile write the map although no resource changed. */
+	private static final int MAP_CHANGED=0x20;
+	/** Whether UpdateResFile has something to write: a change made through the Resource Manager (AddResource, ChangedResource,
+	 *  RemoveResource, SetResInfo, SetResAttrs...), or mapChanged set with SetResFileAttrs or straight into the map in memory. */
+	private boolean pendingWrite(ResourceFile68k f){
+		if(f.dirty)return true;
+		for(ResourceFile68k.Resource r:f.ordered)if(r.changed)return true;
+		int attributes=f.attributes;
+		if(mirrorsMaps()&&f.mapHandle!=0)try{int map=memory.readLong(f.mapHandle);if(map!=0)attributes|=memory.readWord(map+22);}catch(M68kCpuException ignored){}
+		return (attributes&MAP_CHANGED)!=0;
 	}
 	/** Whether the last {@link #guardCode} took code changes back: UpdateResFile answers permErr. */
 	private boolean codeRefused;
@@ -1003,7 +1071,7 @@ class ResourceManager68k {
 				byte[] rd=r.data();int n=Math.max(0,Math.min(count,rd.length-offset));if(n>0)memory.load(buffer,java.util.Arrays.copyOfRange(rd,offset,offset+n));setError(n<count?EOF_ERR:NO_ERR);return true;}
 			case 2:{int count=memory.readLong(cpu.a[7]),buffer=memory.readLong(cpu.a[7]+4),offset=memory.readLong(cpu.a[7]+8),h=memory.readLong(cpu.a[7]+12);cpu.a[7]+=16;
 				ResourceFile68k.Resource r=byHandle.get(h);if(r==null){setError(RES_NOT_FOUND);return true;}
-				byte[] rd=r.data();if(offset+count>rd.length)rd=java.util.Arrays.copyOf(rd,offset+count);System.arraycopy(memory.readBytes(buffer,count),0,rd,offset,count);r.setData(rd);r.changed=true;setError(NO_ERR);return true;}
+				byte[] rd=java.util.Arrays.copyOf(r.data(),Math.max(r.data().length,offset+count));System.arraycopy(memory.readBytes(buffer,count),0,rd,offset,count);r.setData(rd);r.changed=true; /* a copy: the file's stored bytes may be the same array */setError(NO_ERR);return true;}
 			case 3:{int size=memory.readLong(cpu.a[7]),h=memory.readLong(cpu.a[7]+4);cpu.a[7]+=8;ResourceFile68k.Resource r=byHandle.get(h);if(r==null){setError(RES_NOT_FOUND);return true;}r.setData(java.util.Arrays.copyOf(r.data(),Math.max(0,size)));r.changed=true;setError(NO_ERR);return true;}
 			case 0xa:{ // GetNextFOND(fondHandle): Handle - the FOND after that one in the resource chain (NIL = the first), NIL after the last.
 				// Aldus FreeHand 4 walks the fonts this way at start-up and loops until it gets NIL.

@@ -56,11 +56,17 @@ final class StackGuard {
 		return stack!=null ? stack : HZ.queuedBy;
 	}
 
+	/** The properties that are a stack's code or its protection */
+	static boolean guards(String property){
+		String p = property.toLowerCase(Locale.ROOT);
+		return p.equals("script") || PROTECTION.contains(p);
+	}
+
 	/** Whether {@code set the property of obj to value} may go on. */
 	static boolean allowsSet(OObject obj, String property, String value){
+		if(!guards(property)) return true;
 		String p = property.toLowerCase(Locale.ROOT);
 		boolean script = p.equals("script");
-		if(!script && !PROTECTION.contains(p)) return true;
 		OStack target = TTalk.stackOf(obj), handler = runningStack();
 		if(target==null || handler==null || sameStack(handler, target)) return true;
 		if(script){
@@ -126,6 +132,9 @@ final class StackGuard {
 			}
 		}
 		if(name!=null) found.putIfAbsent(name, body.toString());
+		//(a dialogue's lines run too: DIALOGUE-SPEC-ja.md §3.2)
+		List<String> lines = java.util.Arrays.asList(script.split("\n", -1));
+		for(DialogueScript d : DialogueScript.of(lines)) found.putIfAbsent("dialogue \""+d.name+"\"", String.join("\n", lines.subList(d.first, d.last+1)));
 		return found;
 	}
 

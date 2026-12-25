@@ -24,6 +24,8 @@ final class GodotDraft {
 		String part(String nodePath);
 		/** What a node became: "button", "field", "shape", "sprite", "sound" (part gives the sound's name), "" none */
 		String kind(String nodePath);
+		/** What play and play stop take for a sound player on a bus of its own ( on soundChannel "Music"), "" none */
+		default String channel(String nodePath) { return ""; }
 		/** The name of the card a scene (path without res://) became, or null */
 		String card(String scenePath);
 		/** An autoload of the project by its name (Global): its script's members and functions, or null */
@@ -463,7 +465,7 @@ final class GodotDraft {
 			if ((m = Pattern.compile("(.+?)\\.(play|stop)\\(\\)").matcher(t)).matches()) {
 				String p = nodePath(m.group(1));
 				if (p == null || !"sound".equals(names.kind(p))) return null;
-				return new String[] {m.group(2).equals("play") ? "play " + quote(names.part(p)) : "play stop", null};
+				return new String[] {(m.group(2).equals("play") ? "play " + quote(names.part(p)) : "play stop") + names.channel(p), null};
 			}
 			if ((m = Pattern.compile("(.+?)\\s*([-+*/]?=)\\s*(.+)").matcher(t)).matches() && !m.group(1).contains("(") && !m.group(2).equals("==") && !m.group(3).startsWith("=")) {
 				String target = m.group(1).strip(), op = m.group(2);

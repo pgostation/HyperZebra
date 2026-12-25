@@ -54,6 +54,8 @@ static var names_version := 0
 		if value != panel_id:
 			names_version += 1
 		panel_id = value
+## walk2D goes round it while it is shown (a button, field or shape: PATHFINDING-2D-SPEC-ja.md §3.2)
+@export var obstacle: bool = false
 ## The id of its shared behavior among the stack's (HZStackData.behavior_ids; 0: none): its script runs after the part's own
 ## (HZGame.behavior_of)
 @export var behavior_id: int = 0
@@ -61,6 +63,8 @@ static var names_version := 0
 ## null; its own place, turn, size, opacity and visibility are kept in hz_own while one is laid on it
 var hz_pose = null
 var hz_own = null
+## Made by spawn (SPRITE-GAMELOOP-SPEC-ja.md §4.4): it goes when the card is left and is not kept with the stack's changes
+var spawned := false
 
 
 ## Something drawn changed

@@ -24,7 +24,7 @@ import java.util.Set;
 final class PpcCarbonToolbox {
 	private final PpcRuntime rt;
 	private final M68kMemory memory;
-	PpcCarbonToolbox(PpcRuntime rt){this.rt=rt;this.memory=rt.memory;INSTANCES.put(rt,this);}
+	PpcCarbonToolbox(PpcRuntime rt){this.rt=rt;this.memory=rt.memory;}
 
 	static final int NO_ERR=0,UNIMP_ERR=-4,PARAM_ERR=-50,MEM_FULL_ERR=-108,DRAG_NOT_ACCEPTED_ERR=-1857,
 		PROPERTY_INVALID_ERR=-5603,PROPERTY_NOT_FOUND_ERR=-5604,MENU_NOT_FOUND_ERR=-5620,MENU_ITEM_NOT_FOUND_ERR=-5622,DIALOG_NO_TIMEOUT_ERR=-5640,
@@ -1247,7 +1247,6 @@ final class PpcCarbonToolbox {
 	/** Windows and controls made from an object class (CreateCustomWindow/CreateCustomControl with kWindowDefObjectClass/kControlDefObjectClass), and their features. */
 	private final Map<Integer,Integer> windowObjectClasses=new HashMap<Integer,Integer>(),controlObjectClasses=new HashMap<Integer,Integer>(),objectFeatures=new HashMap<Integer,Integer>();
 	private int callRef;
-	private static final java.util.Map<PpcRuntime,PpcCarbonToolbox> INSTANCES=java.util.Collections.synchronizedMap(new java.util.WeakHashMap<PpcRuntime,PpcCarbonToolbox>());
 	private interface Sender { int send(int event) throws M68kException; }
 	private interface Fallback { int call(int message,int param) throws M68kException; }
 
@@ -1321,7 +1320,7 @@ final class PpcCarbonToolbox {
 	 * CreateCustomWindow's kWindowDefObjectClass (PpcCarbon): a WindowDefUPP for the class - a routine descriptor around a native
 	 * WDEF that turns the messages into the class's window definition events. 0 for an unknown class.
 	 */
-	static int objectClassWindowDefinition(PpcRuntime rt,int classRef) throws M68kCpuException {PpcCarbonToolbox t=INSTANCES.get(rt);return t==null?0:t.windowDefinition(classRef);}
+	static int objectClassWindowDefinition(PpcRuntime rt,int classRef) throws M68kCpuException {PpcCarbonToolbox t=rt.libraries.carbonToolbox;return t==null?0:t.windowDefinition(classRef);}
 	private int windowDefinition(int classRef) throws M68kCpuException {
 		ObjectClass k=objectClasses.get(classRef);if(k==null)return 0;
 		if(k.windowDefinition==0){int tv=rt.nativeVector("ObjectClassWDEF "+k.id,(r,c)->{int[] a=args(4);ret(objectWdef(classRef,(short)a[0],a[1],(short)a[2],a[3]));});

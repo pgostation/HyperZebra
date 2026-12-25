@@ -134,7 +134,10 @@ final class PointerUI {
 								if(obj instanceof OField && ((OField)obj).fld!=null){
 									//the clickChunk / clickText / clickLine もこのクリックを指す(フィールドの描画位置で)
 									OField cf = (OField)obj;
-									java.awt.Point view = cf.scrollPane!=null ? cf.scrollPane.getViewport().getViewPosition() : new java.awt.Point(0,0);
+									//down by the field's scroll, not by where the pane's view is now: a scroll the script set just before is
+									//placed on the event thread later, after the text is laid out (MyScrollPane.followScroll) - the click
+									//then hit the line above (probe A List Click: row3 in HyperZebra, row4 in HC J-2.3 and the player)
+									java.awt.Point view = cf.scrollPane!=null ? new java.awt.Point(cf.scrollPane.getViewport().getViewPosition().x, MyScrollPane.toViewScroll(cf.scroll)) : new java.awt.Point(0,0);
 									GUI.noteFieldClick(cf, Host.get().toPhysical(x-cf.left)+view.x, Host.get().toPhysical(y-cf.top)+view.y);
 									GUI.clickByScript = true;
 									//a locked list field (autoSelect) hilites the clicked line, below the text its last line (HC J-2.3
@@ -155,11 +158,21 @@ final class PointerUI {
 									OField f = (OField)obj;
 									javax.swing.text.JTextComponent tc = f.fld;
 									java.awt.Point local = new java.awt.Point(Host.get().toPhysical(x-f.left), Host.get().toPhysical(y-f.top));
+									java.awt.Point drawn = new java.awt.Point(local.x + (f.scrollPane!=null ? f.scrollPane.getViewport().getViewPosition().x : 0),
+										local.y + (f.scrollPane!=null ? MyScrollPane.toViewScroll(f.scroll) : 0));
+									long clickedAt = System.nanoTime();
 									self.runOnEventThread(() -> { //on the EDT (see insertAtCaret)
-										int pos = tc.viewToModel2D(local);
-										if(pos<0) pos = tc.getText().length();
+										//by the characters as drawn, after one in its right half (HC J-2.3 probe A Small9 Diag Dec 14 2026: in
+										//Geneva 10 "abc" from x 139, click at 142 is after the a; Swing's place was before it up to 145)
+										int pos = f.fld.ownCaretIndexAt(drawn.x, drawn.y);
+										if(pos<0) pos = tc.viewToModel2D(local);
+										String text = tc.getText();
+										if(pos<0) pos = text.length();
+										pos = Math.min(pos, text.length());
 										tc.requestFocusInWindow();
-										tc.setCaretPosition(Math.min(pos, tc.getText().length()));
+										int[] word = scriptDoubleClick(f, pos, clickedAt) ? wordAt(text, pos) : null;
+										if(word!=null){ tc.setCaretPosition(word[0]); tc.moveCaretPosition(word[1]); }
+										else tc.setCaretPosition(pos);
 									});
 									HZ.clickField = f;
 									self.openFieldNow(f, true);
@@ -224,6 +237,10 @@ final class PointerUI {
 						}
 					}
 					String withKey = self.modifierKeyWords(self.clickModifierKeys(stringList, typeAry, j, memData, object, target));
+					if(aiStandsIn()){ //(an AI assistant's run: never the OS pointer, which may be over another program's window)
+						result.theResult = "Error: click at with this tool needs the real mouse";
+						return true;
+					}
 					Robot rb = null;
 					try {
 						rb = new Robot();
@@ -307,6 +324,7 @@ final class PointerUI {
 				return true;
 			}
 			if(self.authToolDrag(sx, sy, ex, ey, dragKeys, memData)) return true;
+			if(aiStandsIn()){ modelDrag(sx, sy, ex, ey, dragKeys); return true; }
 			{
 				int j;
 				for(j=next; j<stringList.size(); j++){
@@ -377,9 +395,32 @@ final class PointerUI {
 		return true;
 	}
 
+	/** An AI assistant's run stands in for the user (the live link: LiveRun): the OS pointer and keyboard are not used, since
+	 *  HyperZebra is mostly in the background then and a Robot's press would land in another program's window */
+	static boolean aiStandsIn() { return LiveRun.standingIn()!=null; }
+
+	/**
+	 * A browse-tool drag done by the model, as the player's (HeadlessPointer.browseDrag): mouseDown to the part under the
+	 * start, the pointer moving a step each time a script reads the mouse (mouseStillDown for the steps its handlers did not
+	 * take), mouseUp when the end is inside the part. The OS pointer is not moved and no button is pressed; the mouse functions
+	 * read the drag's pointer while it goes on (inputFunctions). For an AI assistant's run (LIVE-LINK-SPEC-ja.md §5.3)
+	 */
+	static void modelDrag(int sx, int sy, int ex, int ey, int[] modKeys) throws xTalkException {
+		boolean[] set = new boolean[modKeys.length];
+		for(int i=0; i<modKeys.length; i++) if(GUI.key[modKeys[i]]==0){ GUI.key[modKeys[i]] = 1; set[i] = true; }
+		GUI.clickH = sx; GUI.clickV = sy;
+		GUI.mouseClicked = true; GUI.userClickPending = false;
+		GUI.clickTextField = null;
+		try{ HeadlessPointer.browseDrag(sx, sy, ex, ey); }
+		finally{ for(int i=0; i<modKeys.length; i++) if(set[i]) GUI.key[modKeys[i]] = 0; }
+	}
+
 	// from TUtil
 	/** Branches of TUtil.CallSystemFunction2 (the chain asks this in their place): true when one of them matched. */
 	static boolean inputFunctions(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException {
+		//a model drag going on (modelDrag): the mouse and its place are the drag's
+		String dragged = message.startsWith("mouse") ? HeadlessPointer.dragRead(message) : null;
+		if(dragged!=null){ result.theResult = dragged; return true; }
 		if(0==message.compareTo("mouseclick")){
 			//外部ウィンドウ(ムービー等)へのクリックもハンドラ実行中はキューに残り、the mouseClick が取る(Myst Preview の PlayLogo)
 			String v = GUI.mouseClicked || GUI.takeHeldPress() || Xcmd68k.hasSessions() && Xcmd68k.takeWindowClick() ||
@@ -541,7 +582,7 @@ final class PointerUI {
 				//that is only redrawn along the way needs just its end point
 				TTalk.runOnEventThread(() -> {
 					PaintTool.owner = PCARD.pc;
-					PaintTool.mouseDown(sx, sy);
+					scriptedPaintPress(sx, sy);
 					if(PaintTool.dragIsOneStroke()) PaintTool.mouseStillDown(ex, ey);
 					else if(!PaintTool.endPointIsEnough()){
 						for(int i=1; i<=steps; i++) PaintTool.mouseStillDown(sx+(int)Math.round((ex-sx)*(double)i/steps), sy+(int)Math.round((ey-sy)*(double)i/steps));
@@ -550,7 +591,7 @@ final class PointerUI {
 				});
 				return true;
 			}
-			TTalk.runOnEventThread(() -> { PaintTool.owner = PCARD.pc; PaintTool.mouseDown(sx, sy); });
+			TTalk.runOnEventThread(() -> { PaintTool.owner = PCARD.pc; scriptedPaintPress(sx, sy); });
 			for(int i=1; i<=steps; i++){
 				final int x = sx+(int)Math.round((ex-sx)*(double)i/steps), y = sy+(int)Math.round((ey-sy)*(double)i/steps);
 				TTalk.runOnEventThread(() -> PaintTool.mouseStillDown(x, y));
@@ -561,6 +602,12 @@ final class PointerUI {
 			for(int k : modKeys) GUI.key[k] = 0;
 		}
 		return true;
+	}
+
+	/** The press of a script's drag or click with a paint tool: the selection's transform handles are not there for it */
+	private static void scriptedPaintPress(int x, int y){
+		PaintTool.scriptedPress = true;
+		try{ PaintTool.mouseDown(x, y); }finally{ PaintTool.scriptedPress = false; }
 	}
 
 	/** click at on a scrolling field's bar moves the text and sends no message: an arrow a line, above or below the thumb a page,
@@ -584,8 +631,15 @@ final class PointerUI {
 		return true;
 	}
 
+	/** -Dhz.pointerwithin=false (test.sh, test.ps1): no mouseWithin from where the screen's pointer rests. The tests' card
+	 *  windows open on the user's screen: with the pointer resting over one, a part got mouseWithin all the time and the tests'
+	 *  waits for an empty message queue ran out at each step (NavigationTest: 10 minutes instead of half of one, and its
+	 *  mouseStillDown counts failed). Their own mouse events still send it (GUI's mouseMoved). */
+	private static final boolean POINTER_WITHIN = !"false".equalsIgnoreCase(System.getProperty("hz.pointerwithin"));
+
 	/** mouseWithin to the part under the pointer (moved from OStack: the pointer is the card window's) */
 	static void mouseWithinCheck(OStack st){
+		if(!POINTER_WITHIN) return;
 		if(HZ.stack().curCard==null) return;
 		if(PCARD.pc.mainPane==null || !PCARD.pc.isShowing()) return; //テスト(カードウインドウなし)
 		java.awt.PointerInfo pointerInfo = java.awt.MouseInfo.getPointerInfo();
@@ -647,4 +701,27 @@ final class PointerUI {
 		return TUtil.clickedLineRef(field, field.view().getText(), OField.hitTestClick(field, GUI.clickFieldLocalX, GUI.clickFieldLocalY),
 			GUI.clickByScript, Host.get().toLogical(GUI.clickFieldLocalY));
 	}
+
+	/** The last click at an unlocked field by a script (click at): the field, when (System.nanoTime) and where in its text */
+	private static OField lastScriptClickField;
+	private static long lastScriptClickTime;
+	private static int lastScriptClickOffset;
+	/** HyperCard's TextEdit takes a click at a field as a double click (the word is selected) when it comes within the double
+	 *  click time (30 ticks) of the last one and at most one character from it, also when the field was closed in between
+	 *  (HC J-2.3 probe A Small9 Diag Dec 14 2026: click at the field, the card and the same place, type "z" → "z"; with
+	 *  wait 60 ticks before the second → "azbc"; FM: typed then card click). As TextEdit68k.TEClick. */
+	static synchronized boolean scriptDoubleClick(OField f, int offset, long at){
+		boolean dbl = f==lastScriptClickField && at-lastScriptClickTime < 500_000_000L && Math.abs(offset-lastScriptClickOffset)<=1;
+		lastScriptClickField = f; lastScriptClickTime = at; lastScriptClickOffset = offset;
+		return dbl;
+	}
+	/** The word a double click at offset selects (TextEdit: letters, digits, _ and non-ASCII; else the one character there) */
+	static int[] wordAt(String text, int offset){
+		int start = Math.min(Math.max(0, offset), text.length()), end = start;
+		while(start>0 && isWordChar(text.charAt(start-1))) start--;
+		while(end<text.length() && isWordChar(text.charAt(end))) end++;
+		if(start==end && end<text.length()) end++;
+		return new int[]{start, end};
+	}
+	private static boolean isWordChar(char c){ return Character.isLetterOrDigit(c) || c>=0x80 || c=='_'; }
 }

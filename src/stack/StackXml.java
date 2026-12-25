@@ -36,6 +36,7 @@ final class StackXml {
 		writer.writeCharacters("\n\t");
 
 		if (cleared!=null) stack.changed = false; //書き出す前に消す: 書き出し中の変更は再びtrueにするので次回に残る
+		stack.addPartFonts();
 		stack.writeXML(writer,cleared!=null);
 		stack.writeFontXML(writer);
 		stack.writeStyleXML(writer);
@@ -125,5 +126,12 @@ final class StackXml {
 		for(OCard cd : stack.cdCacheList) if(cd.changed) return true;
 		for(OBackground bg : stack.bgCacheList) if(bg.changed) return true;
 		return false;
+	}
+
+	/** The stack is as its file has it: nothing waits to be written */
+	static void clearChanges(OStack stack){
+		stack.changed = false;
+		for(OCard cd : stack.cdCacheList) cd.changed = false;
+		for(OBackground bg : stack.bgCacheList) bg.changed = false;
 	}
 }

@@ -100,11 +100,21 @@ interface VmHost {
 	void setApplicationIcon(BufferedImage icon);
 	void setCompositionEnabled(final boolean on);
 	void setCursor(final Cursor c);
+	/** The program's cursor as its data: the 16x16 picture, mask and hot spot of a CURS (68 bytes), and a 'crsr''s colours
+	 *  (256 RGB values; null: black and white). True for a host that shows it itself (the player: a CSS cursor, no
+	 *  java.awt.Cursor there); false: {@link #setCursor} gets a java.awt one */
+	default boolean setCursorData(byte[] curs, int[] colors) { return false; }
 	void setCustomFrame(final int record);
 	void setDragOutline(final int x,final int y,final int width,final int height);
 	void setFloatingLayer(int record);
 	void setIgnoresDeviceWrites(int record,boolean ignore);
 	void setMenuBar(List<MenuModel68k> menus);
+	/** Whether this host draws the menu bar itself and tracks the menus inside the program's MenuSelect, as a Mac does (the
+	 *  player); false: the menus are the host's own, and a choice comes as a made-up click (postMenuSelection) */
+	default boolean tracksMenuBar() { return false; }
+	/** MenuSelect(startPt) for such a host: the menus open and follow the pointer until an item is chosen:
+	 *  (menu ID << 16) | item, 0 for none. On the program's thread */
+	default int trackMenuBar(int startH, int startV, MenuTracker68k vm) throws M68kException { return 0; }
 	/** A made-up menu-bar click of the host's (EventManager68k.postMenuProbe) is over, the menu bar flushed as the program left it
 	 *  at its MenuSelect: the menu being opened shows that bar, not one the program changes after MenuSelect returned. */
 	default void menuProbeEnded() {}
@@ -118,6 +128,8 @@ interface VmHost {
 	void setWindoid(int record);
 	void setWindowResizable(final int record,final boolean resizable);
 	void setWindowShape(final int record,final java.awt.Shape shape);
+	/** A window frame that is no rectangle (round, notched): its shape from the frame's top left, null: a rectangle */
+	default void setWindowRegion(int record,QdRegion shape){setWindowShape(record,WindowManager68k.hostShape(shape));}
 	void setWindowVariant(final int record,final int kind);
 	void showBalloon(final String text,final int tipX,final int tipY);
 	void showBalloonImage(final java.awt.image.BufferedImage image,final int tipX,final int tipY);
@@ -161,6 +173,9 @@ interface VmHost {
 	void postCommandQ();
 	boolean processHidden();
 	Point rawPointerLocation();
+	/** Where the hand has the pointer, for the ADB mouse's movement packets, when a program's warps do not move it (the browser's
+	 *  player: the page's pointer stays); null: they do, and {@link #mouseLocation} serves */
+	default Point handPointer(){return null;}
 	Rectangle screenBarBounds();
 	void setKeyState(int keyCode,boolean down);
 	void setProcessHidden(final boolean hidden);

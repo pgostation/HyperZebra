@@ -184,6 +184,9 @@ public class XMLRead {
 		}
 		inStack.orderBackgroundsAfterXmlRead(); //bkgnd 1 = firstBackgroundID (files from before the order was kept)
 		if(!inStack.resourceMapOrder){ inStack.rsrc.sortById(); inStack.resourceMapOrder = true; } //resources of an older file: by ID, as before
+		//read, not changed: the setters the reading goes through (a resource added, a hidden part) marked the stack and its cards,
+		//so a stack only opened was written again a second later - in the browser player a copy of it in use over the one on the screen
+		StackXml.clearChanges(inStack);
 		//Home: HyperCard の "User Preferences" と検索パスのカードが無ければ足す(スタックの getHomeInfo が読みに来る)
 		if(result && completeFlag && !partialRead && HomeStack.isHomeFile(xmlfile)) HomeStack.addPreferenceCards(inStack);
 		//a stack saved by a newer HyperZebra with what this one does not understand: never written here (FORMAT-VERSIONING-SPEC-ja.md 2.4)

@@ -1,0 +1,144 @@
+on errorDialog e
+  global gErr
+  put e into gErr
+end errorDialog
+
+on tell
+  global gExpr, gOut, gErr, gIt, gRes, gLog, gName, gSize, gSet
+  put empty into gOut
+  do "put " & gExpr & " into gOut"
+end tell
+
+-- a line of the steps: what it left in it and in the result, and its error, are told by show gIt, gRes and gErr
+on runLine
+  global gLine, gErr, gIt, gRes, gLog, gName, gSize, gSet
+  put empty into gErr
+  put empty into gIt
+  put empty into gRes
+  put empty into it
+  do gLine
+  put the result into gRes
+  put it into gIt
+end runLine
+
+on clean
+  global gErr, gIt, gRes, gLog
+  put empty into gErr
+  put empty into gIt
+  put empty into gRes
+  put empty into gLog
+end clean
+
+on putBack
+end putBack
+
+-- the properties of an object, as name=value
+function facts what, props
+  put empty into f
+  put empty into v
+  repeat for each item p in props
+    do "put the" && p && "of" && what && "into v"
+    put p & "=" & v & " ; " after f
+  end repeat
+  return f
+end facts
+
+function spriteFacts what
+  return facts(what, "id,number,short name,template,loc,width,height,rect,rotation,scale,flipH,flipV,opacity,visible,depth,icon,animation,frame,animationRate,looping,fill,velocity") & facts(what, "group,hitBox,hitTest,hitShape,pickable,smooth,spawned,offscreen,offscreenMargin,tileCollide,blendingMode,region,tint,keyColor,keyTolerance,keyFeather,walkSpeed,walkWays,walkAnimation,idleAnimation,obstacle")
+end spriteFacts
+
+function layerFacts what
+  return facts(what, "id,number,name,tileset,size,origin,depth,visible,opacity,rect,cellSize,tileCount,locked,parallax")
+end layerFacts
+
+function tilesetFacts what
+  return facts(what, "id,name,picture,tileSize,spacing,margin,tileCount,columns,terrains")
+end tilesetFacts
+
+function pictureFacts what
+  return facts(what, "id,number,name,picture,repeat,origin,depth,opacity,visible,parallax,scrollSpeed,size")
+end pictureFacts
+
+-- the sprites of the card in their order
+function spriteNames
+  put empty into f
+  repeat with i = 1 to the number of card sprites
+    put the short name of card sprite i & "," after f
+  end repeat
+  return f
+end spriteNames
+
+-- buttons, fields and shapes (spawn)
+function buttonFacts what
+  return facts(what, "id,short name,name,number,partNumber,loc,rect,visible,style,hilite,autoHilite,showName,enabled,icon,family,textFont,textSize,textStyle,textAlign")
+end buttonFacts
+
+function fieldFacts what
+  return facts(what, "id,short name,name,number,partNumber,loc,rect,visible,style,lockText,dontWrap,showLines,wideMargins,fixedLineHeight,autoTab,textFont,textSize,textStyle,textAlign,textHeight")
+end fieldFacts
+
+function shapeFacts what
+  return facts(what, "id,short name,name,number,loc,rect,visible,kind,fill,stroke,strokeWidth,opacity")
+end shapeFacts
+
+function partCounts
+  return the number of card buttons && the number of card fields && the number of card shapes && the number of card parts
+end partCounts
+
+on spawned
+  global gLog
+  put "spawned" && the short id of the target && the short name of the target & ", " after gLog
+end spawned
+on deleteButton
+  global gLog
+  put "deleteButton" && the short id of the target & ", " after gLog
+end deleteButton
+on deleteField
+  global gLog
+  put "deleteField" && the short id of the target & ", " after gLog
+end deleteField
+on despawned
+  global gLog
+  put "despawned" && the short id of the target & ", " after gLog
+end despawned
+on pressed
+  global gLog
+  put "pressed" && the short name of the target & ", " after gLog
+end pressed
+
+on hopped
+  global gLog
+  put the id of the target & "," after gLog
+end hopped
+
+-- the cases of the steps (each sent to the card at its start)
+on tilesets
+end tilesets
+on tileLayers
+end tileLayers
+on pictureLayers
+end pictureLayers
+on sprites
+end sprites
+on templates
+end templates
+on deletes
+end deletes
+on plays
+end plays
+on strolls
+end strolls
+on shakes
+end shakes
+on doubles
+end doubles
+on newParts
+end newParts
+on partCopies
+end partCopies
+on limits
+end limits
+on settings
+end settings
+on afar
+end afar

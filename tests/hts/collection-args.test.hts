@@ -1,0 +1,22 @@
+-- A handler's arguments are cut at the commas outside an array's or a dictionary's brackets: t [1, 2], 3 has two
+-- (they were cut inside them: "Missing closing bracket in collection"). Run by test.sh, or with:
+--   hz test tests/hts/collection-args.test.hts --stack tests/data/stacktext/Sample.hzb
+
+on twoArgs p, q
+  return the number of items of p & "|" & q & "|" & the paramCount
+end twoArgs
+
+on testArrayLiteral
+  twoArgs [1, 2, 3], "x"
+  assertEqual "3|x|2", the result
+end testArrayLiteral
+
+on testDictionaryLiteral
+  twoArgs {a: 1, b: "c, d"}, [4, 5]
+  assertEqual "2|[4, 5]|2", the result
+end testDictionaryLiteral
+
+on testSend
+  send "twoArgs [1, [2, 3]], 9" to me
+  assertEqual "2|9|2", the result
+end testSend

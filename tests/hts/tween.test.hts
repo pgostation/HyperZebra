@@ -1,0 +1,56 @@
+-- Tweens at the command line (TWEEN-SPEC-ja.md): a property goes to its value while a handler waits, tweenStep and
+-- tweenDone come after it, a set takes the property over. Run by test.sh, or with:
+--   hz test tests/hts/tween.test.hts --stack "tests/data/HyperTalk Probe.hzb"
+
+on setUp
+  global gDone, gValue
+  put empty into gDone
+  put empty into gValue
+  create button "Mover"
+  set the loc of card button "Mover" to 100,100
+end setUp
+
+on tearDown
+  stop tweens
+  delete card button "Mover"
+end tearDown
+
+on tweenStep tweenName, tweenValue
+  global gValue
+  put tweenValue into gValue
+end tweenStep
+
+on tweenDone tweenName, whichProperty
+  global gDone
+  put tweenName & ":" & whichProperty & ";" after gDone
+end tweenDone
+
+on testWhileAHandlerWaits
+  tween the loc of card button "Mover" to 300,200 in 0.3 seconds with easing "linear"
+  assertEqual the tweening of card button "Mover", true
+  wait 0.15 seconds
+  put item 1 of the loc of card button "Mover" into x
+  assertTrue (x > 100 and x < 300), "on its way:" && x
+  wait until not the tweening of card button "Mover"
+  assertEqual the loc of card button "Mover", "300,200"
+  assertEqual the tweens, ""
+end testWhileAHandlerWaits
+
+on testASetTakesItOver
+  tween the loc of card button "Mover" to 300,200 in 10 seconds
+  set the loc of card button "Mover" to 50,60
+  assertEqual the tweening of card button "Mover", false
+  wait 0.1 seconds
+  assertEqual the loc of card button "Mover", "50,60"
+end testASetTakesItOver
+
+on testTheTweens
+  tween the width of card button "Mover" to 200 in 10 seconds as "wide"
+  tween "score" from 0 to 100 in 10 seconds
+  assertEqual the number of lines in the tweens, 2
+  assertEqual item 1 of line 1 of the tweens & "," & item 1 of line 2 of the tweens, "wide,score"
+  stop tween "wide" at end
+  assertEqual the width of card button "Mover", 200
+  stop tweens
+  assertEqual the tweens, ""
+end testTheTweens

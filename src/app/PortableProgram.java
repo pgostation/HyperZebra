@@ -88,6 +88,11 @@ final class PortableProgram {
 		AppSettings t = s.copy(); t.grants.clear(); // folders allowed on one computer mean nothing on another
 		LauncherStore.writeSettings(props, "settings", t);
 	}
+	/** The VM settings (colours, screen) of the computer it was made on, for what its own settings leave to them */
+	void putVmSettings(int depth, String screen){ props.setProperty("vm.depth", Integer.toString(depth)); props.setProperty("vm.screen", screen==null ? "" : screen); }
+	/** 0: not written (made before this was kept apart: the program's own settings have it) */
+	int vmDepth(){ return intOf("vm.depth"); }
+	String vmScreen(){ return props.getProperty("vm.screen"); }
 	private int intOf(String key){ try{ return Integer.parseInt(props.getProperty(key, "0").trim()); }catch(NumberFormatException e){ return 0; } }
 
 	static String strip(String name){ return name.toLowerCase(java.util.Locale.ROOT).endsWith(EXTENSION) ? name.substring(0, name.length()-EXTENSION.length()) : name; }
@@ -178,6 +183,7 @@ final class PortableProgram {
 		}
 		LauncherStore store = LauncherStore.get();
 		store.putSettings(program, p.settings());
+		PCARD.vmScreenForThisRun(p.vmDepth(), p.vmScreen());
 		// the settings the user changes while it runs (Application Settings, Fix Garbled Text…) go back into the folder
 		LauncherStore.addListener(new LauncherStore.Listener(){
 			String last = settingsText(p.settings());

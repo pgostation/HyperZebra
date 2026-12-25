@@ -47,6 +47,7 @@ public class VariableWatcher extends JDialog implements IdeHostable
 	private final JLabel statusLabel;
 	/** 呼び出し元のフレームを選んでいるとき、そのハンドラが待っている行(停止位置の行と混同しないよう別の行に出す) */
 	private final JLabel frameLineLabel;
+	private final JLabel stateLabel;
 	/** "*"とダブルクリックでの編集の説明 */
 	private final JLabel hintLabel;
 	private ScriptDebugger.Frame[] frames = new ScriptDebugger.Frame[0];
@@ -87,7 +88,15 @@ public class VariableWatcher extends JDialog implements IdeHostable
 	    frameLineLabel = new JLabel();
 	    frameLineLabel.setBorder(BorderFactory.createEmptyBorder(2, 0, 0, 0));
 	    frameLineLabel.setVisible(false);
-	    top.add(frameLineLabel, BorderLayout.CENTER);
+	    //the state of me (STATE-MACHINE-SPEC-ja.md §8): only for an object that has one
+	    stateLabel = new JLabel();
+	    stateLabel.setName("watcherState");
+	    stateLabel.setBorder(BorderFactory.createEmptyBorder(2, 0, 0, 0));
+	    stateLabel.setVisible(false);
+	    JPanel middle = new JPanel(new BorderLayout());
+	    middle.add(frameLineLabel, BorderLayout.NORTH);
+	    middle.add(stateLabel, BorderLayout.SOUTH);
+	    top.add(middle, BorderLayout.CENTER);
 	    statusLabel = new JLabel(text("(not running)"));
 	    statusLabel.setBorder(BorderFactory.createEmptyBorder(2, 0, 0, 0));
 	    top.add(statusLabel, BorderLayout.SOUTH);
@@ -108,6 +117,7 @@ public class VariableWatcher extends JDialog implements IdeHostable
 			}
 			@Override
 			public void setValueAt(Object value, int row, int column) {
+				if(String.valueOf(value).equals(String.valueOf(getValueAt(row, column)))) return; //only looked at
 				if(column==1 && row<rowMemData.length){
 					String name = String.valueOf(getValueAt(row, 0));
 					if(name.startsWith("*")) name = name.substring(1);
@@ -119,7 +129,14 @@ public class VariableWatcher extends JDialog implements IdeHostable
 				super.setValueAt(value, row, column);
 			}
 		};
-		table = new JTable(model);
+		table = new JTable(model){
+			private static final long serialVersionUID = 1L;
+			//the columns change with the window and the scroll bar a longer list gets: that is no end of the typing
+			@Override public void columnMarginChanged(javax.swing.event.ChangeEvent e){
+				if(isEditing() && (getTableHeader()==null || getTableHeader().getResizingColumn()==null)) resizeAndRepaint();
+				else super.columnMarginChanged(e);
+			}
+		};
 		table.setDefaultRenderer(Object.class, new MultiLineCellRenderer(){
 			private static final long serialVersionUID = 1L;
 			@Override
@@ -132,8 +149,10 @@ public class VariableWatcher extends JDialog implements IdeHostable
 			}
 		});
 		table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+		table.setDefaultEditor(Object.class, new MultiLineCellEditor());
 		table.getColumnModel().getColumn(0).setPreferredWidth(100);
 		table.getColumnModel().getColumn(1).setPreferredWidth(200);
+		table.setAutoCreateColumnsFromModel(false); //the columns keep the widths they were dragged to (or vBarLoc gave them)
 
 	    //スクロール
 	    scrollpane = new JScrollPane(table);
@@ -209,13 +228,42 @@ public class VariableWatcher extends JDialog implements IdeHostable
 		});
 	}
 
+	/** A value being typed while the list is made again */
+	private Typing typing; //(kept while the script runs on: values are changed only when it is stopped)
+	private record Typing(String name, MemoryData owner, String text, int caret){
+		static Typing of(VariableWatcher w){
+			int row = w.table.getEditingRow();
+			if(!w.table.isEditing() || row<0 || row>=w.rowMemData.length || w.table.getEditorComponent()==null) return null;
+			javax.swing.text.JTextComponent field = field(w.table.getEditorComponent());
+			return field==null ? null : new Typing(String.valueOf(w.model.getValueAt(row, 0)), w.rowMemData[row], field.getText(), field.getCaretPosition());
+		}
+		void goOn(VariableWatcher w){
+			for(int row=0; row<w.rowMemData.length; row++){
+				if(w.rowMemData[row]!=owner || !name.equals(w.model.getValueAt(row, 0)) || !w.table.editCellAt(row, 1)) continue;
+				javax.swing.text.JTextComponent field = field(w.table.getEditorComponent());
+				if(field==null) return;
+				field.setText(text);
+				field.setCaretPosition(Math.min(caret, field.getDocument().getLength()));
+				field.requestFocusInWindow();
+				return;
+			}
+		}
+		private static javax.swing.text.JTextComponent field(Component c){
+			if(c instanceof javax.swing.text.JTextComponent t) return t;
+			if(c instanceof java.awt.Container box) for(Component child : box.getComponents()){ javax.swing.text.JTextComponent t = field(child); if(t!=null) return t; }
+			return null;
+		}
+	}
+
 	/** 旧インターフェース。引数は使わず現在の状態を表示し直す */
 	public void setTable(MemoryData globalData, MemoryData memData){
 		refresh();
 	}
 
 	private void rebuild(){
-		if(table.isEditing()) table.getCellEditor().stopCellEditing();
+		//a value being typed is not one yet (a script's next stop put what was typed so far into the variable): it goes on
+		//in the row of its variable after the list is made again
+		if(table.isEditing()){ typing = Typing.of(this); table.getCellEditor().cancelCellEditing(); }
 		updating = true;
 		try{
 			ScriptDebugger.Frame[] newFrames = ScriptDebugger.snapshot();
@@ -260,6 +308,14 @@ public class VariableWatcher extends JDialog implements IdeHostable
 				frameLineLabel.setVisible(false);
 			}
 
+			OObject me = selectedFrame==null ? null : selectedFrame.object;
+			States.Rec rec = me==null ? null : me.stateRec;
+			if(rec!=null && !rec.state.isEmpty()){
+				stateLabel.setText(International.t("State of me: {0} ({1} s)", rec.state, String.format(java.util.Locale.ROOT, "%.2f", States.time(me, rec))));
+				stateLabel.setVisible(true);
+			}
+			else stateLabel.setVisible(false);
+
 			int scroll = scrollpane.getVerticalScrollBar().getValue();
 			MemoryData globalData = TTalk.globalData;
 			int globals = globalData==null ? 0 : globalData.nameList.size();
@@ -279,8 +335,7 @@ public class VariableWatcher extends JDialog implements IdeHostable
 			}
 			rowMemData = owners;
 			model.setDataVector(data, new Object[]{ text("Name"), text("Value") });
-			table.getColumnModel().getColumn(0).setPreferredWidth(100);
-			table.getColumnModel().getColumn(1).setPreferredWidth(200);
+			if(typing!=null && (ScriptDebugger.paused || TTalk.idle)){ Typing was = typing; typing = null; was.goOn(this); }
 			SwingUtilities.invokeLater(new Runnable() {
 				public void run() {
 					scrollpane.getVerticalScrollBar().setValue(scroll);

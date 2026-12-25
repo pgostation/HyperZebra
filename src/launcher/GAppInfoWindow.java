@@ -7,6 +7,7 @@ import java.awt.Window;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.io.File;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
 import java.util.ArrayList;
@@ -35,8 +36,10 @@ import javax.swing.table.DefaultTableCellRenderer;
  * The launcher's Tools > "Running Programs Info…": the 68K programs running now, one row each - the host CPU their
  * emulation thread takes, the speed they run at, the guest memory in use, the screen they see (size and colours) and
  * whether they run in the 24-bit world - with the particulars of the selected one below (file, kind, run time,
- * instructions, the SIZE resource, free memory, magnification, thread state). Refreshed every second while it is on
- * show; "Bring to Front", "Quit" and "Force Quit…" act on the selected program. There is one such window.
+ * instructions, the SIZE resource, free memory, magnification, thread state). The stack on show, whose scripts run, has
+ * a row too: the CPU its script thread takes (a handler that never ends shows here), its card size, card and thread.
+ * Refreshed every second while it is on show; "Bring to Front", "Quit" ("Close Stack" for the stack) and "Force Quit…"
+ * act on the selected row, as the launcher's menus of a program or a stack do. There is one such window.
  */
 final class GAppInfoWindow extends JFrame {
 	private static final long serialVersionUID = 1L;
@@ -60,14 +63,18 @@ final class GAppInfoWindow extends JFrame {
 	/** What was measured for a program at the last refresh: the rates are the differences to the next one. */
 	private static final class Sample { long wallNanos, cpuNanos = -1, instructions; double cpuPercent = -1, mips = -1; }
 
-	/** One program as the table shows it (a snapshot, so that the rows do not change while Swing paints them). */
+	/** One program or the stack on show as the table shows it (a snapshot, so that the rows do not change while Swing paints them). */
 	private static final class Row {
-		MacApp68k app; String name, cpu, speed, memory, screen, colors, mode;
+		/** The program, or the stack (one of them is null). */
+		MacApp68k app; File stack;
+		String name, cpu, speed, memory, screen, colors, mode;
 		List<String[]> details = new ArrayList<String[]>();
 	}
 
 	private final List<Row> rows = new ArrayList<Row>();
-	private final Map<MacApp68k,Sample> samples = new HashMap<MacApp68k,Sample>();
+	/** The last measure of each program (its MacApp68k) and of the stack on show (its STACK_KEY + path). */
+	private final Map<Object,Sample> samples = new HashMap<Object,Sample>();
+	private static final String STACK_KEY = "stack:";
 	private final ThreadMXBean threads;
 	private final Timer timer = new Timer(1000, e -> refresh());
 	private final JLabel empty = new JLabel(text("No Mac program is running."), SwingConstants.CENTER);
@@ -144,12 +151,18 @@ final class GAppInfoWindow extends JFrame {
 		split.setResizeWeight(0.3);
 		split.setBorder(BorderFactory.createEmptyBorder());
 
-		front.addActionListener(e -> { MacApp68k app = selected(); if(app!=null) app.bringToFront(); });
-		quit.addActionListener(e -> { MacApp68k app = selected(); if(app!=null) app.requestQuit(); });
-		force.addActionListener(e -> { MacApp68k app = selected(); if(app!=null) confirmForceQuit(this, app); });
+		front.addActionListener(e -> { Row r = selected(); if(r==null) return; if(r.app!=null) r.app.bringToFront(); else GLauncher.bringStackToFront(r.stack); });
+		quit.addActionListener(e -> { Row r = selected(); if(r==null) return; if(r.app!=null) r.app.requestQuit(); else { StackSpaces.Space s = GLauncher.spaceShowing(r.stack); if(s!=null) s.close(r.stack); } });
+		force.addActionListener(e -> { Row r = selected(); if(r==null) return; if(r.app!=null) confirmForceQuit(this, r.app); else GLauncher.confirmForceQuitStack(this, r.stack); });
 		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
 		buttons.add(front); buttons.add(quit); buttons.add(force);
-		JLabel note = new JLabel(text("CPU: the host time the program's emulation thread takes (100% = one core)."));
+		// Quit and Close Stack (a stack's row) take the same room: the buttons and the note do not move as the selection changes
+		Dimension quitSize = quit.getPreferredSize();
+		quit.setText(text("Close Stack"));
+		quitSize.width = Math.max(quitSize.width, quit.getPreferredSize().width);
+		quit.setText(text("Quit"));
+		quit.setPreferredSize(quitSize);
+		JLabel note = new JLabel(text("CPU: the host time a program's or a stack's thread takes (100% = one core)."));
 		note.setFont(note.getFont().deriveFont(note.getFont().getSize2D()-1f));
 		JPanel south = new JPanel(new BorderLayout(8, 0));
 		south.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
@@ -179,33 +192,81 @@ final class GAppInfoWindow extends JFrame {
 		return true;
 	}
 
-	private MacApp68k selected(){
+	private Row selected(){
 		int i = table.getSelectedRow();
-		return i>=0 && i<rows.size() ? rows.get(i).app : null;
+		return i>=0 && i<rows.size() ? rows.get(i) : null;
 	}
 
-	/** Measures every running program again and redraws both tables, keeping the selected program selected. */
+	/** Measures every running program and stack again and redraws both tables, keeping the selected row selected. */
 	private void refresh(){
-		MacApp68k was = selected();
+		Row was = selected();
 		List<MacApp68k> apps = new ArrayList<MacApp68k>();
 		for(MacApp68k app: MacApp68k.runningApplications()) if(!app.finished && !app.service) apps.add(app);
-		samples.keySet().retainAll(apps);
+		List<File> stacks = GLauncher.runningStacks();
+		List<Object> keys = new ArrayList<Object>(apps);
+		for(File stack: stacks) keys.add(STACK_KEY+stack.getPath());
+		samples.keySet().retainAll(keys);
 		rows.clear();
 		for(MacApp68k app: apps) rows.add(describe(app));
+		for(File stack: stacks) rows.add(describeStack(stack));
 		summary.fireTableDataChanged();
 		int select = 0;
-		for(int i=0; i<rows.size(); i++) if(rows.get(i).app==was) select = i;
+		for(int i=0; i<rows.size(); i++){
+			Row r = rows.get(i);
+			if(was!=null && (was.app!=null ? r.app==was.app : r.stack!=null && r.stack.equals(was.stack))) select = i;
+		}
 		if(!rows.isEmpty()) table.setRowSelectionInterval(select, select);
 		empty.setVisible(rows.isEmpty());
 		showDetails();
 	}
 
 	private void showDetails(){
-		int i = table.getSelectedRow();
-		shownDetails = i>=0 && i<rows.size() ? rows.get(i).details : new ArrayList<String[]>();
+		Row r = selected();
+		shownDetails = r!=null ? r.details : new ArrayList<String[]>();
 		detailModel.fireTableDataChanged();
-		boolean any = i>=0 && i<rows.size();
-		front.setEnabled(any); quit.setEnabled(any); force.setEnabled(any);
+		front.setEnabled(r!=null); quit.setEnabled(r!=null); force.setEnabled(r!=null);
+		quit.setText(text(r!=null && r.stack!=null ? "Close Stack" : "Quit")); // as the launcher's menus name them
+	}
+
+	/** The host CPU {@code thread} took since the last refresh (percent of one core; -1 not known yet), kept under {@code key}. */
+	private Sample measure(Object key, Thread thread, long instructions){
+		long now = System.nanoTime();
+		Sample last = samples.get(key), sample = new Sample();
+		sample.wallNanos = now;
+		sample.instructions = instructions;
+		if(threads!=null && thread!=null) try{ sample.cpuNanos = threads.getThreadCpuTime(thread.getId()); }catch(Throwable ignored){}
+		if(last!=null && now>last.wallNanos){
+			double seconds = (now-last.wallNanos)/1e9;
+			if(sample.cpuNanos>=0 && last.cpuNanos>=0) sample.cpuPercent = Math.max(0, (sample.cpuNanos-last.cpuNanos)/1e9/seconds*100);
+			sample.mips = Math.max(0, (sample.instructions-last.instructions)/seconds/1e6);
+		}else if(last!=null){ sample.cpuPercent = last.cpuPercent; sample.mips = last.mips; }
+		samples.put(key, sample);
+		return sample;
+	}
+
+	/**
+	 * The stack on show: its script thread's CPU (a handler that never ends keeps it near 100%), its card size (the screen
+	 * size column: the card is the stack's screen), the card it is on and the thread's state. What a program has and a stack has not (speed, guest memory, colours) reads "–".
+	 */
+	private Row describeStack(File f){
+		Row row = new Row();
+		row.stack = f;
+		row.name = StackFiles.displayName(f);
+		StackSpaces.Space space = GLauncher.spaceShowing(f);
+		Thread thread = space==null ? null : space.scriptThread();
+		String[] shown = space==null ? null : space.onShow();
+		Sample sample = measure(STACK_KEY+f.getPath(), thread, 0);
+		row.cpu = sample.cpuPercent<0 ? "–" : String.format("%.1f%%", sample.cpuPercent);
+		row.speed = "–"; row.memory = "–"; row.colors = "–"; row.mode = "–";
+		row.screen = shown==null ? "–" : shown[0];
+		List<String[]> d = row.details;
+		d.add(new String[]{text("Name"), row.name});
+		d.add(new String[]{text("File"), f.getPath()});
+		d.add(new String[]{text("Kind"), text("Stack")});
+		if(shown!=null) d.add(new String[]{text("Card"), shown[1]});
+		d.add(new String[]{text("CPU usage"), row.cpu+(sample.cpuPercent<0 ? "" : "  ("+text("host time of the script thread; 100% = one core")+")")});
+		if(thread!=null) d.add(new String[]{text("Thread"), thread.getName()+" - "+thread.getState()});
+		return row;
 	}
 
 	/** Measures one program. Guest memory is read while the program runs: a value may be a moment old, never wrong in kind. */
@@ -213,19 +274,10 @@ final class GAppInfoWindow extends JFrame {
 		Row row = new Row();
 		row.app = app;
 		row.name = app.name;
-		long now = System.nanoTime();
-		Sample last = samples.get(app), sample = new Sample();
-		sample.wallNanos = now;
 		M68kCpu cpu = app.cpu;
-		sample.instructions = (cpu==null ? 0 : cpu.instructions)+(app.ppc==null ? 0 : app.ppc.cpu.instructions); // a PowerPC program: its PowerPC and 68K instructions
 		Thread thread = app.thread;
-		if(threads!=null && thread!=null) try{ sample.cpuNanos = threads.getThreadCpuTime(thread.getId()); }catch(Throwable ignored){}
-		if(last!=null && now>last.wallNanos){
-			double seconds = (now-last.wallNanos)/1e9;
-			if(sample.cpuNanos>=0 && last.cpuNanos>=0) sample.cpuPercent = Math.max(0, (sample.cpuNanos-last.cpuNanos)/1e9/seconds*100);
-			sample.mips = Math.max(0, (sample.instructions-last.instructions)/seconds/1e6);
-		}else if(last!=null){ sample.cpuPercent = last.cpuPercent; sample.mips = last.mips; }
-		samples.put(app, sample);
+		// a PowerPC program: its PowerPC and 68K instructions
+		Sample sample = measure(app, thread, (cpu==null ? 0 : cpu.instructions)+(app.ppc==null ? 0 : app.ppc.cpu.instructions));
 		row.cpu = sample.cpuPercent<0 ? "–" : String.format("%.1f%%", sample.cpuPercent);
 		row.speed = sample.mips<0 ? "–" : String.format("%.1f MIPS", sample.mips);
 
@@ -288,6 +340,20 @@ final class GAppInfoWindow extends JFrame {
 		}
 		return all;
 	}
+
+	/** Tests: selects the row named {@code name}; the buttons' labels then, or none when there is no such row (EDT). */
+	static List<String> selectForTest(String name){
+		List<String> labels = new ArrayList<String>();
+		if(instance==null) return labels;
+		instance.refresh();
+		for(int i=0; i<instance.rows.size(); i++) if(instance.rows.get(i).name.equals(name)){
+			instance.table.setRowSelectionInterval(i, i);
+			for(JButton b: new JButton[]{instance.front, instance.quit, instance.force}) labels.add(b.getText()+(b.isEnabled() ? "" : "(off)"));
+		}
+		return labels;
+	}
+	/** Tests: presses Force Quit… for the selected row (a stack's confirmation: GLauncher.forceQuitAnswerForTest; EDT). */
+	static void forceQuitSelectedForTest(){ if(instance!=null) instance.force.doClick(); }
 
 	/** The colours a pixel depth gives, as the Monitors control panel named them. */
 	private static String colors(int depth){

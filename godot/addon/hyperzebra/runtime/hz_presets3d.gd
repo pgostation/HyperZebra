@@ -6,11 +6,16 @@ extends RefCounted
 ## the export writes), so a recipe reads, fits and is written back the same; the makers are HyperZebra's code here, making the
 ## same mesh from the same recipe (M2: the same seeded numbers, SplitMix64). A preset whose maker is not here yet says so when
 ## a script makes one (has_maker).
+## Presets at version 2 (3D-MODELER-SPEC-ja.md §19: people, animals, vehicles, trees …) are sculpted by HyperZebra: the export
+## makes the ones the stack uses and puts them in stack/3d/presets/ (GodotPresets3D), a file a recipe, read here (_baked). A
+## recipe put together while the game runs takes the nearest of them (_nearest: brought to its size and colours), and one that
+## is near none is made in version 1's shape: its parameters, parts, bones and motions are the same.
 ##
 ## Meshes are kept as HyperZebra keeps them (HMesh: counter-clockwise triangles seen from outside, each in a material slot)
 ## while a maker puts them together; the Godot mesh (one surface a slot, the triangles turned round) is made at the end.
 
 const TABLE := "res://stack/3d/presets3d.json"
+const BAKED := "res://stack/3d/presets/"
 
 const NUMBER := 0
 const INTEGER := 1
@@ -311,18 +316,7 @@ static func _load() -> void:
 			var k := Kind.new()
 			k.id = i.id
 			k.version = int(e.get("version", 1))
-			for pe in e.get("params", []):
-				var p := Param.new()
-				p.name = str(pe.name)
-				p.kind = int(pe.kind)
-				p.lo = float(pe.get("min", 0))
-				p.hi = float(pe.get("max", 0))
-				p.def = float(pe.get("def", 0))
-				p.choices = PackedStringArray(pe.get("choices", []))
-				p.def_colour = int(pe.get("colour", 0))
-				if pe.has("default"):
-					p.default_value = str(pe.default)
-				k.params.append(p)
+			k.params = params_of(e.get("params", []))
 			i.kind = k
 			_infos[i.id] = i
 			_order.append(i.id)
@@ -333,6 +327,24 @@ static func _load() -> void:
 	HZBuild3D.register(_makers)
 	HZTown3D.register(_makers)
 	HZAuthor3D.register(_makers)
+
+
+## A preset's parameters as the export's tables have them (GodotPresets3D.params)
+static func params_of(table: Array) -> Array:
+	var out := []
+	for pe in table:
+		var p := Param.new()
+		p.name = str(pe.name)
+		p.kind = int(pe.kind)
+		p.lo = float(pe.get("min", 0))
+		p.hi = float(pe.get("max", 0))
+		p.def = float(pe.get("def", 0))
+		p.choices = PackedStringArray(pe.get("choices", []))
+		p.def_colour = int(pe.get("colour", 0))
+		if pe.has("default"):
+			p.default_value = str(pe.default)
+		out.append(p)
+	return out
 
 
 static func ids() -> PackedStringArray:
@@ -369,8 +381,11 @@ static func recipe(text: String, problems: Array = []) -> Recipe:
 	var inf := info(id)
 	if inf == null:
 		return null
-	var kind := inf.kind
-	var rest := t.substr(mini(t.length(), id.length()))
+	return recipe_of(inf.kind, t.substr(mini(t.length(), id.length())), problems)
+
+
+## The same of a kind, from what follows its id
+static func recipe_of(kind: Kind, rest: String, problems: Array = []) -> Recipe:
 	var version := kind.version
 	if rest.begins_with("@"):
 		var e := 1
@@ -401,7 +416,8 @@ static func _read(kind: Kind, rest: String, version: int, problems: Array) -> Re
 	var given := {}
 	var items := []
 	if not body.is_empty():
-		for piece in body.split(","):
+		# (the comma before the seed, "windows 2, seed 1", belongs to no value: Java's split leaves out what is empty at the end)
+		for piece in body.rstrip(",").split(","):
 			var p := piece.strip_edges()
 			var first := p.split(" ", false, 1)[0] if not p.is_empty() else ""
 			if not items.is_empty() and (p.is_empty() or kind.param(first) == null and _starts_number(p)):
@@ -538,6 +554,8 @@ class HMesh:
 	var idx := PackedInt32Array()
 	## each triangle's slot (empty: all in slot 0)
 	var tslot := PackedInt32Array()
+	## a baked mesh's runs of vertices [from, to, …] whose texture places are in metres
+	var metres := PackedInt32Array()
 
 	func vertex_count() -> int:
 		return p.size()
@@ -1494,10 +1512,14 @@ static func made(r: Recipe) -> Made:
 	var key := r.canonical()
 	if _cache.has(key):
 		return _cache[key]
-	var maker = _makers.get(r.kind.id, null)
-	if maker == null:
-		return null
-	var m: Made = (maker as Callable).call(r)
+	var m: Made = _baked(key) if r.version >= 2 else null
+	if m == null and r.version >= 2:
+		m = _nearest(r)
+	if m == null:
+		var maker = _makers.get(r.kind.id, null)
+		if maker == null:
+			return null
+		m = (maker as Callable).call(r)
 	_cache[key] = m
 	_cache_order.append(key)
 	if _cache_order.size() > 64:
@@ -1507,12 +1529,184 @@ static func made(r: Recipe) -> Made:
 	return m
 
 
+## A recipe's shape as the export made it (GodotPresets3D: {"recipe", "size", "data": Base64 of a gzipped Dictionary}), or null
+## when the project has none
+static func _baked(canonical: String) -> Made:
+	var path := BAKED + canonical.sha256_text().substr(0, 16) + ".json"
+	if not FileAccess.file_exists(path):
+		return null
+	var t = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not (t is Dictionary) or str(t.get("recipe", "")) != canonical:
+		return null
+	var raw := Marshalls.base64_to_raw(str(t.data)).decompress(int(t.size), FileAccess.COMPRESSION_GZIP)
+	var d = bytes_to_var(raw) if raw.size() == int(t.size) else null
+	if not (d is Dictionary):
+		push_warning("HyperZebra: %s cannot be read; its preset is made in version 1's shape" % path)
+		return null
+	var m := Made.new(_baked_mesh(d.mesh))
+	m.slot_looks = d.slots
+	m.own_look = d.own
+	m.flat = d.flat
+	for e in d.parts:
+		var p := new_part(e.key, e.name, e.number, e.under, e.position, e.rotation, _baked_mesh(e.mesh), e.material, e.hinge)
+		p.hinge_axis = e.hinge_axis
+		p.hinge_angle = e.hinge_angle
+		p.light = e.light
+		p.slot_looks = e.slots
+		if e.board != null:
+			p.board = Vector2(e.board[0], e.board[1])
+		p.spin_axis = e.spin
+		m.parts.append(p)
+	if d.has("rig"):
+		m.rig = HZFigures3D.baked(d.rig, m.mesh)
+	return m
+
+
+static var _index = null
+## how far a number may be from the baked shape's, of its whole range
+const FAR := 0.3
+
+
+## The baked shape nearest a recipe, brought to its size and colours, or null when none is near: a choice must be the same, a
+## number near; seeds not baked take the baked ones in turn (GodotPresets3D.index)
+static func _nearest(r: Recipe) -> Made:
+	if _index == null:
+		_index = JSON.parse_string(FileAccess.get_file_as_string(BAKED + "index.json")) if FileAccess.file_exists(BAKED + "index.json") else {}
+		if not (_index is Dictionary):
+			_index = {}
+	var of = _index.get(r.kind.id, null)
+	if not (of is Dictionary):
+		return null
+	var best := INF
+	var found := []
+	for e in of.shapes:
+		if not e.has("read"):
+			e.read = recipe(e.recipe)
+		var q: Recipe = e.read
+		if q == null or q.version != r.version:
+			continue
+		var far := _far(r, q, of, e.tints)
+		if far > best + 1e-6:
+			continue
+		if far < best - 1e-6:
+			found.clear()
+		best = minf(best, far)
+		found.append(e)
+	if found.is_empty() or best == INF:
+		return null
+	found.sort_custom(func(a, b): return a.read.seed < b.read.seed)
+	var pick: Dictionary = found[posmod(r.seed - 1, found.size())]
+	for e in found:
+		if e.read.seed == r.seed:
+			pick = e
+	var from: Recipe = pick.read
+	var by := 1.0 if str(of.scale).is_empty() else r.number(of.scale) / from.number(of.scale)
+	var same := by == 1.0
+	for p in r.kind.params:
+		if p.kind == COLOUR and r.text(p.name) != from.text(p.name):
+			same = false
+	if same: # (thirty birds of thirty seeds: one shape, read once)
+		return made(from)
+	var m := _baked(from.canonical())
+	if m == null:
+		return null
+	if by != 1.0:
+		_scale(m, by)
+		if m.rig != null:
+			HZFigures3D.retime(m.rig, r, from)
+	for t in pick.tints:
+		var add := Vector3.ZERO
+		for n in t[1]:
+			var d := _rgb(r.text(n)) - _rgb(from.text(n))
+			add += Vector3(d.x * t[1][n][0], d.y * t[1][n][1], d.z * t[1][n][2])
+		if add == Vector3.ZERO:
+			continue
+		var slot := int(t[0])
+		var look := str(m.own_look) if slot < 0 else m.slot_looks[slot]
+		var cut := look.rfind(" ")
+		var c := _rgb(look.substr(cut + 1)) + add
+		look = "%s %d,%d,%d" % [look.substr(0, cut), clampi(jround(c.x), 0, 255), clampi(jround(c.y), 0, 255), clampi(jround(c.z), 0, 255)]
+		if slot < 0:
+			m.own_look = look
+		else:
+			m.slot_looks[slot] = look
+	return m
+
+
+static func _rgb(text: String) -> Vector3:
+	var c := text.split(",")
+	return Vector3(c[0].to_float(), c[1].to_float(), c[2].to_float())
+
+
+## How far a recipe is from a baked one (INF: another shape)
+static func _far(r: Recipe, q: Recipe, of: Dictionary, tints: Array) -> float:
+	var far := 0.0
+	for p in r.kind.params:
+		var a := r.text(p.name)
+		var b := q.text(p.name)
+		if a == b or p.name in of.apart:
+			continue
+		match p.kind:
+			COLOUR:
+				if tints.is_empty():
+					return INF
+				far += 1e-4
+			NUMBER, INTEGER:
+				if p.name == of.scale:
+					far += 1e-4
+					continue
+				var d := absf(r.number(p.name) - q.number(p.name)) / maxf(1e-6, p.hi - p.lo)
+				if d > FAR:
+					return INF
+				far += d
+			_:
+				# (toon is drawn on smooth's shape)
+				if p.name == "style" and a != "lowpoly" and b != "lowpoly":
+					continue
+				return INF
+	return far
+
+
+## A made shape with every length so many times as long
+static func _scale(m: Made, by: float) -> void:
+	_scale_mesh(m.mesh, by)
+	for p in m.parts:
+		p.position *= by
+		if p.board != null:
+			p.board *= by
+		_scale_mesh(p.mesh, by)
+	if m.rig != null:
+		m.rig.scale(by)
+
+
+static func _scale_mesh(m: HMesh, by: float) -> void:
+	if m != null:
+		m.p = Transform3D(Basis.from_scale(Vector3(by, by, by)), Vector3.ZERO) * m.p
+		for i in range(0, m.metres.size(), 2):
+			for v in range(m.metres[i], m.metres[i + 1]):
+				m.uv[v] *= by
+
+
+static func _baked_mesh(d: Variant) -> HMesh:
+	if d == null:
+		return null
+	var m := HMesh.new()
+	m.p = d.p
+	m.n = d.n
+	m.uv = d.uv
+	m.idx = d.idx
+	m.tslot = d.tslot
+	m.metres = d.metres
+	return m
+
+
 ## What was made, put away: the game is closing (HZ._exit_tree)
 static func clear() -> void:
 	for m in _cache.values():
 		_forget(m)
 	_cache.clear()
 	_cache_order.clear()
+	_index = null
 
 
 ## A figure's scene kept to copy (out of the tree) freed: made again if it is wanted after all
@@ -1521,11 +1715,13 @@ static func _forget(m: Made) -> void:
 	if rig == null:
 		return
 	var sc = rig.get("_scene")
-	if sc is Node and is_instance_valid(sc) and not (sc as Node).is_inside_tree():
+	if sc == null:
+		return
+	# (first: a shape may be in the cache for several recipes, and a freed node is no longer null nor a Node)
+	rig.set("_scene", null)
+	rig.set("_model", {})
+	if is_instance_valid(sc) and sc is Node and not (sc as Node).is_inside_tree():
 		(sc as Node).free()
-	if sc != null:
-		rig.set("_scene", null)
-		rig.set("_model", {})
 
 
 ## The material preset a recipe's model starts with (Presets3D.materialFor)

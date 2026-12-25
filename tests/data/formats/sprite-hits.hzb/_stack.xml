@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<stackfile>
+	<stack>
+		<stackID>-1</stackID>
+		<format>11</format>
+		<needs>sprites</needs>
+		<legacyTextEncoding>JAPANESE</legacyTextEncoding>
+		<backgroundCount>1</backgroundCount>
+		<firstBackgroundID>1690</firstBackgroundID>
+		<cardCount>1</cardCount>
+		<firstCardID>1447</firstCardID>
+		<listID>18956</listID>
+		<password>0</password>
+		<userLevel>5</userLevel>
+		<cantModify> <false /> </cantModify>
+		<cantDelete> <false /> </cantDelete>
+		<privateAccess> <false /> </privateAccess>
+		<spawnLimit>500</spawnLimit>
+		<cantAbort> <false /> </cantAbort>
+		<cantPeek> <false /> </cantPeek>
+		<createdByVersion>3.0.0</createdByVersion>
+		<lastCompactedVersion>3.0.0</lastCompactedVersion>
+		<modifyVersion>3.0.0</modifyVersion>
+		<openVersion>3.0.0</openVersion>
+		<fontTableID>11712</fontTableID>
+		<styleTableID>6211</styleTableID>
+		<cardSize>
+			<width>512</width>
+			<height>342</height>
+		</cardSize>
+		<resourceOrder>map</resourceOrder>
+		<patterns>
+			<pattern>PAT_1.ppat</pattern>
+			<pattern>PAT_2.ppat</pattern>
+			<pattern>PAT_3.ppat</pattern>
+			<pattern>PAT_4.ppat</pattern>
+			<pattern>PAT_5.ppat</pattern>
+			<pattern>PAT_6.ppat</pattern>
+			<pattern>PAT_7.ppat</pattern>
+			<pattern>PAT_8.ppat</pattern>
+			<pattern>PAT_9.ppat</pattern>
+			<pattern>PAT_10.ppat</pattern>
+			<pattern>PAT_11.ppat</pattern>
+			<pattern>PAT_12.ppat</pattern>
+			<pattern>PAT_13.ppat</pattern>
+			<pattern>PAT_14.ppat</pattern>
+			<pattern>PAT_15.ppat</pattern>
+			<pattern>PAT_16.ppat</pattern>
+			<pattern>PAT_17.ppat</pattern>
+			<pattern>PAT_18.ppat</pattern>
+			<pattern>PAT_19.ppat</pattern>
+			<pattern>PAT_20.ppat</pattern>
+			<pattern>PAT_21.ppat</pattern>
+			<pattern>PAT_22.ppat</pattern>
+			<pattern>PAT_23.ppat</pattern>
+			<pattern>PAT_24.ppat</pattern>
+			<pattern>PAT_25.ppat</pattern>
+			<pattern>PAT_26.ppat</pattern>
+			<pattern>PAT_27.ppat</pattern>
+			<pattern>PAT_28.ppat</pattern>
+			<pattern>PAT_29.ppat</pattern>
+			<pattern>PAT_30.ppat</pattern>
+			<pattern>PAT_31.ppat</pattern>
+			<pattern>PAT_32.ppat</pattern>
+			<pattern>PAT_33.ppat</pattern>
+			<pattern>PAT_34.ppat</pattern>
+			<pattern>PAT_35.ppat</pattern>
+			<pattern>PAT_36.ppat</pattern>
+			<pattern>PAT_37.ppat</pattern>
+			<pattern>PAT_38.ppat</pattern>
+			<pattern>PAT_39.ppat</pattern>
+			<pattern>PAT_40.ppat</pattern>
+			</patterns>
+		<script></script>
+	</stack>
+	<font>
+		<id>16384</id>
+		<name>Osaka</name>
+	</font>
+	<nextStyleID>0</nextStyleID>
+	<background>
+		<id>1690</id>
+		<bitmap></bitmap>
+		<cantDelete> <false /> </cantDelete>
+		<showPict> <true /> </showPict>
+		<dontSearch> <false /> </dontSearch>
+		<name></name>
+		<script>on openCard
+  if the number of cards &lt; 3 &amp;&amp; true then put "a" &amp; "b" into msg
+end openCard</script>
+	</background>
+	<card>
+		<id>1447</id>
+		<bitmap></bitmap>
+		<cantDelete> <false /> </cantDelete>
+		<showPict> <true /> </showPict>
+		<dontSearch> <false /> </dontSearch>
+		<background>1690</background>
+		<part>
+			<id>1</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>36</left>
+				<top>45</top>
+				<right>164</right>
+				<bottom>77</bottom>
+			</rect>
+			<style>checkbox</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>実行テスト</name>
+			<script>on mouseUp
+  answer "Button OK"
+end mouseUp</script>
+		</part>
+		<part>
+			<id>2</id>
+			<type>field</type>
+			<visible> <true /> </visible>
+			<dontWrap> <false /> </dontWrap>
+			<dontSearch> <false /> </dontSearch>
+			<sharedText> <false /> </sharedText>
+			<fixedLineHeight> <false /> </fixedLineHeight>
+			<autoTab> <false /> </autoTab>
+			<lockText> <true /> </lockText>
+			<rect>
+				<left>194</left>
+				<top>107</top>
+				<right>322</right>
+				<bottom>235</bottom>
+			</rect>
+			<style>scrolling</style>
+			<autoSelect> <false /> </autoSelect>
+			<showLines> <false /> </showLines>
+			<wideMargins> <false /> </wideMargins>
+			<multipleLines> <false /> </multipleLines>
+			<textAlign>left</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<textHeight>16</textHeight>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<name>入力欄</name>
+			<script></script>
+		</part>
+		<shape id="1" name="楕円テスト" panel="" kind="ellipse" x="30" y="220" width="180" height="80" visible="true" path="" text="Text" font="SansSerif" fontSize="64" bold="true" sides="5" fill="#FFFFFFFF" stroke="#FF000000" strokeWidth="5.0" stretchTexture="false" opacity="0.7" rotation="15.0" layer="2" gradientStart="#FFFFFFFF" gradientEnd="#FF1976D2" gradientRadial="false" gradientX1="0.0" gradientY1="0.5" gradientX2="1.0" gradientY2="0.5"></shape>
+		<content>
+			<layer>card</layer>
+			<id>2</id>
+			<text>日本語の入力テスト
+2行目：123 ABC
+3行目：保存確認</text>
+		</content>
+		<name></name>
+		<script></script>
+		<sprites lastId="3" scroll="10,0">
+			<sprite id="1" name="Ship" loc="100,80" width="20" height="10" depth="2" fill="255,0,0" group="player,hero" hitShape="circle"><script>on stepFrame dt
+  add dt to gTime
+end stepFrame</script></sprite>
+			<sprite id="3" name="Rock" loc="40.5,60" rotation="30" velocity="-20,0" hitBox="-4,-4,4,4" visible="false" later="kept"><later-element a="1">text</later-element></sprite>
+		</sprites>
+	</card>
+	</stackfile>

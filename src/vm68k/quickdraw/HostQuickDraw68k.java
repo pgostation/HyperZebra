@@ -603,7 +603,7 @@ final class HostQuickDraw68k {
 		int drawn=(int)Math.ceil(natural*sx),ascent=m.getAscent(),height=Math.max(1,ascent+m.getDescent()),pad=Math.max(2,height/4);
 		int room=fit>0?Math.max(fit,drawn):drawn;
 		int[] box={h,v-ascent,room,height};
-		if((mode&7)==0||(mode&7)==4)qd.fillRgb(v-ascent,h,v+m.getDescent(),h+room,(mode&7)==4?qd.foregroundRgb():qd.backgroundRgb());
+		if(mode<32&&((mode&7)==0||(mode&7)==4))qd.fillRgb(v-ascent,h,v+m.getDescent(),h+room,(mode&7)==4?qd.foregroundRgb():qd.backgroundRgb());
 		boolean smooth=qd.currentPortDepth()>1;int maskWidth=drawn+2*pad;
 		BufferedImage mask=translationMask(font,s,sx,maskWidth,height,pad,ascent,1,smooth);
 		SmoothZoom.Text hi=k->translationMask(font,s,sx,maskWidth,height,pad,ascent,k,true);
@@ -647,6 +647,7 @@ final class HostQuickDraw68k {
 			qd.setForegroundRgb16(r*257,g*257,bl*257);
 			try{return drawText0(text,h,v,font,1,face);}finally{qd.restoreForeground(saved);}
 		}
+		boolean arithmetic=mode>=32&&mode<=47||mode>=96&&mode<=103; // these go through a mask, pixel by pixel (QuickDraw68k.textBit)
 		if(tb.app!=null)tb.app.textShown(text); // a program asking for a 256-colour screen is restarted at 8 bits (MacApp68k.textShown)
 		if(Mac68kApi.TRACE)System.err.println("[68K] drawText at "+h+","+v+" font "+font.getFontName()+"/"+font.getSize()+" face "+face+" mode "+mode+" port $"+Integer.toHexString(tb.api.currentQuickDrawPort())+" \""+tb.decode(text)+"\"");
 		if(font instanceof BitmapFont68k){ // a strike (the program's own or an installed one): its glyphs, styled, through QuickDraw with the text mode
@@ -657,7 +658,7 @@ final class HostQuickDraw68k {
 			// the smooth zoom's planes take the run again at their scale: the outlines, or the bitmaps magnified (see SmoothZoom)
 			int algorithm=qd.smooth.algorithm();SmoothZoom.Text hiInside=k->strike.coverage(text,true,k,algorithm),hiText=k->strike.coverage(text,false,k,algorithm);
 			if(Fonts68k.smoothText&&qd.currentPortDepth()>1&&strike.smoothable()&&!qd.plainGlyphs){
-				if((mode&7)==0||(mode&7)==4)qd.fillRgb(v-strike.ascent,h,v-strike.ascent+strike.fRectHeight,h+advance,(mode&7)==4?qd.foregroundRgb():qd.backgroundRgb());
+				if(!arithmetic&&((mode&7)==0||(mode&7)==4))qd.fillRgb(v-strike.ascent,h,v-strike.ascent+strike.fRectHeight,h+advance,(mode&7)==4?qd.foregroundRgb():qd.backgroundRgb());
 				int coverageLeft=h-strike.coverageLeft();
 				if(clearsHollow(mode,strike.face))qd.drawCoverageMask(strike.coverage(text,true),coverageLeft,top,mode^2,null,hiInside);
 				qd.drawCoverageMask(strike.coverage(text),coverageLeft,top,mode,new int[]{h,v-strike.ascent,advance,strike.fRectHeight},hiText);return advance;}
@@ -673,7 +674,7 @@ final class HostQuickDraw68k {
 			StyledFont68k styled=(StyledFont68k)font;int advance=styled.width(s);
 			boolean direct=qd.directPortPixels(tb.api.currentQuickDrawPort())!=null,smooth=(direct||Fonts68k.smoothText)&&qd.currentPortDepth()>1&&!qd.plainGlyphs;
 			FontMetrics m=Fonts68k.metrics(styled);int left=h-styled.maskLeft(),top=v-styled.maskAscent();
-			if((mode&7)==0||(mode&7)==4)qd.fillRgb(v-m.getAscent(),h,v+m.getDescent(),h+advance,(mode&7)==4?qd.foregroundRgb():qd.backgroundRgb()); // srcCopy / notSrcCopy: the character boxes take the background
+			if(!arithmetic&&((mode&7)==0||(mode&7)==4))qd.fillRgb(v-m.getAscent(),h,v+m.getDescent(),h+advance,(mode&7)==4?qd.foregroundRgb():qd.backgroundRgb()); // srcCopy / notSrcCopy: the character boxes take the background
 			SmoothZoom.Text hiInside=k->styled.coverage(s,true,k),hiText=k->styled.coverage(s,false,k);
 			if(clearsHollow(mode,face)){BufferedImage inside=styled.coverage(s,smooth,true);
 				if(smooth)qd.drawCoverageMask(inside,left,top,mode^2,null,hiInside);else qd.drawMask(inside,left,top,mode^2,null,hiInside);}
@@ -684,14 +685,15 @@ final class HostQuickDraw68k {
 		int advance=Fonts68k.width(font,s);FontMetrics m=Fonts68k.metrics(font);
 		// change tracking covers the glyph box with room for overhang (italics, accents), not the whole clip
 		// notSrcOr/notSrcXor/notSrcBic act on the clear pixels of the character boxes: the mask path below does those
-		Graphics2D g=qd.plainGlyphs||(mode&~3)==4&&(mode&3)!=0?null:surface(tb.api.currentQuickDrawPort(),null,new int[]{v-m.getAscent()-2,h-m.getAscent(),v+m.getDescent()+2,h+advance+m.getAscent()},false);
+		Graphics2D g=arithmetic||qd.plainGlyphs||(mode&~3)==4&&(mode&3)!=0?null:surface(tb.api.currentQuickDrawPort(),null,new int[]{v-m.getAscent()-2,h-m.getAscent(),v+m.getDescent()+2,h+advance+m.getAscent()},false);
 		if(g!=null){
 			try{
 				g.setFont(font);
 				int fg=qd.foregroundRgb(),bg=qd.backgroundRgb();
 				if((mode&7)==0||(mode&7)==4){/* srcCopy / notSrcCopy: paint background box */g.setColor(new Color((mode&7)==4?fg:bg));g.fillRect(h,v-m.getAscent(),advance,m.getAscent()+m.getDescent());}
 				if((mode&7)==2||(mode&7)==6){/* srcXor */g.setXORMode(Color.WHITE);g.setColor(Color.BLACK);}
-				else g.setColor(new Color((mode&7)==4?bg:fg));
+				// srcBic clears the glyphs to the background: the System 7.5 Finder writes a selected icon's name white on its black bar so
+				else g.setColor(new Color((mode&7)==4||(mode&7)==3?bg:fg));
 				Fonts68k.drawString(g,font,s,h,v); // the font may pair a Japanese fallback with a Roman family
 			}finally{g.dispose();}
 			return advance;
@@ -717,6 +719,25 @@ final class HostQuickDraw68k {
 	Graphics2D surface(int port) throws M68kCpuException {return surface(port,null);}
 	/** Java2D over the current port only when it is a 32-bit direct port (text and pixel tests keep their QuickDraw paths otherwise). */
 	Graphics2D directSurface() throws M68kCpuException {return surface(tb.api.currentQuickDrawPort(),null,false);}
+	/**
+	 * Stores {@code image} (as large as {@code dest}, local {top,left,bottom,right}) in a 32-bit port with its alpha in the pad byte, where the host
+	 * cannot lay Java2D over the buffer (the browser player; see {@link #alphaSurface(int,int[])}); false: not such a port.
+	 */
+	boolean storeAlpha(int port,int[] dest,BufferedImage image) throws M68kCpuException {
+		int[] px=qd.directPortPixels(port);
+		if(px==null||tb.host().imageOver(px[0],px[2],px[3],px[1],true)!=null)return false;
+		flushSurfaces();
+		int top=Math.max(dest[0],px[4]),left=Math.max(dest[1],px[5]),bottom=Math.min(Math.min(dest[2],dest[0]+image.getHeight()),px[4]+px[3]),right=Math.min(Math.min(dest[3],dest[1]+image.getWidth()),px[5]+px[2]);
+		if(bottom<=top||right<=left)return true;
+		byte[] raw=memory.raw();int[] row=new int[right-left];
+		for(int y=top;y<bottom;y++){
+			image.getRGB(left-dest[1],y-dest[0],row.length,1,row,0,row.length);
+			int at=px[0]+(y-px[4])*px[1]+(left-px[5])*4;
+			for(int i=0,p=at;i<row.length;i++){int c=row[i];raw[p++]=(byte)(c>>>24);raw[p++]=(byte)(c>>16);raw[p++]=(byte)(c>>8);raw[p++]=(byte)c;}
+			memory.touch(at,row.length*4);
+		}
+		return true;
+	}
 	/**
 	 * @param area local {top,left,bottom,right} the caller will draw in (clip and change tracking), or null for the whole port.
 	 * Java2D writes straight into the buffer bytes, bypassing the VM's write tracking, so the rows about to be drawn are
@@ -897,9 +918,11 @@ final class HostQuickDraw68k {
 		int[] px=qd.colorPortPixels(port);int depth=px!=null?px[6]:qd.screenDepth();
 		return depth==1?RenderingHints.VALUE_ANTIALIAS_OFF:RenderingHints.VALUE_ANTIALIAS_ON;
 	}
-	/** Java2D over a window's port regardless of the current port (clipped to the window). */
-	Graphics2D windowSurface(int window) throws M68kCpuException {return surface(window,null);}
-	/** Java2D over the port a window's controls draw in (see {@link #controlPort}), clipped to the local rectangle {top,left,bottom,right} the caller draws in. */
+	/** Java2D over {@code area} (local {top,left,bottom,right}) of a window's port regardless of the current port: what the
+	 *  Toolbox itself draws there without a QuickDraw path of its own (the size box, a dialog's frames and rings). */
+	Graphics2D windowSurface(int window,int[] area) throws M68kCpuException {return imageSurface(window,area);}
+	/** Java2D over the port a window's controls draw in (see {@link #controlPort}), clipped to the local rectangle {top,left,bottom,right} the caller draws in;
+	 *  null where the caller draws an image through QuickDraw instead. */
 	Graphics2D windowSurface(int window,int top,int left,int bottom,int right) throws M68kCpuException {return surface(controlPort(window),new int[]{top,left,bottom,right});}
 
 	private boolean pixelIsBlack(int h,int v) throws M68kCpuException {
@@ -1158,8 +1181,8 @@ final class HostQuickDraw68k {
 		int st=(short)memory.readWord(src),sl=(short)memory.readWord(src+2),sb=(short)memory.readWord(src+4),sr=(short)memory.readWord(src+6);
 		int dt=(short)memory.readWord(dst),dl=(short)memory.readWord(dst+2),db=(short)memory.readWord(dst+4),dr=(short)memory.readWord(dst+6);
 		int sw=Math.max(1,sr-sl),sh=Math.max(1,sb-st),dw=dr-dl,dh=db-dt;
-		if(scaleOnly){memory.writeWord(pt,v*dh/sh);memory.writeWord(pt+2,h*dw/sw);}
-		else{memory.writeWord(pt,dt+(v-st)*dh/sh);memory.writeWord(pt+2,dl+(h-sl)*dw/sw);}
+		if(scaleOnly){memory.writeWord(pt,QdShapes.scaledSize(v,sh,dh));memory.writeWord(pt+2,QdShapes.scaledSize(h,sw,dw));}
+		else{memory.writeWord(pt,dt+QdShapes.scaled(v-st,sh,dh));memory.writeWord(pt+2,dl+QdShapes.scaled(h-sl,sw,dw));}
 	}
 
 	private boolean deviceLoop(M68kCpu cpu) throws M68kException {
@@ -1300,7 +1323,7 @@ final class HostQuickDraw68k {
 				memory.writeLong(suitePtr,suite);memory.writeWord(cpu.a[7],0);return true;}
 			case 0x02:{ // DisposeIconSuite(theIconSuite, disposeData): the Boolean is on top, the suite below it (the suite used to be read from the Boolean's word)
 				boolean disposeData=memory.readByte(sp)!=0;int suite=memory.readLong(sp+2);cpu.a[7]+=argBytes;
-				java.util.Map<Integer,Integer> members=suiteMembers.remove(suite);if(disposeData&&members!=null)for(int h:members.values()){tb.resources.unpinHandle(h);if(!tb.resources.release(h))tb.api.disposeHandleAndFree(h);} // resource members are released (ReleaseResource), others disposed
+				java.util.Map<Integer,Integer> members=suiteMembers.remove(suite);if(disposeData&&members!=null)for(int h:members.values()){tb.resources.unpinHandle(h);if(!tb.resources.isResourceHandle(h))tb.api.disposeHandleAndFree(h);} // icons that are resources stay as they are, loaded (Apple's does not even release them); others are disposed
 				if(suite!=0)tb.api.disposeHandleAndFree(suite);memory.writeWord(cpu.a[7],0);return true;}
 			case 0x03:{ // PlotIconSuite(rect, align, transform, suite)
 				int suite=memory.readLong(sp),transform=memory.readWord(sp+4),align=memory.readWord(sp+6),rect=memory.readLong(sp+8);cpu.a[7]+=argBytes;
@@ -1319,7 +1342,7 @@ final class HostQuickDraw68k {
 				int[] c=iconCaches.get(cache);if(c!=null)c[sel==0x1a?1:0]=v;memory.writeWord(cpu.a[7],c==null?-50:0);return true;}
 			case 0x07:{int suitePtr=memory.readLong(sp);cpu.a[7]+=argBytes;int suite=tb.api.createHandle(new byte[]{1,0,0,0});suiteMembers.put(suite,new java.util.HashMap<Integer,Integer>());memory.writeLong(suitePtr,suite);memory.writeWord(cpu.a[7],0);return true;} // NewIconSuite: empty until AddIconToSuite
 			case 0x08:{int type=memory.readLong(sp),suite=memory.readLong(sp+4),icon=memory.readLong(sp+8);cpu.a[7]+=argBytes;if(suite!=0)suiteMembers.computeIfAbsent(suite,k->new java.util.HashMap<Integer,Integer>()).put(type,icon);memory.writeWord(cpu.a[7],suite==0?-50:0);return true;} // AddIconToSuite(theIconData, suite, theType)
-			case 0x09:{int type=memory.readLong(sp),suite=memory.readLong(sp+4),iconPtr=memory.readLong(sp+8);cpu.a[7]+=argBytes;int h=suite==0?0:suiteSource(suite).handle(type);if(iconPtr!=0)memory.writeLong(iconPtr,h);memory.writeWord(cpu.a[7],h==0?-192:0);return true;} // GetIconFromSuite
+			case 0x09:{int type=memory.readLong(sp),suite=memory.readLong(sp+4),iconPtr=memory.readLong(sp+8);cpu.a[7]+=argBytes;int h=suite==0?0:suiteSource(suite).handle(type);if(iconPtr!=0)memory.writeLong(iconPtr,h);memory.writeWord(cpu.a[7],suite!=0&&(h!=0||isSuiteIcon(type))?0:-50);return true;} // GetIconFromSuite: an icon the suite lacks is noErr and a NIL handle, only a type that is no icon is paramErr
 			case 0x1d:case 0x1e:case 0x1f:{ // PlotIconHandle/PlotSICNHandle/PlotCIconHandle(rect, align, transform, handle)
 				int handle=memory.readLong(sp),transform=memory.readWord(sp+4),rect=memory.readLong(sp+8);cpu.a[7]+=argBytes;qd.chargeIcon(cpu,rect);
 				if(sel==0x1f)plotIcon(handle,rect,true);else if(sel==0x1d)plotIcon(handle,rect,false);else if(handle!=0){int data=memory.readLong(handle);if(data!=0)drawImage(decodeIcon(data,16,16,tb.api.handleSize(handle)>=64?data+32:0),(short)memory.readWord(rect),(short)memory.readWord(rect+2),(short)memory.readWord(rect+4),(short)memory.readWord(rect+6));}
@@ -1434,6 +1457,7 @@ final class HostQuickDraw68k {
 	}
 	/** The members GetIconSuite collects: ICN#, icl4, icl8, ics#, ics4, ics8, icm#, icm4, icm8. */
 	private static final int[] SUITE_TYPES={0x49434e23,0x69636c34,0x69636c38,0x69637323,0x69637334,0x69637338,0x69636d23,0x69636d34,0x69636d38};
+	private static boolean isSuiteIcon(int type){for(int t:SUITE_TYPES)if(t==type)return true;return false;}
 	/** The IconSelectorValue bit of each of {@link #SUITE_TYPES} (svLarge1Bit ... svMini8Bit). */
 	private static final int[] SUITE_SELECTOR_BITS={0x1,0x2,0x4,0x100,0x200,0x400,0x10000,0x20000,0x40000};
 	/** Calls a ForEachIconDo action, pascal OSErr (ResType theType, Handle *theIcon, void *yourDataPtr), with the registers kept. */
@@ -1649,7 +1673,7 @@ final class HostQuickDraw68k {
 		// crsr: type(2) map(4) data(4) xData(4) xValid(2) id(4) 1-bit data 32 mask 32 hotspot 4
 		byte[] curs=new byte[68];for(int i=0;i<64;i++)curs[i]=(byte)memory.readByte(p+20+i);for(int i=0;i<4;i++)curs[64+i]=(byte)memory.readByte(p+84+i);
 		int[] colors=colorCursorPixels(handle,p);
-		tb.host().setCursor(colors!=null?UiHost.get().macAppHostColorCursor(colors,curs):UiHost.get().macAppHostCursorFromData(curs));
+		if(!tb.host().setCursorData(curs,colors))tb.host().setCursor(colors!=null?UiHost.get().macAppHostColorCursor(colors,curs):UiHost.get().macAppHostCursorFromData(curs));
 	}
 	/** The 16x16 colours of a 'crsr' (its PixMap and pixel data: Handles, or offsets into the record as the resource has them),
 	 *  or null for a 1-bit one - the colour cursors of Civilization and Super Studio Session used to show their black-and-white part. */

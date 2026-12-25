@@ -20,6 +20,8 @@ final class PlayerNet implements ScriptTasks.Backend {
 		final ScriptTasks.Work work;
 		byte[] body;
 		int got;
+		/** the HTTP status when it is an error's: the body is what the server says of it (0: success) */
+		int errorStatus;
 		String contentType = "";
 		Fetch(int id, ScriptTasks.Work work) { this.id = id; this.work = work; }
 	}
@@ -51,7 +53,8 @@ final class PlayerNet implements ScriptTasks.Backend {
 		Fetch f = new Fetch(id, work);
 		fetches.put(id, f);
 		work.handle = id;
-		host.netFetch(id, work.input, work.maxBytes, work.timeoutMillis);
+		WebRequest r = work.request;
+		host.netFetch(id, work.input, r.method, r.headerLines(), r.body, work.maxBytes, work.timeoutMillis);
 	}
 
 	@Override public void cancel(ScriptTasks.Work work) {
@@ -80,21 +83,23 @@ final class PlayerNet implements ScriptTasks.Backend {
 			double value = Double.longBitsToDouble((long) e[5] << 32 | e[6] & 0xffffffffL);
 			ScriptTasks.Outcome outcome = code == 15 ? ScriptTasks.Outcome.failed(TaskFunction.COMPUTATION_ERROR, work.function.faultText(-1, 0, 0))
 				: work.function.outcome(value, code, line, value);
-			if (outcome != null) ScriptTasks.report(work, outcome);
+			if (outcome != null) report(work, outcome);
 			return;
 		}
 		Fetch f = fetches.get(id);
 		if (what == PlayerHost.NET_DONE) {
 			if (f == null) { host.netCancel(id); return; } // (cancelled meanwhile: the page forgets it)
 			int outcome = e[4], status = e[5], length = e[6];
-			if (outcome != PlayerHost.NET_OK || length > f.work.maxBytes || length < 0) {
+			boolean said = outcome == PlayerHost.NET_HTTP && length > 0 && length <= f.work.maxBytes;
+			if (said) f.errorStatus = status;
+			else if (outcome != PlayerHost.NET_OK || length > f.work.maxBytes || length < 0) {
 				fetches.remove(id);
 				host.netCancel(id);
-				ScriptTasks.report(f.work, failure(outcome == PlayerHost.NET_OK ? PlayerHost.NET_TOO_LARGE : outcome, status, f.work));
+				report(f.work, failure(outcome == PlayerHost.NET_OK ? PlayerHost.NET_TOO_LARGE : outcome, status, f.work));
 				return;
 			}
 			f.body = new byte[length];
-			if (length == 0) { fetches.remove(id); ScriptTasks.report(f.work, ScriptTasks.Outcome.done("")); return; }
+			if (length == 0) { fetches.remove(id); report(f.work, ScriptTasks.Outcome.done("")); return; }
 			pullNext();
 			return;
 		}
@@ -105,7 +110,7 @@ final class PlayerNet implements ScriptTasks.Backend {
 			if (at != f.got || n <= 0 || at + n > f.body.length) {
 				fetches.remove(id);
 				host.netCancel(id);
-				ScriptTasks.report(f.work, ScriptTasks.Outcome.failed(ScriptTasks.NETWORK_ERROR, new xTalkException("Could not fetch URL: {0}", "the page lost the response").getMessage()));
+				report(f.work, ScriptTasks.Outcome.failed(ScriptTasks.NETWORK_ERROR, new xTalkException("Could not fetch URL: {0}", "the page lost the response").getMessage()));
 				pullNext();
 				return;
 			}
@@ -117,12 +122,37 @@ final class PlayerNet implements ScriptTasks.Backend {
 				fetches.remove(id);
 				host.netCancel(id); // (the page has given it all: it forgets it)
 				ScriptTasks.Outcome outcome;
-				try { outcome = ScriptTasks.Outcome.done(ScriptTasks.decode(f.body, f.contentType)); }
+				if (f.errorStatus != 0) outcome = ScriptTasks.Outcome.failed(ScriptTasks.HTTP_ERROR, ScriptTasks.httpErrorText(f.errorStatus), ScriptTasks.errorBody(f.body, f.contentType));
+				else try { outcome = ScriptTasks.Outcome.done(ScriptTasks.decode(f.body, f.contentType)); }
 				catch (ScriptTasks.Failure fail) { outcome = ScriptTasks.Outcome.failed(fail.code, fail.getMessage()); }
-				ScriptTasks.report(f.work, outcome);
+				report(f.work, outcome);
 			}
 			pullNext();
 		}
+	}
+
+	/** Requests a handler waits for itself (request), and their ends */
+	private final java.util.IdentityHashMap<ScriptTasks.Work, ScriptTasks.Outcome> awaited = new java.util.IdentityHashMap<>();
+	private void report(ScriptTasks.Work work, ScriptTasks.Outcome outcome) {
+		if (awaited.containsKey(work)) awaited.put(work, outcome); else ScriptTasks.report(work, outcome);
+	}
+
+	/**
+	 * get URL "https://…", URL "https://…", post … and get URL … with headers …: the page fetches and the handler waits for the
+	 * end (PlayerLoop.awaitNet). As ScriptWeb.request: a host refused and Command-period are errors, anything else that goes
+	 * wrong comes back in the answer.
+	 */
+	WebRequest.Answer request(PlayerLoop loop, WebRequest request) throws xTalkException {
+		ScriptTasks.Work work = new ScriptTasks.Work(0, request);
+		if (work.refused) throw new xTalkException("URL access was denied: {0}", ScriptTasks.hostOf(request.url));
+		awaited.put(work, null);
+		try {
+			start(work);
+			loop.awaitNet(() -> awaited.get(work) != null);
+			ScriptTasks.Outcome o = awaited.get(work);
+			if (o == null) { cancel(work); throw new xTalkException("user abort."); }
+			return o.ok() ? new WebRequest.Answer(o.value, null) : new WebRequest.Answer(o.body, new xTalkException(o.text));
+		} finally { awaited.remove(work); }
 	}
 
 	/** Asks for the next piece of a body that is there (one at a time). */

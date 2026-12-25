@@ -1,4 +1,5 @@
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -107,7 +108,7 @@ final class ScriptCompletion {
 
 	/** The world around the script being edited (ScriptCompletionScope reads it from the stack) */
 	interface Scope {
-		/** kind: "cardButton", "bgButton", "cardField", "bgField", "card", "background", "stack", "shape", "action" */
+		/** kind: "cardButton", "bgButton", "cardField", "bgField", "card", "background", "stack", "shape", "action", "dialogue" */
 		List<ObjectRef> objects(String kind);
 		/** the handlers of the other scripts of the stack, the stacks in use and Home */
 		List<HandlerInfo> handlers();
@@ -715,10 +716,20 @@ final class ScriptCompletion {
 		if(scope==null) scope = NO_SCOPE;
 		caret = Math.max(0, Math.min(caret, text.length()));
 		int stmtStart = statementStart(text, caret);
+		int line = lineOf(text, caret);
+		//in a dialogue (DIALOGUE-SPEC-ja.md §10): a ! line completes as a handler's, => the names of dialogues, talk nothing
+		List<String> scriptLines = Arrays.asList(text.split("\n", -1));
+		DialogueScript.Row row = DialogueLint.rowAt(scriptLines, line);
+		if(row!=null){
+			int lineStart = text.lastIndexOf('\n', caret-1)+1;
+			if(row.kind==DialogueScript.Kind.JUMP) return jumpNames(text, caret, lineStart, scope);
+			if(row.kind==DialogueScript.Kind.RUN) stmtStart = Math.max(stmtStart, Math.min(caret, text.indexOf('!', lineStart)+1));
+			else if(row.kind!=DialogueScript.Kind.RUN_MORE) return tagWords(text, caret, lineStart, row);
+		}
 		ArrayList<Token> all = tokens(text, stmtStart, caret);
 		if(all==null) return new Result(caret, caret, "", List.of(), null); //in a comment
-		int line = lineOf(text, caret);
 		Ctx ctx = new Ctx(text, caret, line, scope);
+		ctx.dialogue = row!=null;
 		//the statement after a then or an else
 		int from = 0;
 		int depth = 0;
@@ -774,6 +785,8 @@ final class ScriptCompletion {
 		final int caret, line;
 		final Scope scope;
 		String prefix = "";
+		/** The line is a dialogue's: its variables are those of the lines as a handler's (DialogueLint.asHandlers) */
+		boolean dialogue;
 		private List<HandlerInfo> handlers;
 		private LinkedHashMap<String,String> variables;
 		Ctx(String text, int caret, int line, Scope scope){ this.text = text; this.caret = caret; this.line = line; this.scope = scope; }
@@ -791,10 +804,52 @@ final class ScriptCompletion {
 			return null;
 		}
 		LinkedHashMap<String,String> variables(){
+			if(variables==null && dialogue){
+				ArrayList<String> lines = new ArrayList<String>(Arrays.asList(text.split("\n", -1)));
+				DialogueLint.asHandlers(lines);
+				variables = ScriptCompletion.variables(String.join("\n", lines), line);
+			}
 			if(variables==null) variables = ScriptCompletion.variables(text, line);
 			return variables;
 		}
-		boolean inHandler(){ return handlerAround(text.split("\n", -1), line)!=null; }
+		boolean inHandler(){ return dialogue || handlerAround(text.split("\n", -1), line)!=null; }
+	}
+
+	/** After a [ in a line of talk or a choice: the words that may stand in it */
+	private static Result tagWords(String text, int caret, int lineStart, DialogueScript.Row row){
+		Result none = new Result(caret, caret, "", List.of(), null);
+		boolean choice = row.kind==DialogueScript.Kind.OPTION;
+		int from = text.lastIndexOf('[', caret-1)+1;
+		if(from<=lineStart || !choice && row.kind!=DialogueScript.Kind.SAY) return none;
+		String typed = text.substring(from, caret);
+		if(!typed.matches("[A-Za-z ]*")) return none;
+		String close = caret<text.length() && text.charAt(caret)==']' ? "" : "]";
+		List<Item> items = new ArrayList<Item>();
+		for(String[] w : choice ? new String[][]{{"if", "if <condition>"}, {"enabled if", "enabled if <condition>"}, {"once", "once"}, {"cancel", "cancel"}}
+				: new String[][]{{"if", "if <condition>"}, {"once", "once"}, {"voice", "voice \"<sound>\""}})
+			items.add(new Item(w[0], w[1]+close, "", KIND_SYNTAX, w[1].indexOf('<')>=0, false));
+		return new Result(from, caret, typed, filterSort(items, typed), null);
+	}
+
+	/** The names of the dialogues after =>: this script's, then the stack's */
+	private static Result jumpNames(String text, int caret, int lineStart, Scope scope){
+		int from = text.indexOf("=>", lineStart)+2;
+		if(from<2 || from>caret) return new Result(caret, caret, "", List.of(), null);
+		while(from<caret && Character.isWhitespace(text.charAt(from))) from++;
+		boolean quoted = from<caret && text.charAt(from)=='"';
+		if(quoted) from++;
+		String typed = text.substring(from, caret);
+		if(typed.indexOf('"')>=0) return new Result(caret, caret, "", List.of(), null); //(past the name)
+		List<Item> items = new ArrayList<Item>();
+		dialogueItems(text, scope, quoted && !(caret<text.length() && text.charAt(caret)=='"') ? "\"" : "", items);
+		return new Result(from, caret, typed, filterSort(items, typed), null);
+	}
+	private static void dialogueItems(String text, Scope scope, String close, List<Item> items){
+		Set<String> seen = new HashSet<String>();
+		for(DialogueScript d : DialogueScript.of(Arrays.asList(text.split("\n", -1))))
+			if(!d.name.isEmpty() && seen.add(d.name.toLowerCase(Locale.ROOT))) items.add(new Item(d.name, d.name+close, International.t("this script"), KIND_NAME, false, false));
+		for(ObjectRef o : scope.objects("dialogue"))
+			if(!o.name.isEmpty() && seen.add(o.name.toLowerCase(Locale.ROOT))) items.add(new Item(o.name, o.name+close, o.where, KIND_NAME, false, false));
 	}
 
 	//---- in a string: names
@@ -824,6 +879,10 @@ final class ScriptCompletion {
 		default: break;
 		}
 		if(w1.equals("of") || w1.equals("on")) kind = null;
+		if(w1.equals("dialogue") && w2.equals("start")){ //start dialogue "|"
+			dialogueItems(ctx.text, ctx.scope, close, items);
+			return new Result(start, end, typed, filterSort(items, typed), null);
+		}
 		//actionHeld("|"), actionPressed, actionReleased, actionAxis: the stack's action names; actionVector: the pairs (x and y)
 		if(kind==null && k>=2 && toks.get(k-1).type==PUNCT && toks.get(k-1).text.equals("(") && toks.get(k-2).type==WORD){
 			String f = canon(toks.get(k-2).text);

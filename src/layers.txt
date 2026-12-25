@@ -1,0 +1,65 @@
+# The layers of src/ (src/README.md). A class may use the classes of its own layer and of the layers its layer line names;
+# build.sh checks it on the compiled classes (tools/layers/LayerCheck.java). The references that were already against
+# the order are listed in tools/layers/baseline.txt: a work list that only shrinks.
+#
+#   layer NAME: LAYERS IT MAY USE        the first layer is where every class not named below belongs
+#   NAME folder:F file:F.java class:C    which classes are in the layer: the most specific rule wins (a class, or a class
+#                                        it is nested in; then its source file; then the deepest folder), and among rules
+#                                        of the same kind the first one listed
+#   NAME include:FILE                    the folder:/file:/class: lines of FILE are in the layer, its allow: lines in the first
+
+# the stack model, HyperZebraTalk, drawing, 3D, the official extensions, the headless host: what runs without a window and
+# also in the browser (the same line as the web player's core, tools/wasm-core/desktop.txt)
+layer core
+# needs the JVM (files, ZIP, image and font files) but no window: what hz (the command line) and the converters stand on
+layer jvm: core
+# running classic Mac programs and their externals: the 68K and PowerPC machines and their Toolbox
+layer classic: core jvm
+# stacks as Godot projects and back (GODOT-INTEROP-SPEC-ja.md)
+layer godot: core jvm
+# stacks and classic programs as web sites: the browser player's folder, compiled ahead of time, the PWA, the test server
+layer web: core jvm classic
+# the programs: the desktop application (windows, editors, the launcher) and hz's commands; they put the others together
+layer app: core jvm classic godot web
+
+godot folder:godot
+web folder:web
+classic folder:vm68k folder:ppc
+# the desktop's side of the classic machines (found by name through Toolbox68kParts, PpcLibraryParts, VmHost and the
+# other seams: tools/wasm-core/gate68k.sh leaves them out of the browser too): Swing windows, Java Sound, translation
+app class:FullButtonName
+app file:CardViews68kSwing.java file:Toolbox68kDesktopParts.java file:MacApp68kDesktopShell.java file:Sandbox68kDesktop.java file:MacAppHost.java file:ExternalScreenArea.java
+app file:XattrTool68k.java file:ScrapManager68kHost.java file:MovieSoundHost68k.java file:MidiPorts68kHost.java file:LlmTranslation.java
+app file:PpcLibraryPartsDesktop.java file:PpcHostDesktop.java file:PpcUrlAccess.java file:PpcNibs.java file:PpcHtmlRendering.java
+# media/: the own decoders and file formats (QuickTime, MACE, MP3, GIF, fonts, spatial photos); movie export is in movies/
+jvm folder:media
+jvm file:StackBundle.java file:XMLwrite.java file:PictureFile.java file:MediaImport.java
+jvm file:AssetCredits.java file:DialogueLint.java file:ScriptLint.java file:StackFiles.java
+jvm file:Downloads.java file:StackSeal.java file:StackIcon.java file:TempFiles.java file:XmlSafe.java
+jvm file:TalkJitAot.java file:HyperTalkReference.java file:SpatialBoard.java file:SvgAnimation.java file:ShapeSvg.java
+# the desktop's WebRTC connections and the signaling server (sockets, Java's cryptography, Java Sound), and the certificate it shows
+jvm folder:webrtc
+jvm file:SelfSignedCertificate.java
+# importing Godot and Unity projects and packages (files, archives, their pictures, fonts and sounds)
+jvm file:EngineAssetImport.java file:EngineImport2D.java file:EngineMaps2D.java file:EngineParticles.java file:EnginePackage.java
+jvm file:UnityAnimImport.java file:UnityPrefabImport.java
+jvm file:TMP3.java file:ClassicGlyphs.java file:DisplayZoom.java file:AppPaths.java file:MacArchives.java file:ExtensionStore.java
+# the protection of a stack (HyperCard's password hash, user levels, sealed pictures: Normalizer, ImageIO, crypto; the web
+# player has its own copies of the arithmetic in UiHost)
+jvm file:StackProtection.java
+# a HyperCard stack made into an .hzb without a window (hz convert, Export for Web's other stacks)
+jvm file:StackConverter.java
+# reading the text in pictures (Tesseract) and drawing their translations; the launcher's translation settings
+jvm file:PictureTranslation.java file:PictureOcr.java file:TesseractInstall.java file:TranslationSettings.java
+# the print resolution preference (Printing, PrintManager68k)
+jvm file:PrintSettings.java
+# the file chooser's Mac icons (the classic Finder information; the 68K Standard File and Edition dialogs use it too)
+classic file:FileChooserIcons.java
+# the authoring Undo's history (reflection: the web player has none) and the tile editor's edits it takes back
+jvm file:AuthoringUndo.java file:TileEdit.java
+# pure code in a folder of the desktop's (the web player leaves it out, tools/wasm-core/desktop.txt)
+core file:OsaScript.java
+# cli/: hz's commands are programs; the window-less host they run stacks on is core
+app folder:cli
+core file:CliSession.java file:CliUiHost.java
+app include:tools/wasm-core/desktop.txt

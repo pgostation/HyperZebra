@@ -1,0 +1,17 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://rock.gd" id="1_rock"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_r"]
+radius = 8.0
+
+[node name="Rock" type="RigidBody2D" groups=["rocks"]]
+gravity_scale = 0.0
+script = ExtResource("1_rock")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_r")
+
+[node name="Notifier" type="VisibleOnScreenNotifier2D" parent="."]
+
+[connection signal="screen_exited" from="Notifier" to="." method="_on_screen_exited"]

@@ -93,6 +93,8 @@ public class Rsrc {
 	ArrayList<addcolorClass> addcolorList  = new ArrayList<addcolorClass>();
 	ArrayList<PlteClass> plteList  = new ArrayList<PlteClass>();
 	OStack ownerstack;
+	/** Stands for these resources where a cache only compares them (TTalk.TokenizedLine): it does not keep them */
+	final Object identity = new Object();
 
 	//リソースエディタの作業用コピー(workingCopy参照)だけが持つ、編集中の
 	//ファイルを置く一時フォルダ。本物のRsrcではnull。作業用コピーへの変更は
@@ -997,7 +999,13 @@ public class Rsrc {
 	public boolean deleteResource(String type, int id){
 		rsrcClass r = rsrcIdMap.get(type+Integer.toString(id));
 		if(r==null) return false;
-		if(stagingDir!=null){
+		//the file stays while another resource or an external uses it too (an imported stack's types sharing one), and a
+		//resource with no file or one outside the stack's folder takes none with it (new File(folder, "") is the folder)
+		boolean keepFile = r.filename==null || r.filename.isEmpty() || isExternalFile(r.filename);
+		for(rsrcClass o : rsrcIdMap.values()) if(o!=r && r.filename!=null && r.filename.equals(o.filename)) keepFile = true;
+		for(xcmdClass x : xcmdNameMap.values()) if(r.filename!=null && r.filename.equals(x.filename)) keepFile = true;
+		if(keepFile){}
+		else if(stagingDir!=null){
 			//作業用コピー: スタックのファイルには触れず、一時フォルダの編集分だけ捨てる
 			stagedFile(r.filename).delete();
 		}

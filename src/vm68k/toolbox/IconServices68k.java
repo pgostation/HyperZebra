@@ -354,7 +354,7 @@ class IconServices68k {
 			BufferedImage best=null;
 			for(int at=8;at+8<=b.length;){int len=MacApp68k.u4(b,at+4);if(len<8||at+len>b.length)break;
 				if(len>16&&(b[at+8]&255)==0x89&&b[at+9]=='P'&&b[at+10]=='N'&&b[at+11]=='G'){
-					BufferedImage img=javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(b,at+8,len-8));
+					BufferedImage img=Toolbox68k.PARTS.readImage(java.util.Arrays.copyOfRange(b,at+8,at+len));
 					if(img!=null&&img.getWidth()<=512&&(best==null||img.getWidth()>best.getWidth()))best=img;}
 				at+=len;}
 			return best;}

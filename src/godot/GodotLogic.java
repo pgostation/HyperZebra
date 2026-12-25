@@ -187,6 +187,8 @@ final class GodotLogic {
 	/** The game's stack actions (name → keys) and the actions Godot has of itself */
 	private final Map<String, List<String>> actionKeys = new LinkedHashMap<>();
 	private final Set<String> stackActions = new HashSet<>();
+	/** An action of the game is on the right mouse button: a click with the Control key down (a stack has one button) */
+	private boolean mouse2;
 	/** Signals: "prefix|signal" → handlers connected to it (their parameter counts) */
 	private final Map<String, List<String[]>> connections = new LinkedHashMap<>();
 	/** The signals of an autoload's (or a scene node's) script connected to what is known only when it runs (a method of a
@@ -289,7 +291,9 @@ final class GodotLogic {
 			List<String> keys = new ArrayList<>();
 			for (String s : l.substring(k + 1).split(",")) if (!s.isBlank()) keys.add(s.strip());
 			actionKeys.put(l.substring(0, k).strip(), keys);
-			stackActions.add(l.substring(0, k).strip());
+			// (one with a mouse button: asked for by its keys, a stack's actions have no mouse)
+			if (keys.contains("mouse") || keys.contains("mouse2")) mouse2 |= keys.contains("mouse2");
+			else stackActions.add(l.substring(0, k).strip());
 		}
 		actionKeys.putIfAbsent("ui_accept", List.of("return", "space"));
 		actionKeys.putIfAbsent("ui_select", List.of("space"));
@@ -672,7 +676,7 @@ final class GodotLogic {
 		"VBoxContainer", "BoxContainer", "GridContainer", "MarginContainer", "CenterContainer", "ScrollContainer", "Line2D", "Node", "Node2D",
 		"CanvasLayer", "HSeparator", "VSeparator", "ReferenceRect", "Sprite2D", "AnimatedSprite2D", "Polygon2D", "Camera2D", "Timer", "CPUParticles2D",
 		"AnimationPlayer", "Area2D", "TileMapLayer", "TileSet", "TileSetAtlasSource", "CollisionShape2D", "RectangleShape2D", "CircleShape2D", "CapsuleShape2D",
-		"StaticBody2D", "CharacterBody2D", "AnimatableBody2D");
+		"StaticBody2D", "CharacterBody2D", "AnimatableBody2D", "NavigationAgent2D");
 
 	/** A SurfaceTool's methods: a value whose class is not known with one of them is taken as a SurfaceTool (§13.2) */
 	private static final Set<String> SURFACE_TOOL = Set.of("add_vertex", "add_index", "set_normal", "set_uv", "generate_normals", "commit", "begin");
@@ -929,7 +933,8 @@ final class GodotLogic {
 		catch (IOException | RuntimeException e) { return null; }
 		if (ss.isEmpty() || !ss.get(0).tag.equals("gd_resource")) return null;
 		String type = ss.get(0).attr("type");
-		if (!"Theme".equals(type) && !"StyleBoxFlat".equals(type) && !"SpriteFrames".equals(type)) return null;
+		if (!"Theme".equals(type) && !"StyleBoxFlat".equals(type) && !"SpriteFrames".equals(type) && !"TileSet".equals(type)) return null;
+		Map<String, GodotText.Section> sources = new HashMap<>();
 		h = unique("gdRes_" + clean(f.getName().replaceFirst("\\.[^.]*$", "")));
 		Map<String, String> ext = new HashMap<>(), subs = new HashMap<>();
 		List<String> body = new ArrayList<>();
@@ -957,6 +962,10 @@ final class GodotLogic {
 					String val = resValue(e.getValue(), ext, subs);
 					if (val != null) body.add("put " + val + " into " + v + "[" + GodotDraft.quote(e.getKey()) + "]");
 				}
+			} else if (sec.tag.equals("sub_resource") && "TileSet".equals(type)) {
+				if (sec.attr("id") != null) sources.put(sec.attr("id"), sec);
+			} else if (sec.tag.equals("resource") && "TileSet".equals(type)) {
+				if (!tileSet(sec, sources, x -> resValue(x, ext, subs), "gdR", "gdS", body)) return null;
 			} else if (sec.tag.equals("resource") && "SpriteFrames".equals(type)) {
 				// (its animations, their frames, speeds and loops; no "default" unless the file has one)
 				body.add("put gdFramesNew() into gdR");
@@ -989,7 +998,7 @@ final class GodotLogic {
 			}
 		}
 		resources.put(path, h);
-		resourceTypes.put(path, "Theme".equals(type) ? "Theme" : "SpriteFrames".equals(type) ? "Frames" : "Style");
+		resourceTypes.put(path, "Theme".equals(type) ? "Theme" : "SpriteFrames".equals(type) ? "Frames" : "TileSet".equals(type) ? "Node" : "Style");
 		resourceCode.add("");
 		resourceCode.add("-- " + path + " (" + type + ")");
 		resourceCode.add("function " + h);
@@ -1001,6 +1010,69 @@ final class GodotLogic {
 		resourceCode.add("end " + h);
 		functions.add(h);
 		return h;
+	}
+
+	/**
+	 * A tile set of the project as the game's own (gdTsAddSource…): the lines that make it in v, its sources in the variable s;
+	 * false when a tile of it is more than a square part of a picture's plain grid (the import's tile layers show such a map)
+	 */
+	private boolean tileSet(GodotText.Section set, Map<String, GodotText.Section> subs, java.util.function.Function<Object, String> value, String v, String s, List<String> out) {
+		String size = tileSetSize(set, subs);
+		if (size == null) return false;
+		out.add("put gdUiNew(\"TileSet\") into " + v);
+		out.add("put " + GodotDraft.quote(size) + " into gdObjects[" + v + "][\"tile_size\"]");
+		if (set.props.get("physics_layer_0/collision_layer") instanceof Double d) out.add("put " + GodotText.num(d) + " into gdObjects[" + v + "][\"@physLayer\"]");
+		for (Map.Entry<String, Object> e : set.props.entrySet()) {
+			if (!e.getKey().matches("sources/\\d+") || !(e.getValue() instanceof GodotText.Call c)) continue;
+			GodotText.Section src = subs.get(c.first());
+			String pic = value.apply(src.props.get("texture"));
+			if (pic == null) return false;
+			out.add("put gdUiNew(\"TileSetAtlasSource\") into " + s);
+			out.add("put " + pic + " into gdObjects[" + s + "][\"texture\"]");
+			out.add("put " + GodotDraft.quote(size) + " into gdObjects[" + s + "][\"texture_region_size\"]");
+			for (String k : src.props.keySet()) {
+				Matcher m = Pattern.compile("(\\d+):(\\d+)/0/physics_layer_0/polygon_0/points").matcher(k);
+				if (m.matches()) out.add("put true into gdObjects[gdTsTileData(" + s + ", \"" + m.group(1) + "," + m.group(2) + "\")][\"@solid\"]");
+			}
+			out.add("get gdTsAddSource(" + v + ", " + s + ", " + e.getKey().substring(8) + ")");
+		}
+		return true;
+	}
+
+	/** The tiles' size ("64,64") of a tile set the runtime can make again (square tiles, each source a picture's plain grid of them), or null */
+	private static String tileSetSize(GodotText.Section set, Map<String, GodotText.Section> subs) {
+		double[] size = set.props.get("tile_size") instanceof GodotText.Call c ? c.numbers() : new double[] {16, 16};
+		if (size.length != 2 || set.props.get("tile_shape") instanceof Double d && d != 0) return null;
+		boolean any = false;
+		for (Map.Entry<String, Object> e : set.props.entrySet()) {
+			if (!e.getKey().matches("sources/\\d+")) continue;
+			GodotText.Section src = e.getValue() instanceof GodotText.Call c ? subs.get(c.first()) : null;
+			if (src == null || !"TileSetAtlasSource".equals(src.attr("type"))) return null;
+			double[] one = src.props.get("texture_region_size") instanceof GodotText.Call c ? c.numbers() : new double[] {16, 16};
+			if (one.length != 2 || one[0] != size[0] || one[1] != size[1]) return null;
+			for (String k : new String[] {"margins", "separation"})
+				if (src.props.get(k) instanceof GodotText.Call c) for (double n : c.numbers()) if (n != 0) return null;
+			any = true;
+		}
+		return any ? GodotText.num(size[0]) + "," + GodotText.num(size[1]) : null;
+	}
+
+	/** A TileMapLayer of a card's scene the runtime can make again with its cells (its tile set, no turned or other tiles, not sorted by y) */
+	private boolean tileLayer(SNode n) {
+		if (n.tiles) return true;
+		if (Boolean.TRUE.equals(n.props.get("y_sort_enabled")) || !(n.props.get("tile_set") instanceof GodotText.Call c)) return false;
+		SFile sf = n.from.get("tile_set");
+		if (sf == null) return false;
+		if (c.name.equals("SubResource")) {
+			GodotText.Section set = sf.subs.get(c.first());
+			if (set == null || tileSetSize(set, sf.subs) == null) return false;
+		} else {
+			String p = sf.ext.get(c.first());
+			if (p == null || !p.endsWith(".tres") || resource(p) == null) return false;
+		}
+		int many = 0;
+		for (int[] cl : EngineMaps2D.cellsOfData(n.props.get("tile_map_data"))) if (cl[5] != 0 || ++many > 20000) return false;
+		return true;
 	}
 
 	/** A text as HyperZebraTalk writes it: its lines joined with return */
@@ -1054,6 +1126,8 @@ final class GodotLogic {
 		final String key, name; String type, script; SNode parent; boolean unique, live;
 		/** The model file (res://…glb) the node instances, or a MeshInstance3D's mesh is: null for none */
 		String model;
+		/** A TileMapLayer whose cells the scripts ask for or change: made the game's as the card opens (tileLayer) */
+		boolean tiles;
 		final List<SNode> kids = new ArrayList<>();
 		final Map<String, Object> props = new LinkedHashMap<>();
 		final Map<String, SFile> from = new HashMap<>();
@@ -1228,7 +1302,7 @@ final class GodotLogic {
 			if (!(m instanceof GodotText.Call c && c.name.equals("SubResource") && sf != null && sf.subs.get(c.first()) != null
 				&& PRIMITIVE_MESHES.contains(String.valueOf(sf.subs.get(c.first()).attr("type"))))) return true;
 		}
-		return t.equals("WorldEnvironment") || t.startsWith("CSG") || t.equals("GridMap") || t.equals("TileMap") || t.equals("TileMapLayer")
+		return t.equals("WorldEnvironment") || t.startsWith("CSG") || t.equals("GridMap") || t.equals("TileMap") || t.equals("TileMapLayer") && !n.tiles
 			|| t.startsWith("Parallax") || t.equals("CanvasModulate") || t.endsWith("Light2D") || t.equals("LightOccluder2D") || t.startsWith("SubViewport")
 			|| t.equals("VideoStreamPlayer") || t.equals("BackBufferCopy");
 	}
@@ -1518,6 +1592,16 @@ final class GodotLogic {
 			if (ov != null) {
 				String c = val instanceof GodotText.Call sc && sc.name.equals("SubResource") && subs3d.containsKey(sc.first()) ? subs3d.get(sc.first()) : nodeValue(val, sf, res, subVars);
 				if (c != null) body.add("put " + c + " into gdObjects[" + v + "][" + GodotDraft.quote("@" + ov) + "]");
+				continue;
+			}
+			if (t.equals("TileMapLayer") && p.equals("tile_map_data")) {
+				StringBuilder cells = new StringBuilder();
+				int many = 0;
+				for (int[] cl : EngineMaps2D.cellsOfData(val)) {
+					cells.append(cells.length() > 0 ? " " : "").append(cl[0]).append(',').append(cl[1]).append(',').append(cl[2]).append(',').append(cl[3]).append(',').append(cl[4]);
+					if (++many % 64 == 0) { body.add("gdTlFill " + v + ", \"" + cells + "\""); cells.setLength(0); }
+				}
+				if (cells.length() > 0) body.add("gdTlFill " + v + ", \"" + cells + "\"");
 				continue;
 			}
 			if (p.equals("label_settings") && val instanceof GodotText.Call lc && lc.name.equals("SubResource") && sf != null && sf.subs.get(lc.first()) != null) {
@@ -1823,6 +1907,10 @@ final class GodotLogic {
 				}
 				break;
 			}
+			case "TileSet": {
+				if (!tileSet(sec, sf.subs, x -> nodeValue(x, sf, res, subVars), v, v + "s", out)) { subVars.put(key, null); return null; }
+				break;
+			}
 			case "Gradient": {
 				// (its stops: offsets and colours, Godot's black to white when it names none)
 				double[] os = sec.props.get("offsets") instanceof GodotText.Call oc ? oc.numbers() : new double[] {0, 1};
@@ -1977,6 +2065,8 @@ final class GodotLogic {
 	private final Map<String, String> sceneFns = new LinkedHashMap<>();
 	private final List<String> sceneCode = new ArrayList<>();
 	private boolean sceneMake;
+	/** The scripts ask for the step's time (get_physics_process_delta_time()) */
+	private boolean stepTime;
 
 	/** A scene a script names: read, the scripts of its nodes read too (a scene the import makes a card is not one of these) */
 	private void sceneRef(String path, List<String> queue, Map<String, String> nodePaths, int depth) {
@@ -2591,13 +2681,20 @@ final class GodotLogic {
 			code.add(opened + 1, "  put empty into gdQuitting");
 			code.add(opened + 1, "  global gdQuitting");
 		}
+		// (the channels are as the project's buses again as the stack opens: so is what the scripts know of them)
+		if (opened >= 0 && (String.join("\n", code).contains("gdBus") || String.join("\n", code).contains("gdAudio"))) {
+			code.add(opened + 1, "  put empty into gdBusCount");
+			code.add(opened + 1, "  global gdBusCount");
+		}
 		// the helpers the code uses
 		String all = String.join("\n", code);
 		// (what the card's script calls: the nodes' parts made again, the clicks on them)
 		if (r.ui) all += "\n-- gdUiShown gdUiMouse gdUiFrame";
 		// (the import's parts of the nodes the game's while it plays hidden, the card's camera kept and given back, §9.6.1)
 		if (!r.live.isEmpty()) all += "\n-- gdPartShow";
-		if (live3D) all += "\n-- gd3CamKeep gd3CamBack";
+		if (live3D) all += "\n-- gd3CamKeep gd3CamBack gd3FollowOn gd3Arm";
+		// (a SpringArm3D the scripts know: its camera's follow… properties, FOLLOW-CAMERA-3D-SPEC-ja.md §8)
+		for (String k : r.keys) { SNode n = sceneKeys.get(k); if (n != null && "SpringArm3D".equals(n.type)) { all += "\n-- gd3CamKeep gd3CamBack gd3Arm"; break; } }
 		code.add("");
 		code.add("-- ============ Helpers (Godot's values in HyperZebraTalk)");
 		code.addAll(GodotLogicHelpers.used(all));
@@ -2687,11 +2784,19 @@ final class GodotLogic {
 			}
 			for (Map.Entry<String, List<String>> e : actionKeys.entrySet()) {
 				List<String> ks = new ArrayList<>();
-				for (String k : e.getValue()) if (keyKnown(k)) ks.add(k);
+				for (String k : e.getValue()) if (k.equals("mouse") || k.equals("mouse2") || keyKnown(k)) ks.add(k);
 				if (!ks.isEmpty()) code.add("  if a is " + GodotDraft.quote(e.getKey()) + " then return " + GodotDraft.quote(String.join(",", ks)));
 			}
 			code.add("  return empty");
 			code.add("end gdActionKeys");
+		}
+		if (String.join("\n", code).contains("gdMouseButton(")) {
+			code.add("");
+			code.add(mouse2 ? "-- The mouse's button: Godot's right one (2) is a click with the Control key down" : "-- The mouse's button, as Godot numbers it: the left one");
+			code.add("function gdMouseButton");
+			if (mouse2) code.add("  if the controlKey is down then return 2");
+			code.add("  return 1");
+			code.add("end gdMouseButton");
 		}
 		if (String.join("\n", code).contains("gdKeyName(") || usesInputMap()) {
 			code.add("");
@@ -3486,7 +3591,7 @@ final class GodotLogic {
 				walk(fi.f.body, e -> {
 					if (e.k.equals("name") && e.s.startsWith("KEY_") && GodotLogicHelpers.constant(e.s) != null) inputKey(GodotProjectImport.keyName(Long.parseLong(GodotLogicHelpers.constant(e.s))));
 					if (e.k.equals("call") && e.a.k.equals("attr") && e.a.s.startsWith("is_action") && !e.l.isEmpty() && e.l.get(0).k.equals("str"))
-						for (String k : actionKeys.getOrDefault(e.l.get(0).s, List.of())) inputKey(k);
+						for (String k : actionKeys.getOrDefault(e.l.get(0).s, List.of())) { if (k.startsWith("mouse")) r.mouse = true; else inputKey(k); }
 					if (e.k.equals("name") && e.s.equals("InputEventMouseButton")) r.mouse = true;
 				});
 			}
@@ -3499,7 +3604,7 @@ final class GodotLogic {
 		// (a scene changed in the last step: its card now)
 		if (goUsed) out.add("  gdGoNow");
 		// (the step's time: move_and_slide moves by it)
-		if (r.bodies) { out.add("  global gdDt"); out.add("  put dt into gdDt"); }
+		if (r.bodies || stepTime) { out.add("  global gdDt"); out.add("  put dt into gdDt"); }
 		if (!notes.isEmpty()) out.add("  gdFocus");
 		if (!input.isEmpty() && !inputKeys.isEmpty()) out.add("  gdKeys");
 		for (String s : steps) for (String l : guarded(s, "dt", true)) out.add("  " + l);
@@ -3701,7 +3806,9 @@ final class GodotLogic {
 			out.add("-- A click on the card, as Godot's InputEventMouseButton");
 			out.add("on gdMouse down");
 			out.add("  put \"mousebutton\" into e[\"kind\"]");
-			out.add("  put 1 into e[\"button_index\"]");
+			out.add("  global gdMouseNow");
+			out.add("  if down then put gdMouseButton() into gdMouseNow");
+			out.add("  put gdMouseNow into e[\"button_index\"]");
 			out.add("  put down into e[\"pressed\"]");
 			out.add("  put false into e[\"echo\"]");
 			out.add("  put the clickLoc into e[\"position\"]");
@@ -4191,7 +4298,9 @@ final class GodotLogic {
 				val = tmp;
 			}
 			flush(ind);
-			emit(ind, "gdNSet " + nc + ", " + GodotDraft.quote(prop) + ", " + val);
+			// (an agent's target: a new way, the same place again too)
+			if (prop.equals("target_position")) emit(ind, "gdNavTarget " + nc + ", " + val);
+			else emit(ind, "gdNSet " + nc + ", " + GodotDraft.quote(prop) + ", " + val);
 			return true;
 		}
 
@@ -4920,6 +5029,7 @@ final class GodotLogic {
 				}
 			}
 			// (the mouse's mode: kept, the card's pointer is not caught)
+			if (t.equals("G:AudioServer") && e.s.equals("bus_count")) return new X("gdBusCounted()", "int", 9, true);
 			if (t.equals("G:Input") && e.s.equals("mouse_mode")) { globals.add("gdMouseMode"); return new X("(0 + gdMouseMode)", "int", 9); }
 			if (t.startsWith("G:")) {
 				String g = GodotLogicHelpers.constant(t.substring(2) + "." + e.s);
@@ -4944,6 +5054,9 @@ final class GodotLogic {
 						case "end": return new X("gdV3Add(item 1 to 3 of " + recv.c + ", item 4 to 6 of " + recv.c + ")", "Vector3", 9, recv.calls);
 						default: throw new No("an AABB's " + e.s);
 					}
+				case "W2D":
+					if (e.s.equals("navigation_map")) return new X("\"navmap\"", "RID", 9);
+					throw new No("a World2D's " + e.s);
 				case "W3D":
 					if (e.s.equals("direct_space_state")) return new X("\"space3d\"", "S3D", 9);
 					throw new No("a World3D's " + e.s);
@@ -5510,8 +5623,14 @@ final class GodotLogic {
 					if (n.equals("draw_texture_rect_region") && as.size() >= 3) cellSize(as.get(2));
 					return draw(n, args(as));
 				}
+				// (the step's time: gdFrame keeps it)
+				case "get_process_delta_time": case "get_physics_process_delta_time":
+					stepTime = true;
+					globals.add("gdDt");
+					return new X("gdDt", "float", 9);
+				case "get_world_2d": if (as.isEmpty()) return new X("\"world2d\"", "W2D", 9); throw new No(n);
 				case "set_process": case "set_physics_process": case "set_process_input": case "set_process_unhandled_input":
-				case "randomize": case "seed": case "accept_event":
+				case "randomize": case "seed": case "accept_event": case "reset_physics_interpolation":
 					if (stmt) return new X("", "cmd", 9);
 					throw new No(n);
 				case "hide": case "show": {
@@ -5544,6 +5663,8 @@ final class GodotLogic {
 				String base = nodeBase(c);
 				if (base.equals("AnimatedSprite2D") && SPRITE_METHODS.contains(n)) { X sp = sprite(selfNode(), n, args(as), stmt); if (sp != null) return sp; }
 				if (base.equals("Timer")) { X tm = timer(selfNode(), n, args(as), stmt); if (tm != null) return tm; }
+				if (base.equals("TileMapLayer")) { X tl = tiles(selfNode(), base, n, args(as), stmt); if (tl != null) return tl; }
+				if (base.equals("NavigationAgent2D")) { X ag = agent(selfNode(), n, args(as), stmt); if (ag != null) return ag; }
 				if (base.equals("AnimationPlayer")) { X ap = animPlayer(selfNode(), n, args(as), stmt); if (ap != null) return ap; }
 				// (a 3D node's own: look_at, rotate_y, get_world_3d…, §13)
 				if (three) { X t3 = space(selfNode(), base, n, args(as), stmt); if (t3 != null) return t3; }
@@ -6043,6 +6164,9 @@ final class GodotLogic {
 					}
 					break;
 				}
+				case "W2D":
+					if (m.equals("get_navigation_map") && as.isEmpty()) return new X("\"navmap\"", "RID", 9);
+					break;
 				case "S3D":
 					// (what is on a line: HyperZebra's rayCastBody3D through the bodies' colliders, §13.4)
 					if (m.equals("intersect_ray") && as.size() == 1) return new X("gd3Ray(" + args(as).get(0).c + ")", "Dict", 9, true);
@@ -6127,6 +6251,9 @@ final class GodotLogic {
 					if ("AnimationPlayer".equals(gc) || gc == null && PLAYER_METHODS.contains(m)) { X ap = animPlayer(recv, m, args(as), stmt); if (ap != null) return ap; }
 					// (a TileMapLayer's cells, a TileSet's sources, a source's tiles and their collision: §9.5)
 					if (gc != null && gc.matches("TileMapLayer|TileSet|TileSetAtlasSource|TileData")) { X tl = tiles(recv, gc, m, args(as), stmt); if (tl != null) return tl; }
+					// (an AStarGrid2D's cells and ways, a NavigationAgent2D's way: PATHFINDING-2D-SPEC-ja.md §8)
+					if ("AStarGrid2D".equals(gc) || gc == null && GRID_METHODS.contains(m) && !gameHas(m)) { X ag = grid(recv, m, args(as), stmt); if (ag != null) return ag; }
+					if ("NavigationAgent2D".equals(gc) || gc == null && AGENT_METHODS.contains(m) && !gameHas(m)) { X ag = agent(recv, m, args(as), stmt); if (ag != null) return ag; }
 					// (an AnimatedSprite2D's play(), stop()…: when it is declared one, or no class of the game has the method)
 					if (SPRITE_METHODS.contains(m)) {
 						boolean game = false;
@@ -6317,6 +6444,16 @@ final class GodotLogic {
 				// (a shader made in code: its code kept, not run; a ColorRect with it is not drawn, §9.3)
 				case "Shader.new": return new X("gdMatNew(\"Shader\")", "Shader", 9, true);
 				case "AnimationLibrary.new": return new X("gdAnimLibNew()", "AnimLib", 9, true);
+				// (a grid of cells and the ways on it; the navigation map the agents go by: PATHFINDING-2D-SPEC-ja.md §8)
+				case "AStarGrid2D.new": return new X("gdAgNew()", "Node", 9, true);
+				case "NavigationServer2D.map_get_iteration_id": return new X("1", "int", 9);
+				case "NavigationServer2D.map_force_update": if (stmt) return new X("", "cmd", 9); throw new No(m);
+				case "NavigationServer2D.map_get_path":
+					if (xs.size() < 3) throw new No(m);
+					return new X("gdNavPath(" + xs.get(1).c + ", " + xs.get(2).c + ")", "Array<Vector2>", 9, true);
+				case "NavigationServer2D.map_get_closest_point":
+					if (xs.size() != 2) throw new No(m);
+					return new X("gdNavNear(" + xs.get(1).c + ")", "Vector2", 9, true);
 				case "AtlasTexture.new": return new X("gdMatNew(\"AtlasTexture\")", "Atlas", 9, true);
 				case "Time.get_ticks_usec": return new X("(the milliseconds * 1000)", "int", 9);
 				case "Time.get_unix_time_from_system": return new X("the seconds", "float", 9);
@@ -6339,16 +6476,10 @@ final class GodotLogic {
 			if (g.equals("Vector2") || g.equals("Vector2i")) {
 				if (m.equals("from_angle")) return new X("(cos(" + xs.get(0).c + ") & \",\" & sin(" + xs.get(0).c + "))", "Vector2", 9);
 			}
-			// (a bus muted: the loudness the sounds started from now on play at)
-			if (g.equals("AudioServer") && m.equals("is_bus_mute") && xs.size() == 1) {
-				globals.add("gdBusMute");
-				return new X("(gdBusMute[" + xs.get(0).c + "] is true)", "bool", 9);
-			}
+			if (g.equals("AudioServer")) { X b = bus(m, xs, stmt); if (b != null) return b; }
 			// (the mix's delay: none here; the driver: not Godot's "Dummy")
 			if (g.equals("AudioServer") && (m.equals("get_time_since_last_mix") || m.equals("get_output_latency"))) return new X("0", "float", 9);
 			if (g.equals("AudioServer") && m.equals("get_driver_name")) return new X("\"HyperZebra\"", "String", 9);
-			if (g.equals("AudioServer") && m.equals("set_bus_mute") && xs.size() == 2 && stmt)
-				return new X("gdBusMute " + xs.get(0).c + ", " + bool(xs.get(1)).c, "cmd", 9, true);
 			if (stmt && (g.equals("DisplayServer") || g.equals("AudioServer") || g.equals("Engine") || g.equals("Input") && m.startsWith("set_")))
 				throw new No(g + "." + m);
 			throw new No(g + "." + m);
@@ -6877,6 +7008,26 @@ final class GodotLogic {
 			String end = e.k.equals("bin") && e.s.equals("%") ? first.s : last.k.equals("str") ? last.s : "";
 			if (!end.matches("(?is).*\\.(wav|ogg|mp3)")) return null;
 			return first.s.substring(0, first.s.lastIndexOf('/') + 1);
+		}
+
+		/** The AudioServer's buses (SOUND-MIXER-SPEC-ja.md §8): each a sound channel, its volume and mute the channel's (gdBusSet) */
+		X bus(String m, List<X> xs, boolean stmt) {
+			String i = xs.isEmpty() ? null : xs.get(0).c;
+			if (xs.size() == 2 && stmt) {
+				String k = switch (m) { case "set_bus_volume_db" -> "db"; case "set_bus_volume_linear" -> "linear"; case "set_bus_mute" -> "mute"; case "set_bus_send" -> "send"; default -> null; };
+				if (k != null) return new X("gdBusSet " + i + ", \"" + k + "\", " + (k.equals("mute") ? bool(xs.get(1)).c : xs.get(1).c), "cmd", 9, true);
+			}
+			if (xs.isEmpty() && m.equals("get_bus_count")) return new X("gdBusCounted()", "int", 9, true);
+			if (xs.size() != 1) return null;
+			switch (m) {
+				case "get_bus_index": return new X("gdBusIndex(" + i + ")", "int", 9, true);
+				case "get_bus_name": return new X("gdBusGet(" + i + ", \"name\")", "String", 9, true);
+				case "get_bus_send": return new X("gdBusGet(" + i + ", \"send\")", "String", 9, true);
+				case "get_bus_volume_db": return new X("gdBusGet(" + i + ", \"db\")", "float", 9, true);
+				case "get_bus_volume_linear": return new X("gdBusGet(" + i + ", \"linear\")", "float", 9, true);
+				case "is_bus_mute": return new X("gdBusGet(" + i + ", \"mute\")", "bool", 9, true);
+				default: return null;
+			}
 		}
 
 		/** A sound player's methods: play starts its sound with HyperZebraTalk's play (a looping one with play … looping) */
@@ -7409,9 +7560,82 @@ final class GodotLogic {
 			}
 		}
 
+		/** Whether a class of the game has a function by that name */
+		boolean gameHas(String m) { for (Ci k : classes.values()) if (k.fns.containsKey(m)) return true; return false; }
+
+		/** An AStarGrid2D's methods (PATHFINDING-2D-SPEC-ja.md §8): its cells in gdObjects, the ways by cellPath or gdAgSearch */
+		X grid(X n, String m, List<X> xs, boolean stmt) {
+			String a0 = xs.isEmpty() ? null : xs.get(0).c, a1 = xs.size() < 2 ? null : xs.get(1).c;
+			String cmd = null;
+			switch (m) {
+				case "update": cmd = "gdAgUpdate " + n.c; break;
+				case "clear": cmd = "gdAgClear " + n.c; break;
+				case "set_point_solid": if (a0 == null) return null; cmd = "gdAgSolid " + n.c + ", " + a0 + ", " + (a1 == null ? "true" : bool(xs.get(1)).c); break;
+				case "set_point_weight_scale": if (a1 == null) return null; cmd = "gdAgWeight " + n.c + ", " + a0 + ", " + a1; break;
+				case "fill_solid_region": if (a0 == null) return null; cmd = "gdAgFill " + n.c + ", " + a0 + ", " + (a1 == null ? "true" : bool(xs.get(1)).c) + ", \"solid\""; break;
+				case "fill_weight_scale_region": if (a1 == null) return null; cmd = "gdAgFill " + n.c + ", " + a0 + ", " + a1 + ", \"weight\""; break;
+				case "is_in_boundsv": return a0 == null ? null : new X("gdAgIn(" + n.c + ", " + a0 + ")", "bool", 9, true);
+				case "is_in_bounds": return a1 == null ? null : new X("gdAgIn(" + n.c + ", " + paren(xs.get(0), 5) + " & \",\" & " + paren(xs.get(1), 5) + ")", "bool", 9, true);
+				case "is_point_solid": return a0 == null ? null : new X("gdAgIsSolid(" + n.c + ", " + a0 + ")", "bool", 9, true);
+				case "get_point_weight_scale": return a0 == null ? null : new X("gdAgWeightOf(" + n.c + ", " + a0 + ")", "float", 9, true);
+				case "get_point_position": return a0 == null ? null : new X("gdAgPos(" + n.c + ", " + a0 + ")", "Vector2", 9, true);
+				case "is_dirty": globals.add("gdObjects"); return new X("(gdAgKey(" + n.c + ") is not gdObjects[" + at(n) + "][\"@for\"])", "bool", 9, true);
+				case "get_id_path": case "get_point_path":
+					if (a1 == null) return null;
+					return new X((m.equals("get_id_path") ? "gdAgIds(" : "gdAgPoints(") + n.c + ", " + a0 + ", " + a1 + ", " + (xs.size() > 2 ? bool(xs.get(2)).c : "false") + ")", "Array<Vector2>", 9, true);
+				default: return null;
+			}
+			return stmt ? new X(cmd, "cmd", 9, true) : null;
+		}
+
+		/** A NavigationAgent2D's methods (PATHFINDING-2D-SPEC-ja.md §8): its way by walkPath2D, where it is on it (gdNavStep) */
+		X agent(X n, String m, List<X> xs, boolean stmt) {
+			String a0 = xs.isEmpty() ? null : xs.get(0).c;
+			globals.add("gdObjects");
+			switch (m) {
+				case "set_target_position": if (!stmt || a0 == null) return null; return new X("gdNavTarget " + n.c + ", " + a0, "cmd", 9, true);
+				case "is_navigation_finished": return new X("gdNavDone(" + n.c + ")", "bool", 9, true);
+				case "get_next_path_position": return new X("gdNavNext(" + n.c + ")", "Vector2", 9, true);
+				case "get_final_position": return new X("gdNavFinal(" + n.c + ")", "Vector2", 9, true);
+				case "is_target_reached": return new X("(gdNGet(" + n.c + ", \"@navThere\") is true)", "bool", 9, true);
+				case "is_target_reachable":
+					return new X("(gdVLen(gdVSub(gdNavFinal(" + n.c + "), gdNGet(" + n.c + ", \"target_position\"))) <= gdNGet(" + n.c + ", \"target_desired_distance\"))", "bool", 9, true);
+				case "distance_to_target": return new X("gdVLen(gdVSub(gdNGlobal(gdNGet(" + n.c + ", \"@parent\")), gdNGet(" + n.c + ", \"target_position\")))", "float", 9, true);
+				case "get_path_length": return new X("gdNavLength(" + n.c + ")", "float", 9, true);
+				case "get_current_navigation_path": return new X("gdNGet(" + n.c + ", \"@navPath\")", "Array<Vector2>", 9, true);
+				case "get_current_navigation_path_index": return new X("(0 + gdNGet(" + n.c + ", \"@navI\"))", "int", 9, true);
+				case "get_navigation_map": return new X("\"navmap\"", "RID", 9);
+				// (agents do not keep out of each other's way here: the velocity asked for is the safe one)
+				case "set_velocity": case "set_velocity_forced":
+					if (!stmt || a0 == null) return null;
+					callUsed = true;
+					return new X("gdNEmit " + n.c + ", \"velocity_computed\", " + a0, "cmd", 9, true);
+				case "set_navigation_map": case "set_navigation_layer_value": case "set_avoidance_layer_value": case "set_avoidance_mask_value":
+					return stmt ? new X("", "cmd", 9) : null;
+				default:
+			}
+			if (xs.size() == 1 && stmt && AGENT_VALUES.contains(m.replaceFirst("^set_", "")) && m.startsWith("set_")) return new X("gdNSet " + n.c + ", " + GodotDraft.quote(m.substring(4)) + ", " + a0, "cmd", 9, true);
+			if (xs.isEmpty() && AGENT_VALUES.contains(m.replaceFirst("^get_", "")) && m.startsWith("get_")) return new X("gdNGet(" + n.c + ", " + GodotDraft.quote(m.substring(4)) + ")", m.equals("get_avoidance_enabled") ? "bool" : m.equals("get_target_position") ? "Vector2" : "float", 9, true);
+			return null;
+		}
+
+		/** The node of a card's scene a value names (gdNodes["…"]), or null */
+		SNode sceneNode(String c) {
+			Matcher m = Pattern.compile("gdNodes\\[\"([^\"]+)\"\\]").matcher(c);
+			if (!m.matches()) return null;
+			SNode n = sceneKeys.get(m.group(1));
+			return n != null ? n : sceneKeys.get(r.memberNodes.get(m.group(1)));
+		}
+
 		/** A Timer node's methods: gdTimerStep counts its time down each frame */
 		/** A TileMapLayer's, TileSet's, TileSetAtlasSource's and TileData's methods (GODOT-NODES-SPEC-ja.md §9.5) */
 		X tiles(X n, String gc, String m, List<X> xs, boolean stmt) {
+			// (a layer of the card's scene: made the game's as the card opens when the runtime can, §9.6.1)
+			SNode on = gc.equals("TileMapLayer") ? sceneNode(n.c) : null;
+			if (on != null && TILE_METHODS.contains(m)) {
+				if (!tileLayer(on)) throw new No("a tile layer the runtime does not make");
+				on.tiles = true;
+			}
 			globals.add("gdObjects");
 			boolean calls = n.calls || calls(xs);
 			String a0 = xs.isEmpty() ? null : xs.get(0).c;
@@ -7560,6 +7784,16 @@ final class GodotLogic {
 		}
 	}
 
+	/** The methods only a TileMapLayer, an AStarGrid2D, a NavigationAgent2D have here; an agent's values */
+	private static final Set<String> TILE_METHODS = Set.of("set_cell", "erase_cell", "clear", "get_cell_source_id", "get_cell_atlas_coords", "local_to_map",
+		"map_to_local", "get_used_cells", "get_used_rect");
+	private static final Set<String> GRID_METHODS = Set.of("get_id_path", "get_point_path", "set_point_solid", "is_point_solid", "set_point_weight_scale",
+		"get_point_weight_scale", "fill_solid_region", "fill_weight_scale_region", "is_in_boundsv", "is_in_bounds");
+	private static final Set<String> AGENT_METHODS = Set.of("is_navigation_finished", "get_next_path_position", "set_target_position", "get_target_position",
+		"is_target_reached", "is_target_reachable", "get_final_position", "distance_to_target", "get_current_navigation_path");
+	private static final Set<String> AGENT_VALUES = Set.of("target_position", "path_desired_distance", "target_desired_distance", "path_max_distance",
+		"max_speed", "radius", "avoidance_enabled", "neighbor_distance", "max_neighbors", "avoidance_priority", "navigation_layers", "debug_enabled");
+
 	/** Methods of a value whose type is not known: a dictionary's, a text's (others: an array's) */
 	private static final Set<String> DICT_FIRST = Set.of("get", "has_all", "keys", "values", "merge", "find_key");
 	private static final Set<String> STRING_ONLY = Set.of("length", "to_upper", "to_lower", "begins_with", "ends_with", "contains", "substr", "left",
@@ -7575,7 +7809,7 @@ final class GodotLogic {
 
 	private static final Set<String> GODOT_SINGLETONS = Set.of("Input", "Time", "OS", "Engine", "DisplayServer", "AudioServer", "ProjectSettings",
 		"ResourceLoader", "Vector2", "Vector2i", "Color", "Rect2", "Vector3", "Vector3i", "Basis", "Transform3D", "JSON", "FileAccess", "DirAccess", "ClassDB", "Performance", "TranslationServer",
-		"InputMap", "InputEventKey", "InputEventMouseButton", "InputEventJoypadButton", "InputEventJoypadMotion");
+		"InputMap", "NavigationServer2D", "InputEventKey", "InputEventMouseButton", "InputEventJoypadButton", "InputEventJoypadMotion");
 
 	private static final Set<String> GODOT_TYPES = Set.of("AABB", "Vector2", "Vector2i", "Vector3", "Vector3i", "Vector4", "Vector4i", "Rect2", "Rect2i", "Transform2D", "Color", "Array", "Dictionary", "String", "StringName",
 		"NodePath", "PackedStringArray", "PackedInt32Array", "PackedFloat32Array", "PackedVector2Array", "PackedColorArray", "PackedInt64Array",

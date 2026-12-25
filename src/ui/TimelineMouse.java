@@ -7,7 +7,8 @@ import java.awt.Toolkit;
 import java.awt.event.MouseEvent;
 import javax.swing.SwingUtilities;
 
-/** Remap native browse clicks before Swing's lightweight dispatcher chooses an untransformed child. */
+/** Remap native browse clicks before Swing's lightweight dispatcher chooses an untransformed child. One queue is pushed for
+ *  the process; each stack that runs (StackSpaces) adds its own remapping. */
 final class TimelineMouse extends EventQueue {
     private static boolean installed;
     private Component pressed;
@@ -29,11 +30,15 @@ final class TimelineMouse extends EventQueue {
 
     static void install() {
         if (installed) return;
-        Toolkit.getDefaultToolkit().getSystemEventQueue().push(new TimelineMouse());
+        TimelineMouse queue = new TimelineMouse();
+        StackSpaces.mouseRemaps.add(queue::remap);
+        if (StackSpaces.mouseRemaps.size()==1) Toolkit.getDefaultToolkit().getSystemEventQueue().push(queue);
         installed = true;
     }
     @Override protected void dispatchEvent(AWTEvent event) {
-        if (!(event instanceof MouseEvent mouse) || !remap(mouse)) super.dispatchEvent(event);
+        if (event instanceof MouseEvent mouse)
+            for (var remap : StackSpaces.mouseRemaps) if (remap.test(mouse)) return;
+        super.dispatchEvent(event);
     }
     private boolean remap(MouseEvent event) {
         int id = event.getID();

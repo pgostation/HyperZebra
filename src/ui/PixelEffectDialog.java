@@ -7,6 +7,10 @@ import java.awt.Graphics2D;
 import java.awt.GridLayout;
 import java.awt.Window;
 import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import javax.swing.*;
 
@@ -29,6 +33,9 @@ final class PixelEffectDialog extends JDialog {
     private final JButton preview=new JButton(International.t("Preview"));
     private SwingWorker<Preview,Void> worker;
     private boolean selecting;
+    /** The effect shown, and its fields as they were loaded or last applied. */
+    private PixelEffects.Definition shown;
+    private String loaded="";
 
     static void open(Component owner,OStack stack) {
         if (stack==null || stack.cantModify || StackProtection.effectiveUserLevel()<4) return;
@@ -39,13 +46,23 @@ final class PixelEffectDialog extends JDialog {
     PixelEffectDialog(Window owner,OStack stack) {
         super(owner,International.t("Pixel Effects…"),ModalityType.APPLICATION_MODAL);
         this.stack=stack;
-        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override public void windowClosing(java.awt.event.WindowEvent event) { if (settle()) dispose(); }
+        });
         JPanel root=new JPanel(new BorderLayout(10,10));
         root.setBorder(BorderFactory.createEmptyBorder(10,10,10,10));
         JPanel library=new JPanel(new BorderLayout(8,0));
         library.add(programs);
-        library.add(button("New",()->load(null)),BorderLayout.EAST);
-        programs.addActionListener(event->{if(!selecting) load((PixelEffects.Definition)programs.getSelectedItem());});
+        library.add(button("New",()->{ if (settle()) load(null); }),BorderLayout.EAST);
+        programs.addActionListener(event->{
+            var chosen=(PixelEffects.Definition)programs.getSelectedItem();
+            if (selecting || chosen==shown) return;
+            if (!settle()) chosen=shown; // (Cancel: the one edited stays)
+            else if (chosen!=null) chosen=stack.pixelEffects.find(chosen.name(),chosen.transition());
+            if (chosen!=shown) load(chosen);
+            else { selecting=true; programs.setSelectedItem(shown); selecting=false; }
+        });
         programs.setName("pixelEffectLibrary");
 
         JPanel form=new JPanel(new GridLayout(0,2,5,5));
@@ -83,7 +100,7 @@ final class PixelEffectDialog extends JDialog {
         JPanel actions=new JPanel();
         actions.add(remove);
         actions.add(button("Apply",this::save));
-        actions.add(button("Close",this::dispose));
+        actions.add(button("Close",()->{ if (settle()) dispose(); }));
         remove.addActionListener(event->remove());
         JPanel footer=new JPanel(new BorderLayout());
         footer.add(status);
@@ -128,15 +145,38 @@ final class PixelEffectDialog extends JDialog {
         String error=def==null?"":stack.animations.pixelEffectError(def);
         status.setText(error.isEmpty()?" ":error);
         selecting=false;
+        shown=def;
+        loaded=fields();
     }
 
-    private void save() {
-        if (HZ.stack()!=stack || stack.cantModify || StackProtection.effectiveUserLevel()<4) return;
+    private String fields() { return name.getText()+"\n"+type.getSelectedIndex()+"\n"+code.getText(); }
+    private boolean edited() {
+        if (shown==null && name.getText().isBlank() && (code.getText().equals(FILTER_SAMPLE) || code.getText().equals(TRANSITION_SAMPLE))) return false;
+        return !fields().equals(loaded);
+    }
+    /** Before the fields go (closed, another effect chosen): Apply, Don't Apply or Cancel; false when they stay. */
+    private boolean settle() {
+        if (!edited()) return true;
+        String title=!name.getText().isBlank()?name.getText().strip():shown!=null?shown.name():International.t("New");
+        int answer=UnappliedQuestion.ask(getContentPane(),getTitle(),UnappliedQuestion.line(title),true,true);
+        return answer==UnappliedQuestion.DONT_APPLY || answer==UnappliedQuestion.APPLY && save();
+    }
+
+    private boolean save() {
+        if (HZ.stack()!=stack || stack.cantModify || StackProtection.effectiveUserLevel()<4) return false;
         try {
             var def=PixelEffects.Definition.compile(name.getText(),type.getSelectedIndex()==1,code.getText());
-            replace(stack.pixelEffects.with(def));
+            // another effect's name: that one would be gone (the one shown is written over, as Apply says)
+            var used=stack.pixelEffects.named(def.name());
+            if (used!=null && (shown==null || used!=stack.pixelEffects.named(shown.name()))) {
+                status.setText(International.t("That pixel effect name is already used."));
+                return false;
+            }
+            if (shown==null || PixelEffects.sameName(shown.name(),def.name())) replace(stack.pixelEffects.with(def));
+            else rename(def);
             refresh(def);
-        } catch (xTalkException failure) { status.setText(failure.getMessage()); }
+            return true;
+        } catch (xTalkException failure) { status.setText(failure.getMessage()); return false; }
     }
 
     private void remove() {
@@ -146,8 +186,41 @@ final class PixelEffectDialog extends JDialog {
         refresh(null);
     }
 
-    private void replace(PixelEffects replacement) {
-        AuthoringUndo.Snapshot before=AuthoringUndo.capture();
+    /** Its name changed: the one effect with the new name (not a second one), and what is drawn with it goes on being so.
+     *  A script that names it is the author's to change, as with a button's name */
+    private void rename(PixelEffects.Definition def) {
+        String from=shown.name();
+        List<OObject> users=new ArrayList<>();
+        for (OObject o:drawn(stack)) if (o.effects.pixelRenamed(from,def.name())!=o.effects
+                || o instanceof OCardBase layer && layer.pictureEffects.pixelRenamed(from,def.name())!=layer.pictureEffects) users.add(o);
+        replace(stack.pixelEffects.renamed(from,def),users,()->{
+            for (OObject o:users) {
+                o.effects=o.effects.pixelRenamed(from,def.name());
+                if (o instanceof OCardBase layer) layer.pictureEffects=layer.pictureEffects.pixelRenamed(from,def.name());
+                OCardBase layer=o instanceof OCardBase l?l:o.parent instanceof OCardBase p?p:null;
+                if (layer!=null) layer.changed=true;
+            }
+        });
+    }
+    /** All of the stack that can have display effects */
+    private static Set<OObject> drawn(OStack stack) {
+        Set<OObject> all=new LinkedHashSet<>();
+        all.add(stack);
+        List<OCardBase> layers=new ArrayList<>(stack.cdCacheList);
+        layers.addAll(stack.bgCacheList);
+        for (OCardBase layer:layers) if (layer.stack==stack) {
+            all.add(layer);
+            all.addAll(layer.partsList);
+            all.addAll(layer.shapeList);
+            all.addAll(layer.panelList);
+        }
+        return all;
+    }
+
+    private void replace(PixelEffects replacement) { replace(replacement,List.of(),()->{}); }
+    private void replace(PixelEffects replacement,List<OObject> users,Runnable follow) {
+        AuthoringUndo.Snapshot before=AuthoringUndo.captureEffects(users);
+        follow.run();
         stack.pixelEffects=replacement;
         stack.changed=true;
         if (replacement!=PixelEffects.EMPTY) Extensions.used(stack,Extensions.PIXELS);

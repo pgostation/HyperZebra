@@ -50,6 +50,7 @@ class GProtectStackDialog extends JDialog {
 
 	private GProtectStackDialog(OStack stack){
 		super(PCARD.pc, t("Protect Stack"), true);
+		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		this.stack = stack;
 		JPanel body = new JPanel(new GridLayout(1, 2, 24, 0));
 		body.setBorder(BorderFactory.createEmptyBorder(16, 16, 8, 16));

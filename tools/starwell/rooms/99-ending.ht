@@ -1,0 +1,115 @@
+--@name エンディング
+--@kind ending
+-- The end: back above, at night. The star rises out of the well and goes home into the sky while the girl watches it;
+-- then the title, the words, the totals and the way back to the title (the button, or the ok action).
+
+on openCard
+  global gEndT, gEndStep, gEndLook
+  if the nodes of this card is empty then buildEnding
+  titleText "Title", "星は空へ", "340,60,940,170", true
+  put 0 into gEndT
+  put 0 into gEndStep
+  put "2.6,1.6,0" into gEndLook
+  hide card shape "Title"
+  hide card shape "Band"
+  hide card button "タイトルへ"
+  put empty into card field "Words"
+  put empty into card field "Totals"
+  set the position of model3D "Star" to 2.6, 0.9, 0
+  set the visible of model3D "Star" to true
+  start emitter3D "Star Trail"
+  set the intensity of light3D "Glow" to 3
+  tune "Starlight"
+  echoes 0, 40
+end openCard
+
+on arrowKey
+end arrowKey
+
+on buildEnding
+  buildVillage
+  create model3D "Girl" from preset "figure/human" with heroLook()
+  set the position of model3D "Girl" to 0.3, 0, 1.3
+  set the rotation of model3D "Girl" to 0, 50, 0
+  play animation "idle" of model3D "Girl" looping
+  set the expression of model3D "Girl" to "smile,0.8"
+  create model3D "Lantern" from preset "prop/candle"
+  attach3D model3D "Lantern" to model3D "Girl" at "leftHand"
+  -- the star that fell, going home
+  create model3D "Star" from preset "shape/star" with "radius 0.36, inner 0.16, thickness 0.1"
+  set the color of model3D "Star" to 255,248,210
+  set the emissive of model3D "Star" to 255,220,120
+  set the pickable of model3D "Star" to false
+  create emitter3D "Star Trail" from preset "trail"
+  set the parent of emitter3D "Star Trail" to "Star"
+  create light3D "Star Light"
+  set the lightType of light3D "Star Light" to "point"
+  set the color of light3D "Star Light" to 255,230,160
+  set the intensity of light3D "Star Light" to 3
+  set the range of light3D "Star Light" to 10
+  set the parent of light3D "Star Light" to "Star"
+  create camera3D "Eye"
+  set the fieldOfView of camera3D "Eye" to 46
+  set the camera of this card to "Eye"
+end buildEnding
+
+on stepFrame dt
+  global gEndT, gEndStep, gEndLook
+  if dt > 0.05 then put 0.05 into dt
+  add dt to gEndT
+  -- the star: up out of the well, then away into the sky, turning
+  put min(1, gEndT / 8) into k
+  put 1 - (1 - k) * (1 - k) * (1 - k) into e
+  put 2.6 - e * 9 into x
+  put 0.9 + e * 26 + sin(gEndT * 3) * 0.15 * (1 - k) into y
+  put 0 - e * 34 into z
+  set the position of model3D "Star" to round(x, 3), round(y, 3), round(z, 3)
+  set the rotation of model3D "Star" to 0, round(gEndT * 120, 1), round(sin(gEndT) * 15, 1)
+  set the intensity of light3D "Glow" to round(max(0.6, 3 - gEndT * 0.5), 2)
+  -- the camera and the girl follow it with their eyes
+  put x & "," & y & "," & z into want
+  put min(1, dt * 3) into f
+  put item 1 of gEndLook + (x - item 1 of gEndLook) * f & "," & item 2 of gEndLook + (y - item 2 of gEndLook) * f & "," & item 3 of gEndLook + (z - item 3 of gEndLook) * f into gEndLook
+  set the position of camera3D "Eye" to -1.8 + gEndT * 0.04, 1.25, 6.6
+  -- (looking up 16 degrees at most: the girl and the roofs stay in the picture)
+  put sqrt((item 1 of gEndLook + 1.8) ^ 2 + (item 3 of gEndLook - 6.6) ^ 2) into hd
+  lookAt camera3D "Eye" toward item 1 of gEndLook, min(max(2.2, item 2 of gEndLook), 1.5 + hd * 0.29), item 3 of gEndLook
+  lookAt model3D "Girl" toward x, y, z
+  -- the words, one after another (the title fades in)
+  if gEndStep >= 1 and gEndT < 8.2 then set the blendLevel of card shape "Title" to max(0, round(100 - (gEndT - 6.5) * 60))
+  if gEndStep = 0 and gEndT > 6.5 then
+    put 1 into gEndStep
+    set the blendLevel of card shape "Title" to 100
+    show card shape "Title"
+    play "Star"
+  else if gEndStep = 1 and gEndT > 8 then
+    put 2 into gEndStep
+    show card shape "Band"
+    put localizedText("井戸に落ちた星は、空へ帰っていった。") into card field "Words"
+  else if gEndStep = 2 and gEndT > 10 then
+    put 3 into gEndStep
+    put totals() into card field "Totals"
+  else if gEndStep = 3 and gEndT > 12 then
+    put 4 into gEndStep
+    show card button "タイトルへ"
+  else if gEndStep = 4 and actionPressed("ok") then
+    put 5 into gEndStep
+    goTitle
+  end if
+end stepFrame
+
+-- the time, the falls, the hearts found and the rooms seen
+function totals
+  global gPlayT, gDeaths, gMaxHP, gVisited
+  if gPlayT is empty then put 0 into gPlayT
+  if gDeaths is empty then put 0 into gDeaths
+  if gMaxHP is empty then put 5 into gMaxHP
+  put 0 into seen
+  repeat for each line r in gVisited
+    if r is not empty then add 1 to seen
+  end repeat
+  put the number of lines of roomTable() into n
+  put localizedText("時間 {1}   倒れた回数 {2}   いのちのかけら {3}/{4}   部屋 {5}/{6}", clock(gPlayT), gDeaths, gMaxHP - 5, heartCount(), seen, n) into s
+  if gMaxHP - 5 = heartCount() and seen = n then put return & localizedText("すべて見つけました!") after s
+  return s
+end totals

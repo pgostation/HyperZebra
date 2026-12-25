@@ -53,7 +53,10 @@ final class RunningObjectsPane {
 	private static JTable table;
 	private static JLabel notice, gone;
 	private static JButton another, pauseButton;
-	private static JToggleButton pick;
+	private static JToggleButton pick, ground;
+	/** What walk2D can go on, as last read (the ground button is down), null: not shown */
+	private static Walk2D.Shown groundShown;
+	private static boolean groundReading;
 	private static Timer timer;
 	/** The object chosen (or GLOBALS), its property names, the values read last and when each changed */
 	private static Object chosen;
@@ -64,6 +67,10 @@ final class RunningObjectsPane {
 	private static volatile boolean reading;
 	private static long noticeUntil;
 	static final String GLOBALS = "Global Variables";
+	/** The dialogue that goes on (DIALOGUE-SPEC-ja.md §10), in the tree once one has */
+	static final String DIALOGUE = "Dialogue";
+	private static boolean dialogueSeen;
+	private static List<String[]> dialogueRows = List.of();
 
 	private static String t(String s){ return International.t(s); }
 
@@ -72,7 +79,12 @@ final class RunningObjectsPane {
 		if(pane != null) return pane;
 		pane = new JPanel(new BorderLayout());
 		pane.setName("ideRunning");
-		JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+		//(a narrow pane: the buttons take a second row, which a FlowLayout does not ask room for: Pick and Walkable were gone)
+		JPanel bar = new JPanel(new WrapLayout(FlowLayout.LEFT, 4, 2));
+		bar.addComponentListener(new java.awt.event.ComponentAdapter(){
+			private int width = -1;
+			@Override public void componentResized(java.awt.event.ComponentEvent e){ if(bar.getWidth()!=width){ width = bar.getWidth(); bar.revalidate(); } }
+		});
 		pauseButton = small("Pause", () -> { boolean p = !GameLoop.paused(); TTalk.runOnScriptThread(() -> GameLoop.setPaused(p)); });
 		bar.add(pauseButton);
 		bar.add(small("Step", GameLoop::stepOnce));
@@ -82,6 +94,12 @@ final class RunningObjectsPane {
 		pick.setFocusable(false);
 		pick.addActionListener(e -> PickLayer.follow());
 		bar.add(pick);
+		ground = new JToggleButton(t("Walkable"));
+		ground.setName("runningGround");
+		ground.setToolTipText(t("Show where walk2D can go: closed cells red, a walkCost other than 1 as a number"));
+		ground.setFocusable(false);
+		ground.addActionListener(e -> { if(ground.isSelected()) readGround(); else groundShown = null; repaintCard(); });
+		bar.add(ground);
 		pane.add(bar, BorderLayout.NORTH);
 
 		treeModel = new DefaultTreeModel(new DefaultMutableTreeNode());
@@ -105,11 +123,11 @@ final class RunningObjectsPane {
 		tree.addTreeSelectionListener(e -> {
 			TreePath p = tree.getSelectionPath();
 			Object u = p == null ? null : ((DefaultMutableTreeNode) p.getLastPathComponent()).getUserObject();
-			if(u instanceof OObject || GLOBALS.equals(u)) choose(u, false);
+			if(u instanceof OObject || GLOBALS.equals(u) || DIALOGUE.equals(u)) choose(u, false);
 		});
 		rows = new DefaultTableModel(new Object[]{t("Property"), t("Value")}, 0){
 			private static final long serialVersionUID = 1L;
-			@Override public boolean isCellEditable(int r, int c){ return c == 1 && !(chosen instanceof OObject o && !RunningObjects.alive(o)); }
+			@Override public boolean isCellEditable(int r, int c){ return c == 1 && !(chosen instanceof OObject o && !RunningObjects.alive(o)) && !(chosen == DIALOGUE && r < Dialogues.STATE_ROWS); }
 			@Override public void setValueAt(Object v, int r, int c){
 				super.setValueAt(v, r, c);
 				if(c == 1) edited(r, String.valueOf(v));
@@ -169,18 +187,24 @@ final class RunningObjectsPane {
 		International.t("It is gone (deleted)."); International.t("Choose Another of Its Template"); International.t("Running Objects"); International.t("Global Variables");
 		International.t("Card"); International.t("Background"); International.t("Sprites"); International.t("Spawned: {0}"); International.t("Tile Layers"); International.t("Emitters"); International.t("3D");
 		International.t("Script changed: it runs from the next step"); International.t("{0} more");
+		International.tc("dialogue", "Dialogue"); International.tc("dialogue", "Script"); International.tc("dialogue", "Line"); International.tc("dialogue", "State");
+		International.tc("dialogue", "starting"); International.tc("dialogue", "running"); International.tc("dialogue", "waiting for a press");
+		International.tc("dialogue", "showing the text"); International.tc("dialogue", "choosing"); International.tc("dialogue", "waiting");
+		International.t("Walkable"); International.t("Show where walk2D can go: closed cells red, a walkCost other than 1 as a number");
 	}
 
 	/** Shown (the IDE plays) or hidden */
 	static void shown(boolean on){
 		pane();
-		if(on){ treeSignature = ""; tick(); timer.start(); monitorMoved(); }
+		if(on){ treeSignature = ""; dialogueSeen = false; tick(); timer.start(); monitorMoved(); }
 		else{
 			timer.stop();
 			pick.setSelected(false);
 			PickLayer.follow();
 			GameMonitorWindow.hostInTab(false);
 			chosen = null;
+			ground.setSelected(false);
+			groundShown = null;
 			repaintCard();
 		}
 	}
@@ -221,7 +245,9 @@ final class RunningObjectsPane {
 		if(noticeUntil != 0 && System.currentTimeMillis() > noticeUntil){ noticeUntil = 0; notice.setText(" "); }
 		refreshTree(cd);
 		PickLayer.follow();
+		if(ground.isSelected()) readGround();
 		if(chosen == GLOBALS){ showGlobals(); return; }
+		if(chosen == DIALOGUE){ showDialogue(); return; }
 		if(!(chosen instanceof OObject o)) return;
 		boolean alive = RunningObjects.alive(o);
 		gone.getParent().setVisible(!alive);
@@ -235,7 +261,8 @@ final class RunningObjectsPane {
 
 	private static void refreshTree(OCard cd){
 		List<RunningObjects.Group> groups = RunningObjects.groups(cd);
-		StringBuilder sig = new StringBuilder(cd == null ? "" : Integer.toString(cd.id));
+		if(!Dialogues.none()) dialogueSeen = true;
+		StringBuilder sig = new StringBuilder(cd == null ? "" : Integer.toString(cd.id)).append(dialogueSeen ? "d" : "");
 		for(RunningObjects.Group g : groups){ sig.append('|').append(g.label).append(':').append(g.objects.size()); for(int i = 0; i < Math.min(3, g.objects.size()); i++) sig.append(',').append(System.identityHashCode(g.objects.get(i))); }
 		if(sig.toString().equals(treeSignature)) return;
 		treeSignature = sig.toString();
@@ -248,6 +275,7 @@ final class RunningObjectsPane {
 			if(g.objects.size() > shown) n.add(new DefaultMutableTreeNode(International.t("{0} more", Integer.toString(g.objects.size() - shown))));
 			root.add(n);
 		}
+		if(dialogueSeen) root.add(new DefaultMutableTreeNode(DIALOGUE){ private static final long serialVersionUID = 1L; @Override public String toString(){ return dt(DIALOGUE); } });
 		root.add(new DefaultMutableTreeNode(GLOBALS){ private static final long serialVersionUID = 1L; @Override public String toString(){ return t(GLOBALS); } });
 		Object keep = chosen;
 		treeModel.setRoot(root);
@@ -261,7 +289,7 @@ final class RunningObjectsPane {
 		DefaultMutableTreeNode root = (DefaultMutableTreeNode) treeModel.getRoot();
 		for(java.util.Enumeration<?> e = root.depthFirstEnumeration(); e.hasMoreElements();){
 			DefaultMutableTreeNode n = (DefaultMutableTreeNode) e.nextElement();
-			if(n.getUserObject() == o || GLOBALS.equals(o) && GLOBALS.equals(n.getUserObject())){
+			if(n.getUserObject() == o){
 				TreePath p = new TreePath(n.getPath());
 				tree.setSelectionPath(p);
 				tree.scrollPathToVisible(p);
@@ -312,20 +340,137 @@ final class RunningObjectsPane {
 		}
 	}
 
+	/** The dialogue that goes on: its name, whose script has it, its line, what it waits for; then its variables */
+	private static void showDialogue(){
+		if(reading || table.isEditing()) return;
+		reading = true;
+		TTalk.runOnScriptThread(() -> {
+			List<String[]> now = Dialogues.state();
+			SwingUtilities.invokeLater(() -> {
+				reading = false;
+				if(chosen != DIALOGUE || table.isEditing()) return;
+				boolean same = now.size() == dialogueRows.size() && rows.getRowCount() == now.size();
+				for(int i = 0; same && i < now.size(); i++) same = now.get(i)[0].equals(dialogueRows.get(i)[0]);
+				if(!same){
+					quiet = true;
+					try{
+						rows.setRowCount(0);
+						if(now.isEmpty()) rows.addRow(new Object[]{dt(LABELS[0]), ""});
+						for(int i = 0; i < now.size(); i++) rows.addRow(new Object[]{i < Dialogues.STATE_ROWS ? dt(LABELS[i]) : now.get(i)[0], value(now.get(i), i)});
+					}finally{ quiet = false; }
+				}
+				else for(int i = 0; i < now.size(); i++) if(!now.get(i)[1].equals(dialogueRows.get(i)[1])){
+					changedAt.put(String.valueOf(rows.getValueAt(i, 0)), System.currentTimeMillis());
+					setQuietly(i, value(now.get(i), i));
+				}
+				dialogueRows = now;
+				table.repaint();
+			});
+		});
+	}
+	private static String dt(String s){ return International.tc("dialogue", s); }
+	private static final String[] LABELS = {"Dialogue", "Script", "Line", "State"};
+	private static String value(String[] row, int i){
+		if(i != Dialogues.STATE_ROWS - 1) return row[1];
+		return row[1].startsWith("waiting (") ? dt("waiting") + row[1].substring("waiting".length()) : dt(row[1]);
+	}
+
 	/** A value typed into the table: set before the next step */
 	private static void edited(int r, String value){
 		if(quiet) return;
 		String name = String.valueOf(rows.getValueAt(r, 0));
 		if(chosen == GLOBALS){ RunningObjects.setGlobal(name, value); return; }
+		if(chosen == DIALOGUE){ TTalk.runOnScriptThread(() -> Dialogues.setVariable(name, value)); return; }
 		if(!(chosen instanceof OObject o)) return;
 		RunningObjects.set(o, name, value, err -> { if(!err.isEmpty()) SwingUtilities.invokeLater(() -> { notice.setText(err); noticeUntil = System.currentTimeMillis() + 4000; }); });
 	}
 
 	// ------------------------------------------------------------------ on the card: the chosen object's frame, picking
 
-	/** The chosen object's frame over the card (MyPanel.paint) */
+	/** The ground of the card shown, read between two messages (it is made on the script thread) */
+	private static void readGround(){
+		if(groundReading) return;
+		groundReading = true;
+		TTalk.runOnScriptThread(() -> {
+			OStack st = HZ.stack();
+			Walk2D.Shown now = st == null ? null : Walk2D.shownGround(st.curCard);
+			SwingUtilities.invokeLater(() -> {
+				groundReading = false;
+				if(!ground.isSelected() || now == groundShown) return;
+				groundShown = now;
+				repaintCard();
+			});
+		});
+	}
+	/** (tests) what is shown of the ground now */
+	static Walk2D.Shown groundNow(){ return groundShown; }
+
+	/** A copy of the window's Graphics that draws in points of the stage, on the card only */
+	private static Graphics2D onStage(Graphics g0, OCard cd){
+		OStack st = cd.stack;
+		Rectangle card = PCARD.toPhysical(0, 0, st.width, st.height);
+		Graphics2D g = (Graphics2D) g0.create();
+		g.clipRect(card.x, card.y, card.width, card.height);
+		g.translate(card.x, card.y);
+		double k = Host.get().scale() * cd.spriteZoom;
+		g.scale(k, k);
+		g.translate(-cd.spriteScrollX, -cd.spriteScrollY);
+		g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+		return g;
+	}
+	/** The closed cells red, how dear the others are when it is not 1, where one lands from above blue */
+	private static void paintGround(Graphics g0, OCard cd, Walk2D.Shown m){
+		Graphics2D g = onStage(g0, cd);
+		try{
+			Rectangle c = g.getClipBounds();
+			if(c == null || c.isEmpty()) return;
+			float px = (float) (1 / (Host.get().scale() * cd.spriteZoom));
+			int c0 = Math.max(0, (int) Math.floor((c.x - m.left()) / m.cw())), c1 = Math.min(m.cols() - 1, (int) Math.floor((c.x + c.width - m.left()) / m.cw()));
+			int r0 = Math.max(0, (int) Math.floor((c.y - m.top()) / m.ch())), r1 = Math.min(m.rows() - 1, (int) Math.floor((c.y + c.height - m.top()) / m.ch()));
+			g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_OFF);
+			for(int r = r0; r <= r1; r++) for(int i = c0; i <= c1; i++){
+				int from = i;
+				float cost = m.cost()[r * m.cols() + i];
+				if(cost == 1) continue;
+				while(i < c1 && m.cost()[r * m.cols() + i + 1] == cost) i++;
+				g.setColor(cost == 0 ? new Color(255, 40, 40, 80) : new Color(255, 170, 0, 60));
+				g.fill(new java.awt.geom.Rectangle2D.Double(m.left() + from * m.cw(), m.top() + r * m.ch(), (i + 1 - from) * m.cw(), m.ch()));
+			}
+			g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+			for(int r = r0; r <= r1; r++) for(int i = c0; i <= c1; i++){
+				int k = r * m.cols() + i;
+				double x = m.left() + i * m.cw(), y = m.top() + r * m.ch();
+				if(m.cost()[k] != 0 && m.cost()[k] != 1) TileEditView.costText(g, m.cost()[k], x, y, m.cw(), m.ch(), px);
+				if(m.edge() != null && m.edge()[k]){ g.setColor(new Color(40, 90, 255, 150)); g.fill(new java.awt.geom.Rectangle2D.Double(x, y, m.cw(), Math.max(2 * px, m.ch() / 5))); }
+			}
+		}finally{ g.dispose(); }
+	}
+	/** The way a sprite still has before it: a line from its middle through where it turns, a ring where it ends */
+	private static void paintWay(Graphics g0, OCard cd, double[][] way){
+		Graphics2D g = onStage(g0, cd);
+		try{
+			float px = (float) (1 / (Host.get().scale() * cd.spriteZoom));
+			java.awt.geom.Path2D.Double line = new java.awt.geom.Path2D.Double();
+			line.moveTo(way[0][0], way[0][1]);
+			for(int i = 1; i < way.length; i++) line.lineTo(way[i][0], way[i][1]);
+			double[] end = way[way.length - 1];
+			java.awt.Shape ring = new java.awt.geom.Ellipse2D.Double(end[0] - 5 * px, end[1] - 5 * px, 10 * px, 10 * px);
+			for(int i = 0; i < 2; i++){ // (white under it: seen on any picture)
+				g.setColor(i == 0 ? new Color(255, 255, 255, 190) : new Color(0xFF, 0x2D, 0x95));
+				g.setStroke(new BasicStroke((i == 0 ? 5f : 2.5f) * px, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+				g.draw(line); g.draw(ring);
+			}
+		}finally{ g.dispose(); }
+	}
+
+	/** The chosen object's frame over the card (MyPanel.paint), a sprite's way when it walks by itself, and the ground when it is shown */
 	static void paintSelection(Graphics g0){
-		if(!isShown() || !(chosen instanceof OObject o)) return;
+		if(!isShown()) return;
+		OCard cd = HZ.stack() == null ? null : HZ.stack().curCard;
+		if(cd != null && groundShown != null) paintGround(g0, cd, groundShown);
+		if(!(chosen instanceof OObject o)) return;
+		double[][] way = cd != null && o instanceof OSprite sp && RunningObjects.alive(sp) ? Walk2D.ahead(sp) : null;
+		if(way != null) paintWay(g0, cd, way);
 		double[] b = RunningObjects.bounds(o);
 		OStack st = HZ.stack();
 		if(b == null || st == null) return;

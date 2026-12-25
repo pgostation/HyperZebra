@@ -49,10 +49,12 @@ final class PanelDataDialog {
 
 	static void show(OPanel panel){
 		JDialog dialog = new JDialog(AuthDialog.authDialog!=null ? AuthDialog.authDialog : null, International.t("Panel Data"), true);
+		dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
 		DefaultTableModel model = new DefaultTableModel(new Object[]{International.t("Key"), International.t("Value")}, 0);
 		for(Map.Entry<String,String> e : panel.values.entrySet()) model.addRow(new Object[]{e.getKey(), e.getValue()});
 		JTable table = new JTable(model);
 		table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+		table.setDefaultEditor(Object.class, new MultiLineCellEditor());
 		table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
 		JScrollPane tablePane = new JScrollPane(table);
 		tablePane.setPreferredSize(new Dimension(380, 200));

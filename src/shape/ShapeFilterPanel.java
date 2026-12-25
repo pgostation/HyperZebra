@@ -45,9 +45,13 @@ final class ShapeFilterPanel extends JPanel {
         final ValueSlider[] values;
         final ShapeInfoPanel.ColorButton color;
         final ArrayList<SvgFilter.Primitive> kept;
-        Step(Kind kind, double[] settings, Color initial) {
+        /** The primitive this step was read from (null for a new one): written back as it is while the settings are what it says. */
+        private final SvgFilter.Primitive source;
+        private final double[] sourceValues;
+        private final Color sourceColor;
+        Step(Kind kind, double[] settings, Color initial, SvgFilter.Primitive source) {
             super(new BorderLayout(0, 4));
-            this.kind = kind; kept = null;
+            this.kind = kind; kept = null; this.source = source;
             values = new ValueSlider[kind.params.length];
             JPanel body = new JPanel(new GridBagLayout());
             for (int i = 0; i < values.length; i++) {
@@ -57,11 +61,13 @@ final class ShapeFilterPanel extends JPanel {
             }
             color = kind.color == null ? null : new ShapeInfoPanel.ColorButton(initial == null ? kind.color : initial);
             if (color != null) { color.onChange = changed; row(body, values.length, International.tc(SHAPE, "Color"), color); }
+            sourceValues = settings(); sourceColor = color == null ? null : color.color;
             build(kind.label(), body);
         }
+        private double[] settings() { double[] v = new double[values.length]; for (int i = 0; i < v.length; i++) v[i] = value(i); return v; }
         Step(String title, String note, ArrayList<SvgFilter.Primitive> kept) {
             super(new BorderLayout(0, 4));
-            kind = null; values = new ValueSlider[0]; color = null; this.kept = kept;
+            kind = null; values = new ValueSlider[0]; color = null; this.kept = kept; source = null; sourceValues = null; sourceColor = null;
             JLabel label = new JLabel(note); label.setForeground(UIManager.getColor("Label.disabledForeground"));
             JPanel body = new JPanel(new BorderLayout()); body.add(label);
             build(title, body);
@@ -91,6 +97,7 @@ final class ShapeFilterPanel extends JPanel {
         ArrayList<SvgFilter.Primitive> primitives() {
             if (kept != null) return kept;
             ArrayList<SvgFilter.Primitive> out = new ArrayList<>();
+            if (source != null && java.util.Arrays.equals(sourceValues, settings()) && (color == null || java.util.Objects.equals(sourceColor, color.color))) { out.add(source); return out; }
             SvgFilter.Primitive p;
             switch (kind) {
                 case BLUR -> { p = prim("feGaussianBlur"); p.attributes.put("stdDeviation", num(value(0))); }
@@ -180,7 +187,7 @@ final class ShapeFilterPanel extends JPanel {
         return m;
     }
 
-    void addStep(Kind kind) { steps.add(new Step(kind, null, null)); relist(); changed.run(); }
+    void addStep(Kind kind) { steps.add(new Step(kind, null, null, null)); relist(); changed.run(); }
     private void moveStep(Step step, int by) {
         int i = steps.indexOf(step), j = i + by;
         if (i < 0 || j < 0 || j >= steps.size()) return;
@@ -228,22 +235,22 @@ final class ShapeFilterPanel extends JPanel {
                 String[] parts = p.get("hz-values", "").split(",");
                 double[] v = new double[parts.length];
                 try { for (int i = 0; i < parts.length; i++) v[i] = Double.parseDouble(parts[i].trim()); } catch (NumberFormatException e) { v = null; }
-                return new Step(k, v, k.color == null ? null : floodColor(p));
+                return new Step(k, v, k.color == null ? null : floodColor(p), p);
             }
         }
         switch (p.type) {
-            case "feGaussianBlur": return new Step(Kind.BLUR, new double[]{first(p.get("stdDeviation", "0"))}, null);
+            case "feGaussianBlur": return new Step(Kind.BLUR, new double[]{first(p.get("stdDeviation", "0"))}, null, p);
             case "feDropShadow": {
                 double dx = first(p.get("dx", "2")), dy = first(p.get("dy", "2")), blur = first(p.get("stdDeviation", "2"));
-                return dx == 0 && dy == 0 ? new Step(Kind.GLOW, new double[]{blur}, floodColor(p)) : new Step(Kind.SHADOW, new double[]{dx, dy, blur}, floodColor(p));
+                return dx == 0 && dy == 0 ? new Step(Kind.GLOW, new double[]{blur}, floodColor(p), p) : new Step(Kind.SHADOW, new double[]{dx, dy, blur}, floodColor(p), p);
             }
             case "feColorMatrix": {
                 String type = p.get("type", "matrix");
-                if (type.equals("saturate")) return new Step(Kind.SATURATE, new double[]{first(p.get("values", "1")) * 100}, null);
-                if (type.equals("hueRotate")) return new Step(Kind.HUE, new double[]{first(p.get("values", "0"))}, null);
+                if (type.equals("saturate")) return new Step(Kind.SATURATE, new double[]{first(p.get("values", "1")) * 100}, null, p);
+                if (type.equals("hueRotate")) return new Step(Kind.HUE, new double[]{first(p.get("values", "0"))}, null, p);
                 return null;
             }
-            case "feMorphology": return new Step(p.get("operator", "erode").equals("dilate") ? Kind.DILATE : Kind.ERODE, new double[]{first(p.get("radius", "0"))}, null);
+            case "feMorphology": return new Step(p.get("operator", "erode").equals("dilate") ? Kind.DILATE : Kind.ERODE, new double[]{first(p.get("radius", "0"))}, null, p);
             default: return null;
         }
     }
@@ -257,22 +264,26 @@ final class ShapeFilterPanel extends JPanel {
         return new Color(c.getRed(), c.getGreen(), c.getBlue(), (int) Math.round(c.getAlpha() * o));
     }
 
-    /** A slider with a number field beside it; both edit one whole-number setting. */
+    /**
+     * A slider with a number field beside it; both edit one setting. The slider goes in whole numbers; a finer value, or one past
+     * the slider's ends, shows in the field and stays as it is until the setting is changed.
+     */
     static final class ValueSlider extends JPanel {
         final JSlider slider;
         final JSpinner number;
         private boolean syncing;
         ValueSlider(int min, int max, double value, Runnable onChange) {
             super(new BorderLayout(6, 0));
-            int v = (int) Math.round(Math.max(min, Math.min(max, value)));
-            slider = new JSlider(min, max, v);
-            number = new JSpinner(new SpinnerNumberModel(v, min, max, 1));
+            slider = new JSlider(min, max, whole(min, max, value));
+            number = new JSpinner(new SpinnerNumberModel(value, Math.min(min, value), Math.max(max, value), 1.0));
+            number.setEditor(new JSpinner.NumberEditor(number, "0.##"));
             number.setPreferredSize(new Dimension(64, number.getPreferredSize().height));
-            slider.addChangeListener(e -> { if (syncing) return; syncing = true; number.setValue(slider.getValue()); syncing = false; if (onChange != null) onChange.run(); });
-            number.addChangeListener(e -> { if (syncing) return; syncing = true; slider.setValue(((Number) number.getValue()).intValue()); syncing = false; if (onChange != null) onChange.run(); });
+            slider.addChangeListener(e -> { if (syncing) return; syncing = true; number.setValue((double) slider.getValue()); syncing = false; if (onChange != null) onChange.run(); });
+            number.addChangeListener(e -> { if (syncing) return; syncing = true; slider.setValue(whole(min, max, value())); syncing = false; if (onChange != null) onChange.run(); });
             add(slider, BorderLayout.CENTER); add(number, BorderLayout.EAST);
         }
-        double value() { return slider.getValue(); }
-        void setValue(int v) { slider.setValue(v); }
+        private static int whole(int min, int max, double value) { return (int) Math.round(Math.max(min, Math.min(max, value))); }
+        double value() { return ((Number) number.getValue()).doubleValue(); }
+        void setValue(int v) { number.setValue((double) Math.max(slider.getMinimum(), Math.min(slider.getMaximum(), v))); }
     }
 }

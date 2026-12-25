@@ -36,17 +36,4 @@ final class ShapesUI {
 
 	// from OShape
 	static String num(double v){return ShapeFilterPanel.num(v);}
-
-	// from OShape (instance)
-	/** Lines of OShape.setSize (the core calls this in their place). */
-	static void scalePath(OShape self, int w,int h) {
-		if(!self.pathData.isEmpty()&&self.width>0&&self.height>0&&(w!=self.width||h!=self.height))
-			self.pathData=ShapePath.serialize(AffineTransform.getScaleInstance((double)w/self.width,(double)h/self.height).createTransformedShape(ShapePath.parse(self.pathData)));
-	}
-
-	// from OShape (instance)
-	/** Lines of OShape.setKind (the core calls this in their place). */
-	static void outlineAsPath(OShape self, String value, String k) throws xTalkException {
-		if(self.pathData.isEmpty()||self.kind.equals("text"))self.pathData=ShapePath.serialize(k.equals("bezier")?ShapePath.cubic(self.geometry()):self.geometry());
-	}
 }

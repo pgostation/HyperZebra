@@ -4,7 +4,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The human body preset (3D-MODELER-SPEC-ja.md §5.1–§5.3, version 3): figure/human. One generator with a fixed skeleton
+ * The human body preset (3D-MODELER-SPEC-ja.md §5.1–§5.3, version 3): figure/human@1, the body of recipes saved before
+ * version 2 (Person3D makes that one, with the parameters, motions and poses here). One generator with a fixed skeleton
  * (VRM humanoid bone names, fingers 5 × 3 a hand) and a body whose vertex count depends only on its style, so every shape of
  * body takes the same motions, hand poses and expressions. Clothes are the body's own surface in the clothes' colour and a
  * little thicker (so nothing of the body pokes through and no skin is drawn under them); a skirt or a dress adds its hem.
@@ -24,17 +25,26 @@ final class Human3D {
 	static final String[] EXPRESSIONS={"blink","smile","open","angry","surprised"};
 
 	static void register(){
-		Presets3D.register(new Presets3D.Info("figure/human",Presets3D.MAIN,"A person: body shape by numbers, clothes, hair; walks, runs, sits, waves","",Human3D::human,
+		Presets3D.register(new Presets3D.Info("figure/human",2,Presets3D.MAIN,"A person: body shape by numbers, clothes, hair; walks, runs, sits, waves","",r->r.version>=2?Person3D.human(r):human(r),
+			c("face","natural","anime"), // (version 2: Anime3D)
+			c("sex","male","female"), // (version 1 has one body for both)
 			n("height",0.5f,2.4f,1.7f,"m"),n("heads",2,8.5f,7,""),k("age",0.5f),k("build",0.4f),k("muscle",0.4f),k("shoulders",0.5f),k("chest",0.4f),k("hips",0.5f),
 			k("legs",0.5f),k("hands",0.5f),k("neck",0.5f),k("eyes",0.5f),
 			col("skin",0xE8B896),col("eyecolor",0x4A3426),
-			c("hair","short","long","ponytail","bun","spiky","none"),col("haircolor",0x3A2A1E),
-			c("top","tshirt","longsleeve","jacket","none"),col("topcolor",0x3C78C8),
+			c("hair","short","long","ponytail","bun","spiky","none","twintails","bob"),col("haircolor",0x3A2A1E),
+			c("top","tshirt","longsleeve","jacket","none","sailor","blazer","hoodie"),col("topcolor",0x3C78C8),col("tiecolor",0xC03040),
 			c("bottom","trousers","shorts","skirt","dress","none"),col("bottomcolor",0x2C3448),
 			c("shoes","shoes","boots","none"),col("shoecolor",0x3A3028),
+			c("socks","none","ankle","knee"),col("sockcolor",0xF2F2F0), // (version 2)
 			c("hat","none","cap","brim","beanie"),col("hatcolor",0xB43C3C),Recipe3D.Param.flag("glasses",false),
 			c("style","smooth","lowpoly","toon"),n("outline",0,0.05f,0.008f,"m")));
 	}
+
+	/** Whether a figure's recipe asks for a cartoon's face: fewer steps of light, thinner lines */
+	static boolean anime(Recipe3D r){ return r.version>=2&&r.kind.param("face")!=null&&r.text("face").equals("anime"); }
+	/** how many steps of light a toon figure has, how wide its outline is */
+	static int toonSteps(Recipe3D r){ return anime(r)?2:3; }
+	static float outline(Recipe3D r){ return r.number("outline")*(anime(r)?0.3f:1); }
 
 	/** A colour as a look (MaterialPresets3D's made looks) */
 	static String look(String kind,int rgb){ return kind+" "+(rgb>>16&255)+","+(rgb>>8&255)+","+(rgb&255); }
@@ -123,6 +133,8 @@ final class Human3D {
 		String skin=look("skin",r.colour("skin"));
 		Figure3D.Body body=new Figure3D.Body(rig,skin);
 		String top=r.text("top"),bottom=r.text("bottom"),shoes=r.text("shoes"),hair=r.text("hair");
+		if(hair.equals("twintails"))hair="ponytail"; else if(hair.equals("bob"))hair="short"; // (made for version 2)
+		if(top.equals("sailor")||top.equals("hoodie"))top="longsleeve"; else if(top.equals("blazer"))top="jacket";
 		boolean dress=bottom.equals("dress");
 		int sSkin=0;
 		int sTop=top.equals("none")?sSkin:body.slot(look(top.equals("jacket")?"cloth":"fabric",r.colour("topcolor")));

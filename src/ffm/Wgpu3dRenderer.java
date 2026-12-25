@@ -62,7 +62,7 @@ public final class Wgpu3dRenderer implements Renderer3D {
 		F32=ValueLayout.JAVA_FLOAT,F64=ValueLayout.JAVA_DOUBLE,U16=ValueLayout.JAVA_SHORT;
 
 	/** A C struct: fields with names, padded as C pads them; offsets by name */
-	private static final class S {
+	static final class S {
 		final StructLayout layout;
 		final Map<String,Long> off=new HashMap<>();
 		S(Object... fields){
@@ -85,76 +85,76 @@ public final class Wgpu3dRenderer implements Renderer3D {
 		long size(){ return layout.byteSize(); }
 	}
 
-	private static final S STR=new S("data",P,"length",SZ);
-	private static final S CHAINED=new S("next",P,"sType",U32);
-	private static final S INSTANCE_DESC=new S("next",P,"featureCount",SZ,"features",P,"limits",P);
-	private static final S INSTANCE_EXTRAS=new S("chain",CHAINED,"backends",U64,"flags",U64,"dx12",U32,"gles",U32,"glFence",U32,
+	static final S STR=new S("data",P,"length",SZ);
+	static final S CHAINED=new S("next",P,"sType",U32);
+	static final S INSTANCE_DESC=new S("next",P,"featureCount",SZ,"features",P,"limits",P);
+	static final S INSTANCE_EXTRAS=new S("chain",CHAINED,"backends",U64,"flags",U64,"dx12",U32,"gles",U32,"glFence",U32,
 		"dxcPath",STR,"dxcMax",U32,"dx12Present",U32,"budget1",P,"budget2",P,"displayType",U32,"display0",P,"display1",U64);
-	private static final S ADAPTER_OPTS=new S("next",P,"featureLevel",U32,"power",U32,"fallback",U32,"backend",U32,"surface",P);
-	private static final S CALLBACK_INFO=new S("next",P,"mode",U32,"callback",P,"user1",P,"user2",P);
-	private static final S ERROR_INFO=new S("next",P,"callback",P,"user1",P,"user2",P);
-	private static final S QUEUE_DESC=new S("next",P,"label",STR);
-	private static final S DEVICE_DESC=new S("next",P,"label",STR,"featureCount",SZ,"features",P,"limits",P,"queue",QUEUE_DESC,
+	static final S ADAPTER_OPTS=new S("next",P,"featureLevel",U32,"power",U32,"fallback",U32,"backend",U32,"surface",P);
+	static final S CALLBACK_INFO=new S("next",P,"mode",U32,"callback",P,"user1",P,"user2",P);
+	static final S ERROR_INFO=new S("next",P,"callback",P,"user1",P,"user2",P);
+	static final S QUEUE_DESC=new S("next",P,"label",STR);
+	static final S DEVICE_DESC=new S("next",P,"label",STR,"featureCount",SZ,"features",P,"limits",P,"queue",QUEUE_DESC,
 		"lost",CALLBACK_INFO,"error",ERROR_INFO);
-	private static final S BUFFER_DESC=new S("next",P,"label",STR,"usage",U64,"size",U64,"mapped",U32);
-	private static final S EXTENT=new S("w",U32,"h",U32,"d",U32);
-	private static final S TEX_DESC=new S("next",P,"label",STR,"usage",U64,"dimension",U32,"size",EXTENT,"format",U32,"mips",U32,
+	static final S BUFFER_DESC=new S("next",P,"label",STR,"usage",U64,"size",U64,"mapped",U32);
+	static final S EXTENT=new S("w",U32,"h",U32,"d",U32);
+	static final S TEX_DESC=new S("next",P,"label",STR,"usage",U64,"dimension",U32,"size",EXTENT,"format",U32,"mips",U32,
 		"samples",U32,"viewFormatCount",SZ,"viewFormats",P);
-	private static final S VIEW_DESC=new S("next",P,"label",STR,"format",U32,"dimension",U32,"baseMip",U32,"mips",U32,"baseLayer",U32,
+	static final S VIEW_DESC=new S("next",P,"label",STR,"format",U32,"dimension",U32,"baseMip",U32,"mips",U32,"baseLayer",U32,
 		"layers",U32,"aspect",U32,"usage",U64);
-	private static final S SAMPLER_DESC=new S("next",P,"label",STR,"u",U32,"v",U32,"w",U32,"mag",U32,"min",U32,"mip",U32,
+	static final S SAMPLER_DESC=new S("next",P,"label",STR,"u",U32,"v",U32,"w",U32,"mag",U32,"min",U32,"mip",U32,
 		"lodMin",F32,"lodMax",F32,"compare",U32,"aniso",U16);
-	private static final S SHADER_DESC=new S("next",P,"label",STR);
-	private static final S WGSL=new S("chain",CHAINED,"code",STR);
-	private static final S BUF_BIND=new S("next",P,"type",U32,"dynamic",U32,"minSize",U64);
-	private static final S SAMP_BIND=new S("next",P,"type",U32);
-	private static final S TEX_BIND=new S("next",P,"sampleType",U32,"viewDim",U32,"multisampled",U32);
-	private static final S STORE_BIND=new S("next",P,"access",U32,"format",U32,"viewDim",U32);
-	private static final S BGL_ENTRY=new S("next",P,"binding",U32,"visibility",U64,"arraySize",U32,"buffer",BUF_BIND,"sampler",SAMP_BIND,
+	static final S SHADER_DESC=new S("next",P,"label",STR);
+	static final S WGSL=new S("chain",CHAINED,"code",STR);
+	static final S BUF_BIND=new S("next",P,"type",U32,"dynamic",U32,"minSize",U64);
+	static final S SAMP_BIND=new S("next",P,"type",U32);
+	static final S TEX_BIND=new S("next",P,"sampleType",U32,"viewDim",U32,"multisampled",U32);
+	static final S STORE_BIND=new S("next",P,"access",U32,"format",U32,"viewDim",U32);
+	static final S BGL_ENTRY=new S("next",P,"binding",U32,"visibility",U64,"arraySize",U32,"buffer",BUF_BIND,"sampler",SAMP_BIND,
 		"texture",TEX_BIND,"storage",STORE_BIND);
-	private static final S BGL_DESC=new S("next",P,"label",STR,"count",SZ,"entries",P);
-	private static final S PL_DESC=new S("next",P,"label",STR,"count",SZ,"layouts",P,"immediate",U32);
-	private static final S VATTR=new S("next",P,"format",U32,"offset",U64,"location",U32);
-	private static final S VBL=new S("next",P,"step",U32,"stride",U64,"count",SZ,"attrs",P);
-	private static final S VSTATE=new S("next",P,"module",P,"entry",STR,"constCount",SZ,"consts",P,"bufCount",SZ,"bufs",P);
-	private static final S PRIM=new S("next",P,"topology",U32,"stripIndex",U32,"front",U32,"cull",U32,"unclipped",U32);
-	private static final S STENCIL_FACE=new S("compare",U32,"fail",U32,"depthFail",U32,"pass",U32);
-	private static final S DEPTH_STENCIL=new S("next",P,"format",U32,"write",U32,"compare",U32,"front",STENCIL_FACE,"back",STENCIL_FACE,
+	static final S BGL_DESC=new S("next",P,"label",STR,"count",SZ,"entries",P);
+	static final S PL_DESC=new S("next",P,"label",STR,"count",SZ,"layouts",P,"immediate",U32);
+	static final S VATTR=new S("next",P,"format",U32,"offset",U64,"location",U32);
+	static final S VBL=new S("next",P,"step",U32,"stride",U64,"count",SZ,"attrs",P);
+	static final S VSTATE=new S("next",P,"module",P,"entry",STR,"constCount",SZ,"consts",P,"bufCount",SZ,"bufs",P);
+	static final S PRIM=new S("next",P,"topology",U32,"stripIndex",U32,"front",U32,"cull",U32,"unclipped",U32);
+	static final S STENCIL_FACE=new S("compare",U32,"fail",U32,"depthFail",U32,"pass",U32);
+	static final S DEPTH_STENCIL=new S("next",P,"format",U32,"write",U32,"compare",U32,"front",STENCIL_FACE,"back",STENCIL_FACE,
 		"readMask",U32,"writeMask",U32,"bias",U32,"slope",F32,"clamp",F32);
-	private static final S MULTISAMPLE=new S("next",P,"count",U32,"mask",U32,"alphaToCoverage",U32);
-	private static final S COLOR_TARGET=new S("next",P,"format",U32,"blend",P,"writeMask",U64);
-	private static final S FRAG=new S("next",P,"module",P,"entry",STR,"constCount",SZ,"consts",P,"targetCount",SZ,"targets",P);
-	private static final S PIPELINE_DESC=new S("next",P,"label",STR,"layout",P,"vertex",VSTATE,"primitive",PRIM,"depthStencil",P,
+	static final S MULTISAMPLE=new S("next",P,"count",U32,"mask",U32,"alphaToCoverage",U32);
+	static final S COLOR_TARGET=new S("next",P,"format",U32,"blend",P,"writeMask",U64);
+	static final S FRAG=new S("next",P,"module",P,"entry",STR,"constCount",SZ,"consts",P,"targetCount",SZ,"targets",P);
+	static final S PIPELINE_DESC=new S("next",P,"label",STR,"layout",P,"vertex",VSTATE,"primitive",PRIM,"depthStencil",P,
 		"multisample",MULTISAMPLE,"fragment",P);
-	private static final S BG_ENTRY=new S("next",P,"binding",U32,"buffer",P,"offset",U64,"size",U64,"sampler",P,"view",P);
-	private static final S BG_DESC=new S("next",P,"label",STR,"layout",P,"count",SZ,"entries",P);
-	private static final S LABEL_DESC=new S("next",P,"label",STR);
-	private static final S COLOR=new S("r",F64,"g",F64,"b",F64,"a",F64);
-	private static final S COLOR_ATT=new S("next",P,"view",P,"depthSlice",U32,"resolve",P,"load",U32,"store",U32,"clear",COLOR);
-	private static final S DEPTH_ATT=new S("next",P,"view",P,"depthLoad",U32,"depthStore",U32,"depthClear",F32,"depthReadOnly",U32,
+	static final S BG_ENTRY=new S("next",P,"binding",U32,"buffer",P,"offset",U64,"size",U64,"sampler",P,"view",P);
+	static final S BG_DESC=new S("next",P,"label",STR,"layout",P,"count",SZ,"entries",P);
+	static final S LABEL_DESC=new S("next",P,"label",STR);
+	static final S COLOR=new S("r",F64,"g",F64,"b",F64,"a",F64);
+	static final S COLOR_ATT=new S("next",P,"view",P,"depthSlice",U32,"resolve",P,"load",U32,"store",U32,"clear",COLOR);
+	static final S DEPTH_ATT=new S("next",P,"view",P,"depthLoad",U32,"depthStore",U32,"depthClear",F32,"depthReadOnly",U32,
 		"stencilLoad",U32,"stencilStore",U32,"stencilClear",U32,"stencilReadOnly",U32);
-	private static final S PASS_DESC=new S("next",P,"label",STR,"colorCount",SZ,"colors",P,"depth",P,"occlusion",P,"timestamps",P);
-	private static final S ORIGIN=new S("x",U32,"y",U32,"z",U32);
-	private static final S TEX_COPY=new S("texture",P,"mip",U32,"origin",ORIGIN,"aspect",U32);
-	private static final S BUF_LAYOUT=new S("offset",U64,"bytesPerRow",U32,"rowsPerImage",U32);
-	private static final S BUF_COPY=new S("layout",BUF_LAYOUT,"buffer",P);
-	private static final S FUTURE=new S("id",U64);
+	static final S PASS_DESC=new S("next",P,"label",STR,"colorCount",SZ,"colors",P,"depth",P,"occlusion",P,"timestamps",P);
+	static final S ORIGIN=new S("x",U32,"y",U32,"z",U32);
+	static final S TEX_COPY=new S("texture",P,"mip",U32,"origin",ORIGIN,"aspect",U32);
+	static final S BUF_LAYOUT=new S("offset",U64,"bytesPerRow",U32,"rowsPerImage",U32);
+	static final S BUF_COPY=new S("layout",BUF_LAYOUT,"buffer",P);
+	static final S FUTURE=new S("id",U64);
 
 	// ================================================================== the library
 
 	private static final Linker LINKER=Linker.nativeLinker();
 	private static SymbolLookup lib;
-	private static final Map<String,MethodHandle> FUNCTIONS=new HashMap<>();
+	private static final Map<String,MethodHandle> FUNCTIONS=new java.util.concurrent.ConcurrentHashMap<>();
 	private static volatile String lastError;
 
 	/** Why the last {@link #open} gave null */
 	public static String lastError(){ return lastError; }
 
-	private static MethodHandle fn(String name,FunctionDescriptor d){
+	static MethodHandle fn(String name,FunctionDescriptor d){
 		return FUNCTIONS.computeIfAbsent(name,n->LINKER.downcallHandle(lib.find(n).orElseThrow(()->new IllegalStateException("wgpu has no "+n)),d));
 	}
-	private static FunctionDescriptor v(MemoryLayout... args){ return FunctionDescriptor.ofVoid(args); }
-	private static FunctionDescriptor r(MemoryLayout ret,MemoryLayout... args){ return FunctionDescriptor.of(ret,args); }
+	static FunctionDescriptor v(MemoryLayout... args){ return FunctionDescriptor.ofVoid(args); }
+	static FunctionDescriptor r(MemoryLayout ret,MemoryLayout... args){ return FunctionDescriptor.of(ret,args); }
 
 	/**
 	 * The library file for this machine: -Dhz.wgpu.path, beside the jar (wgpu/&lt;platform&gt;/: the release packages, the jar
@@ -187,6 +187,14 @@ public final class Wgpu3dRenderer implements Renderer3D {
 		places.add(Path.of(System.getProperty("user.dir"),"native","wgpu",platform,"lib",file));
 		for(Path p:places)if(Files.isRegularFile(p))return p;
 		return null;
+	}
+
+	/** The wgpu library loaded (once for the process: WgpuGpu3d, the classic programs' 3D, uses it too) */
+	static synchronized void loadLibrary(){
+		if(lib!=null)return;
+		Path file=findLibrary();
+		if(file==null)throw new IllegalStateException(International.t("the wgpu library is missing"));
+		lib=SymbolLookup.libraryLookup(file,Arena.global());
 	}
 
 	// ================================================================== the device (one per process)
@@ -225,7 +233,7 @@ public final class Wgpu3dRenderer implements Renderer3D {
 	private static String gotMessage;
 	private static boolean gotCallback;
 
-	private static String string(MemorySegment view){
+	static String string(MemorySegment view){
 		MemorySegment data=view.get(ValueLayout.ADDRESS,STR.o("data"));
 		long len=view.get(ValueLayout.JAVA_LONG,STR.o("length"));
 		if(data.equals(MemorySegment.NULL))return "";
@@ -261,9 +269,7 @@ public final class Wgpu3dRenderer implements Renderer3D {
 	}
 
 	private static Device makeDevice() throws Throwable {
-		Path file=findLibrary();
-		if(file==null)throw new IllegalStateException(International.t("the wgpu library is missing"));
-		lib=SymbolLookup.libraryLookup(file,Arena.global());
+		loadLibrary();
 		Device d=new Device();
 		Arena a=d.arena;
 		boolean mac=System.getProperty("os.name","").toLowerCase().contains("mac");
@@ -318,7 +324,7 @@ public final class Wgpu3dRenderer implements Renderer3D {
 		return d;
 	}
 
-	private static void setString(Arena a,MemorySegment s,long offset,String text){
+	static void setString(Arena a,MemorySegment s,long offset,String text){
 		MemorySegment t=a.allocateFrom(text);
 		s.set(ValueLayout.ADDRESS,offset+STR.o("data"),t);
 		s.set(ValueLayout.JAVA_LONG,offset+STR.o("length"),t.byteSize()-1);

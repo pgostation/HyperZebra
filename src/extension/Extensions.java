@@ -15,8 +15,8 @@ import java.util.regex.Pattern;
  * <ul>
  * <li>a module (Box2D): its code is a WebAssembly module, the same bytes on the desktop (WasmVm runs them) and in the browser
  *     (the worker compiles the file the page downloaded). Export for Web copies the module only for a stack that declares it.
- * <li>built in (Timelines, Pixel Editing): HyperZebra's own Java code, reached only through the extension's hooks
- *     (Timelines.runtime, Pixels.runtime) that its installer sets. The desktop installs them all; the web player has the ones
+ * <li>built in (Timelines, Pixel Editing, Calls & Network Play): HyperZebra's own Java code, reached only through the extension's hooks
+ *     (Timelines.runtime, Pixels.runtime, Rtc.runtime) that its installer sets. The desktop installs them all; the web player has the ones
  *     its build installed (WebExtensionSet): Export for Web builds the player for the stack (WebAotBuild) with only the ones
  *     the stack declares, so TeaVM leaves the others' code out of the page's player.wasm.
  * </ul>
@@ -43,6 +43,7 @@ final class Extensions {
 			return switch (id) {
 				case "timeline" -> International.t("Animation & Timelines");
 				case "pixels" -> International.t("Pixel Editing");
+				case "rtc" -> International.t("Calls & Network Play");
 				default -> name;
 			};
 		}
@@ -60,7 +61,9 @@ final class Extensions {
 	static final Info PIXELS = new Info("pixels", "Pixel Editing", 1, null, null, "PixelExtension",
 		Set.of("imagetoarray", "arraytoimage", "imagefilter", "imagecombine", "imagecreate", "imagesize", "screenfilter", "screenoverlay"),
 		Pattern.compile("<pixelEffects>"));
-	static final List<Info> ALL = List.of(BOX2D, TIMELINE, PIXELS);
+	/** Rooms of people connected directly (WebRTC): calls, network games, shared values: Rtc.java */
+	static final Info RTC = new Info("rtc", "Calls & Network Play", 1, null, null, "RtcExtension", Rtc.WORDS, null);
+	static final List<Info> ALL = List.of(BOX2D, TIMELINE, PIXELS, RTC);
 
 	/** A module instance: its exported functions called with numbers (Wasm i32 and f64 parameters), its memory read */
 	interface Module {
@@ -259,6 +262,8 @@ final class Extensions {
 			List<String> words = new ArrayList<>(i.words);
 			// (the animation command by its actions: "animation" alone is a common word)
 			if (words.remove("animation")) words.add("animation\\s+(play|pause|stop|seek|status|time|error|reset)");
+			// (its audioLevel is a function; the audioLevel of window is HyperCard's Movie XCMD's, in many HyperCard stacks)
+			if (words.remove("audiolevel")) words.add("audiolevel(?=\\s*\\()");
 			// (2D physics by its main property too: the physics of a part, not of a model3D)
 			if (i.id.equals("box2d")) words.add("physics\\s+of\\s+(?!model3d|node3d)(the\\s+)?(card\\s+|cd\\s+|bg\\s+|background\\s+)?(shape|button|btn|field|fld|sprite|me)");
 			java.util.Collections.sort(words);

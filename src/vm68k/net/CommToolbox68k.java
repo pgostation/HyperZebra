@@ -56,6 +56,9 @@ final class CommToolbox68k {
 	static final Map<Integer,String[]> BY_SELECTOR=new HashMap<Integer,String[]>();
 	static final Map<String,Integer> SELECTORS=new HashMap<String,Integer>();
 	static{for(String e:TABLE.split("\\|")){String[] p=e.trim().split(" ");if(p.length<4)continue;int s=Integer.parseInt(p[0],16);BY_SELECTOR.put(s,p);SELECTORS.put(p[1],s);}}
+	/** What a routine answers where there is no Communications Toolbox: an error (-1), but nothing (0) from one that answers a
+	 *  pointer, a Handle or a Boolean - CRMSearch's caller asks for the next port until it is NIL (HyperCard 2.4). */
+	static int absent(int selector){String[] e=BY_SELECTOR.get(selector);return e!=null&&(e[2].equals("4")||e[2].equals("B"))?0:-1;}
 	/** The InterfaceLib glue of a CTB routine: its declaration with the selector pushed onto the arguments, A0 = SP, the trap. */
 	static String glueLine(String declaration,int selector){
 		String[] t=declaration.split(" ");if(t.length<6)return declaration;

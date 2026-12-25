@@ -88,6 +88,11 @@ final class OTile extends OObject {
 			for (String f : value.split(",")) if (!f.trim().matches("[0-9]+")) throw new xTalkException("frames is tile numbers apart by commas");
 		}
 		if (p.equals("rate") && !value.isBlank()) { try { Double.parseDouble(value.trim()); } catch (NumberFormatException e) { throw new xTalkException("{0} requires a number", "rate"); } }
+		if (p.equals("walkcost") && !value.isBlank()) { // (for walk2D: PATHFINDING-2D-SPEC-ja.md §3.2)
+			double c;
+			try { c = Double.parseDouble(value.trim()); } catch (NumberFormatException e) { throw new xTalkException("{0} requires a number", "walkCost"); }
+			if (!(c >= 0)) throw new xTalkException("{0} cannot be below 0", "walkCost");
+		}
 		tileset.setTileProperty(n, p, value.trim());
 		return true;
 	}

@@ -58,8 +58,11 @@ final class PpcAot implements M68kMemory.CodeListener, PpcCpu.Jit {
 		int ne=layout.charAt(0),nr=layout.charAt(1);int[] e=new int[ne],r=new int[nr];
 		for(int i=0;i<ne;i++)e[i]=word(layout,2+2*i);
 		for(int i=0;i<nr;i++)r[i]=word(layout,2+2*ne+2*i);
-		adding.regions.add(new Region(code,e,r));
+		region(code,e,r);
 	}
+	/** A region of the last section: its entries and range bounds as offsets from the section's start (the linked player's
+	 *  table, tools/wasm-core/web-src/WebPpcLink) */
+	static void region(PpcCode code,int[] entries,int[] ranges){adding.regions.add(new Region(code,entries,ranges));}
 	private static int word(String s,int at){return (s.charAt(at)<<16|s.charAt(at+1))<<2;}
 	/** The layout string of {@link #region} */
 	static String layout(int[] entries,int[] ranges){

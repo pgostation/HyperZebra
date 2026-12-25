@@ -10,6 +10,14 @@
  * <li>GL's textures and viewports count rows from the bottom: the shadow tile and the point in it are read upward
  *     ({@code lp.y * 0.5 + 0.5}), and a picture read back is turned the right way up by the page.</li>
  * </ul>
+ * What a headset's frame rate hangs on (measured with Hozuki Night's shrine, 2026-12-15: 14.6 → 5.0 ms a frame of two eyes):
+ * <ul>
+ * <li>Every loop's count is a constant, left with a break at the real one. The browsers' WebGL on Apple's graphics (ANGLE) puts
+ *     a volatile variable into each loop it cannot prove to end, and the whole shader then runs about three times slower -
+ *     one {@code k < count} anywhere is enough.</li>
+ * <li>{@code HZ_WHOLE} (a #define scene3d-gl.js puts in) leaves out every {@code discard}: for the draws nothing is cut from
+ *     ({@link ShaderCode3D}: hzCuts). With one in the shader the graphics card cannot skip the pixels another draw hides.</li>
+ * </ul>
  */
 final class Shading3DGlsl {
 	private Shading3DGlsl(){}
@@ -150,12 +158,15 @@ final class Shading3DGlsl {
 			vec2 uvm = vUv + D[14].zw;
 			float ts = 1.0 / max(D[14].y, 0.001);
 			vec3 bw = vNrm * vNrm; bw = bw * bw; bw = bw / max(bw.x + bw.y + bw.z, 1e-4);
-			vec4 tri = texture(tBase, vWpos.zy * ts) * bw.x + texture(tBase, vWpos.xz * ts) * bw.y + texture(tBase, vWpos.xy * ts) * bw.z;
-			vec4 texBase = D[14].x > 0.5 ? tri : texture(tBase, uvm);
-			vec4 texMR = texture(tMR, uvm);
-			vec4 texN = texture(tNormal, uvm);
-			vec4 texOcc = texture(tOcc, uvm);
-			vec4 texEm = texture(tEm, uvm);
+			vec4 texBase = vec4(1.0), texMR = vec4(1.0), texN = vec4(1.0), texOcc = vec4(1.0), texEm = vec4(1.0);
+			if (D[12].x > 0.5) { // (only the textures the material has are read: the draw's own numbers say, the same for each pixel)
+				if (D[14].x > 0.5) texBase = texture(tBase, vWpos.zy * ts) * bw.x + texture(tBase, vWpos.xz * ts) * bw.y + texture(tBase, vWpos.xy * ts) * bw.z;
+				else texBase = texture(tBase, uvm);
+			}
+			if (D[12].y > 0.5) texMR = texture(tMR, uvm);
+			if (D[12].z > 0.5) texN = texture(tNormal, uvm);
+			if (D[12].w > 0.5) texOcc = texture(tOcc, uvm);
+			if (D[13].x > 0.5) texEm = texture(tEm, uvm);
 			vec3 faceN = cross(dFdx(vWpos), dFdy(vWpos));
 
 			vec4 base = D[8];
@@ -217,7 +228,8 @@ final class Shading3DGlsl {
 				int kn = int(F[5].w);
 				int kb = -1;
 				float most = -1.0;
-				for (int k = 0; k < kn; k++) {
+				for (int k = 0; k < %ML%; k++) {
+					if (k >= kn) break;
 					vec4 ka = F[9 + 4 * k];
 					vec3 kr = F[10 + 4 * k].xyz;
 					if (ka.w > 0.5) { vec3 kd = ka.xyz - ko; kr = kr / max(dot(kd, kd), 1e-4); }
@@ -285,7 +297,8 @@ final class Shading3DGlsl {
 					c = amb * diffuse * occ;
 				}
 				int count = int(F[5].w);
-				for (int k = 0; k < count; k++) {
+				for (int k = 0; k < %ML%; k++) {
+					if (k >= count) break;
 					vec4 a = F[9 + 4 * k];
 					vec4 b = F[10 + 4 * k];
 					vec3 l;
@@ -360,7 +373,9 @@ final class Shading3DGlsl {
 			c = c + em;
 			if (F[6].w > 0.5 && D[11].x < 1.5) {
 				float f = clamp((dist - F[8].x) / (F[8].y - F[8].x), 0.0, 1.0);
-				c = c + (F[7].xyz - c) * f;
+				// (what is added - blended, lighting add - fades to black: Shading3D.shade)
+				vec3 fogTo = D[13].y > 0.5 && lighting == 3.0 ? vec3(0.0) : F[7].xyz;
+				c = c + (fogTo - c) * f;
 			}
 			c = grade(c, gl_FragCoord.xy);
 			outColor = dithered(vec4(toSrgb(c), D[13].y > 0.5 ? clamp(base.a, 0.0, 1.0) : 1.0));
@@ -450,7 +465,7 @@ final class Shading3DGlsl {
 			vec3 rgb = toLinear(vec3(float(b & 255u), float((b >> 8u) & 255u), float((b >> 16u) & 255u)) / 255.0) * D[1].xyz;
 			if (F[6].w > 0.5) {
 				float f = clamp((aSfd.z - F[8].x) / (F[8].y - F[8].x), 0.0, 1.0);
-				rgb = rgb + (F[7].xyz - rgb) * f;
+				rgb = rgb + ((D[1].w > 0.5 ? vec3(0.0) : F[7].xyz) - rgb) * f; // (added ones fade to black)
 			}
 			vCol = vec4(rgb, float(b >> 24u) / 255.0 * aSfd.y);
 		}
@@ -518,7 +533,9 @@ final class Shading3DGlsl {
 			3,35,11,43,1,33,9,41, 51,19,59,27,49,17,57,25, 15,47,7,39,13,45,5,37, 63,31,55,23,61,29,53,21);
 		vec4 dithered(vec4 o) {
 			if (uDither.x < 0.5) return o;
+			#ifndef HZ_WHOLE
 			if (o.a < 0.5) discard;
+			#endif
 			ivec2 c = ivec2(floor((gl_FragCoord.xy - uDither.zw) / max(uDither.y, 1.0)));
 			vec3 b = floor(clamp(o.rgb, 0.0, 1.0) * 255.0 + 0.5);
 			int l = int(b.r * 77.0 + b.g * 150.0 + b.b * 29.0) >> 8;
@@ -541,6 +558,9 @@ final class Shading3DGlsl {
 		void main() { outColor = dithered(uColor); }
 		""";
 
+	/** FRAGMENT's line that leaves a pixel out (not in a program made with HZ_WHOLE) */
+	private static final String CUT="if (cut || !(sf.keep >= 0.5)) discard;";
+
 	/** The shaders with the layout's numbers in: vertex, fragment, shadow vertex, shadow fragment, a dithered eye's background
 	 *  vertex and fragment, the particles' vertex and fragment */
 	static String[] sources(){ return sources(Shaders3D.GRAPHS); }
@@ -548,9 +568,9 @@ final class Shading3DGlsl {
 	static String[] sources(ShaderGraph3D[] graphs){
 		String[] out={VERTEX,FRAGMENT,SHADOW_VERTEX,SHADOW_FRAGMENT,BACKGROUND_VERTEX,BACKGROUND_FRAGMENT,PARTICLE_VERTEX,PARTICLE_FRAGMENT};
 		out[0]=out[0].replace("%HZV%",ShaderCode3D.glslVertex(graphs).strip());
-		out[1]=out[1].replace("%HZF%",ShaderCode3D.glslFragment(graphs).strip());
+		out[1]=out[1].replace("%HZF%",ShaderCode3D.glslFragment(graphs).strip()).replace(CUT,"#ifndef HZ_WHOLE\n"+CUT+"\n#endif");
 		for(int i=0;i<out.length;i++)out[i]=out[i].replace("%COLOUR%",COLOUR.strip()).replace("%DITHER%",DITHER.strip()).replace("%FRAME%",String.valueOf(Shading3DWgsl.FRAME_VEC4S))
-			.replace("%DRAW%",String.valueOf(Shading3DWgsl.DRAW_VEC4S)).replace("%SA%",String.valueOf(Shading3DWgsl.SHADOW_AT))
+			.replace("%DRAW%",String.valueOf(Shading3DWgsl.DRAW_VEC4S)).replace("%ML%",String.valueOf(Shading3DWgsl.MAX_LIGHTS)).replace("%SA%",String.valueOf(Shading3DWgsl.SHADOW_AT))
 			.replace("%SP%",String.valueOf(Shading3DWgsl.SHADOW_PARAMS)).replace("%VP%",String.valueOf(Shading3DWgsl.VIEW_PARAMS))
 			.replace("%LK%",String.valueOf(Shading3DWgsl.LOOK_AT));
 		return out;

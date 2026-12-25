@@ -1,4 +1,5 @@
 import java.awt.Color;
+import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.TexturePaint;
@@ -6,6 +7,7 @@ import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Toolkit;
 import java.awt.AlphaComposite;
+import java.awt.geom.AffineTransform;
 import java.awt.geom.Arc2D;
 import java.awt.geom.Area;
 import java.awt.geom.Ellipse2D;
@@ -205,11 +207,14 @@ public class VEffect {
 		visualEffect(effect, toEffect, effectDuration(effect, playSpeed(speed)), finish, null);
 	}
 
-	/** AddColor's transitions (TXcmd.AddColor): only the rectangle area changes, from the picture taken by setOldOff to
-	 *  the card as it is now, in ms milliseconds. AddColor plays its effects inside the picture's rectangle (HC J-2.3:
-	 *  "fromLeft" on a picture at 340,30 wipes from x 340 to its right edge, not across the card) */
+	/** AddColor's transitions (TXcmd.AddColor): only the rectangle area (card coordinates; null: the whole card) changes,
+	 *  from the picture taken by setOldOff to the card as it is now, in ms milliseconds. AddColor plays its effects inside the
+	 *  picture's rectangle (HC J-2.3: "fromLeft" on a picture at 340,30 wipes from x 340 to its right edge, not across the
+	 *  card). A magnified card shows the same frames magnified: the rectangle and the cells and strips are card pixels */
 	public static void visualEffectIn(int effect, Rectangle area, long ms) {
-		visualEffect(effect, 0, ms, true, area);
+		if(PCARDFrame.pc==null || PCARDFrame.pc.stack==null) return;
+		Rectangle card = new Rectangle(0, 0, PCARDFrame.pc.stack.width, PCARDFrame.pc.stack.height);
+		visualEffect(effect, 0, ms, true, area==null ? card : area.intersection(card));
 	}
 
 	/** Unlocks of lazy locks posted to the EDT that have not run yet (unlockLater) */
@@ -253,6 +258,7 @@ public class VEffect {
 		});
 	}
 
+	/** area: the part of the card (card coordinates) an AddColor effect plays in; null: a HyperCard effect, on the whole window */
 	private static void visualEffect(int effect, int toEffect, long ms, boolean finish, Rectangle area) {
 		if(PCARDFrame.pc==null || PCARDFrame.pc.mainPane==null) return;
 		if(!SwingUtilities.isEventDispatchThread() && effect==0 && finish && area==null && lazyLock && oldoff==null && HZ.lockedScreen &&
@@ -301,6 +307,9 @@ public class VEffect {
 			Graphics2D offg = off.createGraphics();
 			Graphics paneg = PCARDFrame.pc.mainPane.getGraphics();
 			
+			//the window in card pixels (it can be a little larger than the card)
+			Dimension window = new Dimension(Math.max(1, PCARD.toLogicalLength(width)), Math.max(1, PCARD.toLogicalLength(height)));
+
 			/* to black1 white2 grey3 inverse4 */
 			if(toEffect==0){
 				//オフスクリーンに描画。この時点でPCARD.lockedScreenがtrueのことがある
@@ -320,7 +329,7 @@ public class VEffect {
 				offg.drawImage(inverted(card), 0, 0, null);
 			}
 			else{
-				fillPlain(offg, toEffect, width, height);
+				fillPlain(offg, toEffect, width, height, window);
 			}
 
 			if(paneg==null){
@@ -333,14 +342,16 @@ public class VEffect {
 			if(oldoff!=null) paneg.drawImage(oldoff,0,0,width,height,PCARDFrame.pc.stack.pcard);
 			
 			long start = new Date().getTime();
-			Rectangle r = area==null ? null : area.intersection(new Rectangle(0, 0, width, height));
+			Rectangle r = area==null ? null : area.isEmpty() ? new Rectangle() :
+				PCARD.toPhysical(area.x, area.y, area.width, area.height).intersection(new Rectangle(0, 0, width, height));
+			Dimension size = area==null ? window : area.getSize();
 			if(ReplayRecorder.recordingTransition() && (r==null || !r.isEmpty()))
-				playRecordedFrames(effect, (Graphics2D)paneg, oldoff, off, r, start, start+ms);
-			else if(r==null || (r.width==width && r.height==height)) playFrames(effect, (Graphics2D)paneg, oldoff, off, start, start+ms);
+				playRecordedFrames(effect, (Graphics2D)paneg, oldoff, off, r, size, start, start+ms);
+			else if(r==null || (r.width==width && r.height==height)) playFrames(effect, (Graphics2D)paneg, oldoff, off, size, start, start+ms);
 			else if(!r.isEmpty()){
 				//the effect's geometry is the rectangle's: play it on copies of that part (dissolve indexes whole rows)
 				Graphics2D g = (Graphics2D)paneg.create(r.x, r.y, r.width, r.height);
-				try{ playFrames(effect, g, oldoff==null ? null : part(oldoff, r), part(off, r), start, start+ms); }
+				try{ playFrames(effect, g, oldoff==null ? null : part(oldoff, r), part(off, r), size, start, start+ms); }
 				finally{ g.dispose(); }
 			}
 
@@ -388,8 +399,9 @@ public class VEffect {
 		return copy;
 	}
 
-	/** Paints the plain picture an effect can end on: to black (1), white (2) or gray (3, a 50% checker as HyperCard's) */
-	static void fillPlain(Graphics2D g, int toEffect, int width, int height){
+	/** Paints the plain picture an effect can end on: to black (1), white (2) or gray (3, a 50% checker as HyperCard's: every
+	 *  other card pixel, magnified with the card). size: how many card pixels the width x height picture shows */
+	static void fillPlain(Graphics2D g, int toEffect, int width, int height, Dimension size){
 		if(toEffect==1){
 			g.setColor(Color.black);
 			g.fillRect(0,0,width,height);
@@ -399,14 +411,16 @@ public class VEffect {
 			g.fillRect(0,0,width,height);
 		}
 		else if(toEffect==3){
-			BufferedImage txtr = new BufferedImage(2, 2, BufferedImage.TYPE_INT_BGR);
-			txtr.getRaster().getDataBuffer().setElem(0,0xFFFFFF);
-			txtr.getRaster().getDataBuffer().setElem(1,0x000000);
-			txtr.getRaster().getDataBuffer().setElem(2,0x000000);
-			txtr.getRaster().getDataBuffer().setElem(3,0xFFFFFF);
-			Rectangle2D r = new Rectangle2D.Double(0,0,2,2);
-			g.setPaint(new TexturePaint(txtr, r));
-			g.fillRect(0, 0, width, height);
+			BufferedImage checker = new BufferedImage(width, height, BufferedImage.TYPE_INT_BGR);
+			int[] pixels = ((DataBufferInt)checker.getRaster().getDataBuffer()).getData();
+			for(int y=0; y<size.height; y++){
+				int top = edge(y, size.height, height), bottom = edge(y+1, size.height, height);
+				for(int x=y&1; x<size.width; x+=2){
+					int left = edge(x, size.width, width), right = edge(x+1, size.width, width);
+					for(int py=top; py<bottom; py++) java.util.Arrays.fill(pixels, py*width+left, py*width+right, 0xFFFFFF);
+				}
+			}
+			g.drawImage(checker, 0, 0, null);
 		}
 	}
 
@@ -432,7 +446,7 @@ public class VEffect {
 
 	/** Give the recorder exactly the frame that the classic effect presents, including area effects. */
 	private static void playRecordedFrames(int effect, Graphics2D screen, BufferedImage from, BufferedImage to, Rectangle area,
-			long start, long end) {
+			Dimension size, long start, long end) {
 		int width=to.getWidth(), height=to.getHeight();
 		BufferedImage surface=new BufferedImage(width,height,BufferedImage.TYPE_INT_BGR);
 		Graphics2D initial=surface.createGraphics();
@@ -446,7 +460,7 @@ public class VEffect {
 			frame.clip(r);
 			frame.translate(r.x,r.y);
 			BufferedImage oldPart=from==null?null:part(from,r), newPart=part(to,r);
-			drawFrames(effect,frame,oldPart,newPart,start,end,()->{
+			drawFrames(effect,frame,oldPart,newPart,size,start,end,()->{
 				screen.drawImage(surface,0,0,null);
 				ReplayRecorder.transitionFrame(surface);
 			});
@@ -456,11 +470,13 @@ public class VEffect {
 
 	/** Draws the frames of an effect from the picture oldoff (null: what is already on paneg) to off on paneg between
 	 *  the times start and end (ms). The card window and the effect preview (GVisualEffectWindow) both use it.
-	 *  dissolve draws into oldoff. The last frame is not guaranteed to be all of off: the caller draws off afterwards. */
-	static void playFrames(int effect, Graphics2D paneg, BufferedImage oldoff, BufferedImage off, long start, long end){
+	 *  dissolve draws into oldoff. The last frame is not guaranteed to be all of off: the caller draws off afterwards.
+	 *  size: how many card pixels the pictures show (their own size: not magnified). The cells and strips of dissolve, venetian
+	 *  blinds, checkerboard and AddColor's effects are card pixels, whatever the zoom. */
+	static void playFrames(int effect, Graphics2D paneg, BufferedImage oldoff, BufferedImage off, Dimension size, long start, long end){
 		if(oldoff==null || effect==3 || (effect>=FADE && effect<=PAGE_TURN_RIGHT)){
 			//dissolve と追加の効果は自分でコマを1枚の絵にして出す。古い画面の絵がなければ画面に直接描く
-			drawFrames(effect, paneg, oldoff, off, start, end, null);
+			drawFrames(effect, paneg, oldoff, off, size, start, end, null);
 			return;
 		}
 		//コマはオフスクリーン(canvas)で作り、1コマに1回で画面へ出す。小さな絵(venetian blinds の帯、checkerboard の
@@ -470,7 +486,7 @@ public class VEffect {
 		Graphics2D g = canvas.createGraphics();
 		try{
 			g.drawImage(oldoff, 0, 0, width, height, null);
-			drawFrames(effect, g, oldoff, off, start, end, () -> paneg.drawImage(canvas, 0, 0, null));
+			drawFrames(effect, g, oldoff, off, size, start, end, () -> paneg.drawImage(canvas, 0, 0, null));
 		}finally{
 			g.dispose();
 		}
@@ -483,7 +499,7 @@ public class VEffect {
 		return nextFrame();
 	}
 
-	private static void drawFrames(int effect, Graphics2D paneg, BufferedImage oldoff, BufferedImage off, long start, long end, Runnable show){
+	private static void drawFrames(int effect, Graphics2D paneg, BufferedImage oldoff, BufferedImage off, Dimension size, long start, long end, Runnable show){
 		int width = off.getWidth(), height = off.getHeight();
 		long now = start;
 		if(effect==1) { //barn door open
@@ -506,39 +522,14 @@ public class VEffect {
 				now = present(show);
 				int v=(int)(16*((double)(now-start)/(end-start)));
 				if(v<i) continue; //nextFrame が次のコマまで待つ
-				DataBuffer oldoffdb = oldoff.getRaster().getDataBuffer();
-				DataBuffer offdb = off.getRaster().getDataBuffer();
-				while(i<v && i<16){
-					for(int y=getDissolveOffY(i);y<height;y+=2){
-						for(int x=getDissolveOffX(i);x<width;x+=8){
-							oldoffdb.setElem(0,y*width+x,offdb.getElem(0,y*width+x));
-						}
-					}
-					i++;
-				}
+				while(i<v && i<16) dissolvePass(i++, oldoff, off, size);
 				paneg.drawImage(oldoff,0,0,width,height,null);
 			}
 		}
-		else if(effect==4) { //venetian blinds
+		else if(effect==4 || effect==5) {
 			while(now<end){
-				int v=(int)(32*((double)(now-start)/(end-start)));
-				for(int i=0; i<(height+31)/32; i++){
-					paneg.drawImage(off,0,32*i,width,32*i+v,0,32*i,width,32*i+v,null);
-				}
-				now = present(show);
-			}
-		}
-		else if(effect==5) { //checker board
-			while(now<end){
-				int v=(int)(64*((double)(now-start)/(end-start)));
-				for(int i=0; i<(height+63)/64; i++){
-					for(int j=0; j<(width+63)/64; j++){
-						paneg.drawImage(off,j*64,64*i,j*64+32,64*i+v,j*64,64*i,j*64+32,64*i+v,null);
-					}
-					for(int j=0; j<(width+63)/64; j++){
-						paneg.drawImage(off,j*64+32,64*i-32,j*64+64,64*i-32+v,j*64+32,64*i-32,j*64+64,64*i-32+v,null);
-					}
-				}
+				if(effect==4) blindsFrame(paneg, off, size, (double)(now-start)/(end-start));
+				else checkerboardFrame(paneg, off, size, (double)(now-start)/(end-start));
 				now = present(show);
 			}
 		}
@@ -724,7 +715,7 @@ public class VEffect {
 			}
 		}
 		else if(effect==ADDCOLOR_DISSOLVE) {
-			AddColorDissolve dissolve = new AddColorDissolve(width, height);
+			AddColorDissolve dissolve = new AddColorDissolve(size.width, size.height);
 			while(now<end){
 				dissolve.drawTo(paneg, off, (double)(now-start)/(end-start));
 				now = present(show);
@@ -732,13 +723,41 @@ public class VEffect {
 		}
 		else if(isAddColorEffect(effect)) {
 			while(now<end){
-				addColorFrame(effect, paneg, off, (double)(now-start)/(end-start));
+				addColorFrame(effect, paneg, off, size, (double)(now-start)/(end-start));
 				now = present(show);
 			}
 		}
 
 		else if(effect>=FADE && effect<=PAGE_TURN_RIGHT && oldoff!=null) {
 			playModernEffect(effect, paneg, oldoff, off, start, end, show);
+		}
+	}
+
+	/** venetian blinds at progress t (0..1): strips of 32 card pixels, each uncovered from its top */
+	static void blindsFrame(Graphics2D g, BufferedImage off, Dimension size, double t){
+		int v = (int)(32*t);
+		for(int i=0; i<(size.height+31)/32; i++) drawPart(g, off, size, 0, 32*i, size.width, 32*i+v);
+	}
+
+	/** checkerboard at progress t (0..1): cells of 32 card pixels, the odd columns 32 higher */
+	static void checkerboardFrame(Graphics2D g, BufferedImage off, Dimension size, double t){
+		int v = (int)(64*t);
+		for(int i=0; i<(size.height+63)/64; i++){
+			for(int j=0; j<(size.width+63)/64; j++) drawPart(g, off, size, j*64, 64*i, j*64+32, 64*i+v);
+			for(int j=0; j<(size.width+63)/64; j++) drawPart(g, off, size, j*64+32, 64*i-32, j*64+64, 64*i-32+v);
+		}
+	}
+
+	/** One of dissolve's 16 passes: the card pixels it changes, copied from off to shown (both show size card pixels) */
+	static void dissolvePass(int pass, BufferedImage shown, BufferedImage off, Dimension size){
+		int width = off.getWidth(), height = off.getHeight();
+		DataBuffer to = shown.getRaster().getDataBuffer(), from = off.getRaster().getDataBuffer();
+		for(int y=getDissolveOffY(pass); y<size.height; y+=2){
+			int top = edge(y, size.height, height), bottom = edge(y+1, size.height, height);
+			for(int x=getDissolveOffX(pass); x<size.width; x+=8){
+				int left = edge(x, size.width, width), right = edge(x+1, size.width, width);
+				for(int py=top; py<bottom; py++) for(int px=left; px<right; px++) to.setElem(0, py*width+px, from.getElem(0, py*width+px));
+			}
 		}
 	}
 
@@ -759,12 +778,13 @@ public class VEffect {
 	static final class AddColorDissolve {
 		static final int[] CELL = {4, 5, 6, 7};
 		static final double[] SHARE = {0.18, 0.32, 0.52, 1.0};
-		private final int width;
+		private final int width, height; //card pixels
 		private final int[][] order = new int[CELL.length][];
 		private int pass = 0, done = 0;
 
 		AddColorDissolve(int width, int height){
 			this.width = width;
+			this.height = height;
 			java.util.Random random = new java.util.Random(0x41646443L);
 			for(int i=0; i<CELL.length; i++){
 				int cols = (width+CELL[i]-1)/CELL[i], rows = (height+CELL[i]-1)/CELL[i];
@@ -796,15 +816,29 @@ public class VEffect {
 
 		private void drawCells(Graphics2D g, BufferedImage off, int upto){
 			int k = CELL[pass], cols = (width+k-1)/k;
+			Dimension size = new Dimension(width, height);
 			for(; done<upto; done++){
 				int x = order[pass][done]%cols*k, y = order[pass][done]/cols*k;
-				g.drawImage(off, x, y, x+k, y+k, x, y, x+k, y+k, null);
+				drawPart(g, off, size, x, y, x+k, y+k);
 			}
 		}
 	}
 
+	/** The window pixel of a card pixel's edge in a picture of total pixels that shows size card pixels */
+	private static int edge(int at, int size, int total){
+		return at<=0 ? 0 : at>=size ? total : (int)Math.round((double)at*total/size);
+	}
+
+	/** Draws the part of the new picture off, which shows size card pixels, between the card pixels x0,y0 and x1,y1 in its place */
+	private static void drawPart(Graphics2D g, BufferedImage off, Dimension size, int x0, int y0, int x1, int y1){
+		int l = edge(x0, size.width, off.getWidth()), t = edge(y0, size.height, off.getHeight());
+		int r = edge(x1, size.width, off.getWidth()), b = edge(y1, size.height, off.getHeight());
+		if(l<r && t<b) g.drawImage(off, l, t, r, b, l, t, r, b, null);
+	}
+
 	/** Draws the part of the new picture off that one of AddColor's own effects shows at progress t (0..1). Every
-	 *  effect only adds to what it showed before, so each frame draws its whole part over the last one.
+	 *  effect only adds to what it showed before, so each frame draws its whole part over the last one. size: the card
+	 *  pixels off shows - the geometry is theirs, whatever the zoom.
 	 *  Measured (512 x 342 unless said otherwise):
 	 *  - irisOpen/irisClose: a circle round the centre, radius max(width,height)*45/64 (360; 211 for a 300 x 100
 	 *    picture) times t (open) or 1-t (close); irisClose at 60 ticks shrinks 12 pixels across a tick, 22 x 22 a tick
@@ -815,12 +849,12 @@ public class VEffect {
 	 *  - circleCheckerOpen: in the same 4 x 4 cells an ellipse of the cell's shape grows to half-axes cw*45/64,
 	 *    ch*45/64 (90 x 60), centred so that it ends at the cell's right and bottom edges (297,198 in cell 2,2)
 	 *  - fromTopLeft …: a rectangle growing from that corner, the picture revealed in place (not stretched) */
-	static void addColorFrame(int effect, Graphics2D g, BufferedImage off, double t){
-		int width = off.getWidth(), height = off.getHeight();
+	static void addColorFrame(int effect, Graphics2D g, BufferedImage off, Dimension size, double t){
+		int width = size.width, height = size.height;
 		java.awt.Shape part;
 		switch(effect){
 		case ADDCOLOR_CHECKER_OPEN:
-			checkerOpenFrame(g, off, t);
+			checkerOpenFrame(g, off, size, t);
 			return;
 		case ADDCOLOR_CHECKER_CLOSE: {
 			int cw = width/4+1, ch = height/4+1;
@@ -867,8 +901,8 @@ public class VEffect {
 			int strip = Math.max(1, across/8), v = (int)(length*t);
 			for(int k=0; k*strip<across; k++){
 				int s0 = k*strip, s1 = Math.min(across, s0+strip), l0 = k%2==0 ? 0 : length-v, l1 = l0+v;
-				if(horizontal) g.drawImage(off, l0, s0, l1, s1, l0, s0, l1, s1, null);
-				else g.drawImage(off, s0, l0, s1, l1, s0, l0, s1, l1, null);
+				if(horizontal) drawPart(g, off, size, l0, s0, l1, s1);
+				else drawPart(g, off, size, s0, l0, s1, l1);
 			}
 			return;
 		}
@@ -877,13 +911,13 @@ public class VEffect {
 			boolean left = effect==ADDCOLOR_FROM_TOP_LEFT || effect==ADDCOLOR_FROM_BOTTOM_LEFT;
 			boolean top = effect==ADDCOLOR_FROM_TOP_LEFT || effect==ADDCOLOR_FROM_TOP_RIGHT;
 			int x0 = left ? 0 : width-w, y0 = top ? 0 : height-h;
-			g.drawImage(off, x0, y0, x0+w, y0+h, x0, y0, x0+w, y0+h, null);
+			drawPart(g, off, size, x0, y0, x0+w, y0+h);
 			return;
 		}
 		}
 		Graphics2D clipped = (Graphics2D)g.create();
 		try{
-			clipped.clip(part);
+			clipped.clip(AffineTransform.getScaleInstance((double)off.getWidth()/width, (double)off.getHeight()/height).createTransformedShape(part));
 			clipped.drawImage(off, 0, 0, null);
 		}finally{
 			clipped.dispose();
@@ -893,14 +927,14 @@ public class VEffect {
 	/** A frame of AddColor's checkerBoardOpen at progress t (0..1): 4 x 4 cells of a quarter of the size plus one pixel
 	 *  (129 x 86 on a 512 x 342 card, the last ones cut off), the new picture growing in each cell from its centre, the
 	 *  same size in all of them (HC J-2.3 + AddColor, measured: 7 x 6 at 61,40 first, 123 x 82 at 3,2 near the end) */
-	static void checkerOpenFrame(Graphics2D g, BufferedImage off, double t){
-		int width = off.getWidth(), height = off.getHeight();
+	static void checkerOpenFrame(Graphics2D g, BufferedImage off, Dimension size, double t){
+		int width = size.width, height = size.height;
 		int cw = width/4+1, ch = height/4+1;
 		int ix = (int)(cw*(1-t)/2), iy = (int)(ch*(1-t)/2);
 		for(int i=0; i<4; i++){
 			for(int j=0; j<4; j++){
 				int x0 = j*cw+ix, y0 = i*ch+iy, x1 = Math.min(width, (j+1)*cw-ix), y1 = Math.min(height, (i+1)*ch-iy);
-				if(x0<x1 && y0<y1) g.drawImage(off,x0,y0,x1,y1,x0,y0,x1,y1,null);
+				if(x0<x1 && y0<y1) drawPart(g, off, size, x0, y0, x1, y1);
 			}
 		}
 	}

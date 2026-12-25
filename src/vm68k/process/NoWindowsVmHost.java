@@ -30,7 +30,8 @@ class NoWindowsVmHost implements VmHost {
 		Win(int record, int procId) { this.record = record; this.procId = procId; }
 		public int record() { return record; }
 		public int procId() { return procId; }
-		public boolean decorated() { return false; }
+		/** The player draws every window's frame round its content (ClassicVmHost, PlayerVmHost): none inside it */
+		public boolean decorated() { return true; }
 		public boolean customFrame() { return false; }
 	}
 	protected final java.util.Map<Integer, Win> windows = new java.util.HashMap<Integer, Win>();

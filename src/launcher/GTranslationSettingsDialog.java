@@ -43,6 +43,7 @@ final class GTranslationSettingsDialog extends JDialog {
 
 	private GTranslationSettingsDialog(Window owner, File file, AppSettings current) {
 		super(owner, GPreferencesDialog.dialogText("Translation Settings")+" - "+StackFiles.displayName(file), ModalityType.APPLICATION_MODAL);
+		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		this.file = file; this.current = current;
 		stack = StackTranslation.isStackFile(file) || !MacApp68k.isApplication(file);
 		String unavailable = Translation.unavailableReason();
@@ -153,7 +154,7 @@ final class GTranslationSettingsDialog extends JDialog {
 		JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0)); if(mac) left.add(aheadButton); left.add(chatButton);
 		if(owner instanceof Frame || owner==null) bottom.add(left, BorderLayout.WEST); // not over the Application Settings: its window would block the progress window
 		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-		JButton cancelBtn = new JButton("Cancel"), okBtn = new JButton("OK");
+		JButton cancelBtn = DialogPlace.cancelButton(), okBtn = new JButton("OK");
 		cancelBtn.addActionListener(e -> dispose());
 		okBtn.addActionListener(e -> { ok = true; dispose(); });
 		buttons.add(cancelBtn); buttons.add(okBtn);

@@ -1,0 +1,555 @@
+# The dialogue checks of the exports (DIALOGUE-SPEC-ja.md §9): the same steps in HyperZebra (tests/DialogueExportCheck.java)
+# and in Godot (tests/data/godot/dialogue.gd).
+#   card <name>   case <name> (clean is sent)   send <handler>   do <line>   ticks <n> (60ths of a second)
+#   out (the line is all out, and what comes by itself)   ok / key <name> / hold <name> / release <name>
+#   click <h,v> (the player's)   look (what the window shows)   show <expression>
+card Talk
+
+case start
+send startsInside
+ticks 3
+show gLog
+out
+look
+show the rubyText of card field "Text" is not empty
+do advance dialogue with choice 2
+out
+look
+show gLog
+ok
+ticks 3
+look
+show gLog
+show the visible of card panel "Dialogue" && "[" & card field "Text" & card field "Name" & "]"
+
+case keys in the choices
+do put 2 into gKeys
+do start dialogue "gate"
+out
+look
+do advance dialogue with choice 1
+out
+look
+ok
+out
+look
+ok
+ticks 3
+look
+show gKeys
+show gLog
+
+case advance
+send advances
+ticks 3
+show gLog
+show gErr
+do advance dialogue with choice 1
+show gErr
+do advance dialogue
+do advance dialogue
+ticks 3
+show gLog
+
+case errors
+do start dialogue "nosuch"
+show gErr
+do advance dialogue
+show gErr
+do start dialogue
+show gErr
+do advance dialogue with
+show gErr
+send tooSoon
+show gErr
+do advance dialogue with choice "金をわたす"
+show gErr
+do set the dialogueAuto to "soon"
+show gErr
+do set the dialogueSkip to 3
+show gErr
+send waitsForIt
+ticks 3
+show gErr
+
+case replace
+send replaces
+out
+look
+do start dialogue "lines"
+out
+look
+show gLog
+do stop dialogue
+look
+show gLog
+
+case values
+send byValue
+out
+look
+ok
+out
+look
+ok
+out
+look
+ok
+out
+look
+ok
+out
+look
+ok
+out
+look
+ok
+out
+look
+ok
+out
+look
+ok
+out
+look
+ok
+out
+look
+ok
+out
+look
+ok
+out
+look
+ok
+ticks 3
+look
+show gErr
+show the number of lines of the dialogueLog
+show line 1 of the dialogueLog
+
+case waits
+do send "setCount 1" to this card
+do start dialogue "waits"
+out
+look
+ok
+ticks 6
+look
+show the currentDialogue
+ticks 36
+out
+look
+ok
+ticks 6
+look
+do send "setCount 9" to this card
+ticks 6
+out
+look
+do stop dialogue
+
+case paused
+do start dialogue "waits"
+out
+ok
+ticks 3
+do pause game
+ticks 60
+look
+do resume game
+ticks 60
+look
+
+case player
+do start dialogue "input"
+out
+look
+key down
+look
+key down
+look
+key down
+look
+key up
+look
+key 2
+look
+key 3
+out
+look
+show gLog
+show gSeen
+hold space
+ticks 3
+look
+show actionHeld("ok") & actionAxis("move y")
+show gSeen
+release space
+ticks 3
+show gSeen
+ok
+ticks 3
+show gSeen
+
+case cancel
+do start dialogue "input"
+out
+key x
+out
+show gLog
+show gSeen
+
+case clicks
+do start dialogue "input"
+out
+click 300,20
+ticks 3
+show gLog
+out
+look
+click 300,20
+ticks 6
+look
+show gSeen
+click 300,20
+ticks 3
+show gSeen
+
+case choice clicked
+do start dialogue "input"
+out
+click Choice 3
+out
+look
+show gLog
+do stop dialogue
+
+case own button
+click 300,20
+do put empty into gSeen
+do start dialogue "input"
+out
+click Own
+ticks 3
+look
+show gSeen
+do stop dialogue
+
+case steps
+do start dialogue "input"
+do put 0 into gKeys
+send counts
+ticks 60
+show gKeys > 30
+show gKeys < 80
+look
+do stop dialogue
+
+case seen by two
+do start dialogue "both"
+out
+look
+do send "startBoth" to this stack
+out
+look
+do stop dialogue
+send startsHere
+out
+look
+do stop dialogue
+
+case voices
+do start dialogue "heard"
+out
+look
+ok
+out
+look
+ok
+out
+look
+ok
+ticks 3
+show gLog
+show gErr
+
+case nothing left
+do start dialogue "empty"
+ticks 6
+look
+show gLog
+
+case saved
+do start dialogue "input"
+out
+do set the textSize of card field "Text" to 15
+do save this stack
+ticks 3
+look
+do stop dialogue
+look
+
+case log
+do set the dialogueLog to "a" & return & "b"
+do start dialogue "lines"
+out
+show the dialogueLog
+do set the dialogueLog to empty
+show the dialogueLog is empty
+
+case expressions
+do start dialogue "chunks" with "a b c"
+out
+look
+ok
+out
+look
+ok
+out
+look
+ok
+ticks 3
+look
+
+case the script's global
+send setSpots
+do start dialogue "spots"
+out
+look
+ok
+out
+look
+show gLog
+
+case in a message
+do start dialogue "tells"
+out
+look
+ok
+out
+look
+ok
+ticks 3
+look
+show gLog
+
+case click at
+do start dialogue "lines"
+out
+look
+send clicksIt
+ticks 3
+out
+look
+show gLog
+
+case nested
+do start dialogue "nested"
+out
+look
+ok
+out
+look
+do advance dialogue with choice "y"
+out
+look
+ok
+out
+look
+ok
+out
+look
+ok
+out
+look
+ok
+ticks 3
+show gLog
+
+case once
+do start dialogue "once"
+out
+look
+ok
+out
+look
+ok
+out
+look
+ok
+ticks 3
+do start dialogue "once"
+out
+look
+show the number of words of savedValue("dialogueOnce")
+do stop dialogue
+
+case none
+do start dialogue "none"
+out
+look
+ok
+out
+look
+ok
+ticks 3
+look
+do start dialogue "none"
+out
+look
+do put 1 into gKeys
+ok
+out
+look
+ok
+out
+look
+do stop dialogue
+
+case auto
+do set the dialogueAuto to 0.2
+show the dialogueAuto
+do start dialogue "lines"
+ticks 120
+look
+show gLog
+
+case skip
+do set the dialogueSkip to true
+do start dialogue "lines"
+ticks 60
+show gLog
+look
+show the dialogueSkip
+do set the dialogueSkip to true
+do start dialogue "input"
+ticks 60
+look
+show the dialogueSkip
+do stop dialogue
+
+case skip stopped
+do start dialogue "waits"
+out
+do stop dialogue
+do set the dialogueSkip to true
+do start dialogue "waits"
+ticks 90
+look
+show the dialogueSkip
+
+case jumps
+do start dialogue "jumps"
+out
+ok
+out
+look
+show gLog
+
+case starts
+do send "setCount 1" to this card
+do start dialogue "starts"
+out
+ok
+out
+look
+ok
+ticks 3
+show gLog
+
+case wrong
+do start dialogue "wrong"
+out
+ok
+ticks 6
+look
+show gErr is not empty
+show gLog
+
+case wrong value
+do start dialogue "wrongvalue"
+ticks 6
+look
+show gErr is not empty
+
+case leaves it
+do start dialogue "leavesit"
+out
+ok
+ticks 6
+look
+show gErr
+show gLog
+
+case translated
+do start dialogue "translated" with 3
+out
+look
+show gLog
+do advance dialogue with choice "Buy"
+ticks 3
+show gLog
+
+case in a field
+do start dialogue "infield" in card field "F"
+out
+look
+show card field "F"
+ok
+out
+show card field "F"
+ok
+ticks 3
+show "[" & card field "F" & "]" & gLog
+
+case choices in a field
+do start dialogue "chooses" in card field "F"
+out
+ticks 3
+show gErr
+show the currentDialogue
+
+case another panel
+do start dialogue "lines" in panel "nosuch"
+ticks 3
+show word 1 to 12 of gErr
+show the currentDialogue
+
+case own button's dialogue
+do send "talkToMe" to card button "Own"
+out
+look
+ok
+out
+look
+ok
+ticks 3
+show gLog
+
+case goes on
+do start dialogue "wide"
+out
+look
+ok
+out
+show the short name of this card
+look
+ok
+out
+look
+ok
+ticks 3
+look
+card Talk
+show "[" & card field "Text" & "]"
+
+case leaves
+do start dialogue "leaves"
+out
+ok
+ticks 6
+show the short name of this card && the currentDialogue && gErr
+show gLog
+card Talk
+look

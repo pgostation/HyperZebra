@@ -96,7 +96,8 @@ class MovieWriter68k {
 			mdia.child(handler(0x6d686c72,media.type,video?"Apple Video Media Handler":"Apple Sound Media Handler"));
 			Atom minf=new Atom("minf");
 			if(video)minf.child(new Atom("vmhd").u4(1).u2(0x40).u2(0x8000).u2(0x8000).u2(0x8000));
-			else minf.child(new Atom("smhd").u4(0).u2(0).u2(0));
+			else if(media.type==0x736f756e)minf.child(new Atom("smhd").u4(0).u2(0).u2(0));
+			else minf.child(new Atom("gmhd").child(new Atom("gmin").u4(0).u2(0x40).u2(0x8000).u2(0x8000).u2(0x8000).u2(0).u2(0))); // text and other media: the base header
 			minf.child(handler(0x64686c72,ALIS,"Apple Alias Data Handler"));
 			// the data reference: this file's data fork, or an alias to the media's own data file
 			File data=media.dataFile;Atom dref=new Atom("dref").u4(0).u4(1);
@@ -194,6 +195,29 @@ class MovieWriter68k {
 			else if(type.equals("co64")&&size>=16){int n=u4(b,at+12);for(int i=0;i<n&&at+16+i*8+8<=at+size;i++){int o=at+16+i*8;long v=((long)u4(b,o)<<32|(u4(b,o+4)&0xffffffffL))+shift;put4(b,o,(int)(v>>>32));put4(b,o+4,(int)v);}}
 			at+=size;
 		}
+	}
+	/** The movie atom {@code b} for another file than its own: a data reference to its own file becomes {@code alias}, that file's. */
+	static byte[] referTo(byte[] b,byte[] alias){return referTo(b,0,b.length,alias,0);}
+	private static byte[] referTo(byte[] b,int at,int end,byte[] alias,int depth){
+		ByteArrayOutputStream out=new ByteArrayOutputStream();
+		while(at+8<=end&&depth<10){
+			int size=u4(b,at);String type=new String(b,at+4,4,java.nio.charset.StandardCharsets.ISO_8859_1);
+			if(size<8||at+size>end)break;
+			if(CONTAINERS.contains(type)&&!type.equals("udta")){byte[] a=atom(type,referTo(b,at+8,at+size,alias,depth+1));out.write(a,0,a.length);}
+			else if(type.equals("dref")&&size>=16){
+				ByteArrayOutputStream refs=new ByteArrayOutputStream();refs.write(b,at+8,8); // version and flags, the number of entries
+				int entry=at+16;
+				while(entry+12<=at+size){
+					int length=u4(b,entry);if(length<12||entry+length>at+size)break;
+					if((u4(b,entry+8)&1)==0)refs.write(b,entry,length);
+					else{byte[] head=new byte[12];put4(head,0,12+alias.length);put4(head,4,ALIS);refs.write(head,0,12);refs.write(alias,0,alias.length);}
+					entry+=length;}
+				byte[] a=atom(type,refs.toByteArray());out.write(a,0,a.length);
+			}else out.write(b,at,size);
+			at+=size;
+		}
+		if(at<end)out.write(b,at,end-at);
+		return out.toByteArray();
 	}
 	private static byte[] atom(String type,byte[] content){byte[] b=new byte[8+content.length];put4(b,0,b.length);for(int i=0;i<4;i++)b[4+i]=(byte)type.charAt(i);System.arraycopy(content,0,b,8,content.length);return b;}
 	static int u4(byte[] b,int at){return (b[at]&0xff)<<24|(b[at+1]&0xff)<<16|(b[at+2]&0xff)<<8|(b[at+3]&0xff);}

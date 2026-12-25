@@ -18,6 +18,9 @@ final class StackBackup {
 
 	static final String FOLDER = "Stack Backups";
 
+	/** In an assistant's copy: the path of the stack it is of (KeptFiles moves old ones of a stack to the Trash; a copy without it stays) */
+	static final String FROM = "from.txt";
+
 	static File folder() { return new File(UiHost.get().appPathsStateDirectory(), FOLDER); }
 
 	/** Copies the stack's file as it is on disk (not yet written since it was converted); null when done, else why not. */
@@ -42,6 +45,14 @@ final class StackBackup {
 		File dest = new File(dir, source.getName());
 		Files.createDirectories(dir.toPath());
 		copy(source.toPath(), dest.toPath());
+		return dest;
+	}
+
+	/** {@link #keep} before an AI assistant changes the stack, which happens again and again: noted, so old ones can go */
+	static File keepForAssistant(File source, String requester) throws IOException {
+		File dest = keep(source, java.util.List.of(requester));
+		try { Files.write(new File(dest.getParentFile(), FROM).toPath(), source.getAbsolutePath().getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+		catch (IOException e) { } // (the copy is what matters; without the note it stays)
 		return dest;
 	}
 

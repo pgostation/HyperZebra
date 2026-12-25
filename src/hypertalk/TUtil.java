@@ -100,6 +100,8 @@ public class TUtil {
 	}
 
 	/** the traceDelay等、値を保持するだけの互換プロパティの現在値 */
+	/** the soundChannel is the first one again (the stack closed) */
+	static void resetSoundChannel() { compatibilityProperties.put("soundchannel", "1"); }
 	static String compatibilityProperty(String name) {
 		String value = compatibilityProperties.get(name.toLowerCase(java.util.Locale.ROOT));
 		return value==null ? "" : value;
@@ -741,6 +743,14 @@ public class TUtil {
 		if(n<min || n>max) throw new xTalkException("Wrong number of arguments for {0}: {1}", name, usage);
 	}
 
+	/** The names CallSystemFunction answers that are not in TTalk.funcSet (called as name(…)): ScriptLint's and the message box's */
+	static final java.util.Set<String> EXTRA_FUNCTIONS = java.util.Set.of(
+		"tan", "exists", "jsonvalue", "jsontoarray", "arraytojson", "matchtext", "matchchunk", "replacetext", "checkhcfont", "stacksinuse", "version",
+		"numberformat", "itemdelimiter", "columndelimiter", "rowdelimiter", "textfont", "textsize", "textstyle", "userlevel", "language", "lockscreen",
+		"lockmessages", "bytetonum", "numtobyte", "binaryencode", "binarydecode", "base64encode", "base64decode", "compress",
+		"decompress", "md5digest", "sha1digest", "messagedigest", "textencode", "textdecode", "byteoffset", "imagetoarray",
+		"arraytoimage", "imagefilter", "imagecombine", "imagecreate", "imagesize", "fontexists");
+
 	/** TalkBinary's functions, or null for another name */
 	static Result binaryFunction(String message, String[] params) throws xTalkException {
 		String value;
@@ -1185,7 +1195,7 @@ public class TUtil {
 			//base += (periods-(int)periods);
 			//base /= 1.0+(rate*(periods-(int)periods));
 			
-			double base = (1-1/Math.pow((1+rate),periods))/rate;
+			double base = SaneMath.annuity(rate, periods);
 			result.theResult = Platform.get().doubleToString(base);
 			result.ret = 0;
 		}
@@ -1194,7 +1204,7 @@ public class TUtil {
 			if(params.length<2) throw new xTalkException("Two arguments are required");
 			double rate = Double.valueOf(params[0]);
 			double periods = Double.valueOf(params[1]);
-			double base = Math.pow((1+rate),periods);
+			double base = SaneMath.compound(rate, periods);
 			result.theResult = Platform.get().doubleToString(base);
 			result.ret = 0;
 		}
@@ -1210,8 +1220,8 @@ public class TUtil {
 			//指数-1
 			if(params.length<1) throw new xTalkException("An argument is required");
 			double v = Double.valueOf(params[0]);
-			double base = Math.exp(v);
-			result.theResult = Platform.get().doubleToString(base-1.0);
+			double base = Math.expm1(v);
+			result.theResult = Platform.get().doubleToString(base);
 			result.ret = 0;
 		}
 		else if(0==message.compareTo("ln")){
@@ -1226,7 +1236,7 @@ public class TUtil {
 			//1足した数の自然対数
 			if(params.length<1) throw new xTalkException("An argument is required");
 			double v = Double.valueOf(params[0]);
-			double base = Math.log(1.0+v);
+			double base = Math.log1p(v);
 			result.theResult = Platform.get().doubleToString(base);
 			result.ret = 0;
 		}
@@ -1239,10 +1249,10 @@ public class TUtil {
 			result.ret = 0;
 		}
 		else if(0==message.compareTo("log2")){
-			//2のx乗
+			//2を底とする対数
 			if(params.length<1) throw new xTalkException("An argument is required");
 			double v = Double.valueOf(params[0]);
-			double base = Math.log(v)/Math.log(2);
+			double base = SaneMath.log2(v);
 			result.theResult = Platform.get().doubleToString(base);
 			result.ret = 0;
 		}
@@ -1483,6 +1493,14 @@ public class TUtil {
 		else if(0==message.compareTo("systemname")){
 			result.theResult = System.getProperty("os.name");
 		}
+		else if(message.equals("interpreter") || message.equals("xionname")){
+			//what runs the script, for scripts shared with other xTalks (OpenXION; LibreXTalk answers "libreXTalk"). The name of and
+			//the version of the interpreter: TTalk.interpreterWord
+			result.theResult = HZ.AppName;
+		}
+		else if(message.equals("xionversion")){
+			result.theResult = HZ.version;
+		}
 		else if(0==message.compareTo("displaylanguage")){
 			//HyperZebra's display language as a BCP 47 tag ("ja", "en", "pt-BR"): the language localizedText and the stack's
 			//Languages/<tag>.po use (Preferences > Language, the browser's language on the web, hz --lang). Not `the language`,
@@ -1624,6 +1642,9 @@ public class TUtil {
 		}
 		else if(0==message.compareTo("numberformat")){
 			result.theResult = TTalk.numberFormatPattern;
+		}
+		else if(message.equals("sound") && SoundChannels.current().named()){
+			result.theResult = SoundChannels.sound(SoundChannels.current()); //(SOUND-MIXER-SPEC-ja.md §3.4)
 		}
 		else if(UiHost.get().soundFunction(message, params, target, memData, isFunc, result)){}
 		else if(0==message.compareTo("long time")){
@@ -1960,6 +1981,9 @@ public class TUtil {
 			result.theResult = HzRandom.seedText(); //(the seed random() goes by: HzRandom)
 			result.ret = 0;
 		}
+		else if(message.equals("soundchannel")){
+			result.theResult = SoundChannels.current().name; //(the name of a channel: not in a HyperCard stack, whose play uses the first one)
+		}
 		else if(compatibilityProperties.containsKey(message)){
 			result.theResult = compatibilityProperties.get(message);
 			result.ret = 0;
@@ -2119,6 +2143,10 @@ public class TUtil {
 				message.equalsIgnoreCase("emitterDone3D") || //(an emitter3D's last particle gone: PARTICLE-3D-SPEC-ja.md §4.4)
 				message.equalsIgnoreCase("walkEnd3D") || //(a walk's end: 3D-RPG-SAMPLE-SPEC-ja.md §4.1)
 				message.equalsIgnoreCase("cooldownEnd") || //(a button's wait after a press is over: §4.5)
+				message.equalsIgnoreCase("tweenDone") || message.equalsIgnoreCase("tweenStep") || //(a tween's end and its value: TWEEN-SPEC-ja.md §3.5)
+				message.equalsIgnoreCase("walkEnd2D") || message.equalsIgnoreCase("walkStep2D") || //(a sprite's walk: PATHFINDING-2D-SPEC-ja.md §3.3)
+				message.equalsIgnoreCase("dialogueLine") || message.equalsIgnoreCase("dialogueChoice") || message.equalsIgnoreCase("dialogueDone") || //(DIALOGUE-SPEC-ja.md §3.6)
+				message.equalsIgnoreCase("enterState") || message.equalsIgnoreCase("exitState") || //(a state's change: STATE-MACHINE-SPEC-ja.md §3.2)
 				message.equalsIgnoreCase("revealDone") || //(a field's reveal has shown all its text: TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md)
 				//the game loop's pause game and resume game (SPRITE-GAMELOOP-SPEC-ja.md §5.3)
 				message.equalsIgnoreCase("gamePaused") || message.equalsIgnoreCase("gameResumed") ||
@@ -2196,13 +2224,13 @@ public class TUtil {
 		"returninfield", "returnkey", "sorttable", "startup", "tabkey",
 		"exitfield", "openfield", "resumestack", "suspendstack", "resume", "suspend", "movewindow", "errordialog",
 		"taskcompleted", "taskfailed", "taskcancelled", "mousemove", "collide3d", "endcollide3d", "breakjoint3d",
-		"stepframe", "entertrigger3d", "exittrigger3d", "animationend3d", "emitterdone3d", "walkend3d", "cooldownend", "revealdone",
-		"gamepaused", "gameresumed", "spawned", "despawned", "spritehit", "spritehitend", "spritehittile", "touchstart", "touchmove", "touchend");
+		"stepframe", "entertrigger3d", "exittrigger3d", "animationend3d", "emitterdone3d", "walkend3d", "walkend2d", "walkstep2d", "cooldownend", "revealdone", "dialogueline", "dialoguechoice", "dialoguedone", "tweendone", "tweenstep",
+		"enterstate", "exitstate", "gamepaused", "gameresumed", "spawned", "despawned", "spritehit", "spritehitend", "spritehittile", "touchstart", "touchmove", "touchend");
 
 	/** HyperZebra's own messages that do nothing when no handler takes them */
 	private static final java.util.Set<String> QUIET_MESSAGE_NAMES = java.util.Set.of(
 		"mousemove", "collide3d", "endcollide3d", "breakjoint3d", "stepframe", "entertrigger3d", "exittrigger3d", "animationend3d",
-		"emitterdone3d", "walkend3d", "cooldownend", "revealdone", "gamepaused", "gameresumed", "spawned", "despawned", "spritehit", "spritehitend", "spritehittile",
+		"emitterdone3d", "walkend3d", "walkend2d", "walkstep2d", "cooldownend", "revealdone", "dialogueline", "dialoguechoice", "dialoguedone", "tweendone", "tweenstep", "enterstate", "exitstate", "gamepaused", "gameresumed", "spawned", "despawned", "spritehit", "spritehitend", "spritehittile",
 		"touchstart", "touchmove", "touchend", "taskcompleted", "taskfailed", "taskcancelled", "spacestylechanged3d");
 
 	/** touchControls: auto, none or action names (each one of the stack's): checked, written as given (commas, single spaces) */
@@ -2265,11 +2293,26 @@ public class TUtil {
 			result.ret = 0;
 			return result;
 		}
+		else if(Walk2DWords.handles(message, isFunc) && TTalk.spritesOn()){
+			//the 2D way finding's functions (walkPath2D(…), cellPath(…)…, PATHFINDING-2D-SPEC-ja.md §3.4, §3.5)
+			result.theResult = Walk2DWords.run(message, params);
+			result.ret = 0;
+			return result;
+		}
 		else if(Scene3DWords.handles(message, isFunc)){
 			//the 3D functions (clickNode3D(), screenLoc3D(…), rayCast3D(…)…): after the stack's own externals
 			result.theResult = Scene3DWords.run(message, params);
 			result.ret = 0;
 			return result;
+		}
+		else if(Rtc.handles(message, isFunc)){
+			//the WebRTC extension's commands and functions (rtcJoin, rtcPeers()…, RTC-ja.md): after the stack's own externals
+			result.theResult = Rtc.run(message, params);
+			result.ret = 0;
+			return result;
+		}
+		else if(!isFunc && Rtc.isNotification(message)){
+			result.ret = 0; //rtcPeerJoined, rtcMessage … no handler took: the room sends them whether or not one does
 		}
 		else if(!isFunc && Physics2D.isNotification(message)){
 			result.ret = 0; //collide2D, enterTrigger2D … no handler took: the world sends them whether or not one does
@@ -2442,6 +2485,7 @@ public class TUtil {
 			w.left = at.x; w.top = at.y;
 		}
 		if(w.isDialog() && !prpty.equals("visible")) w.placed = true;
+		if(w.setSetting(prpty, value)) return true;
 		switch(prpty){
 			case "visible": w.setVisible(propertyBoolean("visible", value)); return true;
 			case "loc": case "location": case "topleft": {
@@ -2566,6 +2610,9 @@ public class TUtil {
 	{
 		String prpty=inProperty.toLowerCase();
 		if(obj!=null){ String viaHandler = TTalk.runGetProp(obj, inProperty); if(viaHandler!=null) return viaHandler; }
+		if(prpty.equals("tweening") && obj!=null && obj.userProp(prpty)==null && TTalk.spritesOn()) return Boolean.toString(Tweens.tweening(obj)); //(TWEEN-SPEC-ja.md §3.3)
+		if(States.isWord(prpty) && stateful(obj) && obj.userProp(prpty)==null && TTalk.spritesOn()) return States.get(obj, prpty); //(STATE-MACHINE-SPEC-ja.md §3.1)
+		if((prpty.equals("obstacle") || prpty.equals("walkable")) && obj!=null && obj.userProp(prpty)==null && TTalk.spritesOn()){ String vw = WalkParts.get(obj, prpty); if(vw!=null) return vw; } //(walk2D: PATHFINDING-2D-SPEC-ja.md §3.2)
 		if(obj instanceof ONode3D n3){ String v3 = n3.property(prpty); if(v3!=null) return v3; }
 		//2D physics (BOX2D-ja.md): a part's physics, mass, velocity …, the card's gravity2D, walls2D
 		if(obj!=null && obj.userProp(prpty)==null){ String v2 = Physics2D.get(obj, prpty); if(v2!=null) return v2; }
@@ -2574,6 +2621,7 @@ public class TUtil {
 		if(obj instanceof OTileLayer tl && tl.userProp(prpty)==null){ String vs = tl.property(prpty); if(vs!=null) return vs; }
 		if(obj instanceof OPictureLayer pl && pl.userProp(prpty)==null){ String vs = pl.property(prpty); if(vs!=null) return vs; } //(§5.3)
 		if(obj instanceof OEmitter em && em.userProp(prpty)==null){ String vs = em.property(prpty); if(vs!=null) return vs; } //(particle emitters: §4)
+		if(obj instanceof OSoundChannel sc){ String vs = sc.property(prpty); if(vs!=null) return vs; throw new xTalkException("Unknown property {0} of {1}", inProperty, "soundChannel"); } //(SOUND-MIXER-SPEC-ja.md §3.3)
 		if(obj instanceof OTileset tset && tset.userProp(prpty)==null){ String vs = tset.property(prpty); if(vs!=null) return vs; }
 		if(obj instanceof OTileCell tc){ String vs = tc.property(prpty); if(vs!=null) return vs; throw new xTalkException("Unknown property {0} of {1}", inProperty, "cell"); }
 		if(obj instanceof OTile tile) return tile.property(prpty);
@@ -2761,6 +2809,7 @@ public class TUtil {
 			java.awt.Point at = new java.awt.Point(w.left, w.top);
 			if(w.isDialog() && Host.get().hasCardWindow() && HZ.stack()!=null) at = w.dialogTopLeft(HZ.stack().width, HZ.stack().height);
 			String v = rectProperty(new java.awt.Rectangle(at.x, at.y, w.width, w.height), prpty);
+			if(v==null) v = w.setting(prpty);
 			if(v!=null) return v;
 		}
 		//HyperCard itself (HC J-2.3, measured: name/short/abbr name "HyperCard", the long name the application's full path, every id
@@ -3424,7 +3473,8 @@ public class TUtil {
 		case "menumessage": case "menumsg": { Object m = mi.getClientProperty("menuMessage"); return m==null ? "" : m.toString(); }
 		case "commandchar": case "cmdchar": {
 			MKeyStroke ks = mi.getAccelerator();
-			return ks==null ? "" : String.valueOf((char)ks.getKeyCode());
+			char key = ks==null ? 0 : ks.commandChar();
+			return key==0 ? "" : String.valueOf(key);
 		}
 		case "id": return Integer.toString(omi.index+1);
 		case "textstyle": { Object st = mi.getClientProperty(MENU_ITEM_STYLE); return textStyleName(st instanceof Integer ? (Integer)st : 0); }
@@ -3582,12 +3632,24 @@ public class TUtil {
 	/** The properties that put a part somewhere (a part with a 2D physics body goes there with it: Physics2D.moved) */
 	private static final java.util.Set<String> PHYSICS_PLACE = java.util.Set.of("loc", "location", "rect", "rectangle", "left", "top",
 		"right", "bottom", "topleft", "bottomright", "rotation");
+	/** Whether an object can have a state (States): not a tile layer's cell or tile, a sound channel or a window, which are
+	 *  made for the moment they are named */
+	static boolean stateful(OObject obj){
+		return obj!=null && !(obj instanceof OTileCell || obj instanceof OTile || obj instanceof OSoundChannel || obj instanceof OWindow);
+	}
+
 	public static void SetProperty(
 			OObject obj, String inProperty, String value)
 	throws xTalkException 
 	{
 		obj = backgroundPartOfView(obj, inProperty);
+		Tweens.wasSet(obj, inProperty); //(a tween of it ends here, unless it is the one setting it: TWEEN-SPEC-ja.md §5)
+		Walk2D.wasSet(obj, inProperty); //(a sprite that walks by itself: put somewhere else it stops, PATHFINDING-2D-SPEC-ja.md §5)
+		if(inProperty.equalsIgnoreCase("tweening") && obj!=null && obj.userProp("tweening")==null && TTalk.spritesOn()) throw new xTalkException("Can't set the {0} of a {1}", inProperty, obj.typeName());
 		if(TTalk.runSetProp(obj, inProperty, value)) return; //OpenXTalk setProp handler
+		//the state of any object (STATE-MACHINE-SPEC-ja.md §3.1): exitState and enterState go to it; not a custom property
+		String lowered = inProperty.toLowerCase(java.util.Locale.ROOT);
+		if(States.isWord(lowered) && stateful(obj) && obj.userProp(lowered)==null && TTalk.spritesOn()){ States.set(obj, lowered, value); return; }
 		//a part that moves is copied at its old place too
 		java.awt.Rectangle before = obj instanceof OButton || obj instanceof OField ? new java.awt.Rectangle(obj.left, obj.top, obj.width, obj.height) : null;
 		java.awt.Point windowWas = obj==OWindow.cdwindow ? UiHost.get().cardWindowPlace() : null;
@@ -3614,7 +3676,7 @@ public class TUtil {
 	/** bg fld|btn X of cd Y for a card that is not shown is a view of the part (OField/OButton.forCard) whose card keeps only
 	 *  the text / the hilite: any other property set on it is the background part's, as in HyperCard (HC J-2.3 probe
 	 *  group_sim_bg_part_other_card: set the textStyle of bg fld "Note" of cd "_2" changes it on every card; it changed a copy) */
-	private static OObject backgroundPartOfView(OObject obj, String property) {
+	static OObject backgroundPartOfView(OObject obj, String property) {
 		String p = property.toLowerCase(java.util.Locale.ROOT);
 		if(AnimationProperties.isProperty(p))return obj; // runtime state belongs to the addressed card, including background views
 		if(obj instanceof OField && ((OField)obj).viewOf!=null && !p.equals("text")) return ((OField)obj).viewOf;
@@ -3746,6 +3808,7 @@ public class TUtil {
 		String prpty=inProperty.toLowerCase();
 		//2D physics (BOX2D-ja.md): a part's physics, mass, velocity …, the card's gravity2D, walls2D
 		if(obj!=null && obj.userProp(prpty)==null && Physics2D.set(obj, prpty, value)) return;
+		if((prpty.equals("obstacle") || prpty.equals("walkable")) && obj!=null && obj.userProp(prpty)==null && TTalk.spritesOn() && WalkParts.set(obj, prpty, value)) return; //(walk2D goes round a part, inside a shape)
 		//sprites (SPRITE-GAMELOOP-SPEC-ja.md §3.1): their own properties, then a custom one
 		if(obj instanceof OSprite sp){
 			if(sp.userProp(prpty)==null && sp.setProperty(prpty, value)) return;
@@ -3769,6 +3832,10 @@ public class TUtil {
 			if(pl.userProp(prpty)==null && pl.setProperty(prpty, value)) return;
 			if(!prpty.equals("id") && TTalk.CUSTOM_NAME.matcher(prpty).matches() && !OPictureLayer.PROPERTIES.contains(prpty)){ pl.setUserProp(prpty, value); if(pl.stack()!=null) pl.stack().changed = true; return; }
 			throw new xTalkException("Can't set the {0} of a {1}", inProperty, "pictureLayer2D");
+		}
+		if(obj instanceof OSoundChannel sc){
+			if(sc.setProperty(prpty, value)) return;
+			throw new xTalkException("Can't set the {0} of a {1}", inProperty, "soundChannel");
 		}
 		if(obj instanceof OTileset tset){
 			if(tset.userProp(prpty)==null && tset.setProperty(prpty, value)) return;
@@ -4127,8 +4194,8 @@ public class TUtil {
 				StringBuilder path=new StringBuilder();
 				for(int k=0;k<pts.size();k++) path.append(k==0?"M ":" L ").append(pts.get(k)[0]-minX).append(',').append(pts.get(k)[1]-minY);
 				if(shape.kind.equals("polygon")) path.append(" Z");
+				shape.setSize(Math.max(1,(int)Math.ceil(maxX-minX)),Math.max(1,(int)Math.ceil(maxY-minY))); //(first: it scales the path there is)
 				shape.pathData=path.toString();
-				shape.setSize(Math.max(1,(int)Math.ceil(maxX-minX)),Math.max(1,(int)Math.ceil(maxY-minY)));
 				shape.setTopLeft((int)Math.floor(minX),(int)Math.floor(minY));
 				shape.repaintView(); ((OCardBase)shape.parent).changed=true; return;
 			}
@@ -4346,6 +4413,9 @@ public class TUtil {
 		else if(0==prpty.compareTo("showlines")){
 			if(fld==null) throw new xTalkException("showLines can only be set on fields");
 			fld.showLines = propertyBoolean("showLines", value);
+			//lines shown fix the line height: HyperCard J-2.3 turns fixedLineHeight on with showLines, and turning showLines off
+			//leaves it on (measured Dec 13 2026; the probe's Scratch field then had 13-pixel rows in A List Click)
+			if(fld.showLines) fld.fixedLineHeight = true;
 			if(fld.hasView()) fld.view().repaint();
 			((OCardBase)fld.parent).changed = true;
 		}
@@ -4710,6 +4780,9 @@ public class TUtil {
 			else if(prpty.equals("printtextstyle")){
 				compatibilityProperties.put(prpty, textStyleName(textStyleValue(value)));
 			}
+			else if(prpty.equals("soundchannel") && SoundChannels.choose(value)!=null){
+				compatibilityProperties.put(prpty, SoundChannels.choose(value)); //a channel with a name (SOUND-MIXER-SPEC-ja.md §3.1)
+			}
 			else if(prpty.equals("soundchannel")){
 				int v = propertyInteger("soundChannel", value);
 				//HC J-2.3 ignores a channel below 1 without an error (probe A Err SoundChannel: set to 0 leaves 1)
@@ -4953,6 +5026,8 @@ public class TUtil {
 				((OStack)obj).cantModify = propertyBoolean("cantModify", value);
 				//the menus follow the lock: New Card, Delete Card and New Background are off on a locked stack (OStack.lockedCardCommand)
 				if(was != ((OStack)obj).cantModify && obj == HZ.stack()) UiHost.get().enforceUserLevel();
+				//locked now (openStack's set cantModify): the card shown is put back from here on when it is left
+				if(!was && ((OStack)obj).cantModify) ((OStack)obj).beginLockedVisit(((OStack)obj).curCard);
 			}
 			else if(obj instanceof OCard){ ((OCard)obj).cantModify = propertyBoolean("cantModify", value); ((OCard)obj).changed = true; }
 			else if(obj instanceof OBackground){ ((OBackground)obj).cantModify = propertyBoolean("cantModify", value); ((OBackground)obj).changed = true; }

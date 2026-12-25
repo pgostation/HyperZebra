@@ -54,7 +54,7 @@ final class MiscManagers68k extends TrapManager68k {
 			case 0xa685:cpu.d[0]=NO_ERR;return true;                                // SerialPower: AOn/BOn/AOff/BOff... - the ports are always powered
 			case 0xa28a:if(cpu.a[0]!=0&&!sleepQueue.contains(cpu.a[0]))sleepQueue.add(cpu.a[0]);cpu.d[0]=NO_ERR;return true; // SleepQInstall: kept, never called (no sleep)
 			case 0xa48a:sleepQueue.remove(Integer.valueOf(cpu.a[0]));cpu.d[0]=NO_ERR;return true; // SleepQRemove
-			case 0xa089:{ // SCSIAction/SCSIRegisterBus/...: no SCSI Manager 4.3 (the original SCSI Manager's bus is empty)
+			case 0xa089:{ // SCSIAction/SCSIRegisterBus/...: no SCSI Manager 4.3 (the original SCSI Manager's bus: ScsiBus68k)
 				int pb=cpu.a[0];if(pb!=0&&(cpu.d[0]&0xffff)==1)memory.writeWord(pb+10,SCSI_FUNCTION_NOT_AVAILABLE); // scsiResult
 				cpu.d[0]=SCSI_FUNCTION_NOT_AVAILABLE;return true;}
 			default:return false;

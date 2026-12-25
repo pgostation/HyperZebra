@@ -177,7 +177,7 @@ final class ScriptIndex {
 
 	/** Button “OK” / Card id 7 (the kind is translated) */
 	static String label(OObject obj){
-		if(obj==null) return "HyperCard";
+		if(obj==null) return "HyperZebra"; //the end of the path: the program itself (it said HyperCard in a HyperZebra stack)
 		if(obj instanceof OStack){
 			if(obj==HZ.home) return "Home";
 			if(obj.name==null || obj.name.isEmpty()) return kindName(obj);
@@ -486,7 +486,7 @@ final class ScriptIndex {
 		case DEFINED_MAYBE_PASS: text = International.t("Handler · may pass it on"); break;
 		case DEFINED_ENDS: text = International.t("Handler · ends here"); break;
 		case NOT_DEFINED: text = International.t("No handler · goes on"); break;
-		case BUILT_IN: text = International.t("HyperCard's own handling"); break;
+		case BUILT_IN: text = International.t("HyperZebra's own handling"); break;
 		case RAN_PASSED: text = International.t("Ran · passed it on"); break;
 		case RAN_ENDED: text = International.t("Ran · ended here"); break;
 		case RAN_ERROR: text = International.t("Ran · stopped by an error"); break;

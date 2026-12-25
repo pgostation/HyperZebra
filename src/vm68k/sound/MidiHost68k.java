@@ -119,7 +119,20 @@ class MidiHost68k {
 		if(r!=null)try{r.send(m,-1);}catch(RuntimeException e){if(Mac68kApi.TRACE)System.err.println("[midi] send failed: "+e);}
 	}
 	/** A receiver of its own into the Java synthesizer (the native QuickTime Note Allocator / Tune Player play through it). */
-	static synchronized Receiver synthesizerReceiver() throws Exception {return synthesizer().getReceiver();}
+	private static Receiver notes;private static boolean notesFailed;
+	private static synchronized Receiver notesReceiver(){
+		if(notes==null&&!notesFailed){
+			try{notes=synthesizer().getReceiver();}
+			catch(Exception|LinkageError e){notesFailed=true;if(Mac68kApi.TRACE)System.err.println("[qtma] no synthesizer: "+e);}
+		}
+		return notes;
+	}
+	/** Plays a message of QuickTime's music (QuickTimeMusic68k). */
+	static void sendNote(int status,int channel,int data1,int data2){
+		Receiver r=notesReceiver();if(r==null)return;
+		try{ShortMessage m=new ShortMessage();m.setMessage(status,channel,data1,data2);r.send(m,-1);}
+		catch(InvalidMidiDataException|RuntimeException e){if(Mac68kApi.TRACE)System.err.println("[qtma] send failed: "+e);}
+	}
 	private static synchronized Receiver receiver(int port){
 		String choice=outputChoice[port];
 		if(!choice.equals(openedOutput[port])){closeOutput(port);openOutput(port,choice);}

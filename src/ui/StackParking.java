@@ -66,7 +66,7 @@ final class StackParking {
 		Parked p;
 		synchronized(parked){ p = parked.get(key); }
 		if(p==null) return false;
-		return ScriptEditor.unsavedCount(p.scripts)>0 || p.resources!=null && p.resources.isDirty() || p.ide!=null && !p.ide.icons.isEmpty();
+		return ScriptEditor.unsavedCount(p.scripts)>0 || p.resources!=null && p.resources.hasUnsaved() || p.ide!=null && !p.ide.icons.isEmpty();
 	}
 
 	/** The first window stack key with unsaved edits set aside, or null. */

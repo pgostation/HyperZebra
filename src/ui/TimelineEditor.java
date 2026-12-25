@@ -25,7 +25,7 @@ import javax.swing.filechooser.FileNameExtensionFilter;
  * A part dragged in the preview (or a selected position motion nudged with the arrow keys) gets a position keyframe at the
  * playhead, with its motion made when it has none.
  */
-final class TimelineEditor extends JDialog implements IdeHostable {
+final class TimelineEditor extends JDialog implements IdeHostable, UnappliedEdits {
 	// the single-window IDE (GIde) shows this window as one of its tabs while it is up
 	@Override public void setVisible(boolean visible){
 		if(visible && GIde.showHosted(this)){  return; }
@@ -132,6 +132,8 @@ final class TimelineEditor extends JDialog implements IdeHostable {
     private final JButton rangeButton=button("Range ▾","showRange",null);
     private final JCheckBoxMenuItem repeatRange=new JCheckBoxMenuItem(t("Repeat Range"),true);
     private final JLabel unapplied=new JLabel();
+    /** All of the editor: in its own window, or in a tab of the IDE (its own window is hidden then, never active, and has no focus owner). */
+    private final JPanel body=new JPanel(new BorderLayout(8,8));
     private final Lanes lanes=new Lanes();
     private final JPanel details=new JPanel();
     private final JLabel status=new JLabel(" ");
@@ -278,16 +280,15 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         if (!stackMode) statusRow.add(cardAnimations);
         bottom.add(statusRow,BorderLayout.SOUTH);
 
-        JPanel root=new JPanel(new BorderLayout(8,8));
-        root.setBorder(BorderFactory.createEmptyBorder(PAD,PAD,PAD,PAD));
-        root.add(top,BorderLayout.NORTH);
-        root.add(center,BorderLayout.CENTER);
-        root.add(bottom,BorderLayout.SOUTH);
-        setContentPane(root);
+        body.setBorder(BorderFactory.createEmptyBorder(PAD,PAD,PAD,PAD));
+        body.add(top,BorderLayout.NORTH);
+        body.add(center,BorderLayout.CENTER);
+        body.add(bottom,BorderLayout.SOUTH);
+        setContentPane(body);
 
         lanes.setTransferHandler(new WavDrop());
-        getRootPane().registerKeyboardAction(e->deleteSelection(),KeyStroke.getKeyStroke(KeyEvent.VK_DELETE,0),JComponent.WHEN_IN_FOCUSED_WINDOW);
-        getRootPane().registerKeyboardAction(e->deleteSelection(),KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE,0),JComponent.WHEN_IN_FOCUSED_WINDOW);
+        getRootPane().registerKeyboardAction(e->deleteKey(),KeyStroke.getKeyStroke(KeyEvent.VK_DELETE,0),JComponent.WHEN_IN_FOCUSED_WINDOW);
+        getRootPane().registerKeyboardAction(e->deleteKey(),KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE,0),JComponent.WHEN_IN_FOCUSED_WINDOW);
         int menu=Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
         // ⌘Z ⇧⌘Z ⌘C ⌘V ⌘A act on the timeline unless a text field is being typed in
         Object[][] keys={{KeyEvent.VK_Z,menu,(Runnable)()->undoEdit(false)},{KeyEvent.VK_Z,menu|InputEvent.SHIFT_DOWN_MASK,(Runnable)()->undoEdit(true)},
@@ -317,7 +318,12 @@ final class TimelineEditor extends JDialog implements IdeHostable {
     private boolean current() { return HZ.stack()==stack && !stack.cantModify && (stackMode || stack.curCard==card); }
     /** Apply also works while the card of a card timeline is not shown (asked about when it was left). */
     private boolean canSave() { return HZ.stack()==stack && !stack.cantModify && (stackMode || stack.cardIdList.contains(card.id)); }
-    private boolean typing() { return getFocusOwner() instanceof javax.swing.text.JTextComponent; }
+    /** What has the keyboard in the editor, wherever it is shown (null: nothing of it). */
+    private Component focus() {
+        Component at=java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+        return at!=null && SwingUtilities.isDescendingFrom(at,body)?at:null;
+    }
+    private boolean typing() { return focus() instanceof javax.swing.text.JTextComponent; }
 
     // ------------------------------------------------------------------------------------------------- load / save
 
@@ -387,7 +393,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         String base=t("Timeline");
         int n=1;
         while (Show.find(definitions(),base+" "+n)!=null) n++;
-        String name=(String)JOptionPane.showInputDialog(this,t("Name:"),t("New…"),JOptionPane.PLAIN_MESSAGE,null,null,base+" "+n);
+        String name=(String)JOptionPane.showInputDialog(DialogPlace.over(this),t("Name:"),t("New…"),JOptionPane.PLAIN_MESSAGE,null,null,base+" "+n);
         if (name==null || name.isBlank()) return;
         if (Show.find(definitions(),name)!=null) { error(t("That timeline name is already used.")); return; }
         if (definitions().size()>=Show.MAX_SHOWS) { error(t("The timeline has too many items.")); return; }
@@ -523,11 +529,33 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         commitDetails();
         checkpoint();
         if (!dirty) return true;
-        String[] options=cancellable?new String[]{t("Apply"),t("Don't Apply"),t("Cancel")}:new String[]{t("Apply"),t("Don't Apply")};
-        int answer=JOptionPane.showOptionDialog(this,t("The timeline {0} has changes that are not applied.",draft.name),getTitle(),
-            cancellable?JOptionPane.YES_NO_CANCEL_OPTION:JOptionPane.YES_NO_OPTION,JOptionPane.WARNING_MESSAGE,null,options,options[0]);
-        if (answer==0) { apply(); return !dirty; }
-        return answer==1 || !cancellable && answer<0;
+        int answer=UnappliedQuestion.ask(body,getTitle(),t("The timeline {0} has changes that are not applied.",draft.name),true,cancellable);
+        if (answer==UnappliedQuestion.APPLY) { apply(); return !dirty; }
+        return answer!=UnappliedQuestion.CANCEL;
+    }
+
+    // closing the stack asks about them with everything else that is not saved (UnappliedEdits)
+    @Override public String unapplied() {
+        if (draft==null) return null;
+        commitDetails();
+        checkpoint();
+        return dirty?t("The timeline {0} has changes that are not applied.",draft.name):null;
+    }
+    @Override public boolean applyEdits() { apply(); return !dirty; }
+    /** The timeline as it was applied (Undo brings the changes back while the editor stays open); one never applied goes. */
+    @Override public void dropEdits() {
+        if (draft==null) return;
+        if (appliedState==null) { load(definitions().isEmpty()?null:definitions().get(0)); return; }
+        pausePlayback();
+        appliedState.into(draft);
+        selection=null;
+        picked.clear();
+        checkpoint();
+        refreshNames();
+        rebuildRows();
+        updateDetails();
+        showDirty();
+        renderPreview();
     }
 
     // ------------------------------------------------------------------------------------------------- rows
@@ -713,7 +741,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         panel.add(new JLabel(t(bgm?"Choose the BGM: music or speech":kind==TO_MUSIC?"Choose a music line: backing, vocal, harmony…":"Choose a sound effect")),BorderLayout.NORTH);
         panel.add(list,BorderLayout.CENTER);
         panel.add(importWav,BorderLayout.SOUTH);
-        int answer=JOptionPane.showConfirmDialog(this,panel,t(bgm?"BGM…":kind==TO_MUSIC?"Music line…":"Sound effect…"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE);
+        int answer=JOptionPane.showConfirmDialog(DialogPlace.over(this),panel,t(bgm?"BGM…":kind==TO_MUSIC?"Music line…":"Sound effect…"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE);
         if (chosenFile[0]!=null) { importAndPlace(chosenFile[0],kind,at); return; }
         if (answer!=JOptionPane.OK_OPTION || list.getSelectedItem()==null) return;
         Asset asset=(Asset)list.getSelectedItem();
@@ -880,7 +908,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         panel.add(new JLabel(t("Part")));panel.add(partBox);
         panel.add(new JLabel(t("Property")));panel.add(propertyBox);
         panel.add(channelLabel);panel.add(channelBox);
-        if (JOptionPane.showConfirmDialog(this,panel,t("Motion…"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=JOptionPane.OK_OPTION) return;
+        if (JOptionPane.showConfirmDialog(DialogPlace.over(this),panel,t("Motion…"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=JOptionPane.OK_OPTION) return;
         PartChoice part=(PartChoice)partBox.getSelectedItem();
         Timeline.Property property=(Timeline.Property)propertyBox.getSelectedItem();
         if (part==null || property==null) return;
@@ -960,7 +988,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         JPanel content=new JPanel(new BorderLayout(0,8));
         content.add(panel);
         content.add(new JLabel(t("Starts at the playhead ({0} ms).",cursor)),BorderLayout.SOUTH);
-        if (JOptionPane.showConfirmDialog(this,content,t(preset.label),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=JOptionPane.OK_OPTION) return;
+        if (JOptionPane.showConfirmDialog(DialogPlace.over(this),content,t(preset.label),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=JOptionPane.OK_OPTION) return;
         try { length.commitEdit(); } catch (java.text.ParseException ignored) {}
         PartChoice part=(PartChoice)partBox.getSelectedItem();
         if (part==null) return;
@@ -1066,7 +1094,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         Show.Def def=currentDef();
         if (def==null) return;
         if (def.tempo().isEmpty()) {
-            JOptionPane.showMessageDialog(this,t("Set the tempo first (Settings…: Tempo and bars)."),t("Match the Beat…"),JOptionPane.INFORMATION_MESSAGE);
+            JOptionPane.showMessageDialog(DialogPlace.over(this),t("Set the tempo first (Settings…: Tempo and bars)."),t("Match the Beat…"),JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         JComboBox<CardChoice> cardBox=new JComboBox<>(cards().toArray(new CardChoice[0]));
@@ -1134,7 +1162,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         panel.add(new JLabel(t("At the peak")));panel.add(peak);
         panel.add(new JLabel(t("From bar")));panel.add(firstBar);
         panel.add(new JLabel(t("To bar")));panel.add(lastBar);
-        if (JOptionPane.showConfirmDialog(this,panel,t("Match the Beat…"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=JOptionPane.OK_OPTION) return;
+        if (JOptionPane.showConfirmDialog(DialogPlace.over(this),panel,t("Match the Beat…"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=JOptionPane.OK_OPTION) return;
         for (JSpinner sp:new JSpinner[]{rest,peak,firstBar,lastBar}) try { sp.commitEdit(); } catch (java.text.ParseException ignored) {}
         PartChoice part=(PartChoice)partBox.getSelectedItem();
         Timeline.Property property=(Timeline.Property)propertyBox.getSelectedItem();
@@ -1188,12 +1216,19 @@ final class TimelineEditor extends JDialog implements IdeHostable {
                 if (!shape.kind.equals("text") && !Timeline.Target.of(shape).equals(moved))
                     guides.addItem(new PartChoice(cardId,Timeline.Target.of(shape),partName(cardId,Timeline.Target.of(shape))));
         }
+        if (existing!=null) {
+            // the path it follows now is the one chosen (also a shape that is gone: OK alone changes nothing)
+            PartChoice now=null;
+            for (int i=0;i<guides.getItemCount() && now==null;i++) if (guides.getItemAt(i).target.equals(existing.source())) now=guides.getItemAt(i);
+            if (now==null) guides.insertItemAt(now=new PartChoice(cardId,existing.source(),partName(cardId,existing.source())),0);
+            guides.setSelectedItem(now);
+        }
         if (guides.getItemCount()==0) { error(t("Create a shape to use as a motion path first.")); return null; }
         JCheckBox constant=new JCheckBox(t("Constant speed along path"),existing==null||existing.constantSpeed());
         JCheckBox tangent=new JCheckBox(t("Rotate along path"),existing!=null&&existing.tangent());
         JPanel panel=new JPanel(new GridLayout(0,1,4,4));
         panel.add(new JLabel(t("Motion path")));panel.add(guides);panel.add(constant);panel.add(tangent);
-        if (JOptionPane.showConfirmDialog(this,panel,t("Path settings…"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=JOptionPane.OK_OPTION) return null;
+        if (JOptionPane.showConfirmDialog(DialogPlace.over(this),panel,t("Path settings…"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=JOptionPane.OK_OPTION) return null;
         PartChoice guide=(PartChoice)guides.getSelectedItem();
         return new Timeline.PathBinding(guide.target,constant.isSelected(),tangent.isSelected(),
             existing==null?0:existing.x(),existing==null?0:existing.y());
@@ -1202,7 +1237,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
     private void importAnimation() {
         JComboBox<String> clips=new JComboBox<>();
         for (Timeline.Clip clip:card.timelines) clips.addItem(clip.name());
-        if (JOptionPane.showConfirmDialog(this,clips,t("Motion from an animation…"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=JOptionPane.OK_OPTION) return;
+        if (JOptionPane.showConfirmDialog(DialogPlace.over(this),clips,t("Motion from an animation…"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=JOptionPane.OK_OPTION) return;
         Timeline.Clip clip=Timeline.find(card.timelines,(String)clips.getSelectedItem());
         if (clip==null) return;
         int owner=stackMode?card.id:0, skipped=0;
@@ -1387,9 +1422,13 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         try { return Double.parseDouble(v.split(",")[0].trim()); } catch (NumberFormatException e) { return 0; }
     }
 
+    /** Delete or Backspace: not in a text field being typed in, nor while another window is in front. */
+    private void deleteKey() {
+        Window window=SwingUtilities.getWindowAncestor(body);
+        if (window!=null && window.isActive() && !typing()) deleteSelection();
+    }
     private void deleteSelection() {
-        if (selection==null || draft==null || !isActive()) return;
-        if (getFocusOwner() instanceof JTextField || getFocusOwner() instanceof JSpinner.DefaultEditor) return;
+        if (selection==null || draft==null) return;
         if (picked.size()>1 || selection.row.lane==Lane.PART) {
             List<Selection> items=new ArrayList<>(picked);
             if (selection.row.lane==Lane.PART && picked.isEmpty())
@@ -1627,7 +1666,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         JButton remove=new JButton(t("Delete this timeline"));
         final boolean[] deleted={false};
         remove.addActionListener(e->{
-            if (JOptionPane.showConfirmDialog(this,t("Delete the timeline {0}? Its sounds stay in the stack.",draft.name),t("Settings…"),
+            if (JOptionPane.showConfirmDialog(DialogPlace.over(this),t("Delete the timeline {0}? Its sounds stay in the stack.",draft.name),t("Settings…"),
                     JOptionPane.OK_CANCEL_OPTION,JOptionPane.WARNING_MESSAGE)!=JOptionPane.OK_OPTION) return;
             deleted[0]=true;
             SwingUtilities.getWindowAncestor(remove).dispose();
@@ -1651,7 +1690,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
             panel.add(row(trackScript));
         }
         panel.add(row(remove));
-        int answer=JOptionPane.showConfirmDialog(this,panel,t("Settings…"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE);
+        int answer=JOptionPane.showConfirmDialog(DialogPlace.over(this),panel,t("Settings…"),JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE);
         if (deleted[0]) { delete(); return; }
         if (answer!=JOptionPane.OK_OPTION) return;
         try { end.commitEdit(); } catch (java.text.ParseException ignored) {}
@@ -1873,7 +1912,10 @@ final class TimelineEditor extends JDialog implements IdeHostable {
     }
     private JPanel keyEditor(DraftMotion m,int index) {
         Timeline.Key key=m.keys.get(index);
-        JSpinner at=msSpinner(key.ms(),value->changeKey(m,new Timeline.Key(value,m.keys.get(selection.item).x(),m.keys.get(selection.item).y(),m.keys.get(selection.item).z(),m.keys.get(selection.item).curve())));
+        // The key these fields belong to. A field also gives its value when it loses the focus, and by then the key clicked
+        // is the selected one: its values were replaced with this one's.
+        Timeline.Key[] own={key};
+        JSpinner at=msSpinner(key.ms(),value->own[0]=changeKey(m,own[0],new Timeline.Key(value,own[0].x(),own[0].y(),own[0].z(),own[0].curve())));
         at.setName("showKeyTime");
         boolean colour=m.property.colour();
         JTextField x=new JTextField(colour?colourText(key.x()):OShape.num(key.x()),colour?9:7), y=new JTextField(OShape.num(key.y()),7),
@@ -1896,15 +1938,15 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         curve.setVisible(m.property!=Timeline.Property.VISIBLE);
         Runnable values=()->{
             try {
-                Timeline.Key now=m.keys.get(selection.item);
+                Timeline.Key now=own[0];
                 double vx=colour?colourValue(x.getText()):Double.parseDouble(x.getText().trim()), vy=twoValues?Double.parseDouble(y.getText().trim()):now.y();
                 double vz=threeValues?Double.parseDouble(z.getText().trim()):now.z();
-                changeKey(m,new Timeline.Key(now.ms(),vx,vy,vz,(Timeline.Curve)curve.getSelectedItem()));
+                own[0]=changeKey(m,now,new Timeline.Key(now.ms(),vx,vy,vz,(Timeline.Curve)curve.getSelectedItem()));
             } catch (RuntimeException e) { status.setText(t("Invalid or duplicate keyframe")); }
         };
         for (JTextField field:new JTextField[]{x,y,z}) {
             field.addActionListener(e->values.run());
-            field.addFocusListener(new FocusAdapter() { @Override public void focusLost(FocusEvent e) { if (selection!=null && selection.row.lane==Lane.MOTION) values.run(); } });
+            field.addFocusListener(new FocusAdapter() { @Override public void focusLost(FocusEvent e) { values.run(); } });
         }
         curve.addActionListener(e->values.run());
         if (colour) {
@@ -1913,7 +1955,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
             swatch.setName("showKeyColour");
             swatch.setIcon(swatchIcon(Timeline.colour(key.x())));
             swatch.addActionListener(e->{
-                java.awt.Color before=Timeline.colour(m.keys.get(selection.item).x());
+                java.awt.Color before=Timeline.colour(own[0].x());
                 java.awt.Color chosen=GColorDialog.getColor(PCARD.pc,before,false);
                 if (chosen==null || chosen.equals(before)) return;
                 x.setText(colourText(Timeline.argb(chosen)));
@@ -1962,18 +2004,28 @@ final class TimelineEditor extends JDialog implements IdeHostable {
             }
         };
     }
-    private void changeKey(DraftMotion m,Timeline.Key key) {
+    /** The motion's key old replaced; the key it is now (old when the new one is not valid, or old is no longer in the motion). */
+    private Timeline.Key changeKey(DraftMotion m,Timeline.Key old,Timeline.Key key) {
+        int at=m.keys.indexOf(old);
+        if (at<0) return old;
         List<Timeline.Key> revised=new ArrayList<>(m.keys);
-        revised.set(selection.item,key);
+        revised.set(at,key);
+        Timeline.Key result=old;
         try {
             List<Timeline.Key> sorted=m.track(revised).keys();
+            // the selected key, found again: a new time can change the order
+            boolean here=selection!=null && selection.row.lane==Lane.MOTION && selection.item>=0 && selection.item<m.keys.size()
+                && draft.motions.get(selection.row.index)==m;
+            Timeline.Key selected=!here?null:selection.item==at?key:m.keys.get(selection.item);
             m.keys.clear();
             m.keys.addAll(sorted);
-            selection=new Selection(selection.row,m.keys.indexOf(key));
+            if (here) selection=new Selection(selection.row,m.keys.indexOf(selected));
+            result=key;
             status.setText(" ");
         } catch (IllegalArgumentException e) { status.setText(t("Invalid or duplicate keyframe")); }
         lanes.repaint();
         renderPreview();
+        return result;
     }
     /** A sound's track, volume, pan and fades (MUSIC-VIDEO-SAMPLE-SPEC-ja.md §4.2). */
     private JPanel soundSettings(Row row,Show.Sound sound) {
@@ -2015,10 +2067,16 @@ final class TimelineEditor extends JDialog implements IdeHostable {
         if (field.getText().strip().length()>Show.MAX_TRACK_NAME) { error(t("A track name is up to {0} characters.",Show.MAX_TRACK_NAME)); return; }
         changeSound(row,s->s.mixed(field.getText(),s.volume(),s.pan(),s.fadeIn(),s.fadeOut()));
     }
-    /** Commits a text field still being edited (a marker's name, a track's). False when its value is not valid. */
+    /**
+     * Commits the field still being edited (a key's value, a time, a marker's name, a track's) into the item selected, before
+     * another one is. False when its value is not valid.
+     */
     private boolean commitDetails() {
-        Component focus=getFocusOwner();
+        Component focus=focus();
         if (draft==null || selection==null) return true;
+        if (focus!=null && SwingUtilities.getAncestorOfClass(JSpinner.class,focus) instanceof JSpinner spinner && SwingUtilities.isDescendingFrom(spinner,details)) {
+            try { spinner.commitEdit(); } catch (java.text.ParseException e) { /* not a number: the spinner puts its value back */ }
+        }
         if ((selection.row.lane==Lane.BGM || selection.row.lane==Lane.SOUND) && focus instanceof JTextField field && "showSoundTrack".equals(field.getName()))
             commitTrack(selection.row,field);
         if (selection.row.lane==Lane.MARKER && selection.item>=0 && selection.item<draft.markers.size()) {
@@ -2652,8 +2710,9 @@ final class TimelineEditor extends JDialog implements IdeHostable {
 
         // ---------------------------------------------------------------- mouse
         private void press(MouseEvent e) {
+            boolean settled=draft==null || away || !isEnabled() || commitDetails(); // (before the focus and the selection go)
             requestFocusInWindow();
-            if (draft==null || away || !isEnabled()) return;
+            if (!settled || draft==null || away || !isEnabled()) return;
             moved=false;
             if (e.getY()<rulerH() && e.isShiftDown()) { rangeAnchor=ms(e.getX()); return; }
             if (e.getY()<rulerH()) { scrubbing=true; scrub(e.getX()); return; }
@@ -2689,7 +2748,6 @@ final class TimelineEditor extends JDialog implements IdeHostable {
             if (!picked.containsAll(items)) { picked.clear(); picked.addAll(items); }
             List<Selection> held=new ArrayList<>(picked);
             selection=items.get(0);
-            if (!commitDetails()) return;
             updateDetails();
             dragBase=DraftState.of(draft);
             dragItems=held;
@@ -3110,7 +3168,7 @@ final class TimelineEditor extends JDialog implements IdeHostable {
 
     // ------------------------------------------------------------------------------------------------- helpers
 
-    private void error(String message) { JOptionPane.showMessageDialog(this,message,getTitle(),JOptionPane.ERROR_MESSAGE); }
+    private void error(String message) { JOptionPane.showMessageDialog(DialogPlace.over(this),message,getTitle(),JOptionPane.ERROR_MESSAGE); }
     private static String t(String text,Object... args) { return International.t(text,args); }
     private static JButton button(String text,String id,Runnable action) {
         JButton button=new JButton(t(text));

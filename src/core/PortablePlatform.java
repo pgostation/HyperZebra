@@ -8,8 +8,10 @@ class PortablePlatform extends Platform {
 
 	@Override long nanoTime() { return System.nanoTime() + skipped; }
 	@Override void parkNanos(long nanos) { if (nanos > 0) skipped += nanos; }
+	@Override void takeBack(long nanos) { if (nanos > 0) skipped -= nanos; }
 	@Override void sleep(long millis) { if (millis > 0) skipped += millis * 1_000_000L; }
 	@Override void waitOn(Object lock, long millis) { if (millis > 0) skipped += millis * 1_000_000L; }
+	@Override boolean threads() { return false; }
 	@Override void start(Thread t) { if (started.add(t)) t.run(); }
 	@Override void startIfNew(Thread t) { start(t); }
 	@Override String normalize(CharSequence text, UnicodeNorm.Form form) { return UnicodeNorm.normalize(text, form); }

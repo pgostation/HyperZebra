@@ -166,14 +166,14 @@ func _part_key(p: Node) -> String:
 
 
 static func _value_key(k: String) -> Variant:
-	return k if k.begins_with("h") else int(k)
+	return k if k.begins_with("h") or k.begins_with("r") else int(k)
 
 
-## The parts of a card or background, back to front (its background node is no part)
+## The parts of a card or background, back to front (its background node is no part, and what spawn made is not kept)
 static func _parts_of(layer: Node) -> Array:
 	var out: Array = []
 	for p in layer.get_children():
-		if p is HZPart:
+		if p is HZPart and not p.spawned:
 			out.append(p)
 	return out
 
@@ -183,7 +183,7 @@ func _state(n: Node) -> Dictionary:
 	# (a background field's text that is each card's own, a button's highlight: the card's values, not the node's)
 	var own: Array = []
 	if n is HZField and not n.shared_text and n.on_background():
-		own = ["text", "runs"]
+		own = ["text", "runs", "rubies"]
 	elif n is HZButton and not n.shared_hilite and n.on_background():
 		own = ["hilite"]
 	for p in _props_of(n):
@@ -202,6 +202,14 @@ func _state(n: Node) -> Dictionary:
 				s["@" + str(k)] = v
 	if n is HZPart and n.get_parent() != null:
 		s["@index"] = _index_of(n)
+	# (the window of a dialogue that goes on: as its author left it)
+	if hz.dialogue.now != null:
+		var kept: Dictionary = hz.dialogue.kept(n)
+		for p in kept:
+			if kept[p] == null:
+				s.erase(p)
+			elif s.has(p):
+				s[p] = kept[p]
 	return s
 
 
@@ -239,7 +247,8 @@ func _props_of(n: Node) -> Array:
 	for p in n.get_property_list():
 		var usage: int = p.usage
 		if usage & PROPERTY_USAGE_SCRIPT_VARIABLE and (usage & PROPERTY_USAGE_STORAGE or p.name in ["contents", "runs", "selected_line"]):
-			if p.name != "data" and not p.name.begins_with("_"):
+			# (the sprites, layers and emitters scripts make are not kept: the next run counts their ids from the export's again)
+			if p.name != "data" and p.name != "last_sprite_id" and not p.name.begins_with("_"):
 				out.append(p.name)
 	_props[key] = out
 	return out

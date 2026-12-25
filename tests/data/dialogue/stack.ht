@@ -1,0 +1,81 @@
+on errorDialog e
+  global gErr
+  put e into gErr
+end errorDialog
+
+on tell
+  global gExpr, gOut, gLog, gErr, gKeys, gSeen
+  put empty into gOut
+  do "put " & gExpr & " into gOut"
+end tell
+
+on runLine
+  global gLine, gLog, gErr, gKeys, gSeen
+  put empty into gErr
+  do gLine
+end runLine
+
+on clean
+  global gLog, gErr, gKeys, gSeen
+  put empty into gLog
+  put empty into gErr
+  put 0 into gKeys
+  put empty into gSeen
+  stop dialogue
+  set the dialogueAuto to empty
+  set the dialogueSkip to false
+  set the dialogueLog to empty
+  set the revealSpeed of card field "Text" to 300
+end clean
+
+on startBoth
+  start dialogue "both"
+end startBoth
+
+on look
+  global gOut
+  put the currentDialogue & "|" & the visible of card panel "Dialogue" & "|" into gOut
+  if the visible of card field "Name" then put card field "Name" after gOut
+  put "|" & card field "Text" & "|" after gOut
+  if the visible of card field "Next" then put "next" after gOut
+  repeat with i = 1 to 4
+    if the visible of card button ("Choice" && i) then
+      put "/" after gOut
+      if the hilite of card button ("Choice" && i) then put "*" after gOut
+      if not the enabled of card button ("Choice" && i) then put "-" after gOut
+      put the label of card button ("Choice" && i) after gOut
+    end if
+  end repeat
+end look
+
+on dialogueLine who, face, words
+  global gLog
+  put "L:" & who & "|" & face & "|" & words & ";" after gLog
+end dialogueLine
+
+on dialogueChoice n, words
+  global gLog
+  put "C" & n & words & ";" after gLog
+end dialogueChoice
+
+on dialogueDone name
+  global gLog
+  put "D:" & name & ";" after gLog
+end dialogueDone
+
+dialogue "both"
+  : the stack's
+end dialogue
+
+dialogue "wide"
+  : here
+  ! go card "Next"
+  : there
+  : and there
+end dialogue
+
+dialogue "leaves"
+  : here
+  ! go card "Bare"
+  : never
+end dialogue

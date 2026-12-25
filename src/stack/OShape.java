@@ -23,6 +23,8 @@ public class OShape extends OObject {
 	String kind="line"; // rectangle, line, ellipse, regularPolygon, polygon, freehand, bezier, text
 	String pathData="";
 	boolean pathGuide;
+	/** Sprites that walk by themselves stay inside the walkable shapes (walk2D, PATHFINDING-2D-SPEC-ja.md §4.1) */
+	boolean walkable;
 	String text="Text";
 	String fontFamily="SansSerif";
 	int fontSize=64;
@@ -99,7 +101,7 @@ public class OShape extends OObject {
 	/** A detached copy (no owner, no view): Shape Info draws its draft with one. */
 	OShape duplicate(){
 		OShape d=new OShape(null,id);
-		d.effects=effects;d.name=name;d.kind=kind;d.pathData=pathData;d.pathGuide=pathGuide;d.text=text;d.fontFamily=fontFamily;d.fontSize=fontSize;d.bold=bold;d.sides=sides;d.roundRadius=roundRadius;
+		d.effects=effects;d.name=name;d.walkable=walkable;d.obstacle=obstacle;d.kind=kind;d.pathData=pathData;d.pathGuide=pathGuide;d.text=text;d.fontFamily=fontFamily;d.fontSize=fontSize;d.bold=bold;d.sides=sides;d.roundRadius=roundRadius;
 		d.fillColor=fillColor;d.strokeColor=strokeColor;d.gradientStart=gradientStart;d.gradientEnd=gradientEnd;d.rampPos=rampPos;d.rampColors=rampColors;d.radialGradient=radialGradient;
 		d.gradientX1=gradientX1;d.gradientY1=gradientY1;d.gradientX2=gradientX2;d.gradientY2=gradientY2;d.strokeWidth=strokeWidth;d.opacity=opacity;d.blendMode=blendMode;d.rotation=rotation;
 		d.texturePng=texturePng;d.stretchTexture=stretchTexture;d.svgFilter=svgFilter;
@@ -307,7 +309,7 @@ public class OShape extends OObject {
 		stretchTexture=true;
 	}
 	void setTexture(byte[] png){texturePng=png;textureCache=null;changed();repaintView();}
-	void setTopLeft(int x,int y){int dx=x-left,dy=y-top;if(dx==0&&dy==0)return;left=x;top=y;changed();moveView();if(parent instanceof OCardBase)((OCardBase)parent).movePanelPeers(this,dx,dy);}
+	void setTopLeft(int x,int y){if(x==left&&y==top)return;left=x;top=y;changed();moveView();}
 	/** A fade needs no new picture of the shape: only its drawing is repeated. */
 	void setOpacityValue(float value){
 		float v=Math.max(0,Math.min(1,value));if(v==opacity)return;
@@ -317,7 +319,8 @@ public class OShape extends OObject {
 	}
 	void setSize(int w,int h){
 		w=Math.max(1,w);h=Math.max(1,h);
-		UiHost.get().scalePath(this, w, h);
+		if(!pathData.isEmpty()&&width>0&&height>0&&(w!=width||h!=height))
+			pathData=ShapePath.serialize(AffineTransform.getScaleInstance((double)w/width,(double)h/height).createTransformedShape(ShapePath.parse(pathData)));
 		width=w;height=h;changed();updateView();
 	}
 	@Override public void setVisible(boolean visible){super.setVisible(visible);if(view!=null)UiHost.get().shapeViewVisible(this);}
@@ -738,7 +741,7 @@ public class OShape extends OObject {
 		XmlOut w=scene3d!=null?new LinedXmlOut(out):out; // (a 3D scene: one child a line, its nodes JSON in the git text form)
 		w.writeStartElement("shape");
 		attr(w,"id",id);attr(w,"name",name);if(panelId!=0)attr(w,"panel",panelId);if(behaviorId!=0)attr(w,"behavior",behaviorId);attr(w,"kind",kind);attr(w,"x",left);attr(w,"y",top);attr(w,"width",width);attr(w,"height",height);
-		attr(w,"visible",getVisible());if(pathGuide)attr(w,"pathGuide",true);attr(w,"path",pathData);attr(w,"text",text);attr(w,"font",fontFamily);attr(w,"fontSize",fontSize);attr(w,"bold",bold);attr(w,"sides",sides);if(roundRadius>0)attr(w,"radius",roundRadius);
+		attr(w,"visible",getVisible());if(pathGuide)attr(w,"pathGuide",true);if(walkable)attr(w,"walkable",true);if(obstacle)attr(w,"obstacle",true);attr(w,"path",pathData);attr(w,"text",text);attr(w,"font",fontFamily);attr(w,"fontSize",fontSize);attr(w,"bold",bold);attr(w,"sides",sides);if(roundRadius>0)attr(w,"radius",roundRadius);
 		attr(w,"fill",hex(fillColor));attr(w,"stroke",hex(strokeColor));attr(w,"strokeWidth",strokeWidth);
 		attr(w,"stretchTexture",stretchTexture);
 		if(opacity<1)attr(w,"opacity",opacity);
@@ -761,7 +764,7 @@ public class OShape extends OObject {
 	}
 	/** The attributes readXML reads: any other (a later HyperZebra's) goes into keptAttrs and back on save. */
 	private static final java.util.Set<String> KNOWN_ATTRIBUTES=java.util.Set.of("id","name","panel","behavior","kind","x","y","width","height",
-		"visible","pathGuide","path","text","font","fontSize","bold","sides","radius","fill","stroke","strokeWidth","stretchTexture","opacity",
+		"visible","pathGuide","walkable","obstacle","path","text","font","fontSize","bold","sides","radius","fill","stroke","strokeWidth","stretchTexture","opacity",
 		"blendingMode","rotation","layer","gradientStart","gradientEnd","gradientRadial","gradientX1","gradientY1","gradientX2","gradientY2");
 	/** Attributes a later HyperZebra wrote on this shape (XmlKeep), written back as they were. */
 	java.util.List<String[]> keptAttrs;
@@ -769,7 +772,7 @@ public class OShape extends OObject {
 	static OShape readXML(XmlIn r,OCardBase owner){
 		OShape s=new OShape(owner,integer(r,"id",0));s.name=string(r,"name","");s.panelId=XMLRead.panelId(string(r,"panel","0"));s.behaviorId=XMLRead.panelId(string(r,"behavior","0"));s.kind=string(r,"kind","line");
 		s.left=integer(r,"x",0);s.top=integer(r,"y",0);s.width=integer(r,"width",100);s.height=integer(r,"height",100);
-		s.pathGuide=Boolean.parseBoolean(string(r,"pathGuide","false"));s.pathData=string(r,"path","");s.text=string(r,"text","");s.fontFamily=string(r,"font","SansSerif");s.fontSize=integer(r,"fontSize",64);s.bold=Boolean.parseBoolean(string(r,"bold","true"));s.sides=integer(r,"sides",5);s.roundRadius=decimal(r,"radius",0);
+		s.pathGuide=Boolean.parseBoolean(string(r,"pathGuide","false"));s.walkable="true".equals(string(r,"walkable",""));s.obstacle="true".equals(string(r,"obstacle",""));s.pathData=string(r,"path","");s.text=string(r,"text","");s.fontFamily=string(r,"font","SansSerif");s.fontSize=integer(r,"fontSize",64);s.bold=Boolean.parseBoolean(string(r,"bold","true"));s.sides=integer(r,"sides",5);s.roundRadius=decimal(r,"radius",0);
 		s.fillColor=color(string(r,"fill","#FFFFFFFF"));s.strokeColor=color(string(r,"stroke","#FF000000"));s.strokeWidth=decimal(r,"strokeWidth",2);
 		s.stretchTexture=Boolean.parseBoolean(string(r,"stretchTexture","false"));
 		s.opacity=Math.max(0,Math.min(1,decimal(r,"opacity",1)));s.blendMode=BlendModes.read(string(r,"blendingMode","copy"));s.layer=integer(r,"layer",Integer.MAX_VALUE);s.rotation=decimal(r,"rotation",0);

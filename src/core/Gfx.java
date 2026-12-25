@@ -81,6 +81,19 @@ interface Gfx {
 	/** Whether pictures may come in this Gfx's own byte order (HzImage.canvasOrder: the browser's canvas, R G B A bytes) */
 	default boolean canvasOrder() { return false; }
 
+	/** Draws a button that the desktop leaves to the computer's look-and-feel (standard, default, pop-up) as the card window
+	 *  shows it, whole, at 0, 0: the frames of the desktop's visual effects. Nothing is drawn when false: the renderer draws
+	 *  its own likeness (the browser, exported movies). icon: the one it shows now (null: none); pictured: it is the picture
+	 *  of a PICT button, which shows no name. */
+	default boolean hostButton(OButton button, OCard card, HzImage icon, boolean pictured) { return false; }
+
+	/** Draws a table or outline field (tableStyle, outlineStyle) of the card the same way, whole, at 0, 0; false: not drawn */
+	default boolean hostField(OField field, OCard card) { return false; }
+
+	/** The text drawn from now on is a button's name (true), or not any more: the card window writes names with the computer's
+	 *  own text smoothing, as its other controls, and fields without it. */
+	default void buttonName(boolean on) {}
+
 	/** The pixels of the rectangle (ARGB), for visual effects. */
 	int[] getPixels(int x, int y, int w, int h);
 	void putPixels(int[] argb, int x, int y, int w, int h);

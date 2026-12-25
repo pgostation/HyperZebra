@@ -27,6 +27,15 @@ final class ScenePhysics3D {
 		for(ScenePhysics3D s:WORLDS.values()){ Physics3D.Body b=s.bodyOf.get(n); if(b!=null)return b; }
 		return null;
 	}
+	/**
+	 * The time on the 3D clock the bodies of a node's scene stand at (its last step), or Long.MIN_VALUE when the node has no
+	 * moving body: a camera that follows it keeps to the steps, so it never shakes between them (Follow3D)
+	 */
+	static synchronized long stepTime(ONode3D n){
+		if("static".equals(n.physics))return Long.MIN_VALUE;
+		for(ScenePhysics3D s:WORLDS.values())if(s.bodyOf.containsKey(n))return s.due-PERIOD;
+		return Long.MIN_VALUE;
+	}
 	/** The cloth or soft body of a node in a shown scene, or null */
 	static synchronized Soft3D softOf(ONode3D n){
 		for(ScenePhysics3D s:WORLDS.values()){ Soft3D b=s.softOf.get(n); if(b!=null)return b; }
@@ -80,7 +89,7 @@ final class ScenePhysics3D {
 				int n=(int)Math.min(Scene3DStepper.MAX_CATCH_UP,(now-s.due)/PERIOD+1);
 				float[] g=p.settings("gravity").gravity;
 				s.world.gravity=new double[]{g[0],g[1],g[2]};
-				for(int i=0;i<n;i++)s.world.step(DT);
+				for(int i=0;i<n;i++){ s.turnToWalk(DT); s.world.step(DT); }
 				s.due+=(long)n*PERIOD;
 				if(now-s.due>=0)s.due=now+PERIOD;
 				s.writeBack(p);
@@ -317,6 +326,29 @@ final class ScenePhysics3D {
 		b.position=new double[]{w[0],w[1],w[2]};
 		b.rotation=new double[]{w[3],w[4],w[5],w[6]};
 		placed.put(n,w);
+	}
+
+	/**
+	 * The characters with turnToWalk turned toward the way their walk goes (+Z ahead, as walk3D's walkers), by at most their
+	 * turnSpeed in dt seconds, upright (FOLLOW-CAMERA-3D-SPEC-ja.md §3.1); standing still, they keep the way they face
+	 */
+	private void turnToWalk(double dt){
+		for(Map.Entry<ONode3D,Physics3D.Body> e:bodyOf.entrySet()){
+			ONode3D n=e.getKey();
+			Physics3D.Body b=e.getValue();
+			if(!n.turnToWalk||!b.character)continue;
+			double wx=b.walk[0],wz=b.walk[2];
+			if(Math.hypot(wx,wz)<1e-3)continue;
+			double[] q=b.rotation;
+			// (+Z turned by q, across the ground)
+			double fx=2*(q[0]*q[2]+q[3]*q[1]),fz=1-2*(q[0]*q[0]+q[1]*q[1]);
+			double now=Math.hypot(fx,fz)<1e-9?0:Math.atan2(fx,fz),want=Math.atan2(wx,wz);
+			double diff=Math.IEEEremainder(want-now,2*Math.PI),most=Math.toRadians(Math.max(0,n.turnSpeed))*dt;
+			double y=now+Math.max(-most,Math.min(most,diff));
+			if(Math.abs(y-now)<1e-9&&Math.abs(q[0])<1e-9&&Math.abs(q[2])<1e-9)continue;
+			b.rotation=new double[]{0,Math.sin(y/2),0,Math.cos(y/2)};
+			b.wake();
+		}
 	}
 
 	/** The bodies' places into their nodes (only those that moved), one redraw for the scene */

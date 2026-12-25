@@ -112,7 +112,7 @@ final class PpcCpu {
 
 	/** The registers and the host-call nesting of one Java stack: what a Thread Manager coroutine thread (ThreadManager68k)
 	 *  keeps while another runs. */
-	static final class Context { private State state;private int nesting,lastR4,exceptionDepth;private long lastF1;private boolean reservation; }
+	static final class Context { private State state;private int nesting,lastR4,exceptionDepth;private long lastF1;private boolean reservation;int stackPointer(){return state.r[1];} }
 	Context saveContext(){Context c=new Context();c.state=save();c.nesting=nesting;c.lastR4=lastR4;c.lastF1=lastF1;c.reservation=reservation;c.exceptionDepth=exceptionDepth;return c;}
 	void restoreContext(Context c){restore(c.state);nesting=c.nesting;lastR4=c.lastR4;lastF1=c.lastF1;reservation=c.reservation;exceptionDepth=c.exceptionDepth;}
 	/** A fresh Java stack's context: the registers of {@code template} with its own stack pointer and no host calls below it. */
@@ -122,6 +122,28 @@ final class PpcCpu {
 		c.state.cr=template.state.cr;c.state.xer=template.state.xer;c.state.fpscr=template.state.fpscr;
 		c.state.r[1]=stackPointer;c.state.pc=RETURN_SENTINEL;c.state.lr=RETURN_SENTINEL;return c;
 	}
+
+	// Threads on one Java stack (ThreadManager68k.Loop): a thread that gives the processor up from its run loop is its registers alone
+
+	/** The registers as they are when the native the PowerPC code calls now has returned; {@code next} (0: the call's return
+	 *  address) is where the code goes on. */
+	Context registers(int next){Context c=saveContext();c.state.pc=next!=0?next:lr&~3;return c;}
+	/** Goes on with the registers of {@code c} in the running loop, whatever Java stack they were taken on. */
+	void resume(Context c){restore(c.state);lastR4=c.lastR4;lastF1=c.lastF1;reservation=false;exceptionDepth=c.exceptionDepth;}
+	/** The registers of a thread about to run the code at {@code code} with {@code args} (at most 8) on a stack of its own; it
+	 *  returns to {@code lr}. */
+	Context threadStart(int code,int toc,int tvector,int stackPointer,int returnTo,int... args){
+		Context c=startContext(saveContext(),stackPointer);
+		for(int i=0;i<args.length;i++)c.state.r[3+i]=args[i];
+		c.state.r[2]=toc;c.state.r[12]=tvector;c.state.pc=code&~3;c.state.lr=returnTo;return c;
+	}
+	/** The native the gate runs has put another thread's registers in: the gate does not go on at lr. */
+	boolean switched;
+	/** A native runs for Java code (PpcLibraries.invoke), not for the PowerPC code of the running loop. */
+	boolean invoked;
+	/** How much deeper the running loop of the threads lies than the program's own: a thread that moved to another loop finds
+	 *  its setjmp's level again by it (PpcStdCLib). */
+	int threadBase;
 
 	/**
 	 * Calls the function whose transition vector (code address, TOC) is at {@code tvector} with integer arguments in
@@ -296,7 +318,7 @@ final class PpcCpu {
 		pcHistory[pcHistoryPos++&(PC_HISTORY-1)]=at;
 		pc=at+4;jitRunning=null; // PowerPC code the native runs is not the region's own
 		try{natives.call(this,op&0x03ffffff);}finally{jitRunning=running;}
-		if(pc==at+4)pc=lr&~3;
+		if(switched)switched=false;else if(pc==at+4)pc=lr&~3;
 		jitStop=stop; // a nested run set its own
 		return jit==j&&j.droppedCount()==drops;
 	}
@@ -381,7 +403,7 @@ final class PpcCpu {
 	private void step(int op,int at) throws M68kException {
 		int rd=(op>>>21)&31,ra=(op>>>16)&31;
 		switch(op>>>26){
-			case GATE_OPCODE:{natives.call(this,op&0x03ffffff);if(pc==at+4)pc=lr&~3;return;}
+			case GATE_OPCODE:{natives.call(this,op&0x03ffffff);if(switched)switched=false;else if(pc==at+4)pc=lr&~3;return;}
 			case 3:{if(trap(rd,r[ra],(short)op)&&!deliverException(TRAP_EXCEPTION,at,0))trapTaken(at,op);return;} // twi
 			case 7:r[rd]=r[ra]*(short)op;return; // mulli
 			case 8:{int a=r[ra],imm=(short)op;int res=~a+imm+1;setCa(Long.compareUnsigned(((long)~a&0xffffffffL)+((long)imm&0xffffffffL)+1,0xffffffffL)>0);r[rd]=res;return;} // subfic
@@ -665,16 +687,16 @@ final class PpcCpu {
 	private void op59(int op,int at) throws M68kException {
 		int d=(op>>>21)&31,a=(op>>>16)&31,b=(op>>>11)&31,c=(op>>>6)&31;boolean rc=(op&1)!=0;
 		switch((op>>>1)&31){
-			case 18:setS(d,fd(a)/fd(b),rc);return; // fdivs
-			case 20:setS(d,fd(a)-fd(b),rc);return; // fsubs
-			case 21:setS(d,fd(a)+fd(b),rc);return; // fadds
-			case 22:setS(d,Math.sqrt(fd(b)),rc);return; // fsqrts
-			case 24:setS(d,1.0/fd(b),rc);return; // fres
-			case 25:setS(d,fd(a)*fd(c),rc);return; // fmuls
-			case 28:setS(d,PpcHost.fma(fd(a),fd(c),-fd(b)),rc);return; // fmsubs
-			case 29:setS(d,PpcHost.fma(fd(a),fd(c),fd(b)),rc);return; // fmadds
-			case 30:setS(d,-PpcHost.fma(fd(a),fd(c),-fd(b)),rc);return; // fnmsubs
-			case 31:setS(d,-PpcHost.fma(fd(a),fd(c),fd(b)),rc);return; // fnmadds
+			case 18:setS(d,PpcCode.fdiv(fd(a),fd(b)),rc);return; // fdivs
+			case 20:setS(d,PpcCode.fsub(fd(a),fd(b)),rc);return; // fsubs
+			case 21:setS(d,PpcCode.fadd(fd(a),fd(b)),rc);return; // fadds
+			case 22:setS(d,PpcCode.fsqrt(fd(b)),rc);return; // fsqrts
+			case 24:setS(d,PpcCode.fres(fd(b)),rc);return; // fres
+			case 25:setS(d,PpcCode.fmul(fd(a),fd(c)),rc);return; // fmuls
+			case 28:setS(d,PpcCode.fmsub(fd(a),fd(c),fd(b)),rc);return; // fmsubs
+			case 29:setS(d,PpcCode.fmadd(fd(a),fd(c),fd(b)),rc);return; // fmadds
+			case 30:setS(d,PpcCode.fnmsub(fd(a),fd(c),fd(b)),rc);return; // fnmsubs
+			case 31:setS(d,PpcCode.fnmadd(fd(a),fd(c),fd(b)),rc);return; // fnmadds
 			default:throw illegal(at,op);
 		}
 	}
@@ -682,17 +704,17 @@ final class PpcCpu {
 	private void op63(int op,int at) throws M68kException {
 		int d=(op>>>21)&31,a=(op>>>16)&31,b=(op>>>11)&31,c=(op>>>6)&31;boolean rc=(op&1)!=0;
 		switch((op>>>1)&31){ // A-form
-			case 18:setF(d,fd(a)/fd(b),rc);return; // fdiv
-			case 20:setF(d,fd(a)-fd(b),rc);return; // fsub
-			case 21:setF(d,fd(a)+fd(b),rc);return; // fadd
-			case 22:setF(d,Math.sqrt(fd(b)),rc);return; // fsqrt
+			case 18:setF(d,PpcCode.fdiv(fd(a),fd(b)),rc);return; // fdiv
+			case 20:setF(d,PpcCode.fsub(fd(a),fd(b)),rc);return; // fsub
+			case 21:setF(d,PpcCode.fadd(fd(a),fd(b)),rc);return; // fadd
+			case 22:setF(d,PpcCode.fsqrt(fd(b)),rc);return; // fsqrt
 			case 23:{double v=fd(a);f[d]=v>=0.0?f[c]:f[b];if(rc)cr1();return;} // fsel (NaN selects frB)
-			case 25:setF(d,fd(a)*fd(c),rc);return; // fmul
-			case 26:setF(d,1.0/Math.sqrt(fd(b)),rc);return; // frsqrte
-			case 28:setF(d,PpcHost.fma(fd(a),fd(c),-fd(b)),rc);return; // fmsub
-			case 29:setF(d,PpcHost.fma(fd(a),fd(c),fd(b)),rc);return; // fmadd
-			case 30:setF(d,-PpcHost.fma(fd(a),fd(c),-fd(b)),rc);return; // fnmsub
-			case 31:setF(d,-PpcHost.fma(fd(a),fd(c),fd(b)),rc);return; // fnmadd
+			case 25:setF(d,PpcCode.fmul(fd(a),fd(c)),rc);return; // fmul
+			case 26:setF(d,PpcCode.frsqrte(fd(b)),rc);return; // frsqrte
+			case 28:setF(d,PpcCode.fmsub(fd(a),fd(c),fd(b)),rc);return; // fmsub
+			case 29:setF(d,PpcCode.fmadd(fd(a),fd(c),fd(b)),rc);return; // fmadd
+			case 30:setF(d,PpcCode.fnmsub(fd(a),fd(c),fd(b)),rc);return; // fnmsub
+			case 31:setF(d,PpcCode.fnmadd(fd(a),fd(c),fd(b)),rc);return; // fnmadd
 			default:break;
 		}
 		switch((op>>>1)&0x3ff){ // X-form

@@ -5,7 +5,7 @@ import java.io.File;
  * resources, its dock told of programs starting and ending, the "quit unexpectedly" alert, starting a program again at 8 bits
  * after an early crash, the PowerPC side. The desktop's MacApp68kDesktopShell (found by name) does all of it; without it
  * (the browser player's classic program, ClassicPlayer) there are no launcher settings and no dock, and the screen keeps its
- * size; a PowerPC program runs on the interpreter.
+ * size; a PowerPC program runs on the interpreter, and one started again at 8 bits runs when this run has ended (ClassicParts).
  */
 class MacApp68kShell {
 	static final MacApp68kShell IMPL = find();
@@ -18,13 +18,18 @@ class MacApp68kShell {
 	/** The program's resources as the launcher's translation replaced them (in memory), or null */
 	ResourceTranslation.Overlay translatedResources(File file, ResourceFile68k resources) { return null; }
 	/** The System language the program sees (the launcher's choice, else the translated resources'), or null for the program's own */
-	String languageOverride(File file, ResourceTranslation.Overlay translated) { return translated != null ? translated.systemLanguage() : null; }
+	String languageOverride(File file, ResourceTranslation.Overlay translated) {
+		String exported = System.getProperty("hz.classic.language"); // (the launcher's choice, which the Web export carries: "English", "Japanese")
+		return exported != null && !exported.isEmpty() ? exported : translated != null ? translated.systemLanguage() : null;
+	}
 	/** A program started or ended (the launcher's dock) */
 	void tell(boolean launched, MacApp68k app) {}
 	/** The program ended with a failure (already logged): details is the message with the CPU's place */
 	void quitUnexpectedly(MacApp68k app, String details) {}
 	/** The program's CPU failed (after the crash dump): the desktop may start it again at 8 bits */
-	void crashed(MacApp68k app) {}
+	void crashed(MacApp68k app) { app.retryIndexedAfterCrash(); }
+	/** Whether a program can be started again (a screen to show it on; the player that runs programs) */
+	boolean relaunches() { return Toolbox68k.PARTS.runsPrograms(); }
 	/** Whether the program's screen keeps its size whatever it asks (Display Manager mode changes) */
 	boolean screenSizeFixed() { return true; }
 	/** The width of the real screen the program draws on (for the hint after a crash on a wide screen), 0 for none or a virtual one */
@@ -37,7 +42,9 @@ class MacApp68kShell {
 	void startPowerPc(MacApp68k app) throws M68kCpuException { app.setUpPowerPc(); }
 	void shutDownPowerPc(MacApp68k app) { if (app.ppc != null) app.ppc.shutDown(); }
 	/** The program asks for 256 colours on a deeper screen (or crashed early on one): started again at 8 bits (why: its own words, or reason) */
-	void relaunchIndexed(MacApp68k app, String why, String reason, boolean keep) {}
+	void relaunchIndexed(MacApp68k app, String why, String reason, boolean keep) { if (relaunches()) app.relaunchIndexedNow(why, reason, keep); }
+	/** Ends the program and starts it again (the player runs it after this run instead: Toolbox68kParts.launchNext) */
+	void startAgain(MacApp68k app, File program, java.util.List<File> documents) {}
 	/** A document the user opened inside the program (its Open dialog): the launcher lists it under the program */
 	void recordDocument(File program, File document) {}
 }

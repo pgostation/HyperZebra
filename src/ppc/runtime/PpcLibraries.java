@@ -19,12 +19,15 @@ final class PpcLibraries {
 	private final Map<String,Integer> dataSymbols=new HashMap<String,Integer>();
 	/** CarbonLib's additions (accessors, Carbon events). */
 	PpcCarbon carbon;PpcTextServices textServices;PpcTextension textension;
+	/** Its object classes and controls (held here, not in a static map: it refers to the runtime with all of the program's memory). */
+	PpcCarbonToolbox carbonToolbox;
 	/** CoreFoundation (CFType objects, collections, bundles, preferences, property lists). */
 	PpcCoreFoundation coreFoundation;
 	PpcRave rave;
 	/** QuickDraw 3D 1.6 ("QuickDraw™ 3D"), when served natively. */
 	PpcQuickDraw3D qd3d;
 	PpcOpenGL openGL;
+	PpcGlide glide;
 	/** Data items the helper classes provide, made when a program first imports them (address 0 = not made). */
 	interface DataSymbol { int address() throws M68kCpuException; }
 	private final Map<String,DataSymbol> dataProviders=new HashMap<String,DataSymbol>();
@@ -171,11 +174,24 @@ final class PpcLibraries {
 			ret(r.toolbox(name,a));
 		});
 	}
+	/** A ThreadsLib function that may give the processor to another thread: straight from the program's code where the thread
+	 *  is its registers alone (ThreadManager68k.directCall), through the 68K Thread Manager otherwise. */
+	private void threadSwitch(final String name,final int selector,final int n){
+		def(name,(r,c)->{
+			int[] a=new int[n];for(int i=0;i<n;i++)a[i]=arg(i);
+			ThreadManager68k threads=r.toolbox.threads;
+			if(!threads.switchesDirectly(r.cpu68)){ret(r.toolbox(name,a));return;}
+			ret(PpcRuntime.NO_ERR); // what the thread gets when it goes on; the registers are another thread's after the call
+			int error=threads.directCall(r.cpu68,selector,n>0?a[0]:0,n>1?a[1]:0,n>2?a[2]:0);
+			if(error!=PpcRuntime.NO_ERR)ret(error);
+		});
+	}
 	/** Calls one of these natives from Java with up to 8 arguments (r3-r10), as PowerPC code would; answers r3. */
 	int invoke(String name,int... args) throws M68kException {
 		PpcRuntime.Native n=functions.get(name);if(n==null)throw new M68kCpuException(0,"no native "+name);
 		PpcCpu c=rt.cpu;int[] saved=new int[8];for(int i=0;i<8;i++){saved[i]=c.r[3+i];c.r[3+i]=i<args.length?args[i]:0;}
-		try{n.call(rt,c);return c.r[3];}finally{int result=c.r[3];for(int i=0;i<8;i++)c.r[3+i]=saved[i];c.r[3]=saved[0];}
+		boolean was=c.invoked;c.invoked=true;
+		try{n.call(rt,c);return c.r[3];}finally{c.invoked=was;for(int i=0;i<8;i++)c.r[3+i]=saved[i];}
 	}
 	private void def(String name,PpcRuntime.Native n){functions.put(name,n);}
 	private void def(String library,String name,PpcRuntime.Native n){functions.put(library+"/"+name,n);}
@@ -204,8 +220,8 @@ final class PpcLibraries {
 	private static final int OT_NOTIFY_PROC_INFO=0x3fc0,OT_PROCESS_PROC_INFO=0xc0,OT_LIST_SEARCH_PROC_INFO=0x3d1;
 	/** The engine calls a PowerPC program's notifiers and tasks through their TVectors (routine descriptors through Mixed Mode). */
 	private void installOpenTransport(){
-		OpenTransport ot=rt.toolbox.openTransport();if(ot==null)return; // (none in the browser's classic player)
-		ot.setGuest(new OpenTransport.Guest(){
+		OpenTransportCore ot=rt.toolbox.openTransport();if(ot==null)return;
+		ot.setGuest(new OpenTransportCore.Guest(){
 			@Override public void notify(int proc,int context,int code,int result,int cookie) throws M68kException {call(proc,OT_NOTIFY_PROC_INFO,context,code,result,cookie);}
 			@Override public void process(int proc,int arg) throws M68kException {call(proc,OT_PROCESS_PROC_INFO,arg);}
 			@Override public boolean listSearch(int proc,int ref,int link) throws M68kException {return (call(proc,OT_LIST_SEARCH_PROC_INFO,ref,link)&0xff)!=0;}
@@ -219,15 +235,15 @@ final class PpcLibraries {
 	private PpcRuntime.Native openTransportFunction(String name){
 		if(!name.startsWith("OT")&&!name.contains("OpenTransport"))return null;
 		PpcRuntime.Native n=otNatives.get(name);if(n!=null)return n;
-		OpenTransport ot=rt.toolbox.openTransport();if(ot==null)return null; // (the browser's player has no Open Transport: an import left unresolved)
-		final OpenTransport.Fn fn=ot.function(name);
+		OpenTransportCore ot=rt.toolbox.openTransport();if(ot==null)return null;
+		final OpenTransportCore.Fn fn=ot.function(name);
 		if(fn==null)return null;
 		final int count=fn.args.length();
 		n=(r,c)->{
 			int[] a=new int[count];
 			for(int i=0;i<count;i++){int v=arg(i);char k=fn.args.charAt(i);a[i]=k=='1'?v&0xff:k=='2'?v&0xffff:v;}
 			int result=fn.impl.call(a);
-			if(OpenTransport.TRACE&&!name.startsWith("OTMem")&&!name.startsWith("OTAtomic")&&!name.startsWith("OTStr")&&!name.startsWith("OTGetTimeStamp")&&!name.startsWith("OTElapsed"))System.err.println("[ot] PPC "+name+java.util.Arrays.toString(a)+" -> "+result);
+			if(OpenTransportCore.TRACE&&!name.startsWith("OTMem")&&!name.startsWith("OTAtomic")&&!name.startsWith("OTStr")&&!name.startsWith("OTGetTimeStamp")&&!name.startsWith("OTElapsed"))System.err.println("[ot] PPC "+name+java.util.Arrays.toString(a)+" -> "+result);
 			if(fn.result=='B')ret(result!=0?1:0);else if(fn.result!='v')ret(result);
 		};
 		otNatives.put(name,n);return n;
@@ -444,6 +460,8 @@ final class PpcLibraries {
 		threadGlue("SetThreadSwitcher",4,1,THREAD_UPPS.get("ThreadSwitch"));
 		threadGlue("SetThreadTerminator",3,1,THREAD_UPPS.get("ThreadTermination"));
 		threadGlue("SetDebuggerNotificationProcs",3,0,THREAD_UPPS.get("DebuggerNewThread"),1,THREAD_UPPS.get("DebuggerDisposeThread"),2,THREAD_UPPS.get("DebuggerThreadScheduler"));
+		threadSwitch("YieldToAnyThread",0x05,0);threadSwitch("YieldToThread",0x05,1);threadSwitch("DisposeThread",0x04,3);
+		threadSwitch("SetThreadState",0x08,3);threadSwitch("SetThreadStateEndCritical",0x12,3);
 		PpcRuntime.Native call=(r,c)->{
 			// The arguments in r5-r10 always go along: PowerPC code is called directly with them, whatever procInfo says (the real
 			// Mixed Mode does not look at it then). SoundApp calls its I/O completion object with procInfo $101 - no parameter in it -
@@ -678,7 +696,7 @@ final class PpcLibraries {
 		def("OpenWD",(r,c)->ret(withPb(80,pb->{memory.writeWord(pb+22,arg(0));memory.writeLong(pb+48,arg(1));memory.writeLong(pb+28,arg(2));int e=pbTrap(0xa260,1,pb);if(arg(3)!=0)memory.writeWord(arg(3),memory.readWord(pb+22));return e;})));
 		def("CloseWD",(r,c)->ret(withPb(80,pb->{memory.writeWord(pb+22,arg(0));return pbTrap(0xa260,2,pb);})));
 		def("GetVRefNum",(r,c)->ret(withPb(80,pb->{memory.writeWord(pb+24,arg(0));memory.writeWord(pb+28,0);int e=pbTrap(0xa260,8,pb);int vol=memory.readWord(pb+52);
-			if(e==-51&&(short)arg(0)==(short)memory.readWord(0xa58)){e=0;vol=-1;} // the System file's resource map (SysMap) lives on the startup volume: the Apple Software Installer's engine quits when this fails
+			if((e==-51||e==-38)&&(short)arg(0)==(short)memory.readWord(0xa58)){e=0;vol=-1;} // the System file's resource map (SysMap) lives on the startup volume: the Apple Software Installer's engine quits when this fails
 			if(arg(1)!=0)memory.writeWord(arg(1),vol);return e;})));
 		def("KillIO",(r,c)->ret(withPb(80,pb->{memory.writeWord(pb+24,arg(0));return pbTrap(0xa006,pb);})));
 		def("Control",(r,c)->ret(withPb(80,pb->{memory.writeWord(pb+24,arg(0));memory.writeWord(pb+26,arg(1));if(arg(2)!=0)memory.copy(arg(2),pb+28,22);return pbTrap(0xa004,pb);})));

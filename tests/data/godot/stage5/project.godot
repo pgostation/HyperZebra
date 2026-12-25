@@ -1,0 +1,6 @@
+; Stage 5 (GODOT-NODES-SPEC-ja.md §13): a 3D game whose scripts make everything
+config_version=5
+
+[application]
+config/name="Stage5"
+run/main_scene="res://main.tscn"

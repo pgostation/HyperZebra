@@ -116,6 +116,18 @@ final class SpriteLayer {
 	 * (GIT-TEXT-FORMAT-SPEC-ja.md, as the parts' ids)
 	 */
 	static int nextId(OCardBase owner) {
+		// (hz mcp doing a change again on the stack's file: the id it gave the first time, when it is free: GivenIds)
+		Integer again = GivenIds.partAgain();
+		int id = again != null && again > 0 && again < SPAWN_IDS && idFree(owner, again) ? again : nextIdAsUsual(owner);
+		if (again != null && id == again) owner.lastSpriteId = Math.max(owner.lastSpriteId, id);
+		GivenIds.gavePart(id);
+		return id;
+	}
+	private static boolean idFree(OCardBase owner, int id) {
+		String s = Integer.toString(id);
+		return find(owner, s, true) == null && TileLayers.find(owner, s, true) == null && PictureLayers.find(owner, s, true) == null && Emitters.find(owner, s, true) == null;
+	}
+	private static int nextIdAsUsual(OCardBase owner) {
 		if (owner.stack != null && owner.stack.mergeSafeIds) {
 			for (int tries = 0; tries < 1000; tries++) {
 				int id = 1 + (int) (Math.random() * 32767);
@@ -161,6 +173,7 @@ final class SpriteLayer {
 			case "spritezoom": return OSprite.num(o.spriteZoom);
 			case "spritefollow": return o.spriteFollow;
 			case "camerashake": return o instanceof OCard cd ? CameraShake.text(cd) : "0,0"; // (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §5.2)
+			case "walkcell": return OSprite.num(o instanceof OCard cd ? Walk2D.cellOf(cd) : o.walkCell > 0 ? o.walkCell : Walk2D.DEFAULT_CELL); // (PATHFINDING-2D-SPEC-ja.md §4.1)
 			case "spritefollowlag": return OSprite.num(o.spriteFollowLag);
 			case "spritedeadzone": return OSprite.num(o.spriteDeadzoneW) + "," + OSprite.num(o.spriteDeadzoneH);
 			case "spritelookahead": return OSprite.num(o.spriteLookAheadX) + "," + OSprite.num(o.spriteLookAheadY);
@@ -187,6 +200,14 @@ final class SpriteLayer {
 				try { z = Double.parseDouble(v); } catch (NumberFormatException e) { throw new xTalkException("{0} requires a number", "spriteZoom"); }
 				if (!(z >= 0.1 && z <= 10)) throw new xTalkException("spriteZoom is 0.1 to 10");
 				o.spriteZoom = z; o.changed = true; repaintAll(o); return true;
+			}
+			case "walkcell": {
+				double c = 0;
+				if (!v.isEmpty()) {
+					try { c = Double.parseDouble(v); } catch (NumberFormatException e) { throw new xTalkException("{0} requires a number", "walkCell"); }
+					if (!(c >= 2 && c <= 1000)) throw new xTalkException("walkCell is 2 to 1000");
+				}
+				o.walkCell = c; o.changed = true; return true;
 			}
 			case "spritefollowlag": {
 				double lag;
@@ -423,6 +444,7 @@ final class SpriteLayer {
 		while (keptIdTaken(owner, id)) id = spawnId(); // (a kept sprite in the spawned range: an older stack's)
 		OSprite s = from != null ? fromTemplate(from, owner, id) : new OSprite(owner, id);
 		s.spawned = true;
+		if (from != null) States.copy(from, s); // (a state given to the template2D itself: STATE-MACHINE-SPEC-ja.md §3.2)
 		s.name = name == null ? "" : name;
 		if (from == null) { OStack st = owner.stack; s.x = st == null ? 256 : st.width / 2.0; s.y = st == null ? 171 : st.height / 2.0; }
 		owner.sprites.add(s);
@@ -454,8 +476,7 @@ final class SpriteLayer {
 				while (taken) { taken = false; for (OShape other : cd.shapeList) if (other.id == id) { taken = true; id++; break; } }
 				sh.id = id;
 				sh.panelId = 0;
-				sh.layer = Integer.MAX_VALUE;
-				cd.shapeList.add(sh);
+				cd.addShapeOnTop(sh);
 				part = sh;
 			} else if (src instanceof OButton) {
 				int id = cd.newPartId();
@@ -499,8 +520,7 @@ final class SpriteLayer {
 			while (taken) { taken = false; for (OShape other : cd.shapeList) if (other.id == id) { taken = true; id++; break; } }
 			OShape sh = OShape.create(cd, id, "rectangle");
 			sh.spawned = true;
-			sh.layer = cd.partsList.size(); //(over the parts there now, under those made after it)
-			cd.shapeList.add(sh);
+			cd.addShapeOnTop(sh); //(over the parts there now, under those made after it)
 			part = sh;
 		} else if (kind.startsWith("b")) {
 			OButton b = new OButton(cd, cd.newPartId());
@@ -712,16 +732,16 @@ final class SpriteLayer {
 			return img;
 		}
 	}
-	static FrameAnimation animation(OSprite s) {
-		OStack st = s.stack();
-		if (st == null || s.animation.isEmpty()) return null;
+	static FrameAnimation animation(OSprite s) { return animation(s.stack(), s.animation); }
+	static FrameAnimation animation(OStack st, String ref) {
+		if (st == null || ref.isEmpty()) return null;
 		java.util.Map<String, Object> m;
 		synchronized (PICTURES) { m = PICTURES.computeIfAbsent(st, k -> new java.util.HashMap<>()); }
-		String key = "anim:" + s.animation.toLowerCase(java.util.Locale.ROOT);
+		String key = "anim:" + ref.toLowerCase(java.util.Locale.ROOT);
 		synchronized (m) {
 			if (m.containsKey(key)) return (FrameAnimation) m.get(key);
 			FrameAnimation a = null;
-			int id = resourceId(st, s.animation, "ANIM");
+			int id = resourceId(st, ref, "ANIM");
 			if (id != 0 && st.rsrc != null) {
 				String file = st.rsrc.getFileName1(id, "ANIM");
 				try { if (file != null) a = FrameAnimation.read(HzImages.bytes(st, file)); }
@@ -767,7 +787,7 @@ final class SpriteLayer {
 	static boolean moving(OCard cd) {
 		if (cd == null) return false;
 		for (OCardBase o : new OCardBase[]{cd.bg, cd}) if (o != null) for (OSprite s : o.sprites) if (moves(s) || s.tileCollide) return true;
-		return TileLayers.animated(cd);
+		return TileLayers.animated(cd) || Walk2D.on(cd);
 	}
 	private static boolean moves(OSprite s) {
 		if (s.vx != 0 || s.vy != 0) return true;

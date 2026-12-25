@@ -98,8 +98,15 @@ final class SpaceStyleDialog extends JDialog {
 		}
 	}
 
+	/** One change is one step of Undo, as in the other info windows */
 	private void apply() {
 		if (filling) return;
+		AuthoringUndo.Snapshot before = AuthoringUndo.capture();
+		try { applyNow(); }
+		finally { AuthoringUndo.commit(before); }
+	}
+
+	private void applyNow() {
 		List<String> on = new ArrayList<>();
 		for (int i = 0; i < STYLES.length; i++) if (boxes[i].isSelected()) on.add(STYLES[i]);
 		// (only window ticked is the same as none set: the stack stays as it was written before the styles were there)

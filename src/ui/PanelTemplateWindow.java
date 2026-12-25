@@ -94,8 +94,8 @@ final class PanelTemplateWindow {
 	private static JDialog window;
 
 	static void openWindow(Frame owner){
-		OStack stack = PCARD.pc==null ? null : PCARD.pc.stack;
-		if(stack==null) return;
+		if(PCARD.pc==null || PCARD.pc.stack==null) return;
+		OStack[] shown = {PCARD.pc.stack}; //(another stack opened in the card window: its list)
 		if(window!=null) window.dispose();
 		JDialog d = new JDialog(owner, International.t("Panel Templates"), false);
 		window = d;
@@ -112,23 +112,25 @@ final class PanelTemplateWindow {
 				return this;
 			}
 		});
+		JLabel hint = new JLabel();
 		Runnable reload = () -> {
 			OPanelTemplate was = list.getSelectedValue();
 			model.clear();
-			for(OPanelTemplate t : stack.panelTemplates) model.addElement(t);
-			if(was!=null){
-				OPanelTemplate now = OPanelTemplate.byId(stack, was.id);
+			if(shown[0]!=null) for(OPanelTemplate t : shown[0].panelTemplates) model.addElement(t);
+			if(was!=null && shown[0]!=null){
+				OPanelTemplate now = OPanelTemplate.byId(shown[0], was.id);
 				if(now!=null) list.setSelectedValue(now, true);
 			}
+			hint.setText(model.isEmpty() ? International.t("Save a panel as a template in Panel Info.")
+				: HZ.editBackground ? International.t("Insert puts a copy on this background.") : International.t("Insert puts a copy on this card."));
 		};
 		reload.run();
 		JButton insert = new JButton(International.t("Insert"));
 		insert.setName("insertTemplate");
 		JButton rename = new JButton(International.t("Rename…"));
 		JButton delete = new JButton(PCARD.pc.intl.getText("Delete"));
-		boolean canEdit = editable(stack);
 		Runnable enable = () -> {
-			boolean one = list.getSelectedValue()!=null;
+			boolean one = list.getSelectedValue()!=null, canEdit = editable(shown[0]);
 			insert.setEnabled(canEdit && one); rename.setEnabled(canEdit && one); delete.setEnabled(canEdit && one);
 		};
 		enable.run();
@@ -140,7 +142,7 @@ final class PanelTemplateWindow {
 			String name = ask(International.t("New name of the panel template:"), t.name);
 			if(name==null) return;
 			AuthoringUndo.Snapshot before = AuthoringUndo.capture();
-			try{ OPanelTemplate.rename(stack, t, name); }
+			try{ OPanelTemplate.rename(shown[0], t, name); }
 			catch(xTalkException ex){ tell(ex.getMessage()); }
 			finally{ AuthoringUndo.commit(before); }
 			reload.run();
@@ -150,21 +152,19 @@ final class PanelTemplateWindow {
 			if(t==null) return;
 			//the panels inserted from it stay: they are ordinary panels
 			AuthoringUndo.Snapshot before = AuthoringUndo.capture();
-			try{ OPanelTemplate.delete(stack, t); }
+			try{ OPanelTemplate.delete(shown[0], t); }
 			finally{ AuthoringUndo.commit(before); }
 			reload.run();
 		});
 		list.addMouseListener(new java.awt.event.MouseAdapter(){
 			@Override public void mouseClicked(java.awt.event.MouseEvent e){
-				if(e.getClickCount()!=2 || !canEdit) return;
+				if(e.getClickCount()!=2 || !editable(shown[0])) return;
 				int i = list.locationToIndex(e.getPoint());
 				if(i>=0 && list.getCellBounds(i,i).contains(e.getPoint())) insert(model.get(i));
 			}
 		});
 		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
 		buttons.add(insert); buttons.add(rename); buttons.add(delete);
-		JLabel hint = new JLabel(stack.panelTemplates.isEmpty() ? International.t("Save a panel as a template in Panel Info.")
-			: HZ.editBackground ? International.t("Insert puts a copy on this background.") : International.t("Insert puts a copy on this card."));
 		hint.setFont(hint.getFont().deriveFont(hint.getFont().getSize2D()-1f));
 		hint.setForeground(java.awt.Color.GRAY);
 		JPanel south = new JPanel(new BorderLayout(0, 6));
@@ -178,6 +178,8 @@ final class PanelTemplateWindow {
 		d.addWindowFocusListener(new java.awt.event.WindowAdapter(){
 			@Override public void windowGainedFocus(java.awt.event.WindowEvent e){ reload.run(); enable.run(); }
 		});
+		ListFollower.follow(d, () -> { shown[0] = PCARD.pc.stack; return ListFollower.state(shown[0], editable(shown[0]) ? HZ.editBackground ? "background" : "card" : "", shown[0]==null ? null : shown[0].panelTemplates); },
+			() -> { reload.run(); enable.run(); });
 		d.pack();
 		d.setMinimumSize(new Dimension(Math.max(360, d.getWidth()), 240));
 		d.setLocationRelativeTo(owner);

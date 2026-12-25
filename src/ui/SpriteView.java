@@ -89,6 +89,7 @@ final class SpriteView extends JComponent implements MouseListener {
 	}
 
 	@Override protected void paintComponent(Graphics g0) {
+		if (card.stack == null) return; // (its stack closed: the view goes with the card window's next card)
 		Rectangle want = PCARD.toPhysical(0, 0, card.stack.width, card.stack.height);
 		if (!getBounds().equals(want)) setBounds(want); // (another zoom)
 		Graphics2D g = (Graphics2D) g0.create();

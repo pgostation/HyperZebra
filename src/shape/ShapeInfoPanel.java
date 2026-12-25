@@ -22,7 +22,7 @@ final class ShapeInfoPanel extends JPanel {
     /** Fill kinds: 0 colour, 1 linear gradient, 2 radial gradient, 3 image. */
     final JComboBox<String> fillKind;
     final ShapeFilterPanel.ValueSlider angle, radius, opacity, rotation;
-    final JCheckBox visible, bold, stretchTexture, pathGuide;
+    final JCheckBox visible, bold, stretchTexture, pathGuide, walkable, obstacle;
     final JTextArea text, path;
     final JComboBox<String> font;
     /** Its blendingMode: copy, add, multiply, screen, darken, lighten, difference (BLENDS, the BlendModes numbers) */
@@ -98,8 +98,12 @@ final class ShapeInfoPanel extends JPanel {
         sides = integer(shape.sides, 3);
         visible = new JCheckBox(International.tc("shape", "Show shape"), shape.getVisible());
         pathGuide = new JCheckBox(International.t("Show only while editing shapes"),shape.pathGuide);
-        opacity = new ShapeFilterPanel.ValueSlider(0, 100, Math.round(shape.opacity * 100), changed);
-        rotation = new ShapeFilterPanel.ValueSlider(-180, 180, Math.round(shape.rotation), changed);
+        walkable = new JCheckBox(International.t("walk2D stays inside it (walkable)"), shape.walkable);
+        walkable.setToolTipText(International.t("With a walkable shape on the card, sprites walk only inside the walkable shapes. Hidden ones count too."));
+        obstacle = new JCheckBox(International.t("walk2D goes round it (obstacle)"), shape.obstacle);
+        obstacle.setToolTipText(International.t("Only while it is shown."));
+        opacity = new ShapeFilterPanel.ValueSlider(0, 100, shape.opacity * 100.0, changed);
+        rotation = new ShapeFilterPanel.ValueSlider(-180, 180, shape.rotation, changed);
         rotation.setToolTipText(International.tc("shape", "Also drag the round handle above the selected shape with the Shape tool."));
         Form general = new Form();
         general.row(International.t("Name"), name);
@@ -122,8 +126,9 @@ final class ShapeInfoPanel extends JPanel {
         for (int i = 0; i < BLENDS.length; i++) if (BLENDS[i] == shape.blendMode) blend.setSelectedIndex(i);
         blend.addActionListener(e -> changed.run());
         general.row(International.t("Blending Mode"), blend);
-        general.row("", visible);
-        general.row("", pathGuide);
+        JPanel checks = new JPanel(new java.awt.GridLayout(0, 1, 0, 3)); // (closer together than the rows are: the four fit the dialog)
+        for (JCheckBox c : new JCheckBox[]{visible, pathGuide, walkable, obstacle}) checks.add(c);
+        general.row("", checks);
         tabs.addTab(International.tc("shape", "Shape"), general);
 
         // Fill and stroke.
@@ -135,8 +140,8 @@ final class ShapeInfoPanel extends JPanel {
         originalFillKind = shape.texturePng != null ? 3 : shape.gradientStart != null && shape.gradientEnd != null ? (shape.radialGradient ? 2 : 1) : 0;
         fillKind.setSelectedIndex(originalFillKind);
         double a = Math.toDegrees(Math.atan2(shape.gradientY2 - shape.gradientY1, shape.gradientX2 - shape.gradientX1));
-        angle = new ShapeFilterPanel.ValueSlider(-180, 180, Math.round(a), () -> { gradientTouched = true; changed.run(); });
-        radius = new ShapeFilterPanel.ValueSlider(10, 150, shape.radialGradient ? Math.round(shape.gradientX2 * 100) : 70, () -> { gradientTouched = true; changed.run(); });
+        angle = new ShapeFilterPanel.ValueSlider(-180, 180, a, () -> { gradientTouched = true; changed.run(); });
+        radius = new ShapeFilterPanel.ValueSlider(10, 150, shape.radialGradient ? shape.gradientX2 * 100.0 : 70, () -> { gradientTouched = true; changed.run(); });
         texture = shape.texturePng;
         JLabel textureName = new JLabel(texture == null ? International.tc("shape", "No image") : International.tc("shape", "Image set"));
         JButton chooseTexture = new JButton(International.tc("shape", "Choose image…"));
@@ -250,7 +255,7 @@ final class ShapeInfoPanel extends JPanel {
             });
         font.addActionListener(e -> changed.run());
         panel.addActionListener(e -> changed.run());
-        for (JCheckBox c : new JCheckBox[]{bold, stretchTexture, visible, pathGuide}) c.addItemListener(e -> changed.run());
+        for (JCheckBox c : new JCheckBox[]{bold, stretchTexture, visible, pathGuide, walkable, obstacle}) c.addItemListener(e -> changed.run());
         setPreferredSize(new Dimension(880, 500));
         preview.setDraft(shape); // nothing is written until something is changed
     }
@@ -265,12 +270,19 @@ final class ShapeInfoPanel extends JPanel {
     void finish() {
         refresh.stop();
         for (JSpinner s : new JSpinner[]{left, top, width, height, strokeWidth, fontSize, sides}) commit(s);
+        Object typed = font.getEditor().getItem(); // a font's name typed without Return
+        if (typed != null && !typed.toString().isBlank() && !typed.equals(font.getSelectedItem())) font.setSelectedItem(typed.toString().trim());
         for (EffectRow row : outlines) for (JSpinner s : new JSpinner[]{row.a, row.b, row.c, row.d}) commit(s);
         for (EffectRow row : shadows) for (JSpinner s : new JSpinner[]{row.a, row.b, row.c, row.d}) commit(s);
+        for (ShapeFilterPanel.ValueSlider s : new ShapeFilterPanel.ValueSlider[]{angle, radius, opacity, rotation}) commit(s.number);
+        for (ShapeFilterPanel.Step step : filters.steps) for (ShapeFilterPanel.ValueSlider s : step.values) commit(s.number);
         applyLive();
     }
+    /** Takes a number that is being typed. A field that shows its value (rounded: 1.38 of 1.375) has nothing typed. */
     private static void commit(JSpinner s) {
-        try { s.commitEdit(); } catch (java.text.ParseException e) { /* not a number: the last value stays */ }
+        JFormattedTextField typed = ((JSpinner.DefaultEditor) s.getEditor()).getTextField();
+        try { if (!typed.getText().equals(typed.getFormatter().valueToString(s.getValue()))) s.commitEdit(); }
+        catch (java.text.ParseException e) { /* not a number: the last value stays */ }
     }
 
     /** Writes the settings into the shape on the card. */
@@ -316,11 +328,10 @@ final class ShapeInfoPanel extends JPanel {
         s.outlines.clear(); for (EffectRow r : outlines) s.outlines.add(new OShape.Outline(floatValue(r.a), r.color.color));
         s.shadows.clear(); for (EffectRow r : shadows) s.shadows.add(new OShape.Shadow(floatValue(r.a), floatValue(r.b), floatValue(r.c), floatValue(r.d), r.color.color));
         s.svgFilter = filters.result();
-        s.opacity = (float) (opacity.value() / 100);
+        if (opacity.value() != s.opacity * 100.0) s.opacity = (float) (opacity.value() / 100);
         s.blendMode = BLENDS[Math.max(0, blend.getSelectedIndex())];
-        // The slider keeps whole degrees; a finer angle dragged on the card stays unless the slider was moved.
-        if (Math.round(shape.rotation) != (int) rotation.value()) s.rotation = OShape.normalizeAngle(rotation.value());
-        s.setSize(w, h); s.setTopLeft(integerValue(left), integerValue(top)); s.setVisible(visible.isSelected()); s.pathGuide=pathGuide.isSelected();
+        if (rotation.value() != s.rotation) s.rotation = OShape.normalizeAngle(rotation.value());
+        s.setSize(w, h); s.setTopLeft(integerValue(left), integerValue(top)); s.setVisible(visible.isSelected()); s.pathGuide=pathGuide.isSelected(); s.walkable = walkable.isSelected(); s.obstacle = obstacle.isSelected();
         if (textChanged && sizeUnchanged) {
             Rectangle2D bounds = s.naturalTextBounds();
             s.setSize(Math.max(1, (int)Math.ceil(bounds.getWidth())), Math.max(1, (int)Math.ceil(bounds.getHeight())));

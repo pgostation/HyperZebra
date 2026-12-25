@@ -28,7 +28,6 @@ import javax.swing.JScrollPane;
 import javax.swing.JSlider;
 import javax.swing.JWindow;
 import javax.swing.ListCellRenderer;
-import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
@@ -49,6 +48,7 @@ class GLayerPalette {
 	private final DefaultListModel<Integer> model = new DefaultListModel<Integer>();
 	private final JComboBox<String> blend;
 	private final JSlider opacity;
+	private Object drag;
 	private final JCheckBox alphaLock, clip;
 	private final JLabel title;
 	private final JButton add, dup, del, up, down, merge;
@@ -157,8 +157,19 @@ class GLayerPalette {
 		title.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
 		body.add(title, BorderLayout.NORTH);
 
-		list = new JList<Integer>(model);
-		list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+		list = new LayerRows<Integer>(model, 22) {
+			private static final long serialVersionUID = 1L;
+			//目: 表示の切り替え(本来のピクチャは常に表示)。編集するレイヤーは変えない
+			@Override void picturePressed(Integer n, int x) {
+				OCardBase g = PCARD.pc.paintGroup();
+				if(n>0 && g!=null && n<=g.layers.size()) PaintLayers.setVisible(PCARD.pc, n, !g.layers.get(n-1).visible);
+			}
+			//選んだ行 = 編集するレイヤー(クリックでも矢印キーでも)
+			@Override void chosen(Integer n) {
+				if(updating || n==PCARD.pc.activeLayer()) return;
+				if(!PaintLayers.setActive(PCARD.pc, n)) SwingUtilities.invokeLater(() -> rebuild(true)); //(選べなかった: 一覧を戻す)
+			}
+		};
 		list.setCellRenderer(new Row());
 		list.setFixedCellHeight(THUMB_H+6);
 		list.setOpaque(true);
@@ -168,19 +179,7 @@ class GLayerPalette {
 				int idx = list.locationToIndex(e.getPoint());
 				if(idx<0 || !list.getCellBounds(idx, idx).contains(e.getPoint())) return;
 				int n = model.get(idx);
-				if(e.getX()<22){
-					//目: 表示の切り替え(本来のピクチャは常に表示)
-					if(n>0){
-						OCardBase g = PCARD.pc.paintGroup();
-						if(g!=null && n<=g.layers.size()) PaintLayers.setVisible(PCARD.pc, n, !g.layers.get(n-1).visible);
-					}
-					return;
-				}
-				if(e.getClickCount()==2 && n>0){
-					rename(n);
-					return;
-				}
-				if(n!=PCARD.pc.activeLayer()) PaintLayers.setActive(PCARD.pc, n);
+				if(e.getClickCount()==2 && n>0) rename(n);
 			}
 		});
 		JScrollPane scroll = new JScrollPane(list);
@@ -211,7 +210,12 @@ class GLayerPalette {
 		props.add(labelled("Blend Mode", blend));
 		opacity = new JSlider(0, 100, 100);
 		opacity.setOpaque(false);
-		opacity.addChangeListener(e -> { if(!updating) PaintLayers.setOpacity(PCARD.pc, opacity.getValue()); });
+		opacity.addChangeListener(e -> {
+			if(updating) return;
+			if(drag==null) drag = new Object(); //(a drag of the knob is one step of Undo)
+			PaintLayers.setOpacity(PCARD.pc, opacity.getValue(), drag);
+			if(!opacity.getValueIsAdjusting()) drag = null;
+		});
 		props.add(labelled("Opacity", opacity));
 		alphaLock = new JCheckBox(text("Alpha Lock"));
 		alphaLock.setOpaque(false);
@@ -280,12 +284,8 @@ class GLayerPalette {
 		String cur = PaintLayers.nameOf(PCARD.pc, n);
 		String v = JOptionPane.showInputDialog(PCARD.pc, PCARD.pc.intl.getDialogText("Layer name:"), cur);
 		if(v==null || v.trim().isEmpty()) return;
-		if(n==PCARD.pc.activeLayer()) PaintLayers.rename(PCARD.pc, v);
-		else{
-			OCardBase g = PCARD.pc.paintGroup();
-			if(g!=null && n<=g.layers.size()){ g.layers.get(n-1).name = v.trim(); g.changed = true; }
-			rebuild(true);
-		}
+		PaintLayers.rename(PCARD.pc, n, v);
+		rebuild(true);
 	}
 
 	//今の状態で並べ直す。forceでなければ変化が無いときは何もしない

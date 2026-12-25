@@ -291,6 +291,10 @@ class MacApp68k implements Runnable {
 	}
 	/** SIZE flag onlyBackground ($0400): a faceless background application. */
 	boolean backgroundOnly(){return (sizeFlags()&0x0400)!=0;}
+	/** The same of a program not started (the player does not launch one: it would never end) */
+	static boolean isBackgroundOnly(File file){
+		try{return (sizeFlags(ResourceFile68k.open(file))&0x0400)!=0;}catch(IOException e){return false;}
+	}
 	static MacApp68k bySerial(int serial){for(MacApp68k app:runningApplications())if(app.serialNumber==serial)return app;return null;}
 	/** The program whose emulation thread is the current one (its per-program settings apply), or null on any other thread. */
 	static MacApp68k forCurrentThread(){Thread t=Thread.currentThread();synchronized(running){for(MacApp68k app:running)if(app.thread==t||app.toolbox!=null&&app.toolbox.threads.isCarrier(t))return app;}return null;} // a Thread Manager coroutine thread runs the program too
@@ -337,12 +341,22 @@ class MacApp68k implements Runnable {
 		return null;
 	}
 
-	/** True when the file has a resource fork with CODE 0 (or is a MacBinary/AppleDouble packaged APPL). */
+	/**
+	 * Finder types of files that carry CODE resources but that the Finder opens with another program and never launches: THINK C
+	 * and THINK Pascal projects ('PROJ', the code of their last build inside), the resource files of a program's sources ('rsrc')
+	 * and THINK libraries ('LIB '). Run as programs, 44 of the 48 projects among the sample folders stopped at once (the app
+	 * launch sweep, Dec 2026); they are documents of their creator (THINK C, ResEdit). A file with no Finder type still
+	 * counts by its CODE 0 (a program whose Finder info was lost on the way).
+	 */
+	static final java.util.Set<Integer> NOT_PROGRAMS=java.util.Set.of(ResourceFile68k.fourcc("PROJ"),ResourceFile68k.fourcc("rsrc"),ResourceFile68k.fourcc("LIB "));
+	/** True when the file has a resource fork with CODE 0 (or is a MacBinary/AppleDouble packaged APPL), and is not of a type in {@link #NOT_PROGRAMS}. */
 	static boolean isApplication(File file){
 		if(file==null||!file.isFile())return false;
 		// A stack saved as a stand-alone application (HyperCard's "Save a Copy… as Application": CODE resources of the player
 		// around a data fork that is still the stack) opens as a stack here rather than running its player
 		if(OStack.looksLikeHyperCardStack(file.getPath()))return false;
+		byte[] recorded=FinderInfo68k.stored(file); // (the recorded type only: FinderInfo68k.type guesses a missing one by asking this)
+		if(recorded!=null&&recorded.length>=4&&NOT_PROGRAMS.contains(u4(recorded,0)))return false;
 		try{
 			ResourceFile68k rf=ResourceFile68k.open(file);
 			if(rf.get(ResourceFile68k.fourcc("CODE"),0)!=null&&!rf.ofType(ResourceFile68k.fourcc("CODE")).isEmpty())return true;
@@ -633,14 +647,23 @@ class MacApp68k implements Runnable {
 	 * starts one: no launcher settings, no Swing notices, no other programs. Returns once the program has quit (or failed: its
 	 * exitMessage says why).
 	 */
-	static MacApp68k runInPlayer(File file,List<File> documents) throws IOException {
+	static MacApp68k runInPlayer(File file,List<File> documents,ClassicPlayer player) throws IOException {
 		ResourceFile68k rf=ResourceFile68k.open(file);
 		MacApp68k app=new MacApp68k(file,rf,documents);
-		// a PowerPC-only program runs its PowerPC code (the interpreter); a fat one its 68K code, unless -Dhz.classic.ppc=true
-		app.powerPC=PpcRuntime.applicationFragment(rf)!=null&&(isPowerPcOnly(rf)||Boolean.getBoolean("hz.classic.ppc"));
+		if(activeApplication!=null)app.launcherSerial=activeApplication.serialNumber;
+		// a PowerPC-only program runs its PowerPC code; a fat one what the export chose (the manifest's "cpu"), else as on the desktop
+		String cpu=System.getProperty("hz.classic.ppc");
+		app.powerPC=PpcRuntime.applicationFragment(rf)!=null&&(isPowerPcOnly(rf)||(cpu!=null?cpu.equals("true"):fatRunsPowerPc()));
 		// the program's speed (the Web export's manifest "mips", the page's ?mips=): a fixed rate in its own instructions, 0 = unpaced
 		String speed=System.getProperty("hz.classic.mips");
 		if(speed!=null)try{double m=Double.parseDouble(speed);if(m>=0)app.mipsOverride=m;}catch(NumberFormatException ignored){}
+		// the launcher's settings for this program the export carries: its colours, the System version it is told
+		String depth=System.getProperty("hz.classic.depth");if(depth!=null){int d=QuickDraw68k.parseScreenDepth(depth,0);if(d!=0)app.depthOverride=d;}
+		String system=System.getProperty("hz.classic.system");if(system!=null)try{app.systemVersionOverride=Integer.parseInt(system,16);}catch(NumberFormatException ignored){}
+		String fonts=System.getProperty("hz.classic.fonts"); // "original\treplacement" lines (AppSettings.fontSubstitutions)
+		app.fontSubstitution.set(fonts==null||fonts.isEmpty()?null:java.util.Arrays.asList(fonts.split("\n")),app.japaneseSystem());
+		if(!app.powerPC&&!"false".equals(System.getProperty("hz.classic.compact"))&&app.compactMacProgram()){app.compactScreen=true;System.err.println("[68K "+app.name+"] writes a compact Macintosh screen itself: 512x342 at 1 bit");}
+		player.screenFor(app);
 		app.thread=Thread.currentThread();
 		running.add(app);
 		activeApplication=app;finderFront=false; // (no translation: the launcher's settings are the desktop's)
@@ -665,6 +688,8 @@ class MacApp68k implements Runnable {
 		}catch(M68kMacApiException e){
 			exitMessage=e.getMessage();crashDump(e.pc);
 			if(ppc!=null)System.err.println(Ppc68k.describeLastPc(ppc));
+			// a trap no Macintosh has: the program runs into data or code it has written over (Space Junkie 1.2's fade), a crash like those below
+			if(e.getMessage().contains(": A-line trap $")){System.err.println("[68K "+name+"] "+exitMessage);MacApp68kShell.IMPL.crashed(this);}
 		}catch(M68kCpuException e){
 			exitMessage=e.getMessage();crashDump(e.pc);cpuCrash=true;
 			System.err.println("[68K "+name+"] "+exitMessage);
@@ -754,11 +779,13 @@ class MacApp68k implements Runnable {
 		mpwShell=isMpwShell();
 		mclHeap=isMcl();
 		memory.headerZone=zone;memory.blockHeaders=mpwShell||mclHeap;memory.blockHeaders24=!memory.blockHeaders&&readsBlockHeaders24();
+		boolean splitsHeap=addressing24&&splitsHeap();
 		ResourceFile68k.Resource code0=resources.get(ResourceFile68k.fourcc("CODE"),0);
 		byte[] c0;
 		if(hosted!=null||powerPC){ // no CODE 0: a jump-table-sized slot for the host stub (see below) and a small A5 world
 			c0=new byte[16+CONTROL_PANEL_STUB];aboveA5=32+CONTROL_PANEL_STUB;belowA5=0x2000;jumpTableSize=CONTROL_PANEL_STUB;jumpTableOffset=32;
 		}else{
+			if(code0==null)throw new IOException("the program has no 68K code (no CODE 0 resource)");
 			c0=code0.data();
 			if(c0.length<16)throw new IOException("CODE 0 resource is too short");
 			aboveA5=u4(c0,0);belowA5=u4(c0,4);jumpTableSize=u4(c0,8);jumpTableOffset=u4(c0,12);
@@ -779,6 +806,7 @@ class MacApp68k implements Runnable {
 		if(powerPC)ppcStackSize=MacApp68kShell.IMPL.powerPcStackSize(resources);
 		stackBottom=(stackTop-stackSize-ppcStackSize)&~0xf;
 		memory.setHeapRange(heapBase,stackBottom);
+		if(splitsHeap)memory.chainHeap(SPLIT_HEAP_LIMIT);
 		// jump table: copy the CODE 0 entries after the 16-byte header
 		byte[] table=new byte[jumpTableSize];
 		System.arraycopy(c0,16,table,0,Math.min(jumpTableSize,c0.length-16));
@@ -833,10 +861,19 @@ class MacApp68k implements Runnable {
 		// lost its last bytes and the installer could not open its own data file ("The file name is invalid"). Restore it.
 		// A control panel runs in the Finder's process on a real Mac, so CurApName is "Finder" there (as GetProcessInformation
 		// says): QuicKeys' engine opens the editor its panel asked for only in the program whose CurApName the request names.
-		toolbox.writePascal(0x910,controlPanel!=null?"Finder":name,31); // CurApName
+		toolbox.writePascal(0x910,controlPanel!=null?"Finder":currentApplicationName(),31); // CurApName
+		// the launch's OpenResFile of the program's file reads its resPreload resources into its heap (the Finder's menus)
+		if(hosted==null){try{toolbox.resources.preloadApplication();}catch(M68kCpuException e){}}
 		openResFileAtLaunch();
 		// High-level-event-aware programs (SIZE flag 0x0040) receive Open Application / Open Documents.
 		if((sizeFlags()&0x0040)!=0)toolbox.events.postLaunchDocuments(new ArrayList<File>(documents));
+	}
+
+	/** The name for CurApName: a longer host name in the short form the File Manager knows the file by, for programs open
+	 *  their own file by it (UlSp, unpacked under a garbled 50-byte name, found nothing under the first 31 bytes of it). */
+	private String currentApplicationName(){
+		if(toolbox.files==null||toolbox.encoding.encodeReplacing(name).length<=FileManager68k.HFS_NAME_MAX)return name;
+		try{return toolbox.files.fileManager.macNameOf(file);}catch(IOException e){return name;}
 	}
 
 	/**
@@ -1065,7 +1102,9 @@ class MacApp68k implements Runnable {
 			return 4;}
 		if(preferred!=4&&depthOverride==null&&System.getProperty("hz68k.depth")==null&&!"false".equals(System.getProperty("hz68k.autodepth"))&&!"false".equals(System.getProperty("hz68k.autodepthscan"))){
 			String sixteen=IndexedScreenText.findSixteenIn(resources);
-			if(sixteen!=null){System.err.println("[68K "+name+"] screen depth "+preferred+" set to 4: the program asks for a 16-colour screen (\""+sixteen+"\")");return 4;}}
+			if(sixteen!=null){System.err.println("[68K "+name+"] screen depth "+preferred+" set to 4: the program asks for a 16-colour screen (\""+sixteen+"\")");return 4;}
+			String oneBit=preferred>1?IndexedScreenText.findOneBitIn(resources):null;
+			if(oneBit!=null&&IndexedScreenText.findIn(resources)==null){System.err.println("[68K "+name+"] screen depth "+preferred+" set to 1: the program asks for a black-and-white screen (\""+oneBit+"\")");return 1;}}
 		if(preferred<=8||System.getProperty("hz68k.depth")!=null||"false".equals(System.getProperty("hz68k.autodepth")))return preferred;
 		if(indexedThisSession.contains(file.getAbsolutePath())){System.err.println("[68K "+name+"] screen depth "+preferred+" lowered to 8: the program asked for 256 colours at its last start");return 8;}
 		if(depthOverride!=null)return preferred; // the user chose this program's depth
@@ -1127,7 +1166,7 @@ class MacApp68k implements Runnable {
 	 * device, over its own code) is restarted once at 8 bits - for this session only, the launcher's per-program depth stays as it was.
 	 */
 	void retryIndexedAfterCrash(){
-		if(relaunching||startDepth<=8||service||hosted!=null||java.awt.GraphicsEnvironment.isHeadless()||System.currentTimeMillis()-startedAt>INDEXED_WATCH_MILLIS)return;
+		if(relaunching||startDepth<=8||service||hosted!=null||!MacApp68kShell.IMPL.relaunches()||System.currentTimeMillis()-startedAt>INDEXED_WATCH_MILLIS)return;
 		if(toolbox!=null&&toolbox.events.quitInProgress())return; // crashed while closing down (Mactella's thread teardown): quitting must not start it again
 		if(System.getProperty("hz68k.depth")!=null||"false".equals(System.getProperty("hz68k.autodepth"))||depthOverride!=null)return;
 		relaunchIndexed(null,"crashed within its first minute on the "+startDepth+"-bit screen",false);
@@ -1143,12 +1182,8 @@ class MacApp68k implements Runnable {
 		indexedThisSession.add(file.getAbsolutePath());
 		if(keep&&AppSettings.kept()){try{AppSettings s=AppSettings.of(file);if(s==null)s=new AppSettings();if(s.depth==null){s.depth=8;AppSettings.put(file,s);}}catch(Exception e){System.err.println("[68K "+name+"] could not keep the 8-bit setting: "+e);}}
 		final List<File> docs=new ArrayList<File>(documents);final File program=file;
-		Thread t=new Thread(new Runnable(){@Override public void run(){
-			kill();
-			for(int i=0;i<100&&!finished;i++){try{Thread.sleep(50);}catch(InterruptedException e){return;}}
-			try{launch(program,docs);}catch(IOException e){System.err.println("[68K] relaunch of "+program.getName()+" failed: "+e.getMessage());}
-		}},"68K relaunch");
-		t.setDaemon(true);t.start();
+		if(Toolbox68k.PARTS.launchNext(program,docs)){kill();return;} // the player: once this run has ended
+		MacApp68kShell.IMPL.startAgain(this,program,docs);
 	}
 	/**
 	 * True when the program's code reads ScrnBase ($824) with an absolute short address (move.l/movea.l $824.w,...): it writes the
@@ -1396,6 +1431,23 @@ class MacApp68k implements Runnable {
 	private boolean walksHeapHeaders(){
 		return !resources.ofType(ResourceFile68k.fourcc("KAHL")).isEmpty()||!resources.ofType(ResourceFile68k.fourcc("PJMM")).isEmpty();
 	}
+
+	/**
+	 * Excel 1.0's loader (with its 'PCOD' code): it walks the application zone from header to header (move.l (A0),D0; andi.l
+	 * #$FFFFFF,D0; adda.l D0,A0; cmpa.l A0,A1), takes the free block at its end for its code segments and moves the border between
+	 * the two itself, so the headers have to be there, those of the free blocks too (M68kMemory.heapChain). Over zeros it went
+	 * round for good, its menu bar just drawn.
+	 */
+	private boolean splitsHeap(){
+		if(resources.ofType(ResourceFile68k.fourcc("PCOD")).isEmpty())return false;
+		final byte[] sig={0x20,0x10,0x02,(byte)0x80,0,(byte)0xff,(byte)0xff,(byte)0xff,(byte)0xd1,(byte)0xc0,(byte)0xb3,(byte)0xc8};
+		ResourceFile68k.Resource r=resources.get(ResourceFile68k.fourcc("CODE"),1);if(r==null)return false;
+		byte[] code=r.data();
+		scan:for(int i=0;i+sig.length<=code.length;i+=2){for(int k=0;k<sig.length;k++)if(code[i+k]!=sig[k])continue scan;return true;}
+		return false;
+	}
+	/** Its zone ends here, as on a Mac of 4 MB: it keeps the data below 1 MB and loads all its code above. */
+	private static final int SPLIT_HEAP_LIMIT=0x300000;
 
 	private boolean addressing24(){
 		String forced=System.getProperty("hz68k.addr24");

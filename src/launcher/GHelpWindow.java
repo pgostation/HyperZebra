@@ -33,6 +33,8 @@ final class GHelpWindow extends JFrame {
 		@Override public String toString(){return title();}
 	}
 
+	/** The first topic: making a stack, its parts, cards and a script, for someone new to HyperZebra (Go > Help opens it). */
+	static final String TOPIC_FIRST_STACK="first-stack";
 	static final String TOPIC_PAINT_USAGE="paint-usage",TOPIC_PAINT_FEATURES="paint-features";
 	static final String TOPIC_APPLEDOUBLE="appledouble",TOPIC_FORKS="forks",TOPIC_TRANSFER="transfer";
 	/** What HyperZebra adds to HyperCard and HyperTalk: the overview, then one topic for each addition. */
@@ -49,6 +51,7 @@ final class GHelpWindow extends JFrame {
 			if(instance==null||!instance.isDisplayable())instance=new GHelpWindow();
 			instance.select(topicId);
 			instance.setVisible(true);
+			instance.list.ensureIndexIsVisible(instance.list.getSelectedIndex()); // (laid out only now)
 			instance.toFront();
 		}});
 	}
@@ -102,146 +105,146 @@ final class GHelpWindow extends JFrame {
 	/** Every topic, in the order of the list. */
 	static List<Topic> topics(){
 		List<Topic> topics=new ArrayList<Topic>();
+		topics.add(new Topic(TOPIC_FIRST_STACK,
+			"Making your first stack",
+			"A stack is a set of cards. A card holds buttons, fields (text) and pictures, and scripts make them do things.\n"+
+			"\n"+
+			"Make the stack\n"+
+			"  Choose File > New Stack…, type a name, choose the card size and click Save. The stack goes into Documents unless you choose another folder. It opens for editing: its cards on the left, the card in the middle, the settings of the selected object on the right.\n"+
+			"\n"+
+			"Add buttons and fields\n"+
+			"  Choose Objects > New Button or New Field. Or choose the Button or Field tool at the top, pick a kind from the row beside it, then click the card (a part of the usual size) or drag (a part of your own size). Drag a part to move it. Its name, style and the rest are on the right; Content… there sets its text.\n"+
+			"\n"+
+			"Add cards\n"+
+			"  Choose Edit > New Card, or right-click the list of cards on the left. The arrows above the card go to the card before and after.\n"+
+			"\n"+
+			"Write a script\n"+
+			"  Select a button and click Script… on the right. An empty script shows an example:\n"+
+			"    on mouseUp\n"+
+			"      answer \"Hello!\"\n"+
+			"    end mouseUp\n"+
+			"  Option-Escape (Ctrl-Space on Windows and Linux) lists the messages and commands you can type there. The Card tab takes you back to the card.\n"+
+			"\n"+
+			"Try it\n"+
+			"  Click Browse (the hand) at the top left, then click your button. Choose any other tool to go on editing. Tool > Edit Mode switches between this window and the card alone. Save Stack at the top right writes your work to disk. The next topics explain this window and the script editor."));
 		topics.add(new Topic("launcher",
 			"Using the launcher",
 			"The launcher is the starting point for opening stacks and classic Mac applications.\n"+
 			"\n"+
 			"Opening files\n"+
-			"Choose Open File… or drop a file onto the launcher. Recently opened applications, stacks an"+
-			"d documents appear in the history. Use the history filters to narrow the list; double-click an "+
-			"entry (or select it and press Enter) to open it. A document opens with the application recorded for "+
-			"it. If a moved file is marked Not found, use Locate… in its context menu to select its new "+
-			"location.\n"+
+			"Choose Open File… or drop a file onto the launcher. Recently opened applications, stacks and documents appear in the history. Use the history filters to narrow the list; double-click an entry (or select it and press Enter) to open it. A document opens with the application recorded for it. If a moved file is marked Not found, use Locate… in its context menu to select its new location.\n"+
+			"Each stack you open runs in a window of its own beside the stacks already open. Opening a stack or application again brings its window forward. Archives (StuffIt, Compact Pro, BinHex, MacBinary, LHA and ZIP) are expanded, and HyperZebra itself shows text, pictures, sounds and movies that no Mac application opens.\n"+
 			"\n"+
 			"Using the dock\n"+
-			"Right-click an application or stack in the history and choose Add to Dock to keep it available. "+
-			"Click a dock icon once to launch it or bring its window forward. A dot marks a running item. Drag "+
-			"icons to change their order. Dropping a file onto the launcher opens it; to keep an item in the "+
-			"dock, use Add to Dock.\n"+
-			"Drop a document onto an application's dock icon or history row to open it with that application. An "+
-			"application's dock context menu also provides Recent Documents, Application Settings… and Q"+
-			"uit. Remove from Dock and Remove from History remove entries, not the original files.\n"+
-			"A running application's context menu (dock or history) also has Force Quit…, which stops a program that no longer "+
-			"responds without letting it save. The dock's square button (or View > Show the Dock in the Whole Window, Cmd-D) "+
-			"spreads the dock over the window for a while; the button again, Escape or any tab puts it back.\n"+
+			"Right-click an application or stack in the history and choose Add to Dock to keep it available. Click a dock icon once to launch it or bring its window forward. A dot marks a running item. Drag icons to change their order. Dropping a file onto the launcher opens it; to keep an item in the dock, use Add to Dock. Sort the dock into tabs in Appearance gives the dock tabs that you can name and colour.\n"+
+			"Drop a document onto an application's dock icon or history row to open it with that application. An application's dock context menu also provides Recent Documents, Application Settings…, Translation Settings…, Export as Application… and Quit; a stack's has Individual Stack Settings…, Translation Settings… and Export. Remove from Dock and Remove from History remove entries, not the original files.\n"+
+			"The context menu of a running application or stack (dock or history) also has Force Quit…, which stops one that no longer responds without letting it save. The dock's square button (or View > Show the Dock in the Whole Window, Cmd-D) spreads the dock over the window for a while; the button again, Escape or any tab puts it back.\n"+
 			"\n"+
 			"Settings and returning to the launcher\n"+
-			"The buttons under Open File… are tabs: History, Settings, Mac Application Settings, Translation, Appearance and About each show "+
-			"their page and stay selected (View > Cmd-1 to Cmd-6 and the arrow keys switch too).\n"+
-			"Settings controls language, zoom and access confirmation. Mac Application Settings controls "+
-			"the compatibility environment for 68K and PowerPC programs - speed (a 68040 Macintosh or a G3 iMac for "+
-			"PowerPC programs), screen colours and size; an application's own settings can override shared values. Translation sets the language and engine for programs "+
-			"(Resource Translation…) and stacks (File > Translation Settings…); a program or stack can have its own (Translation Settings…). Appearance "+
-			"changes the theme, list density and dock size/position.\n"+
-			"Tools > Open Home Stack opens the HyperCard-compatible Home stack, Tools > Resource Editor… opens the resources "+
-			"of a chosen file, and Tools > Running Programs Info… shows each running program's CPU usage, speed, memory, "+
-			"screen size, colours and 24-bit mode. Open HyperZebra HD opens the folder used by the compatibility environment. "+
-			"Close Stack closes the current stack. Quit (Cmd-Q) in a stack window also closes the stack and returns to the launcher; "+
-			"Quit in the launcher exits HyperZebra."));
+			"The buttons under Open File… are tabs: History, Settings, Mac Application Settings, Translation, Appearance and About each show their page and stay selected (View > Cmd-1 to Cmd-6 and the arrow keys switch too).\n"+
+			"Settings controls language, zoom, access confirmation, print resolution and how scripts run. Mac Application Settings controls the compatibility environment for 68K and PowerPC programs - speed (a 68040 Macintosh or a G3 iMac for PowerPC programs), screen colours and size; an application's own settings can override shared values. Translation sets the language and engine for programs (Resource Translation…) and stacks (File > Translation Settings…); a program or stack can have its own (Translation Settings…). Appearance changes the theme, list density and dock size/position.\n"+
+			"Tools > Open Home Stack opens the HyperCard-compatible Home stack, Tools > Resource Editor… opens the resources of a chosen file, and Tools > Running Programs Info… shows each running program's CPU usage, speed, memory, screen size, colours and 24-bit mode. Open HyperZebra HD opens the folder used by the compatibility environment. Close Stack closes the stack. Quit (Cmd-Q) in a stack window also closes the stack and returns to the launcher; Quit in the launcher closes every stack and exits HyperZebra."));
+		topics.add(new Topic("editing-window",
+			"The editing window",
+			"Choosing any tool but Browse shows the stack in the editing window, which keeps everything about the stack in one place. Tool > Edit Mode switches between it and the card window alone.\n"+
+			"\n"+
+			"The parts of the window\n"+
+			"  Top: Browse, then the Button, Field, Shape, 3D, Tile and Paint tools with the kinds of the chosen one beside them, and Save Stack.\n"+
+			"  Left: the cards of the stack and the parts of the card. Click one to show or select it; right-click it for its commands.\n"+
+			"  Middle: the card. Scripts and resources (icons, sounds, cursors) open as tabs beside it.\n"+
+			"  Right: the settings of the selected object. Changes apply at once, and Edit > Undo takes them back. While you paint, the colours and layers are here instead.\n"+
+			"  Bottom: the message box, when you choose Go > Message (Command-M).\n"+
+			"  File > IDE Size makes the text and buttons of the window smaller or larger.\n"+
+			"\n"+
+			"Trying the stack\n"+
+			"  Browse plays the stack without leaving the window. The right side then shows Running Objects: the card's parts, sprites, models and global variables with the values they have now. You can change a value while the stack runs, and Pick finds the object you click on the card.\n"+
+			"  Choose another tool to go on editing. Go > Game Monitor… shows how long each step of a game takes and which handlers take the time.\n"+
+			"\n"+
+			"Things to use again\n"+
+			"  Objects > Panel Templates… keeps a panel with its parts and scripts, to put on other cards.\n"+
+			"  Objects > Behaviors… makes shared scripts. An object that has a behavior runs its handlers after its own script, so many buttons can use one script."));
+		topics.add(new Topic("script-editor",
+			"Writing and debugging scripts",
+			"Script… in an info window opens the script of an object. The script editor keeps each open script in a tab and lists all the scripts of the stack beside them.\n"+
+			"\n"+
+			"Writing\n"+
+			"  Option-Escape (Ctrl-Space on Windows and Linux) lists what can come next where you type: commands, properties, and the names of the stack's objects, handlers and variables.\n"+
+			"  Help > HyperZebraTalk Reference (Shift-Command-K) explains the commands, functions and properties. The words that HyperCard does not have are marked HZ.\n"+
+			"  Mistakes are marked while you type, and so are words the editor does not know. Script > Check Syntax (Command-K) checks the whole script.\n"+
+			"  Navigate > Jump to Definition goes to the handler named at the insertion point, and Back (Command-[) returns. Edit > Find in Stack… (Shift-Command-F) searches every script of the stack.\n"+
+			"\n"+
+			"Saving and going back\n"+
+			"  File > Save (Command-S) puts the script into the object. File > Changes and History… shows the earlier versions of a script and brings one back. Text you had not saved is there again after a crash.\n"+
+			"  File > Edit Scripts in Another Editor… writes the scripts to a folder for an editor such as VS Code. A file you save there goes into the open stack.\n"+
+			"\n"+
+			"Finding a mistake\n"+
+			"  A script error offers Debug, which stops at the failing statement with the handler's variables still there.\n"+
+			"  Script > Set Checkpoint (Command-D) stops a handler at a line. From there, Step, Step Into and Step Out in the Debug menu go on a statement at a time. The Variable Watcher shows the variables and lets you change them, and the Message Watcher shows the messages that are sent.\n"+
+			"  With \"Mark likely mistakes while scripts run\" on in Settings, the editor marks the lines that did something doubtful as the stack ran, such as going to a card that does not exist."));
 		topics.add(new Topic("mac-compatibility",
 			"Classic Mac compatibility layer",
-			"HyperZebra includes a compatibility layer that executes classic Macintosh 68K and PowerPC code and "+
-			"supplies Mac Toolbox services. It is used by 68K and PowerPC applications and by HyperCard XCMD/XFCN "+
-			"resources. Open an application from the launcher as you would a stack. A PowerPC application runs "+
-			"on an emulated PowerPC 601/603 with the Code Fragment Manager, Mixed Mode and the system libraries "+
-			"(InterfaceLib, MathLib, StdCLib and others). A fat application runs its 68K code.\n"+
+			"HyperZebra includes a compatibility layer that executes classic Macintosh 68K and PowerPC code and supplies Mac Toolbox services. It is used by 68K and PowerPC applications and by HyperCard XCMD/XFCN resources. Open an application from the launcher as you would a stack. A PowerPC application runs on an emulated PowerPC 601/603 with the Code Fragment Manager, Mixed Mode and the system libraries (InterfaceLib, MathLib, StdCLib and others). A fat application runs its PowerPC code unless its Application Settings… choose 68K.\n"+
 			"\n"+
-			"The layer provides windows, menus, dialogs, drawing, fonts, sound and file access. It also bridges "+
-			"text and pictures with the host clipboard. Supported text and picture file conversions allow "+
-			"classic applications to work with host files; preferences control UTF-8 text and PNG picture "+
-			"output.\n"+
+			"The layer provides windows, menus, dialogs, drawing, fonts, sound and file access. It also bridges text and pictures with the host clipboard. Supported text and picture file conversions allow classic applications to work with host files; Mac Application Settings controls UTF-8 text and PNG picture output.\n"+
 			"\n"+
-			"The virtual System Folder is inside HyperZebra HD. It contains Preferences, Extensions and Control "+
-			"Panels. Supported extensions placed in Extensions load when an application starts. Use Open "+
-			"HyperZebra HD in the launcher to inspect these files. Preserve resource forks when copying classic "+
-			"applications and extensions; see the resource-fork and file-transfer help topics.\n"+
+			"The virtual System Folder is inside HyperZebra HD. It contains Preferences, Extensions and Control Panels. Supported extensions placed in Extensions load when an application starts. Use Open HyperZebra HD in the launcher to inspect these files. Preserve resource forks when copying classic applications and extensions; see the resource-fork and file-transfer help topics.\n"+
 			"\n"+
-			"If an application displays incorrectly or runs at an unsuitable speed, try its Application "+
-			"Settings… (right-click the application in the dock or the history, or the Application Settings… button "+
-			"of Mac Application Settings; it need not be in the dock): screen colours, screen size, zoom, wide file dialogs and spe"+
-			"ed. Restart the application to check settings used at launch.\n"+
+			"If an application displays incorrectly or runs at an unsuitable speed, try its Application Settings… (right-click the application in the dock or the history, or the Application Settings… button of Mac Application Settings; it need not be in the dock): screen colours, screen size, zoom, speed, processor, keys, game controller and fonts. Restart the application to check settings used at launch. On the Japanese System, Fix Garbled Text… in the application's Apple menu changes the font of the text you click.\n"+
 			"\n"+
-			"Compatibility is not complete. CarbonLib, Open Transport and QuickDraw 3D are available, but applications "+
-			"that rely on unimplemented calls or direct hardware access may fail or display incorrectly. An extension "+
-			"or XCMD can also require services that have not been implemented. HyperZebra decodes some movie formats "+
-			"itself; the next topic explains when FFmpeg or classic QuickTime can help."));
+			"Compatibility is not complete. CarbonLib, Open Transport, QuickDraw 3D and OpenGL are available, but applications that rely on unimplemented calls or direct hardware access may fail or display incorrectly. An extension or XCMD can also require services that have not been implemented. HyperZebra decodes some movie formats itself; the next topic explains when FFmpeg or classic QuickTime can help."));
 		topics.add(new Topic("movies",
 			"Movie playback: built-in codecs, FFmpeg and QuickTime",
-			"HyperZebra's built-in decoders play several classic QuickTime video and sound formats, as well as "+
-			"QuickTime Music, without extra software. This includes the QTMovie and Movie XCMDs used by stacks. "+
-			"FFmpeg on the host or classic 68K QuickTime in the compatibility environment can play additional "+
-			"formats. Available codecs depend on the playback method and movie format.\n"+
+			"HyperZebra's built-in decoders play several classic QuickTime video and sound formats, as well as QuickTime Music, without extra software. This includes the QTMovie and Movie XCMDs used by stacks. FFmpeg on the host or classic 68K QuickTime in the compatibility environment can play additional formats. Available codecs depend on the playback method and movie format.\n"+
 			"\n"+
 			"Using FFmpeg\n"+
-			"Install FFmpeg for your host OS and make the ffmpeg command available on the PATH inherited by "+
-			"HyperZebra. Check with ffmpeg -version in a terminal, then restart HyperZebra. A desktop-launched "+
-			"application may have a different PATH from your terminal; if detection fails, check the environment "+
-			"used to launch HyperZebra.\n"+
-			"For formats the built-in decoders cannot handle, FFmpeg extracts movie frames and audio for playback. The first opening may take time while "+
-			"conversion runs, and converted assets use disk space.\n"+
+			"Install FFmpeg for your host OS and make the ffmpeg command available on the PATH inherited by HyperZebra, or put it into the folder Support Files/FFmpeg beside HyperZebra. Check with ffmpeg -version in a terminal, then restart HyperZebra. A desktop-launched application may have a different PATH from your terminal; if detection fails, check the environment used to launch HyperZebra.\n"+
+			"For formats the built-in decoders cannot handle, FFmpeg extracts movie frames and audio for playback. The first opening may take time while conversion runs, and converted assets use disk space.\n"+
 			"\n"+
 			"Using classic QuickTime\n"+
-			"Run a compatible 68K QuickTime installer in HyperZebra. QuickTime 4.0.3 for 68K is supported by "+
-			"this environment. Its installer places QuickTime(TM) and related files in the virtual System "+
-			"Folder's Extensions folder. Restart HyperZebra after installation.\n"+
-			"This means QuickTime installed inside HyperZebra's virtual Mac environment. Merely having a "+
-			"QuickTime Player application on the host OS does not provide these extensions.\n"+
-			"When installed, classic QuickTime is tried first for the stack's QTMovie/Movie XCMDs. If it cannot "+
-			"open a movie, HyperZebra tries its built-in decoders, then FFmpeg for unsupported formats.\n"+
+			"Run a compatible 68K QuickTime installer in HyperZebra. QuickTime 4.0.3 for 68K is supported by this environment. Its installer places QuickTime(TM) and related files in the virtual System Folder's Extensions folder. Restart HyperZebra after installation. QuickTime 6 can be installed too; its additional codecs, such as Sorenson Video and QDesign Music, are for PowerPC applications.\n"+
+			"This means QuickTime installed inside HyperZebra's virtual Mac environment. Merely having a QuickTime Player application on the host OS does not provide these extensions.\n"+
+			"When installed, classic QuickTime is tried first for the stack's QTMovie/Movie XCMDs. If it cannot open a movie, HyperZebra tries its built-in decoders, then FFmpeg for unsupported formats.\n"+
 			"\n"+
 			"If playback fails\n"+
-			"For formats that need them, check that FFmpeg is visible to HyperZebra or that the QuickTime "+
-			"extensions are in the virtual System Folder. Keep a movie's resource fork and any referenced media "+
-			"files together. Some codecs "+
-			"remain unsupported even with these components; for example, classic QuickTime has no 68K QDesign "+
-			"Music decoder. Missing video or sound does not necessarily mean the stack itself is broken."));
+			"For formats that need them, check that FFmpeg is visible to HyperZebra or that the QuickTime extensions are in the virtual System Folder. Keep a movie's resource fork and any referenced media files together. Some codecs remain unsupported even with these components; for example, classic QuickTime has no 68K QDesign Music decoder. Missing video or sound does not necessarily mean the stack itself is broken."));
 		topics.add(new Topic("hypercard",
 			"HyperCard compatibility",
-			"HyperZebra can import HyperCard stacks and run supported HyperTalk scripts. Cards, backgrounds, "+
-			"buttons, fields, pictures and resources form the basis of the converted stack; you can browse and "+
-			"edit it in HyperZebra.\n"+
+			"HyperZebra can import HyperCard stacks and run supported HyperTalk scripts. Cards, backgrounds, buttons, fields, pictures and resources form the basis of the converted stack; you can browse and edit it in HyperZebra.\n"+
 			"\n"+
 			"Opening a stack\n"+
-			"Choose the original stack with Open File… or drop it onto the launcher. When asked for the "+
-			"text encoding, choose the encoding used to create the stack (for example, Japanese or Mac OS "+
-			"Roman). A wrong choice can produce garbled text.\n"+
-			"Import creates a .hzb stack file beside the original stack. It holds the converted stack and its resources "+
-			"in one file that you can double-click, copy or send like any other document. Open the .hzb file for "+
-			"subsequent work. Stacks saved as .hzb folders by earlier versions still open, and are saved as folders. Keep a "+
-			"backup of the original HyperCard stack as well.\n"+
+			"Choose the original stack with Open File… or drop it onto the launcher. HyperZebra finds out by itself which text encoding the stack was written in (for example, Japanese or Mac OS Roman).\n"+
+			"Import creates a .hzb stack file beside the original stack. It holds the converted stack and its resources in one file that you can double-click, copy or send like any other document. Open the .hzb file for subsequent work. Stacks saved as .hzb folders by earlier versions still open, and are saved as folders. Keep a backup of the original HyperCard stack as well.\n"+
 			"\n"+
 			"Scripts and external commands\n"+
-			"HyperTalk commands, functions, properties and message handling are implemented in HyperZebra. "+
-			"Supported 68K XCMD/XFCN resources run through the Mac compatibility layer, and some external "+
-			"commands have built-in implementations. Compatibility varies with the commands, callbacks and "+
-			"Toolbox functions used. A stack opening successfully does not guarantee that every script or "+
-			"external command will work.\n"+
-			"Movie XCMDs can use the built-in decoders, FFmpeg or classic QuickTime; see Movie playback. Missing sounds, icons or external "+
-			"commands may indicate a lost resource fork; see the file-transfer topics.\n"+
+			"HyperTalk commands, functions, properties and message handling are implemented in HyperZebra. Supported 68K XCMD/XFCN resources run through the Mac compatibility layer, and some external commands have built-in implementations. Compatibility varies with the commands, callbacks and Toolbox functions used. A stack opening successfully does not guarantee that every script or external command will work.\n"+
+			"Movie XCMDs can use the built-in decoders, FFmpeg or classic QuickTime; see Movie playback. Missing sounds, icons or external commands may indicate a lost resource fork; see the file-transfer topics.\n"+
 			"\n"+
 			"Returning to HyperCard\n"+
-			"Use File > Export > Export HyperCard Stack… to write a HyperCard-format stack. Check any warnings sh"+
-			"own after export and test the result in the target HyperCard environment. Features and data do not "+
-			"necessarily make a lossless round trip; retain the original and the .hzb working copy.\n"+
+			"Use File > Export > Export HyperCard Stack… to write a HyperCard-format stack. Check any warnings shown after export and test the result in the target HyperCard environment. Features and data do not necessarily make a lossless round trip; retain the original and the .hzb working copy.\n"+
 			"\n"+
 			"Beyond HyperCard\n"+
-			"HyperZebra also adds shapes, panels with data and scripts, table and outline fields, collections, JSON and "+
-			"regular expressions to HyperCard and HyperTalk. See \"Beyond HyperCard: overview\" and the topics after it."));
+			"HyperZebra also adds shapes, panels with data and scripts, table and outline fields, sprites, timelines, 3D, dialogues, collections, JSON and regular expressions to HyperCard and HyperTalk. See \"Beyond HyperCard: overview\" and the topics after it."));
 		topics.add(new Topic(TOPIC_EXTENSIONS,
 			"Beyond HyperCard: overview",
-			"HyperZebra runs HyperCard stacks as they are and adds a few things HyperCard and HyperTalk never had. The idea behind them: a few kinds of objects you can see and change at any time, rather than many special controls. Scripts that do not use the additions behave as in HyperCard.\n"+
+			"HyperZebra runs HyperCard stacks as they are and adds things HyperCard and HyperTalk never had. The idea behind them: a few kinds of objects you can see and change at any time, rather than many special controls. Scripts that do not use the additions behave as in HyperCard.\n"+
 			"\n"+
 			"Objects\n"+
 			"  Shapes: vector rectangles, ovals, polygons, curves and text with colours, gradients, filters and scripts, stacked together with buttons and fields. See \"Shapes\".\n"+
 			"  Panels: groups of buttons, fields and shapes that move, show and hide together. A panel keeps its own text, named values (Panel Data) and a script that receives its members' messages. See \"Panels\".\n"+
 			"  Table and outline fields: a field's text shown as a sortable table, or as an outline of JSON or tab-indented lines. See \"Table and outline fields\".\n"+
+			"  Sprites, tile layers and particles: light moving pictures for games. See \"Sprites and games\".\n"+
+			"  Timelines: motion, sounds and card changes at set times. See \"Timelines, animation and movies\".\n"+
+			"  3D models, cameras and lights in the 3D space of a card. See \"3D\".\n"+
+			"  Dialogues: talk with choices, written as a script block. See \"Dialogues, typed text and ruby\".\n"+
 			"\n"+
 			"HyperZebraTalk\n"+
 			"  Collections: arrays [1, 2, 3] and dictionaries {name: \"Taro\"}.\n"+
 			"  The web and JSON: get URL, put URL … into, JSONValue(it, \"weather.temperature\").\n"+
 			"  See \"Collections, the web and JSON\".\n"+
 			"  Regular expressions: matchText, matchChunk and replaceText. See \"Regular expressions\".\n"+
-			"  export card to file \"card.png\" saves the card, shapes included, as an image (also File > Export Card Image…).\n"+
+			"  Table chunks: cell 2,3 of t, row 3 of t and column 2 of t.\n"+
+			"  Sounds that play together, each on a channel with a name. See \"Sound channels\".\n"+
+			"  export card to file \"card.png\" saves the card, shapes included, as an image (also File > Export > Export Card Image…).\n"+
 			"\n"+
 			"Writing scripts\n"+
 			"  A script error offers Debug: the debugger stops on the failing statement with the handler's local variables still there. The Variable Watcher shows the call stack and lets you change values while the script is paused. In the script editor, Edit > Find in Stack… (Shift-Command-F) searches every script of the stack, including shapes and panels.\n"+
@@ -280,7 +283,7 @@ final class GHelpWindow extends JFrame {
 			"    set the loc of panel \"Player\" to 200,100\n"+
 			"    hide panel \"Player\"\n"+
 			"    show panel \"Player\"\n"+
-			"  The rect, left, top, width and height of a panel are those of the rectangle around its members; setting its loc, topLeft, left, top, right or bottom moves them. Dragging a member moves the whole panel. A panel has its own visible: hiding it hides its members without changing theirs, so a member you hid on its own stays hidden when the panel is shown again.\n"+
+			"  The rect, left, top, width and height of a panel are those of the rectangle around its members; setting its loc, topLeft, left, top, right or bottom moves them. Setting those of a member moves only that member. Dragging a member with a part tool, or moving it with the arrow keys, moves the whole panel; with Objects > Select Parts in Panels checked, only that member moves. A panel has its own visible: hiding it hides its members without changing theirs, so a member you hid on its own stays hidden when the panel is shown again.\n"+
 			"\n"+
 			"Contents and data\n"+
 			"  A panel keeps contents, like a button, and named values that stay apart from the built-in properties:\n"+
@@ -321,7 +324,7 @@ final class GHelpWindow extends JFrame {
 			"  Shapes share one stacking order with buttons and fields: Objects > Bring Closer and Send Farther move them past parts of any kind.\n"+
 			"\n"+
 			"SVG and images\n"+
-			"  File > Import SVG… turns paths, basic shapes, text, images, gradients and many filters into editable shapes grouped in one panel. File > Export Card Image… (or export card to file \"card.png\") saves the card with its shapes as PNG. Animations in the SVG (SMIL animate, animateTransform, animateMotion and set, and CSS @keyframes) become a card timeline named after the panel that plays when the card opens: movement, rotation, scale, opacity, fill and stroke colours and showing or hiding come across; changes of shape do not.\n"+
+			"  File > Import SVG… turns paths, basic shapes, text, images, gradients and many filters into editable shapes grouped in one panel. File > Export > Export Card Image… (or export card to file \"card.png\") saves the card with its shapes as PNG. Animations in the SVG (SMIL animate, animateTransform, animateMotion and set, and CSS @keyframes) become a card timeline named after the panel that plays when the card opens: movement, rotation, scale, opacity, fill and stroke colours and showing or hiding come across; changes of shape do not.\n"+
 			"\n"+
 			"Scripts\n"+
 			"  A shape has a script like a button (Script… in Shape Info, Shift-double-click with the Shape tool, Command-Option-click with the Browse tool, edit script of shape \"Logo\"). With the Browse tool it gets mouseDown, mouseStillDown, mouseUp, mouseDoubleClick, mouseEnter, mouseWithin and mouseLeave. Only what it draws takes clicks: its fill (even a transparent one), stroke and outlines; with no fill, clicks inside go through to the parts beneath.\n"+
@@ -384,6 +387,159 @@ final class GHelpWindow extends JFrame {
 			"    get URL \"https://example.com/weather.json\"\n"+
 			"    put it into field \"Data\"\n"+
 			"    set the style of field \"Data\" to outline"));
+		topics.add(new Topic("games",
+			"Sprites and games",
+			"Sprites are light pictures that move on a card. Together with a handler that runs about 60 times a second, they make a game.\n"+
+			"\n"+
+			"Sprites\n"+
+			"  Objects > New Sprite makes one, and Objects > Sprites… shows all of the card's, with its tile layers, picture layers and particles. A sprite shows an icon, an animation made of icons, or a plain colour, and has a script of its own. A template makes many alike while the game runs.\n"+
+			"    create sprite \"Ship\" from icon \"ship\"\n"+
+			"    set the loc of sprite \"Ship\" to 200,300\n"+
+			"    create template2D \"Shot\" from sprite \"Bullet\"\n"+
+			"\n"+
+			"The game step\n"+
+			"  A card with a stepRate gets stepFrame at every step. dt is the time since the step before, in seconds, and a velocity is in pixels a second.\n"+
+			"    on openCard\n"+
+			"      set the stepRate of this card to 60\n"+
+			"    end openCard\n"+
+			"\n"+
+			"    on stepFrame dt\n"+
+			"      put actionVector(\"move\") into v        -- x,y from -1 to 1\n"+
+			"      set the velocity of sprite \"Ship\" to 200 * item 1 of v & \",\" & 200 * item 2 of v\n"+
+			"      if actionPressed(\"ok\") then spawn sprite from template2D \"Shot\" at the loc of sprite \"Ship\"\n"+
+			"    end stepFrame\n"+
+			"\n"+
+			"Keys, controllers and touch\n"+
+			"  A script asks for actions, such as move, ok and cancel, instead of keys. Objects > Actions… says which keys, controller buttons and touch buttons belong to an action, and players can change them in File > Game Controls…. keyHeld(\"space\") asks for a key.\n"+
+			"\n"+
+			"Moving and meeting\n"+
+			"    set the hitGroups of this card to \"player:enemy,shot:enemy\"\n"+
+			"    tween the loc of sprite \"Ship\" to 320,200 in 0.5 seconds with easing \"easeOut\"\n"+
+			"    walk2D sprite \"Cat\" to stageLoc(the clickLoc) at speed 120    -- walks round the walls\n"+
+			"    set the physics of sprite \"Ball\" to dynamic                   -- falls and bounces\n"+
+			"  The hitGroups are pairs of sprite groups. When two of them touch, each sprite gets spriteHit:\n"+
+			"    on spriteHit other\n"+
+			"      delete other\n"+
+			"    end spriteHit\n"+
+			"\n"+
+			"The scene\n"+
+			"  Tile layers draw the ground and the walls with the tiles of a tileset; the Tile tool of the editing window paints them. Picture layers pass at speeds of their own.\n"+
+			"    set the spriteFollow of this card to \"Ship\"    -- the view follows the sprite\n"+
+			"    shake camera 12 for 0.5 seconds\n"+
+			"    spawn emitter2D from preset \"explosion\" at the loc of sprite \"Ship\"\n"+
+			"  The particle presets are fire, smoke, explosion, sparkle, rain, snow, dust, confetti, trail, bubbles, magic and hit.\n"+
+			"\n"+
+			"States and saved games\n"+
+			"    set the state of sprite \"Ship\" to \"landing\"    -- the sprite gets exitState, then enterState\n"+
+			"    set the savedValue of \"best\" to 1200\n"+
+			"    put the savedValue of \"best\" into field \"Best\"\n"+
+			"  Saved values are kept apart from the stack, so a new version of the stack still finds them. File > Save Data… shows, exports and deletes them."));
+		topics.add(new Topic("timelines",
+			"Timelines, animation and movies",
+			"A timeline moves parts, plays sounds and changes cards at the times you set, without a script.\n"+
+			"\n"+
+			"Making a timeline\n"+
+			"  Timeline… in Card Info opens the timelines of the card. Timeline… in Stack Info opens those of the stack, which go on from card to card.\n"+
+			"  Choose New…, then + Add: background music, a sound effect, a motion, a marker or, in a stack's timeline, a card switch. Put the playhead at a time and drag a part in the preview: it moves there by that time. Drag the bars and diamonds to change the times, then click Apply.\n"+
+			"  In Settings… you choose when it starts (when the card or the stack opens, when a button is clicked, or from a script), whether it repeats and when it ends.\n"+
+			"    animation play \"Opening\"\n"+
+			"    animation pause \"Opening\"\n"+
+			"    animation seek \"Opening\" to 1500          -- milliseconds\n"+
+			"    animation play \"Theme\" of this stack\n"+
+			"  At a marker the card gets a message:\n"+
+			"    on animationMarker animationName, markerName\n"+
+			"      if markerName is \"boom\" then beep\n"+
+			"    end animationMarker\n"+
+			"\n"+
+			"Motion from a script\n"+
+			"    tween the loc of button \"Title\" to 256,80 in 0.5 seconds with easing \"easeOut\"\n"+
+			"    tween the opacity of shape \"Logo\" to 0 in 1 second\n"+
+			"  The script goes on at once; tweenDone comes when the value is reached.\n"+
+			"\n"+
+			"GIF, MP4 and SVG\n"+
+			"  GIF / MP4… in Button Info shows an animated GIF or an MP4 movie in a button.\n"+
+			"    set the mediaState of button \"Actor\" to \"playing\"    -- or paused, stopped, rewind\n"+
+			"  File > Import SVG… turns the animation of an SVG file into a timeline.\n"+
+			"\n"+
+			"Saving as a movie\n"+
+			"  File > Export > Export MP4… and Export GIF… save a timeline as a movie, with the stack's scripts running if you like. MP4 needs FFmpeg with libx264; GIF needs nothing."));
+		topics.add(new Topic("three-d",
+			"3D",
+			"Every card and background has a 3D space. It is empty until you put a model into it, and what is on the background shows on all its cards.\n"+
+			"\n"+
+			"Building\n"+
+			"  Objects > New Model 3D, New Camera 3D and New Light 3D put one in front of you. Objects > 3D Presets… has skies, rooms, ground, buildings, vehicles, furniture, trees and people. Drop a model file (.glb, .gltf, .vrm, .obj, .fbx, .vox, .stl or .ply) onto the card to bring it in.\n"+
+			"  Objects > Edit 3D Space shows the handles: W moves, E turns and R resizes the chosen object, F looks at it, and Escape ends. Drag with Option (Alt on Windows and Linux) to look from another side.\n"+
+			"  Objects > 3D Look… changes the look of all the 3D of the stack, such as its brightness, colours and glow, and Objects > 3D Shaders… changes how the surface of a model looks.\n"+
+			"  Objects > New 3D Scene makes a window on the card with a small 3D world of its own.\n"+
+			"\n"+
+			"Scripts\n"+
+			"  Lengths are in metres, y is up, and angles are in degrees.\n"+
+			"    create model3D \"Ball\"\n"+
+			"    set the primitive of model3D \"Ball\" to \"sphere 0.5\"\n"+
+			"    set the position of model3D \"Ball\" to \"0,1,0\"\n"+
+			"    set the color of model3D \"Ball\" to \"#FF6633\"\n"+
+			"    tween the position of model3D \"Ball\" to \"2,1,0\" in 1 second\n"+
+			"    set the physics of model3D \"Ball\" to dynamic\n"+
+			"    play animation \"Walk\" of model3D \"Hero\" looping\n"+
+			"    set the walkable of model3D \"Ground\" to true      -- a floor to walk on\n"+
+			"    walk3D model3D \"Hero\" to \"4,0,-2\" at speed 1.5    -- goes round what is in the way\n"+
+			"    set the followTarget of camera3D \"View\" to \"Hero\"\n"+
+			"  A model has a script like a button and gets mouseDown, mouseUp and the rest when it is clicked. A card with 3D gets stepFrame at every step (see \"Sprites and games\").\n"+
+			"\n"+
+			"Elsewhere\n"+
+			"  File > Export > Export 3D as USDZ… saves the 3D for Apple devices. Export for Web… can offer the 3D on VR headsets and in AR."));
+		topics.add(new Topic("dialogues",
+			"Dialogues, typed text and ruby",
+			"Talk between characters is written as a script block, one line for each thing said.\n"+
+			"\n"+
+			"A dialogue\n"+
+			"  Objects > New Dialogue Window makes the panel the talk is shown in. Then write the dialogue beside the handlers of a script:\n"+
+			"    on mouseUp\n"+
+			"      start dialogue \"Guard\"\n"+
+			"    end mouseUp\n"+
+			"\n"+
+			"    dialogue \"Guard\"\n"+
+			"      Guard: Halt! Who goes there?\n"+
+			"      choose\n"+
+			"        - A friend\n"+
+			"          Guard: Then pass, friend.\n"+
+			"          ! set the savedValue of \"gate\" to \"open\"\n"+
+			"        - Nobody\n"+
+			"          : The guard looks at you for a long time.\n"+
+			"          => Guard\n"+
+			"      end choose\n"+
+			"    end dialogue\n"+
+			"  Name: starts what someone says and : a line without a speaker. & goes on with the line before, - is a choice, ! runs a HyperZebraTalk statement and => goes to another dialogue. {gold} in the words shows the value of gold. [if …] at the end of a line shows it only when that is true, and [once] only once.\n"+
+			"  A name with a face, as in Guard (Smile):, shows that icon in the window. The game goes on during the talk. At its end the object gets dialogueDone.\n"+
+			"  Objects > Dialogue Flow… draws the lines and choices of the dialogues as a chart.\n"+
+			"\n"+
+			"Typed text\n"+
+			"    reveal field \"Message\" at 30 chars per second\n"+
+			"  shows the text of a field letter by letter; revealDone comes at the end.\n"+
+			"\n"+
+			"Ruby\n"+
+			"  Ruby is the small reading above Japanese or Chinese characters. Set it with Style > Ruby… while you edit a field, or in a script:\n"+
+			"    set the rubyText of field \"Message\" to \"|東京《とうきょう》へ行く\""));
+		topics.add(new Topic("sound-channels",
+			"Sound channels",
+			"play works as in HyperCard. With a channel's name, sounds play together: music on one channel, effects on another and voices on a third.\n"+
+			"    play \"Cave\" on soundChannel \"Music\" looping with fade 2 seconds\n"+
+			"    play \"Coin\" on soundChannel \"Effects\"\n"+
+			"    play stop on soundChannel \"Music\" with fade 1 second\n"+
+			"  The names are your own, and a channel is there as soon as you use it.\n"+
+			"\n"+
+			"Changing a channel\n"+
+			"    set the volume of soundChannel \"Music\" to 60     -- 0 to 100\n"+
+			"    set the muted of soundChannel \"Effects\" to true\n"+
+			"    set the muffle of soundChannel \"Music\" to 80     -- as if through a wall\n"+
+			"    set the reverb of soundChannel \"Voice\" to 40     -- also reverbSize\n"+
+			"    tween the volume of soundChannel \"Music\" to 30 in 0.5 seconds\n"+
+			"    wait until not the playing of soundChannel \"Voice\"\n"+
+			"\n"+
+			"Sounds of the stack\n"+
+			"  Edit > Sound… lists the sounds in the stack and brings in new ones. Go > Game Monitor… shows the channels, how loud each is and what it plays.\n"+
+			"  For music that keeps time with motion, use a timeline (see \"Timelines, animation and movies\")."));
 		topics.add(new Topic(TOPIC_COLLECTIONS,
 			"Collections, the web and JSON",
 			"Collections\n"+
@@ -410,7 +566,10 @@ final class GHelpWindow extends JFrame {
 			"The web\n"+
 			"    get URL \"https://example.com/data.json\"             -- the text into it\n"+
 			"    put URL \"https://example.com/news.txt\" into field \"News\"\n"+
-			"  HTTP and HTTPS only; up to five redirects are followed and responses over 16 MB are refused. HyperZebra asks before a stack uses the network (Settings: access confirmation). open URL \"https://…\" shows a page in your web browser instead.\n"+
+			"    put URL (\"https://example.com/?q=\" & w) into x         -- an address made of parts\n"+
+			"    post {name: \"Taro\"} to URL \"https://example.com/users\" -- the answer into it\n"+
+			"    start task \"fetchURL\" with \"https://example.com/news.txt\"\n"+
+			"  The script waits for get, put and post, but goes on after start task; the text then comes with the message taskCompleted taskID, taskName, taskValue. HTTP and HTTPS only; up to five redirects are followed and responses over 16 MB are refused. HyperZebra asks before a stack uses the network (Settings: access confirmation). open URL \"https://…\" shows a page in your web browser instead.\n"+
 			"\n"+
 			"JSON\n"+
 			"    get URL \"https://example.com/weather.json\"\n"+
@@ -420,7 +579,7 @@ final class GHelpWindow extends JFrame {
 			"  JSONValue takes a key of the top-level object, or an index of a top-level array. A key the object does not have is read as a path through nested objects and arrays, separated by dots (a real key containing a dot wins). Missing keys and null give empty. An object or array comes back as a collection, which JSONValue also reads, so you can go step by step:\n"+
 			"    put JSONValue(it, \"weather\") into w\n"+
 			"    put JSONValue(w, \"temperature\") into t\n"+
-			"  To look at a JSON reply, put it into a field with outlineStyle on; its selectedPath is the path to use with JSONValue (see \"Table and outline fields\").\n"+
+			"  To look at a JSON reply, put it into a field whose style is outline; its selectedPath is the path to use with JSONValue (see \"Table and outline fields\").\n"+
 			"\n"+
 			"JSON both ways\n"+
 			"    put JSONToArray(it) into weather                   -- the whole reply as a collection\n"+
@@ -505,7 +664,6 @@ final class GHelpWindow extends JFrame {
 			"    end repeat\n"+
 			"    put arrayToImage(px) into URL \"binfile:negative.png\"\n"+
 			"  Changing an array one element at a time is quick: a loop over every pixel of a 640 x 480 picture takes a fraction of a second."));
-
 		topics.add(new Topic(TOPIC_IMAGE_EFFECTS,
 			"Image effects",
 			"Whole images can be changed at once, far faster than pixel by pixel in a repeat loop: to touch up a picture, or for effects in a game. An image is image data as URL \"binfile:…\" gives it (PNG, JPEG, GIF, BMP or PICT); the functions give PNG data.\n"+
@@ -583,46 +741,40 @@ final class GHelpWindow extends JFrame {
 			"    wait 5 ticks\n"+
 			"    set the screenOverlay to empty\n"+
 			"  A colour script costs well under a millisecond each time the card is drawn; one that reads 25 pixels for each, like the blur, about 15."));
+		topics.add(new Topic("extension-files",
+			"Extensions",
+			"Some features come as extensions. A stack says which ones it uses, so a stack that needs none stays small.\n"+
+			"\n"+
+			"Official extensions\n"+
+			"  They are part of HyperZebra, and a stack that uses their words gets them by itself: 2D physics (box2d), timelines (timeline), pixel effects (pixels), and calls and play over the network (rtc).\n"+
+			"    rtcJoin \"Room 1\", \"Taro\", \"192.168.1.5:8747\"\n"+
+			"    rtcSend \"hello\", \"Good morning\"\n"+
+			"    on rtcMessage id, name, data\n"+
+			"      put data into field \"Chat\"\n"+
+			"    end rtcMessage\n"+
+			"  rtcHost opens a room on your own computer, and rtcInvite connects two people without a server.\n"+
+			"\n"+
+			"Extensions made by others\n"+
+			"  File > Extensions… lists the extensions of the stack and those installed on this computer. Install a .hzext file there, or drop it onto the launcher or a card window. You see who made it and what it asks for before it is installed, and a stack's first use of it asks for your permission.\n"+
+			"  Carry in the stack puts the extension into the stack file, so the stack also opens on a computer that does not have it."));
 		topics.add(new Topic(TOPIC_PAINT_USAGE,
 			"Using the paint tools",
 			"Starting and finishing\n"+
-			"Choose Tool > Show ToolBar (Option-Tab or Shift-Command-T; Shift-Ctrl-T on Windows and Linux), then click a paint tool. You can also "+
-			"choose a tool directly from the Tool menu. Choose Browse when you have finished painting. Paint changes are "+
-			"stored with the stack; use File > Export Paint… when you also want a separate image file.\n"+
+			"Choose Tool > Show ToolBar (Option-Tab or Shift-Command-T; Shift-Ctrl-T on Windows and Linux), then click a paint tool. You can also choose a tool directly from the Tool menu. The editing window then shows the paint tools at the top and the colours and layers on the right. Choose Browse when you have finished painting. Paint changes are stored with the stack; use File > Export Paint… when you also want a separate image file.\n"+
 			"\n"+
-			"The card picture is edited by default. Choose Edit > Background (Command/Ctrl-B) to edit the shared "+
-			"background picture instead. Paint > Layers > Show Layers (Command/Ctrl-L) opens the layer palette and lets "+
-			"you choose the exact layer to edit.\n"+
+			"The card picture is edited by default. Choose Edit > Background (Command/Ctrl-B) to edit the shared background picture instead. Paint > Layers > Show Layers (Command/Ctrl-L) opens the layer palette and lets you choose the exact layer to edit.\n"+
 			"\n"+
 			"Colours and tool settings\n"+
-			"The bottom of the tool palette contains foreground and background colours, a pattern, a gradient or texture, "+
-			"and transparency. Click a colour swatch for a quick palette or Other Colors…. Click the pattern or gradient "+
-			"control to select its fill. The transparency control changes the opacity of drawing.\n"+
-			"Right-click or double-click a tool button to open its available settings, such as brush size, hardness and "+
-			"spacing; line width; fill style; spray size; selection or bucket tolerance; and polygon sides. The Eraser is "+
-			"the exception: right-click it for its size, because double-clicking it clears the picture. Double-click Type "+
-			"to choose the font.\n"+
+			"The bottom of the tool palette (or the right side of the editing window) contains foreground and background colours, a pattern, a gradient or texture, and transparency. Click a colour swatch for a quick palette or Other Colors…. Click the pattern or gradient control to select its fill. The transparency control changes the opacity of drawing.\n"+
+			"Right-click or double-click a tool button to open its available settings, such as brush size, hardness and spacing; line width; fill style; spray size; selection or bucket tolerance; and polygon sides. The Eraser is the exception: right-click it for its size, because double-clicking it clears the picture. Double-click Type to choose the font.\n"+
 			"\n"+
 			"Drawing\n"+
-			"Drag on the card with Pencil, Brush, Eraser, Line, Spray, a shape, Smudge or Stamp. Shift constrains lines and "+
-			"shape proportions, and keeps freehand strokes horizontal or vertical. Several freehand and fill tools use "+
-			"Option/Alt as a temporary eyedropper. Brush and Spray use Command/Ctrl for the background colour, while shape "+
-			"tools use it to reverse the pattern. Command/Ctrl-click with Pencil toggles FatBits. For Stamp, "+
-			"Option/Alt-click first to set the source, then paint elsewhere. Click and drag with Type to make an input "+
-			"area, type the text, then click outside it to place the text.\n"+
-			"Use Paint > Antialias for smooth edges. The Options menu provides grid snapping, centred or filled shapes, "+
-			"multiple drawing and symmetry. Paint > Zoom or FatBits enlarges pixels for detailed work; hold Space and drag "+
-			"to pan a zoomed picture.\n"+
+			"Drag on the card with Pencil, Brush, Eraser, Line, Spray, a shape, Smudge or Stamp. Shift constrains lines and shape proportions, and keeps freehand strokes horizontal or vertical. Several freehand and fill tools use Option/Alt as a temporary eyedropper. Brush and Spray use Command/Ctrl for the background colour, while shape tools use it to reverse the pattern. Command/Ctrl-click with Pencil toggles FatBits. For Stamp, Option/Alt-click first to set the source, then paint elsewhere. Click and drag with Type to make an input area, type the text, then click outside it to place the text.\n"+
+			"Use Paint > Antialias for smooth edges. The Options menu provides grid snapping, centred or filled shapes, multiple drawing and symmetry. Paint > Zoom or FatBits enlarges pixels for detailed work; hold Space and drag to pan a zoomed picture.\n"+
 			"\n"+
 			"Selecting and moving a picture\n"+
-			"Drag with Select for a rectangle, Lasso for a free outline, or Magic Wand for adjoining similar colours. "+
-			"Shift-drag outside an existing selection to add an area; Option/Alt-drag there to subtract one. Drag inside "+
-			"the floating selection to move it, or Option/Alt-drag to leave a copy. Drag the square handles to scale it and "+
-			"the round handle to rotate it; Shift preserves proportions or snaps rotation to 15-degree steps. Clicking "+
-			"outside the selection or choosing another tool commits it. Delete/Clear Selection removes it.\n"+
-			"Cut, Copy and Paste Picture exchange the selection with the system clipboard. Paint menu commands can resize, "+
-			"rotate, flip, fill, filter and blend the floating selection. Use Undo Paint (Command/Ctrl-Z) and Redo Paint "+
-			"(Shift-Command/Ctrl-Z) whenever necessary."));
+			"Drag with Select for a rectangle, Lasso for a free outline, or Magic Wand for adjoining similar colours. Shift-drag outside an existing selection to add an area; Option/Alt-drag there to subtract one. Drag inside the floating selection to move it, or Option/Alt-drag to leave a copy. Drag the square handles to scale it and the round handle to rotate it; Shift preserves proportions or snaps rotation to 15-degree steps. Clicking outside the selection or choosing another tool commits it. Delete/Clear Selection removes it.\n"+
+			"Cut, Copy and Paste Picture exchange the selection with the system clipboard. Paint menu commands can resize, rotate, flip, fill, filter and blend the floating selection. Use Undo Paint (Command/Ctrl-Z) and Redo Paint (Shift-Command/Ctrl-Z) whenever necessary."));
 		topics.add(new Topic(TOPIC_PAINT_FEATURES,
 			"Paint feature list",
 			"Selection tools\n"+
@@ -663,6 +815,88 @@ final class GHelpWindow extends JFrame {
 			"  Zoom from 25% to 3200% (plus custom zoom), FatBits, grid snapping with adjustable spacing, drawing from the "+
 			"centre, filled shapes, repeated drawing with adjustable spacing, vertical/horizontal/quadrant/radial symmetry "+
 			"with an adjustable centre, multiple Undo/Redo steps, and optional HyperCard Power Keys."));
+		topics.add(new Topic("exporting",
+			"Exporting and importing",
+			"The Export submenu of the File menu turns a stack into something others can open without HyperZebra. The launcher has the main ones too: right-click a stack and choose Export.\n"+
+			"\n"+
+			"Exporting a stack\n"+
+			"  Export for Web… makes a folder to put on a web server. Try in Browser opens it at once on this computer. It can be made an app for phones that also works offline.\n"+
+			"  Export for Apple Devices… makes an Xcode project for Apple Vision Pro, iPhone and iPad.\n"+
+			"  Export for Godot… makes a project for the Godot game engine. After changes in Godot, open the project's folder with File > Open Stack… to bring them back.\n"+
+			"  Export HyperCard Stack… writes a stack for HyperCard (see \"HyperCard compatibility\").\n"+
+			"  Export Card Image…, Export MP4…, Export GIF… and Export 3D as USDZ… save the card as a picture, a movie or a 3D file.\n"+
+			"\n"+
+			"Exporting a Mac program\n"+
+			"  Right-click a program in the launcher and choose Export as Application…. HyperZebra makes an application that starts the program with a double-click, with the System Folder items, disks and settings it needs. It can be made for this computer, for other computers or for the web.\n"+
+			"\n"+
+			"Importing\n"+
+			"  File > Import Game Assets… takes pictures, sounds and models from an asset package: a .zip, a .unitypackage, or a Godot or Unity project. It shows the licence of each file and asks for the ones it cannot tell.\n"+
+			"  File > Import SVG… makes shapes of a drawing.\n"+
+			"  A 3D model can also be dropped onto the card, and so can pictures while Objects > Sprites… is open."));
+		topics.add(new Topic("recording",
+			"Recording and replaying a stack",
+			"HyperZebra can record what happens in a stack and show it again: to explain something, to make a movie, or to find out how a mistake came about.\n"+
+			"\n"+
+			"Recording\n"+
+			"  File > Record & Replay > Record Stack… opens a small window. Record there records the card window with its sounds from now on; Open and Record Stack… records a stack from its very start.\n"+
+			"  Save Recording… keeps the recording in a file, and File > Record & Replay > Open Recording… opens it again.\n"+
+			"\n"+
+			"Replaying\n"+
+			"  Move the slider to any moment. Resume Operations Here makes a copy of the stack as it was near that moment and goes on in it.\n"+
+			"  Set Start Here and Set End Here choose a part, and Export MP4… and Export GIF… save it as a movie.\n"+
+			"  With Record Messages, CPU and Memory on, the recording also keeps the messages and the handlers that got them, the script errors, and the use of processor and memory. Choose a message in the list to see the card as it was then."));
+		topics.add(new Topic("settings-safety",
+			"Stack settings and safety",
+			"Settings for one stack\n"+
+			"  File > Individual Stack Settings… (or a right-click on the stack in the launcher) sets things for this stack only: its zoom, a speed limit for old stacks that run too fast, its keys and game controller, less shaking and flashing, and what it may use outside its own folder. These settings stay on this computer and do not change the stack.\n"+
+			"\n"+
+			"What a stack or program may do\n"+
+			"  HyperZebra asks before a stack or a Mac program reads or changes files outside its own folder, uses the network, starts another program or uses the microphone. You can allow it, refuse it, and let HyperZebra remember the answer for that stack or program. Settings has the rule for all, and the individual settings have the rule for one.\n"+
+			"  It also asks before a stack changes the script of another stack or of the Home stack, and it looks for known HyperCard viruses when a stack opens. Changes to Mac programs and to the System Folder's extensions are watched in the same way.\n"+
+			"  File > Protect Stack… sets a password, the user level and whether the stack can be changed.\n"+
+			"\n"+
+			"Getting something back\n"+
+			"  Edit > Undo takes back changes to cards and parts, and Changes and History… in the script editor takes back changes to scripts.\n"+
+			"  HyperZebra's own folder has two folders with copies: Stack Backups holds stacks as they were before a conversion or an AI assistant's changes, and Deleted Files holds the files that a stack or program deleted. After 60 days, the deleted files go to the Trash.\n"+
+			"  File > Save a Copy… makes a copy of the stack at any time."));
+		topics.add(new Topic("translation",
+			"Translation",
+			"HyperZebra can show Mac programs and stacks in another language. The program or the stack itself is not changed.\n"+
+			"\n"+
+			"Programs\n"+
+			"  The Translation page of the launcher sets the language and the engine for all. Right-click a program and choose Translation Settings… for one of its own. Resource Translation… there translates the menus, dialogs and messages of the program in advance; the program shows them from its next start.\n"+
+			"  On a Mac, the translation is made on this computer. With AI Chat… you copy the texts into an AI chat and paste its answer back, which works on every system.\n"+
+			"\n"+
+			"Stacks you open\n"+
+			"  File > Translation Settings… does the same for a stack: its buttons, fields and messages. Text in pictures can be read and translated too if Tesseract is installed.\n"+
+			"\n"+
+			"Stacks you make\n"+
+			"  A stack can carry its own translations: a file for each language in its Languages folder, such as ja.po or fr.po. The stack then appears in the language HyperZebra is set to. The files are in the usual gettext form, so translation editors and AI assistants can work on them."));
+		topics.add(new Topic("command-line",
+			"Command line, tests and AI assistants",
+			"The hz command beside HyperZebra (hz.cmd on Windows) works on stacks without opening a window. In the examples below, hz is that file with its folder.\n"+
+			"\n"+
+			"Running and testing\n"+
+			"    hz run Prices.hzb --function total --arg 3\n"+
+			"    hz test tests/\n"+
+			"    hz help\n"+
+			"  A test is a handler whose name begins with test, in a file whose name ends in .test.hts:\n"+
+			"    -- @stack ../Prices.hzb\n"+
+			"    on testTotal\n"+
+			"      assertEqual total(3), 360\n"+
+			"    end testTotal\n"+
+			"\n"+
+			"Stacks in git\n"+
+			"    hz unpack Prices.hzb src/Prices\n"+
+			"    hz pack src/Prices Prices.hzb\n"+
+			"  hz unpack writes a stack as a folder of text files, so that git can show and merge the changes. HyperZebra opens such a folder as a stack. hz check finds what a merge has broken.\n"+
+			"  hz convert makes .hzb stacks from HyperCard stacks, and hz import takes a package of pictures, sounds and models into a stack.\n"+
+			"\n"+
+			"AI assistants\n"+
+			"  hz mcp lets an AI assistant that speaks MCP, such as Claude Code, read, write, run and test stacks. To add it to Claude Code:\n"+
+			"    claude mcp add hyperzebra -- /path/to/hz mcp\n"+
+			"  The assistant works on a copy, and the stack changes only when it saves.\n"+
+			"  To let it work on the stack you have open, turn on File > Allow AI Assistant Connections in the script editor. HyperZebra asks you before an assistant connects, and before it first changes the stack. Edit > Undo and the history of the script editor take its changes back."));
 		topics.add(new Topic(TOPIC_FORKS,
 			"Resource forks on Windows and Linux",
 			"Classic Macintosh files have two parts: the data fork and the resource fork. Stacks, 68K programs, fonts, "+
@@ -703,21 +937,12 @@ final class GHelpWindow extends JFrame {
 			"macOS when no native fork is present, so a folder can move back and forth."));
 		topics.add(new Topic("disk-images",
 			"Disk images (.img, .dsk, .smi, .image)",
-			"Open or drop a classic Macintosh disk image and HyperZebra mounts it for Mac programs: Disk Copy 4.2 images "+
-			"(.image, .dc42), Disk Copy 6 images (.img), self-mounting images (.smi, also as .smi.bin) and bare HFS, HFS Plus or MFS "+
-			"volumes (.dsk, .hfv, an HFS CD saved as .toast or .iso), .dmg files (stored, zlib or bzip2 compressed) and ISO 9660 CDs "+
-			"(.iso, .cdr). HyperZebra detects the format from the image contents.\n\n"+
-			"Writable data disks open as working copies. CDs, locked volumes and read-only image formats open read-only. "+
-			"File > Disk Images lets you open a disk read-only or request a writable copy of an unlocked data volume. "+
-			"Export Mounted Disk to Folder… saves the current files. HyperZebra asks about changes before removing a working copy. "+
-			"Programs started afterwards see the disk among their volumes, and programs "+
-			"already running see it arrive as if a disk had been inserted. When the disk holds a single program (or a single "+
-			"stack), the dialog offers to launch it; Show Contents opens the folder that holds the disk's files.\n\n"+
-			"File > Disk Images lists the mounted disks. Unmount takes a disk away from programs launched from then on (the ones "+
-			"running keep it until they quit) and deletes the files HyperZebra extracted for it - at once, or when the last "+
-			"program using the disk quits. Quitting HyperZebra deletes them too, and Delete Extracted Disk Data… unmounts every "+
-			"disk and deletes all of them (it shows how much room they take); the image files themselves are never touched. Extract Disk Image to Folder… writes the contents of an image into a new folder "+
-			"beside it as ordinary files, with their resource forks and Finder info, which you can change.\n\n"+
+			"Open or drop a classic Macintosh disk image and HyperZebra mounts it for Mac programs: Disk Copy 4.2 images (.image, .dc42), Disk Copy 6 images (.img), DART images, self-mounting images (.smi, also as .smi.bin) and bare HFS, HFS Plus or MFS volumes (.dsk, .hfv, an HFS CD saved as .toast or .iso), .dmg files (stored, zlib or bzip2 compressed) and ISO 9660 CDs (.iso, .cdr). HyperZebra detects the format from the image contents.\n"+
+			"\n"+
+			"Writable data disks open as working copies. CDs, locked volumes and read-only image formats open read-only. File > Disk Images lets you open a disk read-only or request a writable copy of an unlocked data volume. Export Mounted Disk to Folder… saves the current files. HyperZebra asks about changes before removing a working copy. Programs started afterwards see the disk among their volumes, and programs already running see it arrive as if a disk had been inserted. When the disk holds a single program (or a single stack), the dialog offers to launch it; Show Contents opens the folder that holds the disk's files.\n"+
+			"\n"+
+			"File > Disk Images lists the mounted disks. Unmount takes a disk away from programs launched from then on (the ones running keep it until they quit) and deletes the files HyperZebra extracted for it - at once, or when the last program using the disk quits. Quitting HyperZebra deletes them too, and Delete Extracted Disk Data… unmounts every disk and deletes all of them (it shows how much room they take); the image files themselves are never touched. Extract Disk Image to Folder… writes the contents of an image into a new folder beside it as ordinary files, with their resource forks and Finder info, which you can change.\n"+
+			"\n"+
 			"Not supported yet: .dmg files compressed with LZFSE or LZMA (made on Mac OS X 10.11 and later) and APFS volumes."));
 		topics.add(new Topic(TOPIC_TRANSFER,
 			"Taking files from a Mac to Windows or Linux",

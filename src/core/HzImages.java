@@ -1,16 +1,15 @@
 import java.io.File;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * The pictures of a stack as HzImages (P2): card and background bitmaps, icons. Read from the stack's StackSource when
  * the core opened it (a packed .hzb in the browser), else from its folder; PNG through PngDecoder, HyperCard's ICON data
- * as HCResource.decodeICON reads it, cicn as HCResource.decodeCicn, PICT files through HzPict. Kept per stack and file name.
+ * as HCResource.decodeICON reads it, cicn as HCResource.decodeCicn, PICT files through HzPict. Kept per stack and file name,
+ * the ones shown lately (RecentPictures).
  */
 final class HzImages {
 	private HzImages() {}
 
-	private static final Map<String, HzImage> cache = new HashMap<>();
+	private static final RecentPictures<String> cache = new RecentPictures<>();
 	private static final HzImage NONE = new HzImage(0, 0);
 
 	/** A file of the stack's folder (its path inside it), or null. */
@@ -32,12 +31,20 @@ final class HzImages {
 		}
 	}
 
+	/**
+	 * Whether reading that file of the stack now would wait for the web page to download it (Export for Web left it out of
+	 * the stack to come after the stack started: LaterFiles). What is only looked at while the stack opens leaves it till then.
+	 */
+	static boolean comesLater(OStack st, String name) {
+		StackSource src = st == null || name == null ? null : HeadlessStacks.sourceOf(st);
+		return src != null && src.comesLater(name.replace(File.separatorChar, '/'));
+	}
+
 	/** The picture in that file of the stack, or null when there is none it can read. */
 	static HzImage file(OStack st, String name) {
 		if (st == null || name == null || name.isEmpty()) return null;
 		String key = System.identityHashCode(st) + "/" + name;
-		HzImage img;
-		synchronized (cache) { img = cache.get(key); }
+		HzImage img = cache.get(key);
 		if (img == null) {
 			byte[] b = bytes(st, name);
 			String base = name.substring(name.lastIndexOf('/') + 1);
@@ -46,7 +53,7 @@ final class HzImages {
 				: base.endsWith(".data") && base.startsWith("cicn") ? cicn(b)
 				: base.toLowerCase().endsWith(".pict") ? HzPict.decode(b, pictCanvas) : null;
 			if (img == null) img = NONE;
-			synchronized (cache) { cache.put(key, img); }
+			cache.put(key, img);
 		}
 		return img == NONE ? null : img;
 	}
@@ -61,7 +68,7 @@ final class HzImages {
 	static HzImage pictureFile(OCardBase cb) { return cb == null || cb.stack == null ? null : file(cb.stack, cb.bitmapName); }
 	/** A file of the stack was written again (HzPaint): its picture is read again */
 	static void forget(OStack st, String name) {
-		synchronized (cache) { cache.remove(System.identityHashCode(st) + "/" + name); }
+		cache.remove(System.identityHashCode(st) + "/" + name);
 	}
 
 	/** The Gfx HzPict draws a picture's text and lines on (the player's host sets it), or null */
@@ -211,6 +218,6 @@ final class HzImages {
 	/** Forgets the pictures of a stack (closed, or its files changed). */
 	static void forget(OStack st) {
 		String prefix = System.identityHashCode(st) + "/";
-		synchronized (cache) { cache.keySet().removeIf(k -> k.startsWith(prefix)); }
+		cache.removeIf(k -> k.startsWith(prefix));
 	}
 }

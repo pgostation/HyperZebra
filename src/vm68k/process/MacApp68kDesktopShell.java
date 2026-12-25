@@ -7,7 +7,15 @@ final class MacApp68kDesktopShell extends MacApp68kShell {
 	@Override String languageOverride(File file, ResourceTranslation.Overlay translated) { return MacApp68k.launcherLanguageOverride(file, translated); }
 	@Override void tell(boolean launched, MacApp68k app) { MacApp68k.tell(launched, app); }
 	@Override void quitUnexpectedly(MacApp68k app, String details) { app.showQuitAlertLater(details); }
-	@Override void crashed(MacApp68k app) { app.retryIndexedAfterCrash(); }
+	@Override void startAgain(MacApp68k app, File program, java.util.List<File> documents) {
+		Thread t = new Thread(() -> {
+			app.kill();
+			for (int i = 0; i < 100 && !app.finished; i++) { try { Thread.sleep(50); } catch (InterruptedException e) { return; } }
+			try { MacApp68k.launch(program, documents); } catch (java.io.IOException e) { System.err.println("[68K] relaunch of " + program.getName() + " failed: " + e.getMessage()); }
+		}, "68K relaunch");
+		t.setDaemon(true); t.start();
+	}
+	@Override boolean relaunches() { return !java.awt.GraphicsEnvironment.isHeadless(); }
 	@Override boolean screenSizeFixed() { return MacAppHost.screenSizeFixed(); }
 	@Override int realScreenWidth(VmHost host) {
 		if (!(host instanceof MacAppHost)) return 0;

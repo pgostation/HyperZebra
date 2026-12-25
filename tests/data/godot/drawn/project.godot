@@ -1,0 +1,21 @@
+; Engine configuration file.
+; A test project for GodotInteropTest.drawn (GODOT-NODES-SPEC-ja.md stage 1): what _draw draws made into parts
+; that are there only while the card is shown.
+
+config_version=5
+
+[application]
+
+config/name="Drawn"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.4")
+
+[display]
+
+window/size/viewport_width=320
+window/size/viewport_height=180
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

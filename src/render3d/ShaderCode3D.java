@@ -81,6 +81,7 @@ final class ShaderCode3D {
 		}
 		b.append(l.wgsl?"\t\tdefault: {}\n":"\t\tdefault: break;\n");
 		b.append("\t}\n\treturn ").append(l.vec(3)).append("(0.0);\n}\n");
+		if(!l.wgsl)b.append(having(graphs,"offset","hzMoves"));
 		return b.toString();
 	}
 
@@ -111,7 +112,16 @@ final class ShaderCode3D {
 		for(int id=0;id<graphs.length;id++)
 			if(graphs[id]!=null&&graphs[id].readsLight())ids.append(ids.length()==0?"":" || ").append("id == ").append(id);
 		b.append(l.wgsl?"fn hzReadsLight(id: i32) -> bool { return ":"bool hzReadsLight(int id) { return ").append(ids.length()==0?"false":ids).append("; }\n");
+		if(!l.wgsl)b.append(having(graphs,"keep","hzCuts"));
 		return b.toString();
+	}
+
+	/** The shaders with that output as a line for scene3d-gl.js: {@code // hzCuts: 3 17} (those that leave pixels out: the others
+	 *  are drawn with the program that has no discard), {@code // hzMoves: 4} (those that move vertices: not where the mesh is) */
+	private static String having(ShaderGraph3D[] graphs,String output,String word){
+		StringBuilder b=new StringBuilder("// ").append(word).append(':');
+		for(int id=0;id<graphs.length;id++)if(graphs[id]!=null&&graphs[id].outputs.containsKey(output))b.append(' ').append(id);
+		return b.append('\n').toString();
 	}
 
 	private static void nodes(ShaderGraph3D g,int[] order,Lang l,StringBuilder b){
@@ -320,7 +330,7 @@ final class ShaderCode3D {
 		float hzNoise3(vec3 p) { return (hzOctave3(p) + 0.5 * hzOctave3(p * 2.0 + vec3(17.0, 31.0, 47.0))) / 1.5; }
 		float hzFractal3(vec3 p, int octaves) {
 			float v = 0.0, amp = 1.0, sum = 0.0, f = 1.0;
-			for (int k = 0; k < octaves; k++) { v += amp * hzOctave3(p * f); sum += amp; amp *= 0.5; f *= 2.0; }
+			for (int k = 0; k < 8; k++) { if (k >= octaves) break; v += amp * hzOctave3(p * f); sum += amp; amp *= 0.5; f *= 2.0; }
 			return v / sum;
 		}
 		float hzSmooth1(float e0, float e1, float x) { float t = clamp((x - e0) / (e1 - e0), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }

@@ -1,0 +1,36 @@
+on errorDialog e
+  global gErr
+  put e into gErr
+end errorDialog
+
+on tell
+  global gExpr, gOut, gLog, gSteps, gValue, gSaw, gErr, gTicks
+  put empty into gOut
+  do "put " & gExpr & " into gOut"
+end tell
+
+on runLine
+  global gLine, gLog, gSteps, gValue, gSaw, gErr, gTicks
+  put empty into gErr
+  do gLine
+end runLine
+
+on clean
+  global gLog, gSteps, gValue, gSaw, gErr
+  put empty into gLog
+  put 0 into gSteps
+  put empty into gValue
+  put empty into gSaw
+  put empty into gErr
+end clean
+
+on tweenDone n, p
+  global gLog
+  put n & ":" & p & ":" & the short name of the target & ";" after gLog
+end tweenDone
+
+on tweenStep n, v
+  global gSteps, gValue
+  add 1 to gSteps
+  put v into gValue
+end tweenStep

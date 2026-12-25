@@ -139,6 +139,9 @@ final class StackLanguages {
 		return result;
 	}
 
+	/** The stack's catalogs were changed (hz mcp's set_translations): read again at the next look, not in up to 2 seconds */
+	static void changed(OStack st){loaded.remove(st);packed.remove(st);}
+
 	/** Whether the stack has translations into the language in use. */
 	static boolean has(OStack st){return !entries(st).isEmpty();}
 
@@ -281,27 +284,37 @@ final class StackLanguages {
 	 */
 	static String localizedText(OStack st,String text,String[] values){
 		if(text==null)text="";
-		Map<String,String> e=entries(st);
-		String s=e.isEmpty()?null:lookup(e,text);
-		if(s==null&&!e.isEmpty()&&(text.indexOf('\r')>=0||text.indexOf('\n')>=0)){
-			StringBuilder b=new StringBuilder();
-			java.util.regex.Matcher m=java.util.regex.Pattern.compile("\r\n|\r|\n").matcher(text);
-			int at=0;
-			while(true){
-				boolean more=m.find();
-				String line=text.substring(at,more?m.start():text.length());
-				String t=lookup(e,line);
-				b.append(t==null?line:t);
-				if(!more)break;
-				b.append(m.group());at=m.end();
-			}
-			s=b.toString();
-		}
+		String s=translation(st,text);
 		if(s==null)s=text;
 		if(values==null||values.length==0||s.indexOf('{')<0)return s;
 		Object[] args=new Object[values.length+1];
 		args[0]="{0}";
 		System.arraycopy(values,0,args,1,values.length);
 		return International.format(s,args);
+	}
+
+	/** The text in the language in use from the stack's own catalog, its {1}, {2}... as they are; null: it has none. A text with
+	 *  returns that has no translation as a whole is translated line by line (a line without one stays) */
+	static String translation(OStack st,String text){
+		Map<String,String> e=entries(st);
+		if(e.isEmpty())return null;
+		String s=lookup(e,text);
+		if(s==null&&(text.indexOf('\r')>=0||text.indexOf('\n')>=0)){
+			StringBuilder b=new StringBuilder();
+			boolean any=false;
+			java.util.regex.Matcher m=java.util.regex.Pattern.compile("\r\n|\r|\n").matcher(text);
+			int at=0;
+			while(true){
+				boolean more=m.find();
+				String line=text.substring(at,more?m.start():text.length());
+				String t=lookup(e,line);
+				if(t!=null)any=true;
+				b.append(t==null?line:t);
+				if(!more)break;
+				b.append(m.group());at=m.end();
+			}
+			s=any?b.toString():null;
+		}
+		return s;
 	}
 }

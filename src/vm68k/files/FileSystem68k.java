@@ -278,16 +278,19 @@ class FileSystem68k {
 		if(Mac68kApi.TRACE){int name=memory.readLong(pb+18);String n="";try{if(name!=0)n=tb.readPascal(name);}catch(M68kCpuException e){}
 			System.err.println("[file] "+(FileManager68k.name(trap)==null?"$"+Integer.toHexString(opcode):FileManager68k.name(trap))+(trap==0x60?" #"+selector:"")+" vRefNum="+(short)memory.readWord(pb+22)+" dirID="+memory.readLong(pb+48)+" refNum="+(short)memory.readWord(pb+24)+" idx/misc="+(short)memory.readWord(pb+28)+" name="+n+(trap==0x02||trap==0x03||trap==0x44?" buffer=$"+Integer.toHexString(memory.readLong(pb+32))+" req="+memory.readLong(pb+36)+" act="+memory.readLong(pb+40)+" posMode="+memory.readWord(pb+44)+" posOffset="+memory.readLong(pb+46):"")+" -> "+(short)memory.readWord(pb+16));}
 		if(!handled){finish(cpu,pb,-50,async);return true;}
-		if(async)completion(cpu,pb);
+		ended(cpu,pb,async);
 		return true;
 	}
 
 	private static boolean isFileTrap(int trap){return trap<=0x15||trap==0x18||trap==0x41||trap==0x42||trap==0x44||trap==0x45||trap==0x60;}
 
 	void finish(M68kCpu cpu,int pb,int result,boolean async) throws M68kException {
-		memory.writeWord(pb+16,result);cpu.d[0]=(cpu.d[0]&0xffff0000)|(result&0xffff);
-		if(async)completion(cpu,pb);
+		memory.writeWord(pb+16,result);cpu.d[0]=(short)result; // the whole of D0 (measured: an error is $FFFFFFD9, not $....FFD9)
+		ended(cpu,pb,async);
 	}
+	/** After an asynchronous call its ioCompletion runs; a synchronous one leaves ioCompletion NIL, whatever stood there (measured on
+	 *  System 7.5.3 and Mac OS 9.0). */
+	private void ended(M68kCpu cpu,int pb,boolean async) throws M68kException {if(async)completion(cpu,pb);else memory.writeLong(pb+12,0);}
 	/** Calls the ioCompletion routine of an asynchronous parameter block (A0 = pb, D0 = result). */
 	void completion(M68kCpu cpu,int pb) throws M68kException {
 		int proc=memory.readLong(pb+12);if(proc==0)return;
@@ -313,6 +316,9 @@ class FileSystem68k {
 			// the ROM installs it at the unit its resource ID names and runs its open routine - MacinTalk's glue then calls
 			// Control on -(ID+1) itself, and the generic refNum below left it "Control on unknown refNum" and jumping to 0
 			if(!isAppleDriver(name)&&installDriverResource(name))return tb.devices.handle(cpu,0xa000,pb,0x00,async);
+			// a 'DRVR' whose ID is no unit of the table (128 here) is not installed by Open: badUnitErr. (Drivers a program put into the
+			// table itself are found by name before this: DeviceManager68k.writtenUnit)
+			if(!isAppleDriver(name)&&driverOutsideTable(name)){finish(cpu,pb,-21,async);return true;}
 			ref=nextDriverRef--;if(ref==AppleTalk68k.DSP_REF)ref=nextDriverRef--;
 		}
 		drivers.put(ref,name);memory.writeWord(pb+24,ref);
@@ -333,6 +339,9 @@ class FileSystem68k {
 	/** Whether the resource chain has a 'DRVR' of that name, which the ROM would install and open. */
 	private boolean hasDriverResource(String name){
 		try{return tb.resources.findNamed(0x44525652,name,false)!=null;}catch(RuntimeException e){return false;}
+	}
+	private boolean driverOutsideTable(String name){
+		try{ResourceFile68k.Resource r=tb.resources.findNamed(0x44525652,name,false);return r!=null&&r.id>=memory.readWord(DeviceManager68k.UNIT_NTRY_CNT);}catch(M68kCpuException|RuntimeException e){return false;}
 	}
 	/** Loads, locks and installs the resource chain's 'DRVR' of that name at unit = its ID; false when there is none or the unit is taken. */
 	private boolean installDriverResource(String name){
@@ -675,6 +684,7 @@ class FileSystem68k {
 
 	// ------------------------------------------------------------------ HFS Plus API (FSRef calls, Mac OS 9 / CarbonLib)
 
+	private static final int ERR_FS_BAD_FORK_REF=-1404;
 	private static final int NO_ERR=0,BD_NAM_ERR=-37,EOF_ERR=-39,FNF_ERR=-43,DUP_FN_ERR=-48,PARAM_ERR=-50,RF_NUM_ERR=-51,PERM_ERR=-54,NSV_ERR=-35,IO_ERR=-36,WR_PERM_ERR=-61,DIR_NF_ERR=-120,NOT_A_FILE_ERR=-1302,DIFF_VOL_ERR=-1303;
 	private static final int ERR_FS_BAD_FSREF=-1401,ERR_FS_BAD_FORK_NAME=-1402,ERR_FS_BAD_INFO_BITMAP=-1405,ERR_FS_MISSING_CAT_INFO=-1406,ERR_FS_NOT_A_FOLDER=-1407,ERR_FS_FORK_NOT_FOUND=-1409,ERR_FS_NAME_TOO_LONG=-1410,ERR_FS_MISSING_NAME=-1411,ERR_FS_BAD_POS_MODE=-1412,ERR_FS_BAD_ALLOC_FLAGS=-1413,ERR_FS_NO_MORE_ITEMS=-1417,ERR_FS_BAD_ITEM_COUNT=-1418,ERR_FS_BAD_SEARCH_PARAMS=-1419,ERR_FS_REFS_DIFFERENT=-1420,ERR_FS_FORK_EXISTS=-1421,ERR_FS_BAD_ITERATOR_FLAGS=-1422,ERR_FS_ITERATOR_NOT_FOUND=-1423,ERR_FS_ITERATOR_NOT_SUPPORTED=-1424;
 	/** kFSCatInfoSettableInfo: what FSSetCatalogInfo takes (text encoding, node flags, dates, permissions, Finder info). */
@@ -922,8 +932,7 @@ class FileSystem68k {
 		File f=refFile(ref);if(f==null)return ERR_FS_BAD_FSREF;if(!f.exists())return FNF_ERR;if(f.isDirectory())return NOT_A_FILE_ERR;
 		if(nameLength>0&&name==0)return ERR_FS_BAD_FORK_NAME;int kind=forkKind(nameLength,name);if(kind<0)return ERR_FS_FORK_NOT_FOUND;
 		if(permission==0)permission=f.canWrite()?3:1; // fsCurPerm: whatever access the file allows
-		else if(permission==4)permission=3;            // fsRdWrShPerm: shared read/write
-		try{int r=fileManager.openFork(f,kind==1,permission);if(r<0)return r;if(refNumPtr!=0)memory.writeWord(refNumPtr,r);return NO_ERR;}
+		try{int r=fileManager.openFork(f,kind==1,permission);if(r<0){if(r==-49&&refNumPtr!=0)memory.writeWord(refNumPtr,fileManager.writerReference(f,kind==1));return r;}if(refNumPtr!=0)memory.writeWord(refNumPtr,r);return NO_ERR;}
 		catch(IOException|SecurityException e){return toResult(e);}
 	}
 	/**
@@ -938,21 +947,23 @@ class FileSystem68k {
 			int result=osTrap(cpu,pb,write?0xa003:0xa002);actual[0]=memory.readLong(pb+40);return result;}
 		finally{memory.free(pb);}
 	}
-	private int getForkPosition(int refNum,boolean size,int resultPtr) throws M68kCpuException {FileManager68k.ForkState s=fileManager.forkState(refNum);if(s==null)return RF_NUM_ERR;write64(resultPtr,size?s.length:s.mark);return NO_ERR;}
+	/** No open fork has this refNum: fnOpnErr for one closed already, errFSBadForkRef for a number that never is one (Mac OS 9). */
+	private static int notOpenFork(int refNum){int e=FileManager68k.notOpen(refNum);return e==RF_NUM_ERR?ERR_FS_BAD_FORK_REF:e;}
+	private int getForkPosition(int refNum,boolean size,int resultPtr) throws M68kCpuException {FileManager68k.ForkState s=fileManager.forkState(refNum);if(s==null)return notOpenFork(refNum);write64(resultPtr,size?s.length:s.mark);return NO_ERR;}
 	private int setForkPosition(int refNum,int mode,long offset) {if((mode&0xff80)!=0)return ERR_FS_BAD_POS_MODE;try{return fileManager.seekFork(refNum,mode&3,offset,false);}catch(IOException e){return IO_ERR;}}
 	/** FSSetForkSize: the new end relative to the start, the end or the mark, as positionMode says. */
 	private int setForkSize(int refNum,int mode,long offset) {
-		if((mode&0xff80)!=0)return ERR_FS_BAD_POS_MODE;FileManager68k.ForkState s=fileManager.forkState(refNum);if(s==null)return RF_NUM_ERR;
+		if((mode&0xff80)!=0)return ERR_FS_BAD_POS_MODE;FileManager68k.ForkState s=fileManager.forkState(refNum);if(s==null)return notOpenFork(refNum);
 		long size=(mode&3)==0?s.mark:(mode&3)==1?offset:(mode&3)==2?s.length+offset:s.mark+offset;
 		try{return fileManager.setForkLength(refNum,size);}catch(IOException e){return IO_ERR;}
 	}
 	/** FSAllocateFork: host files grow on demand, so the space asked for is simply granted. */
 	private int allocateFork(int refNum,int flags,long request,int actualPtr) throws M68kCpuException {
-		write64(actualPtr,0);if((flags&0xfff8)!=0)return ERR_FS_BAD_ALLOC_FLAGS;FileManager68k.ForkState s=fileManager.forkState(refNum);if(s==null)return RF_NUM_ERR;if(!s.writable)return WR_PERM_ERR;
+		write64(actualPtr,0);if((flags&0xfff8)!=0)return ERR_FS_BAD_ALLOC_FLAGS;FileManager68k.ForkState s=fileManager.forkState(refNum);if(s==null)return notOpenFork(refNum);if(!s.writable)return WR_PERM_ERR;
 		write64(actualPtr,Math.max(0,request));return NO_ERR;
 	}
 	/** FSFlushFork / FSCloseFork through the classic FlushFile / Close traps. */
-	private int forkCall(M68kCpu cpu,int refNum,int trap) throws M68kException {int pb=memory.allocate(64,4);try{memory.fill(pb,64,0);memory.writeWord(pb+24,refNum);return osTrap(cpu,pb,trap);}finally{memory.free(pb);}}
+	private int forkCall(M68kCpu cpu,int refNum,int trap) throws M68kException {int pb=memory.allocate(64,4);try{memory.fill(pb,64,0);memory.writeWord(pb+24,refNum);int result=osTrap(cpu,pb,trap);return result==RF_NUM_ERR?ERR_FS_BAD_FORK_REF:result;}finally{memory.free(pb);}}
 	/** FSCreateFork: the data and resource forks always exist, so creating one succeeds while it is still empty (BOOM creates the data fork of a file it just made) and is forkExists once it holds data; other named forks are not supported. */
 	private int createFork(int ref,int nameLength,int name) throws M68kCpuException {int bad=refError(ref);if(bad!=NO_ERR)return bad;if(nameLength>0&&name==0)return ERR_FS_BAD_FORK_NAME;int kind=forkKind(nameLength,name);if(kind<0)return ERR_FS_BAD_FORK_NAME;try{return fileManager.forkLengthsOf(refFile(ref))[kind]>0?ERR_FS_FORK_EXISTS:NO_ERR;}catch(IOException|SecurityException e){return toResult(e);}}
 	/** FSDeleteFork: the data or resource fork is emptied (an HFS file keeps both). */

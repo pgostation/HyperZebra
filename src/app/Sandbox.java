@@ -70,6 +70,32 @@ final class Sandbox {
 	static final String NET_CONNECT="wants to open a TCP connection to:",NET_LISTEN="wants to accept TCP connections on:",NET_UDP="wants to send and receive UDP packets on:",NET_LOOKUP="wants to look up the host name:",NET_APPLETALK="wants to join the AppleTalk network (LocalTalk over UDP) at:";
 	static final String CHANGE_SCRIPTS="wants to change the scripts of the stack:",CHANGE_PROTECTION="wants to change the protection of the stack:",PASTE_INTO="wants to paste into the stack:";
 	static final String RUN_PROGRAM=UiHost.SANDBOX_RUN_PROGRAM,RUN_APPLESCRIPT="wants to run an AppleScript:",USE_MICROPHONE="wants to record from the microphone.",OPEN_URL=UiHost.SANDBOX_OPEN_URL;
+	/** An AI assistant's hz mcp connects to this app (LiveLink, LIVE-LINK-SPEC-ja.md) */
+	static final String AI_CONNECT="wants to work as an AI assistant on:";
+	/** It runs handlers and expressions in a stack open here (LiveRun: run_handler, evaluate) */
+	static final String AI_RUN="wants to run handlers and expressions in the stack:";
+	private static final String AI_RUN_NOTE="They run as when you click: what they change in cards, fields and globals is saved as your own play is, and the Script Editor's history does not take it back.";
+	private static final String AI_RUN_HOME_NOTE="The Home stack's handlers keep your preferences and run in every stack. They run as when you click: what they change is saved as your own play is, and the Script Editor's history does not take it back.";
+	/** It changes the cards and parts of a stack open here (LiveLinkTools: new_card, new_part, set_properties … LIVE-LINK-SPEC-ja.md §5.2) */
+	static final String AI_EDIT="wants to change the cards and parts of the stack:";
+	private static final String AI_EDIT_NOTE="Each change shows on the card at once and is saved as your own edits are. Edit ▸ Undo takes back a change to the card shown; a copy of the stack as it was is kept in Stack Backups first.";
+	private static final String AI_EDIT_HOME_NOTE="The Home stack keeps your preferences and its handlers run in every stack. Each change shows at once and is saved as your own edits are. Edit ▸ Undo takes back a change to the card shown; a copy of the stack as it was is kept in Stack Backups first.";
+	/** An AI assistant opens a stack, or makes one and opens it (LiveLinkTools; asked once a session per assistant and stack) */
+	static final String AI_OPEN="wants to open a stack in HyperZebra:",AI_NEW_STACK="wants to make a new stack and open it in HyperZebra:";
+	private static final String AI_OPEN_NOTE="It takes the place of the stack in front, as when you open a stack yourself (its changes are saved first).";
+	/** An AI assistant changes a stack wholesale (LiveLinkTools; asked each time) */
+	static final String AI_GODOT_IMPORT="wants to bring what was changed in a Godot project back into the stack:",AI_REVERT="wants to put the stack back as it was before an AI assistant first changed it:";
+	private static final String AI_REOPEN_NOTE="The stack closes, takes the changes and opens again. A copy of it as it is now is kept in Stack Backups first.";
+	private static final String AI_REVERT_NOTE="Everything changed since then goes, your own edits too. The stack closes and opens again; a copy of it as it is now is kept in Stack Backups first.";
+	/** An AI assistant changes a stack's Individual Stack Settings (LiveLinkTools: set_stack_settings; asked once a session per assistant and stack) */
+	static final String AI_SETTINGS="wants to change the Individual Stack Settings of the stack:";
+	private static final String AI_SETTINGS_NOTE="They are kept on this computer for this stack, not in it, and apply at once (File ▸ Individual Stack Settings… shows them). The stack's access to files outside its folders is never changed this way.";
+	/** An AI assistant installs a third-party extension on this computer (LiveLinkTools: install_extension; asked each time) */
+	static final String AI_INSTALL="wants to install on this computer:";
+	static final String AI_INSTALL_NOTE="An extension's scripts run in the stacks that use it. Anything outside the stack stays refused to it until you allow the permissions it asks for, the first time a stack uses it.";
+	/** The dialogs asking the user open now (a live run's time limit waits while one is up: LiveRun) */
+	private static final java.util.concurrent.atomic.AtomicInteger asking=new java.util.concurrent.atomic.AtomicInteger();
+	static boolean asking(){return asking.get()>0;}
 
 	/** Replaces the dialog when set (tests); a null result means "show the dialog". */
 	static volatile java.util.function.Function<Request,Answer> decider;
@@ -117,6 +143,8 @@ final class Sandbox {
 			own.add(canonical(new File(AppPaths.stateDirectory(),"launcher-appearance.properties")));
 			own.add(canonical(new File(AppPaths.stateDirectory(),"launcher.properties.bak")));
 			own.add(canonical(new File(AppPaths.stateDirectory(),"launcher.properties.damaged")));
+			own.add(canonical(new File(AppPaths.stateDirectory(),LiveLink.FILE_NAME))); // the live link's port and token: for hz mcp alone
+			own.add(canonical(new File(AppPaths.stateDirectory(),"."+LiveLink.FILE_NAME+".tmp"))); // (the same, while it is written)
 			own.add(canonical(HomeGuard.folder()));
 			own.add(canonical(ExtensionGuard.folder()));
 			own.add(canonical(ExtensionStore.folder())); // the third-party stack extensions installed, their approvals and keys
@@ -511,10 +539,64 @@ final class Sandbox {
 		if(name==null)return;String key=name.toLowerCase(java.util.Locale.ROOT);
 		if(allowedHosts.contains(key))for(String a:addresses)allowedHosts.add(a.toLowerCase(java.util.Locale.ROOT));
 	}
+	/**
+	 * An AI assistant connected over the live link (requester) is to run handlers and expressions in the stack named target
+	 * (Home: HOME_REQUESTER): asked once a session per assistant and stack.
+	 */
+	static boolean allowAiRun(String requester,String target){
+		if(ALLOW_ALL)return true;
+		String key=requester+"\0"+AI_RUN+"\0"+target;
+		if(allowedOther.contains(key))return true;
+		if(deniedOther.contains(key))return false;
+		Answer a=decide(new Request(requester,AI_RUN,target,target.equals(HOME_REQUESTER)?AI_RUN_HOME_NOTE:AI_RUN_NOTE,null,null));
+		if(a==Answer.DENY){deniedOther.add(key);return false;}
+		allowedOther.add(key);return true;
+	}
+	/** An AI assistant changes the cards and parts of a stack open here (LiveLinkTools): asked once a session per assistant and stack */
+	static boolean allowAiEdit(String requester,String target){
+		if(ALLOW_ALL)return true;
+		String key=requester+"\0"+AI_EDIT+"\0"+target;
+		if(allowedOther.contains(key))return true;
+		if(deniedOther.contains(key))return false;
+		Answer a=decide(new Request(requester,AI_EDIT,target,target.equals(HOME_REQUESTER)?AI_EDIT_HOME_NOTE:AI_EDIT_NOTE,null,null));
+		if(a==Answer.DENY){deniedOther.add(key);return false;}
+		allowedOther.add(key);return true;
+	}
+	/** An AI assistant opens (AI_OPEN) or makes (AI_NEW_STACK) the stack at path in the app: asked once a session per assistant, verb and stack */
+	static boolean allowAiStack(String requester,String verb,String path){
+		if(ALLOW_ALL)return true;
+		String key=requester+"\0"+verb+"\0"+path;
+		if(allowedOther.contains(key))return true;
+		if(deniedOther.contains(key))return false;
+		Answer a=decide(new Request(requester,verb,path,AI_OPEN_NOTE,null,null));
+		if(a==Answer.DENY){deniedOther.add(key);return false;}
+		allowedOther.add(key);return true;
+	}
+	/** An AI assistant changes a stack's Individual Stack Settings (AI_SETTINGS): asked once a session per assistant and stack */
+	static boolean allowAiSettings(String requester,String target){
+		if(ALLOW_ALL)return true;
+		String key=requester+"\0"+AI_SETTINGS+"\0"+target;
+		if(allowedOther.contains(key))return true;
+		if(deniedOther.contains(key))return false;
+		Answer a=decide(new Request(requester,AI_SETTINGS,target,AI_SETTINGS_NOTE,null,null));
+		if(a==Answer.DENY){deniedOther.add(key);return false;}
+		allowedOther.add(key);return true;
+	}
+	/** An AI assistant installs extensions on this computer (AI_INSTALL): what they are (name, version, where from) and
+	 *  details (publisher, signature, permissions, already in the user's language); asked each time, nothing remembered */
+	static boolean confirmAiInstall(String requester,String what,String details){
+		if(ALLOW_ALL)return true;
+		return decide(new Request(requester,AI_INSTALL,what,details+"\n\n"+text(AI_INSTALL_NOTE),null,null))!=Answer.DENY;
+	}
+	/** An AI assistant changes a stack wholesale (AI_GODOT_IMPORT, AI_REVERT): asked each time, nothing remembered */
+	static boolean confirmAi(String requester,String verb,String subject){
+		if(ALLOW_ALL)return true;
+		return decide(new Request(requester,verb,subject,verb.equals(AI_REVERT)?AI_REVERT_NOTE:AI_REOPEN_NOTE,null,null))!=Answer.DENY;
+	}
 	/** Something other than a file or the network: a program of this computer, an AppleScript, the microphone. */
 	static boolean allowOther(String requester,String verb,String detail){
 		if(NO_BROWSER&&verb.equals(OPEN_URL)){System.err.println("[sandbox] not opened (-Dhz.nobrowser): "+detail);return false;}
-		Boolean capped=extensionCap(verb.equals(OPEN_URL)?"browser":verb.equals(USE_MICROPHONE)?"microphone":verb.equals(RUN_PROGRAM)||verb.equals(RUN_APPLESCRIPT)?"programs":"other",null);
+		Boolean capped=extensionCap(verb.equals(OPEN_URL)?"browser":verb.equals(USE_MICROPHONE)||verb.equals(RtcDesktop.MICROPHONE)?"microphone":verb.equals(RUN_PROGRAM)||verb.equals(RUN_APPLESCRIPT)?"programs":verb.equals(RtcDesktop.JOIN)||verb.equals(RtcDesktop.HOST)||verb.equals(RtcDesktop.INVITE)?"network":"other",null);
 		if(capped!=null){if(!capped)return false;requester=StackExtensions.runningRequester();}
 		Boolean settled=settled(requester);
 		if(settled!=null)return settled;
@@ -564,14 +646,20 @@ final class Sandbox {
 		String policy=System.getProperty("hz.sandbox","ask");
 		if(policy.equalsIgnoreCase("allow"))return Answer.ALLOW_FOLDER;
 		if(policy.equalsIgnoreCase("deny"))return Answer.DENY;
-		java.util.function.Function<Request,Answer> d=decider;
-		if(d!=null){Answer a=d.apply(r);if(a!=null)return a;}
-		if(java.awt.GraphicsEnvironment.isHeadless()){System.err.println("[sandbox] denied (headless): "+r);return Answer.DENY;}
-		final Answer[] answer={Answer.DENY};
-		Runnable show=new Runnable(){@Override public void run(){answer[0]=showDialog(r);}};
-		if(SwingUtilities.isEventDispatchThread())show.run();
-		else try{SwingUtilities.invokeAndWait(show);}catch(Exception e){e.printStackTrace();}
-		return answer[0];
+		asking.incrementAndGet();
+		try{
+			java.util.function.Function<Request,Answer> d=decider;
+			if(d!=null){Answer a=d.apply(r);if(a!=null)return a;}
+			if(java.awt.GraphicsEnvironment.isHeadless()){System.err.println("[sandbox] denied (headless): "+r);return Answer.DENY;}
+			final Answer[] answer={Answer.DENY};
+			//with HyperZebra in the background (an AI assistant asks while the user works in another program) the dialog is not
+			//seen in front: the Dock icon bounces until the user comes (SwingUiHost.notifyUser: nothing when HyperZebra is active)
+			try{UiHost.get().notifyUser();}catch(RuntimeException ignored){}
+			Runnable show=new Runnable(){@Override public void run(){answer[0]=showDialog(r);}};
+			if(SwingUtilities.isEventDispatchThread())show.run();
+			else try{SwingUtilities.invokeAndWait(show);}catch(Exception e){e.printStackTrace();}
+			return answer[0];
+		}finally{asking.decrementAndGet();}
 	}
 
 	private static Answer showDialog(Request r){

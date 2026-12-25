@@ -1,0 +1,99 @@
+-- The game card (stepRate 60): each step counts in gTick; the case says what happens at which step, and the times of the
+-- states read there go into gTimes (a state set in a step counts from that step: the same in each)
+
+on putBackGame
+  if the short name of this card is not "Game" then exit putBackGame
+  lock messages
+  set the state of sprite "Bug" to empty
+  set the states of sprite "Bug" to empty
+  set the stateSpeed of sprite "Bug" to 1
+  set the state of model3D "Cube" to empty
+  set the stateSpeed of model3D "Cube" to 1
+  unlock messages
+end putBackGame
+
+on stepFrame dt
+  global gOn, gTick, gMove, gTimes, gLog
+  if gOn is not true then exit stepFrame
+  add 1 to gTick
+  if gMove is "time" then
+    if gTick = 1 then set the state of sprite "Bug" to "walk"
+    if gTick = 31 then
+      put the stateTime of sprite "Bug" & "," after gTimes
+      set the stateSpeed of sprite "Bug" to 0.5
+    end if
+    if gTick = 61 then
+      put the stateTime of sprite "Bug" & "," after gTimes
+      set the stateTime of sprite "Bug" to 2
+    end if
+    if gTick = 91 then
+      put the stateTime of sprite "Bug" & "," after gTimes
+      set the stateSpeed of sprite "Bug" to 0
+    end if
+    if gTick = 100 then put the stateTime of sprite "Bug" & "," after gTimes
+    if gTick = 101 then
+      set the stateSpeed of sprite "Bug" to 2
+      set the state of sprite "Bug" to "walk"
+    end if
+    if gTick = 121 then
+      put the stateTime of sprite "Bug" after gTimes
+      put "was " & the previousState of sprite "Bug" & ";" after gLog
+    end if
+  else if gMove is "node" then
+    if gTick = 1 then set the state of model3D "Cube" to "spin"
+    if gTick = 46 then
+      put the stateTime of model3D "Cube" & "," after gTimes
+      set the state of model3D "Cube" to "rest"
+    end if
+    if gTick = 56 then
+      put the stateTime of model3D "Cube" after gTimes
+      put "was " & the previousState of model3D "Cube" & ";" after gLog
+    end if
+  else if gMove is "timed" then
+    -- (their timeouts set in the stack's enterState: the steps where the states come go into gTimes)
+    if gTick = 1 then
+      set the state of sprite "Bug" to "wind"
+    end if
+  else if gMove is "timedNode" then
+    if gTick = 1 then
+      set the stateSpeed of model3D "Cube" to 2
+      set the state of model3D "Cube" to "spin"
+    end if
+  else if gMove is "stack" then
+    if gTick = 1 then set the state of this stack to "play"
+    if gTick = 1 then set the state of this card to "level"
+    if gTick = 21 then put the stateTime of this stack & "," & the stateTime of this card after gTimes
+  end if
+end stepFrame
+
+on letGo how
+  global gOn, gMove
+  put how into gMove
+  put true into gOn
+end letGo
+
+on stTime
+  letGo "time"
+end stTime
+
+on stNode
+  letGo "node"
+end stNode
+
+on stStack
+  letGo "stack"
+end stStack
+
+on stTimed
+  letGo "timed"
+end stTimed
+
+on stTimedNode
+  letGo "timedNode"
+end stTimedNode
+
+on stSpawn
+  global gBat
+  spawn sprite from template2D "Bat" at 100,100
+  put it into gBat
+end stSpawn

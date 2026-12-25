@@ -124,6 +124,7 @@ class StandardFile68k {
 	private void get(int reply,boolean standard,final String prompt,final int[] types) throws M68kCpuException {
 		File scripted=scriptedReply;
 		if(scripted!=null){scriptedReply=null;lastDirectory=scripted.getParentFile();writeReply(reply,standard,scripted,false);return;}
+		if(pageDialogs()){File chosen=UiHost.get().pageOpenFile(prompt.isEmpty()?"Open":prompt,pageFolder(),f->typeListAccepts(f,types));writeReply(reply,standard,chosen,false);return;}
 		final File start=lastDirectory!=null?lastDirectory:tb.programDirectory();
 		final java.io.FilenameFilter filter=types==null||types.length==0?null:new java.io.FilenameFilter(){
 			@Override public boolean accept(File dir,String name){File f=new File(dir,name);if(f.isDirectory())return true;int type=tb.files.fileManager.shownType(f);if(type==0)return true;for(int t:types)if(t==type)return true;return false;}};
@@ -142,6 +143,7 @@ class StandardFile68k {
 	private void put(int reply,boolean standard,final String prompt,final String defaultName) throws M68kCpuException {
 		File scripted=scriptedSave;
 		if(scripted!=null){scriptedSave=null;lastDirectory=scripted.getParentFile();writeReply(reply,standard,scripted,true);return;}
+		if(pageDialogs()){writeReply(reply,standard,UiHost.get().pageSaveFile(prompt.isEmpty()?"Save":prompt,pageFolder(),defaultName),true);return;}
 		final File start=lastDirectory!=null?lastDirectory:tb.programDirectory();
 		if(unattended()){writeReply(reply,standard,unusedName(start,defaultName),true);return;}
 		File chosen=tb.host().ask(new Callable<File>(){@Override public File call(){
@@ -153,6 +155,9 @@ class StandardFile68k {
 		writeReply(reply,standard,chosen,true);
 	}
 
+	/** An external's plain dialogs in the web player: the page's own (the player's files, Upload…), which need no host panel */
+	private boolean pageDialogs(){return tb.app==null&&tb.hosted()&&UiHost.get().pageFileDialogs();}
+	private File pageFolder(){return lastDirectory!=null&&lastDirectory.isDirectory()?lastDirectory:PlayerFiles.documentsFolder();}
 	/** A program run without the user (an expander's installer): its Save dialogs take the offered name in its own folder. */
 	private boolean unattended(){return tb.app!=null&&tb.app.unattended;}
 	/** The offered name in the folder, numbered when something of that name is there already (a folder an earlier run left);

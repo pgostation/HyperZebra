@@ -719,16 +719,24 @@ class AppearanceControls68k {
 
 	// ---- clock
 
-	private java.time.LocalDateTime clockTime(Def c){return java.time.LocalDateTime.now().plusSeconds(c.clockOffset);}
+	private java.util.Calendar clockTime(Def c){java.util.Calendar t=new java.util.GregorianCalendar();t.setTimeInMillis(System.currentTimeMillis()+c.clockOffset*1000L);return t;}
 	private String clockText(Def c){
-		java.time.LocalDateTime t=clockTime(c);boolean j=japanese();
-		String[] patterns=j?new String[]{"H:mm","H:mm:ss","yyyy.M.d","yyyy.M"}:new String[]{"h:mm a","h:mm:ss a","M/d/yy","M/yyyy"}; // time, time with seconds, date, month and year
-		return t.format(java.time.format.DateTimeFormatter.ofPattern(patterns[c.variant&3],java.util.Locale.US));
+		java.util.Calendar t=clockTime(c);boolean j=japanese(); // (java.util.Calendar: the browser's class library has no java.time)
+		int year=t.get(java.util.Calendar.YEAR),month=t.get(java.util.Calendar.MONTH)+1,day=t.get(java.util.Calendar.DAY_OF_MONTH),hour=t.get(java.util.Calendar.HOUR_OF_DAY),twelve=(hour+11)%12+1;
+		String minute=":"+two(t.get(java.util.Calendar.MINUTE)),second=":"+two(t.get(java.util.Calendar.SECOND)),half=hour<12?" AM":" PM";
+		switch(c.variant&3){ // time, time with seconds, date, month and year
+			case 0:return j?hour+minute:twelve+minute+half;
+			case 1:return j?hour+minute+second:twelve+minute+second+half;
+			case 2:return j?year+"."+month+"."+day:month+"/"+day+"/"+two(year%100);
+			default:return j?year+"."+month:month+"/"+year;
+		}
 	}
+	private static String two(int v){return v<10?"0"+v:Integer.toString(v);}
 	/** The clock's LongDateRec: era, year, month, day, hour, minute, second, dayOfWeek, dayOfYear, weekOfYear, pm, reserved. */
 	private byte[] longDate(Def c){
-		java.time.LocalDateTime t=clockTime(c);int[] f={0,t.getYear(),t.getMonthValue(),t.getDayOfMonth(),t.getHour(),t.getMinute(),t.getSecond(),t.getDayOfWeek().getValue()%7+1,t.getDayOfYear(),
-			t.get(java.time.temporal.WeekFields.SUNDAY_START.weekOfYear()),t.getHour()>=12?1:0,0,0,0};
+		java.util.Calendar t=clockTime(c);int hour=t.get(java.util.Calendar.HOUR_OF_DAY),year=t.get(java.util.Calendar.YEAR),month=t.get(java.util.Calendar.MONTH)+1,day=t.get(java.util.Calendar.DAY_OF_MONTH);
+		long days=LocalTime68k.daysFromCivil(year,month,day),newYear=LocalTime68k.daysFromCivil(year,1,1);int weekday=(int)Math.floorMod(days+4,7L),first=(int)Math.floorMod(newYear+4,7L); // (0 is Sunday: 1970-01-01 was a Thursday)
+		int[] f={0,year,month,day,hour,t.get(java.util.Calendar.MINUTE),t.get(java.util.Calendar.SECOND),weekday+1,(int)(days-newYear)+1,((int)(days-newYear)+first)/7+1,hour>=12?1:0,0,0,0}; // (weeks start on Sundays, the one with January 1 is the first)
 		byte[] b=new byte[28];for(int i=0;i<f.length;i++){b[2*i]=(byte)(f[i]>>8);b[2*i+1]=(byte)f[i];}return b;
 	}
 
@@ -973,8 +981,8 @@ class AppearanceControls68k {
 					memory.writeWord(d+20,1);memory.writeWord(d+22,Math.max(1,n));memory.writeWord(d+18,ControlManager68k.clamp(value(c),1,Math.max(1,n)));}
 				break;
 			case CLOCK:
-				if(tag==T_CLOCK_DATE&&v.length>=14){try{java.time.LocalDateTime t=java.time.LocalDateTime.of(s16(v,2),s16(v,4),s16(v,6),s16(v,8),s16(v,10),s16(v,12));
-					c.clockOffset=java.time.Duration.between(java.time.LocalDateTime.now(),t).getSeconds();}catch(java.time.DateTimeException e){return PARAM_ERR;}return NO_ERR;}
+				if(tag==T_CLOCK_DATE&&v.length>=14){try{int zone=LocalTime68k.localOffsetSeconds();
+					c.clockOffset=LocalTime68k.epochSecond(s16(v,2),s16(v,4),s16(v,6),s16(v,8),s16(v,10),s16(v,12),zone)-System.currentTimeMillis()/1000;}catch(IllegalArgumentException e){return PARAM_ERR;}return NO_ERR;}
 				break;
 			default:break;
 		}

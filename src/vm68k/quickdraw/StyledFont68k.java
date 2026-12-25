@@ -57,10 +57,19 @@ final class StyledFont68k extends Font {
 	 * {@link #maskLeft()}, the baseline at row {@link #maskAscent()}.
 	 */
 	BufferedImage coverage(String text,boolean antialias){return coverage(text,antialias,false);}
+	/**
+	 * The most pixels a run's coverage image may have; a larger run draws nothing. A text size read from data the program
+	 * misread (F/A-18 Hornet Classic, before its preloaded resources were expanded: 8924 points, outline and bold) made one
+	 * letter an 11158 x 8927 image, and outline text takes several int arrays of that: the Java heap ran out and the program
+	 * stopped. 8 million pixels is a 2900-pixel square, past any classic screen at four times the size.
+	 */
+	static final long MAX_PIXELS=1L<<23;
+	private static BufferedImage blank(boolean antialias){return new BufferedImage(1,1,antialias?BufferedImage.TYPE_BYTE_GRAY:BufferedImage.TYPE_BYTE_BINARY);}
 	/** @param interior the hollow of outline/shadow text instead of its rim, same geometry */
 	BufferedImage coverage(String text,boolean antialias,boolean interior){
 		FontMetrics m=baseMetrics();int ascent=m.getAscent(),descent=m.getDescent();int[] mg=margins();int advance=width(text);
 		int w=Math.max(1,mg[0]+advance+mg[2]),h=Math.max(1,mg[1]+ascent+descent+mg[3]);
+		if((long)w*h>MAX_PIXELS)return blank(antialias);
 		final int baseline=mg[1]+ascent,x0=mg[0];
 		java.util.function.Consumer<Graphics2D> painter=g->{g.setFont(base);int x=x0;
 			if(text!=null)for(int i=0;i<text.length();i++){String c=text.substring(i,i+1);Fonts68k.drawString(g,base,c,x,baseline);if(smear)Fonts68k.drawString(g,base,c,x+1,baseline);x+=charWidth(text.charAt(i));}};
@@ -80,6 +89,7 @@ final class StyledFont68k extends Font {
 		FontMetrics m=baseMetrics();int ascent=m.getAscent(),descent=m.getDescent();int[] mg=margins();int advance=width(text);
 		int w=Math.max(1,mg[0]+advance+mg[2]),h=Math.max(1,mg[1]+ascent+descent+mg[3]);
 		int baseline=mg[1]+ascent;
+		if((long)w*h*scale*scale>MAX_PIXELS)return blank(true);
 		BufferedImage img=new BufferedImage(w*scale,h*scale,BufferedImage.TYPE_BYTE_GRAY);
 		Graphics2D g=img.createGraphics();
 		g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);

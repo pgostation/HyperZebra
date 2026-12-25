@@ -40,6 +40,7 @@ public class AuthDialog extends JDialog
 
 	private AuthDialog(Frame owner, String type, OObject obj) {
 		super(owner,false);
+		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		
 		addWindowListener(new WindowAdapter() {
 			public void windowClosing(WindowEvent e) {
@@ -102,17 +103,17 @@ public class AuthDialog extends JDialog
 			
 			//パネルを追加する
 			{
-				JPanel namePanel = new JPanel();
+				JPanel namePanel = new JPanel(new BorderLayout(px(6), 0)); //the field takes what the label leaves
+				namePanel.setBorder(javax.swing.BorderFactory.createEmptyBorder(2, px(4), 2, px(4)));
 				body.add(namePanel);
 				
 				label = new JLabel(PCARD.pc.intl.getDialogText("Card Name:"));
-				namePanel.add(label);
+				namePanel.add(label, BorderLayout.WEST);
 				jfield = new JTextField(ocard.name);
 				jfield.setName("name");
-				jfield.setPreferredSize(new Dimension(w*2/3, jfield.getPreferredSize().height));
 				AuthTextListener listener = new AuthTextListener(jfield);
 				jfield.getDocument().addDocumentListener(listener);
-				namePanel.add(jfield);
+				namePanel.add(jfield, BorderLayout.CENTER);
 				
 				namePanel.setPreferredSize(new Dimension(w, jfield.getPreferredSize().height+4));
 			}
@@ -126,11 +127,11 @@ public class AuthDialog extends JDialog
 				String typeStr = "";
 				typeStr = PCARD.pc.intl.getDialogText("Card ");
 				label = new JLabel(typeStr+PCARD.pc.intl.getDialogText("ID: ")+ocard.id);
-				label.setPreferredSize(new Dimension(w, label.getPreferredSize().height));
+				label.setPreferredSize(new Dimension(w-10, label.getPreferredSize().height));
 				infoPanel.add(label);
 				label = new JLabel(typeStr+PCARD.pc.intl.getDialogText("Number: ")+ocard.stack.GetNumberof(ocard) 
 						+ " / " + (ocard.stack.GetCardListSize()));
-				label.setPreferredSize(new Dimension(w, label.getPreferredSize().height));
+				label.setPreferredSize(new Dimension(w-10, label.getPreferredSize().height));
 				infoPanel.add(label);
 				
 				infoPanel.setPreferredSize(new Dimension(w, px(24*2)));
@@ -192,17 +193,17 @@ public class AuthDialog extends JDialog
 			
 			//パネルを追加する
 			{
-				JPanel namePanel = new JPanel();
+				JPanel namePanel = new JPanel(new BorderLayout(px(6), 0)); //the field takes what the label leaves
+				namePanel.setBorder(javax.swing.BorderFactory.createEmptyBorder(2, px(4), 2, px(4)));
 				body.add(namePanel);
 				
 				label = new JLabel(PCARD.pc.intl.getDialogText("Background Name:"));
-				namePanel.add(label);
+				namePanel.add(label, BorderLayout.WEST);
 				jfield = new JTextField(obkgnd.name);
 				jfield.setName("name");
-				jfield.setPreferredSize(new Dimension(w*1/2, jfield.getPreferredSize().height));
 				AuthTextListener listener = new AuthTextListener(jfield);
 				jfield.getDocument().addDocumentListener(listener);
-				namePanel.add(jfield);
+				namePanel.add(jfield, BorderLayout.CENTER);
 				
 				namePanel.setPreferredSize(new Dimension(w, jfield.getPreferredSize().height+4));
 			}
@@ -216,11 +217,11 @@ public class AuthDialog extends JDialog
 				String typeStr = "";
 				typeStr = PCARD.pc.intl.getDialogText("Background ");
 				label = new JLabel(typeStr+PCARD.pc.intl.getDialogText("ID: ")+obkgnd.id);
-				label.setPreferredSize(new Dimension(w, label.getPreferredSize().height));
+				label.setPreferredSize(new Dimension(w-10, label.getPreferredSize().height));
 				infoPanel.add(label);
 				label = new JLabel(typeStr+PCARD.pc.intl.getDialogText("Number: ")+obkgnd.stack.GetNumberof(obkgnd) 
 						+ " / " + (obkgnd.stack.GetBgListSize()));
-				label.setPreferredSize(new Dimension(w, label.getPreferredSize().height));
+				label.setPreferredSize(new Dimension(w-10, label.getPreferredSize().height));
 				infoPanel.add(label);
 				
 				infoPanel.setPreferredSize(new Dimension(w, px(24*2)));
@@ -278,17 +279,20 @@ public class AuthDialog extends JDialog
 			
 			//パネルを追加する
 			{
-				JPanel namePanel = new JPanel();
+				JPanel namePanel = new JPanel(new BorderLayout(px(6), 0)); //the field takes what the label leaves
+				namePanel.setBorder(javax.swing.BorderFactory.createEmptyBorder(2, px(4), 2, px(4)));
 				body.add(namePanel);
 				
 				label = new JLabel(PCARD.pc.intl.getDialogText("Stack Name:"));
-				namePanel.add(label);
-				jfield = new JTextField(ostack.name);
+				namePanel.add(label, BorderLayout.WEST);
+				//the name is the file's: it is changed once it is typed (Return, or leaving the field), not letter by letter
+				JTextField stackName = jfield = new JTextField(ostack.name);
 				jfield.setName("name");
-				jfield.setPreferredSize(new Dimension(w*2/3, jfield.getPreferredSize().height));
-				AuthTextListener listener = new AuthTextListener(jfield);
-				jfield.getDocument().addDocumentListener(listener);
-				namePanel.add(jfield);
+				jfield.addActionListener(e -> renameStack(ostack, stackName));
+				jfield.addFocusListener(new java.awt.event.FocusAdapter(){
+					@Override public void focusLost(java.awt.event.FocusEvent e){ if(!e.isTemporary()) renameStack(ostack, stackName); }
+				});
+				namePanel.add(jfield, BorderLayout.CENTER);
 				
 				namePanel.setPreferredSize(new Dimension(w, jfield.getPreferredSize().height+4));
 			}
@@ -299,12 +303,11 @@ public class AuthDialog extends JDialog
 				infoPanel.setLayout(new FlowLayout(FlowLayout.LEFT));
 				body.add(infoPanel);
 				
-				JTextArea area = new JTextArea(PCARD.pc.intl.getDialogText("Stack Path: ")+StackBundle.host(ostack.file).getPath());
-				area.setPreferredSize(new Dimension(w, px(64)));
+				JTextArea area = new JTextArea();
+				area.setName("stackPath");
 				area.setLineWrap(true);
 				infoPanel.add(area);
-				
-				infoPanel.setPreferredSize(new Dimension(w, px(64*1)));
+				showPath(area, ostack, w);
 			}
 			
 			//パネルを追加する
@@ -335,15 +338,15 @@ public class AuthDialog extends JDialog
 			opanel.getLeft(); //the rectangle round the members, where the window opens beside
 			AuthPanelListener panellistener = new AuthPanelListener();
 			{
-				JPanel namePanel = new JPanel();
+				JPanel namePanel = new JPanel(new BorderLayout(px(6), 0)); //the field takes what the label leaves
+				namePanel.setBorder(javax.swing.BorderFactory.createEmptyBorder(2, px(4), 2, px(4)));
 				body.add(namePanel);
 				label = new JLabel(PCARD.pc.intl.getDialogText("Panel Name:"));
-				namePanel.add(label);
+				namePanel.add(label, BorderLayout.WEST);
 				jfield = new JTextField(opanel.name);
 				jfield.setName("name");
-				jfield.setPreferredSize(new Dimension(w*1/2, jfield.getPreferredSize().height));
 				jfield.getDocument().addDocumentListener(new AuthTextListener(jfield));
-				namePanel.add(jfield);
+				namePanel.add(jfield, BorderLayout.CENTER);
 				namePanel.setPreferredSize(new Dimension(w, jfield.getPreferredSize().height+4));
 			}
 			{
@@ -352,10 +355,10 @@ public class AuthDialog extends JDialog
 				body.add(infoPanel);
 				String typeStr = opanel.parent.objectType.equals("card") ? PCARD.pc.intl.getDialogText("Card panel ") : PCARD.pc.intl.getDialogText("Background panel ");
 				label = new JLabel(typeStr+PCARD.pc.intl.getDialogText("ID: ")+opanel.id);
-				label.setPreferredSize(new Dimension(w, label.getPreferredSize().height));
+				label.setPreferredSize(new Dimension(w-10, label.getPreferredSize().height));
 				infoPanel.add(label);
 				label = new JLabel(typeStr+PCARD.pc.intl.getDialogText("Number: ")+opanel.getNumber());
-				label.setPreferredSize(new Dimension(w, label.getPreferredSize().height));
+				label.setPreferredSize(new Dimension(w-10, label.getPreferredSize().height));
 				infoPanel.add(label);
 				infoPanel.setPreferredSize(new Dimension(w, px(24*2)));
 			}
@@ -432,14 +435,20 @@ public class AuthDialog extends JDialog
 				effects.addActionListener(e -> EffectsDialog.open(authDialog,obj));
 				actionPanel.add(effects);
 			}
-			GridLayout grid=(GridLayout)actionPanel.getLayout();
-			grid.setRows(0);grid.setColumns(2);
-			if(actionPanel.getComponentCount()%2!=0)actionPanel.add(new JLabel());
-			int rowHeight=0;
-			for(java.awt.Component c:actionPanel.getComponents())rowHeight=Math.max(rowHeight,c.getPreferredSize().height);
-			int rows=actionPanel.getComponentCount()/2;
-			actionPanel.setPreferredSize(new Dimension(w,rows*rowHeight+(rows-1)*grid.getVgap()));
+			//two to a row as the part forms have them, a button too wide for half the width on a row of its own: in the IDE's
+			//narrower inspector the 2-column grid cut long names ("フィールドリス…"); the empty cell beside Script… goes
+			java.util.List<JButton> buttons=new java.util.ArrayList<>();
+			for(java.awt.Component c:actionPanel.getComponents())if(c instanceof JButton b)buttons.add(b);
+			actionPanel.removeAll();
+			actionPanel.setLayout(new BorderLayout());
+			JPanel grid=InspectorForm.actionGrid(buttons,w);
+			actionPanel.add(grid,BorderLayout.CENTER);
+			grid.setSize(w,Short.MAX_VALUE);grid.doLayout();
+			actionPanel.setPreferredSize(new Dimension(w,grid.getPreferredSize().height));
 		}
+
+		//the state it is in and the states it may take (STATE-MACHINE-SPEC-ja.md §8)
+		if(StateRow.shown(obj)) body.add(StateRow.row(obj, w));
 
 		//閉じるボタン: 情報ウィンドウの変更はその場でカードに反映され、取り消しは「編集」＞「取り消し」(シェイプ情報と同じ)
 		//(IDEのインスペクタに出すときは閉じるボタンなし: 選択に合わせて中身が変わる)
@@ -596,7 +605,10 @@ public class AuthDialog extends JDialog
 		form.row(International.tc("shape", "Position"), InspectorForm.pair(left, International.t("Left"), top, International.tc("shape", "Top")));
 		form.row(International.tc("shape", "Size"), InspectorForm.pair(wide, International.tc("shape", "Width"), high, International.tc("shape", "Height")));
 		javax.swing.event.ChangeListener moved = e -> {
-			int l = (Integer)left.getValue(), t = (Integer)top.getValue(), w = (Integer)wide.getValue(), h = (Integer)high.getValue();
+			//only the number changed is written: the others may be from before the part was dragged or a script moved it
+			Object box = e.getSource();
+			int l = box==left ? (Integer)left.getValue() : part.left, t = box==top ? (Integer)top.getValue() : part.top;
+			int w = box==wide ? (Integer)wide.getValue() : part.width, h = box==high ? (Integer)high.getValue() : part.height;
 			if(l==part.left && t==part.top && w==part.width && h==part.height) return;
 			AuthoringUndo.Snapshot before = AuthoringUndo.capture();
 			try{ setBounds(part, l, t, w, h); }
@@ -779,6 +791,15 @@ public class AuthDialog extends JDialog
 			jbtn.addActionListener(btnlistener);
 			form.action(jbtn);
 		}
+		else if(fld!=null){
+			//the field's text (this card's, for a background field), as a button's Content… has it: without this the text was
+			//typed only in Browse, which beginners did not find. TextEditor keeps the field's styles where the text stays
+			jbtn = new JButton(PCARD.pc.intl.getDialogText("Content…"));
+			jbtn.setName("fieldContent");
+			OField contentOf = fld;
+			jbtn.addActionListener(e -> new TextEditor(PCARD.pc, contentOf));
+			form.action(jbtn);
+		}
 		if(btn!=null || fld!=null){
 			jbtn = new JButton(PCARD.pc.intl.getDialogText("Font…"));
 			jbtn.addActionListener(listener);
@@ -873,7 +894,7 @@ public class AuthDialog extends JDialog
 	/** A height fixed in pixels at the size the form is built at (the IDE's inspector follows Tool > IDE Size). */
 	private static int px(int n){ return IdeScale.isBuilding() ? IdeScale.px(n) : n; }
 
-	/** Moves and sizes a part as dragging it on the card does (a move takes the other members of its panel along). */
+	/** Moves and sizes the part whose place and size were typed: that part alone, also when it is in a panel. */
 	static void setBounds(OObject part, int l, int t, int w, int h){
 		if(part instanceof OShape s){
 			s.setSize(w, h); s.setTopLeft(l, t);
@@ -1158,8 +1179,11 @@ public class AuthDialog extends JDialog
 					((OField)object).autoSelect = ((JCheckBox)e.getSource()).isSelected();
 					multiplelinesbtn.setEnabled(((OField)object).autoSelect || ((OField)object).tableStyle || ((OField)object).outlineStyle);
 					if(((OField)object).autoSelect){
+						//a list's lines are all as high (HyperCard's Field Info): the field too, not only the box
 						fixedlineheightbtn.setEnabled(false);
 						fixedlineheightbtn.setSelected(true);
+						((OField)object).fixedLineHeight = true;
+						if(((OField)object).fld!=null) ((OField)object).fld.repaint();
 					}else{
 						fixedlineheightbtn.setEnabled(true);
 					}
@@ -1227,6 +1251,47 @@ public class AuthDialog extends JDialog
 	}
 	}
 
+	/** A change to a card, a background or the stack by its info window: a step to undo, and saved with the stack. */
+	private static void edit(OObject o, Runnable change) {
+		AuthoringUndo.Snapshot before = AuthoringUndo.capture();
+		try{
+			change.run();
+			markChanged(o);
+		}finally{ AuthoringUndo.commit(before); }
+	}
+
+	/** Where the stack is, in Stack Info */
+	private static void showPath(JTextArea area, OStack stack, int w) {
+		area.setPreferredSize(null);
+		area.setText(PCARD.pc.intl.getDialogText("Stack Path: ")+StackBundle.host(stack.file).getPath());
+		//as high as the path's lines need at this width (a long one was cut off, a short one left a gap)
+		area.setSize(w-10, Short.MAX_VALUE);
+		int pathHeight = area.getPreferredSize().height;
+		area.setPreferredSize(new Dimension(w-10, pathHeight));
+		((JPanel)area.getParent()).setPreferredSize(new Dimension(w, pathHeight+10));
+		area.getParent().revalidate();
+	}
+
+	/** The name typed into Stack Info: the stack and its file have it from now on (a step to undo), or the user is told why not. */
+	private static void renameStack(OStack stack, JTextField typed) {
+		if(stack!=PCARD.pc.stack || typed.getText().trim().equals(stack.name)) return;
+		AuthoringUndo.Snapshot before = AuthoringUndo.capture();
+		String problem = StackRename.rename(stack, typed.getText());
+		AuthoringUndo.commit(before);
+		typed.setText(stack.name);
+		if(problem!=null) new GDialog(PCARD.pc, problem, null, "OK", null, null);
+		//the path under the name, in place: the field may have been left by a click on a button beside it
+		else for(java.awt.Component row : typed.getParent().getParent().getComponents())
+			if(row instanceof JPanel p && p.getComponentCount()==1 && p.getComponent(0) instanceof JTextArea area && "stackPath".equals(area.getName()))
+				showPath(area, stack, p.getPreferredSize().width);
+	}
+
+	/** The next save writes this card, background or stack (a part is marked by what changes it). */
+	private static void markChanged(OObject o) {
+		if(o instanceof OStack st) st.changed = true;
+		else if(o instanceof OCardBase cdbase) cdbase.changed = true;
+	}
+
 	static class AuthCardListener implements ActionListener
 	{
 		public void actionPerformed(ActionEvent e) {
@@ -1236,34 +1301,21 @@ public class AuthDialog extends JDialog
 			}
 			String cmd = PCARD.pc.intl.getDialogEngText(in_cmd);
 			
-			if(cmd.equals("Show picture")){
-				if(object.objectType.equals("card")){
-					((OCard)object).showPict = ((JCheckBox)e.getSource()).isSelected();
-				}
-			}
-			else if(cmd.equals("Don't search")){
-				if(object.objectType.equals("card")){
-					((OCard)object).dontSearch = ((JCheckBox)e.getSource()).isSelected();
-				}
-			}
-			else if(cmd.equals("Can't delete")){
-				if(object.objectType.equals("card")){
-					((OCard)object).cantDelete = ((JCheckBox)e.getSource()).isSelected();
-				}
-			}
-			else if(cmd.equals("Marked")){
-				if(object.objectType.equals("card")){
-					((OCard)object).marked = ((JCheckBox)e.getSource()).isSelected();
-				}
-			}
+			OCard card = (OCard)object;
+			if(cmd.equals("Show picture")) edit(card, () -> card.showPict = ((JCheckBox)e.getSource()).isSelected());
+			else if(cmd.equals("Don't search")) edit(card, () -> card.dontSearch = ((JCheckBox)e.getSource()).isSelected());
+			else if(cmd.equals("Can't delete")) edit(card, () -> card.cantDelete = ((JCheckBox)e.getSource()).isSelected());
+			else if(cmd.equals("Marked")) edit(card, () -> card.marked = ((JCheckBox)e.getSource()).isSelected());
 			else if(cmd.equals("Script…")){
 				ScriptEditor.openScriptEditor(PCARD.pc, object);
 			}
 			else if(cmd.equals("Button List…")){
 				showPartList((OCard)object, true);
+				return; //the part chosen there may be inspected now (object is no longer the card)
 			}
 			else if(cmd.equals("Field List…")){
 				showPartList((OCard)object, false);
+				return;
 			}
 			else{
 				System.out.println("AuthTool AuthCardListener actionPerformed Error!!");
@@ -1284,29 +1336,20 @@ public class AuthDialog extends JDialog
 			}
 			String cmd = PCARD.pc.intl.getDialogEngText(in_cmd);
 			
-			if(cmd.equals("Show picture")){
-				if(object.objectType.equals("background")){
-					((OBackground)object).showPict = ((JCheckBox)e.getSource()).isSelected();
-				}
-			}
-			else if(cmd.equals("Can't delete")){
-				if(object.objectType.equals("background")){
-					((OBackground)object).cantDelete = ((JCheckBox)e.getSource()).isSelected();
-				}
-			}
-			else if(cmd.equals("Don't search")){
-				if(object.objectType.equals("card")){
-					((OBackground)object).dontSearch = ((JCheckBox)e.getSource()).isSelected();
-				}
-			}
+			OBackground bg = (OBackground)object;
+			if(cmd.equals("Show picture")) edit(bg, () -> bg.showPict = ((JCheckBox)e.getSource()).isSelected());
+			else if(cmd.equals("Can't delete")) edit(bg, () -> bg.cantDelete = ((JCheckBox)e.getSource()).isSelected());
+			else if(cmd.equals("Don't search")) edit(bg, () -> bg.dontSearch = ((JCheckBox)e.getSource()).isSelected());
 			else if(cmd.equals("Script…")){
 				ScriptEditor.openScriptEditor(PCARD.pc, object);
 			}
 			else if(cmd.equals("Button List…")){
 				showPartList((OBackground)object, true);
+				return; //the part chosen there may be inspected now (object is no longer the background)
 			}
 			else if(cmd.equals("Field List…")){
 				showPartList((OBackground)object, false);
+				return;
 			}
 			else{
 				System.out.println("AuthTool AuthBgListener actionPerformed Error!!");
@@ -1318,9 +1361,76 @@ public class AuthDialog extends JDialog
 		}
 	}
 
+	/** Button List… / Field List…: the parts in order; one chosen is selected (in the IDE) or its Info shown (it was text only). */
 	private static void showPartList(OCardBase owner, boolean buttons) {
-		String text = buildPartListText(owner, buttons, PCARD.pc.intl);
-		new GScrollDialog(null, text, null, null, null, "OK");
+		String[] lines = buildPartListText(owner, buttons, PCARD.pc.intl).split("\n");
+		java.util.List<OObject> parts = new java.util.ArrayList<>(buttons ? owner.btnList : owner.fldList);
+		chooseFromList(lines[0], java.util.Arrays.asList(lines).subList(1, lines.length), at -> {
+			if(at<0 || at>=parts.size()) return;
+			OObject part = parts.get(at);
+			if(!GIde.pickPart(part)) showFromList(part);
+		});
+	}
+
+	/** Stack Info's Card List…: the cards in order (number, id, name); the one chosen is gone to. */
+	static java.util.List<String> cardListRows(OStack stack, International intl) {
+		java.util.List<String> rows = new java.util.ArrayList<>();
+		for(int i=0; i<stack.cardIdList.size(); i++){
+			int id = stack.cardIdList.get(i);
+			OCard card = stack.GetCardbyId(id);
+			String name = card==null || card.name==null || card.name.isEmpty() ? intl.getDialogText("(no name)")
+				: "\"" + card.name.replace('\r', ' ').replace('\n', ' ') + "\"";
+			rows.add((i+1)+".  "+intl.getDialogText("ID: ")+id+"  "+intl.getDialogText("Name: ")+name);
+		}
+		return rows;
+	}
+
+	/**
+	 * A list to choose from (the Info windows' Button List…, Field List…, Card List…): a double-click, or a row and OK,
+	 * runs {@code chosen} with its index; Cancel or Esc nothing. {@code title} heads it ("Buttons: 3").
+	 */
+	static void chooseFromList(String title, java.util.List<String> rows, java.util.function.IntConsumer chosen) {
+		java.awt.Window owner = authDialog!=null && authDialog.isShowing() ? authDialog : PCARD.pc;
+		JDialog d = new JDialog(owner, title, java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+		d.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
+		d.setName("partListDialog");
+		javax.swing.JList<String> list = new javax.swing.JList<>(rows.toArray(new String[0]));
+		list.setName("partList");
+		list.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
+		if(!rows.isEmpty()) list.setSelectedIndex(0);
+		list.setVisibleRowCount(Math.max(4, Math.min(14, rows.size())));
+		Runnable choose = () -> {
+			int at = list.getSelectedIndex();
+			d.dispose();
+			if(at>=0) chosen.accept(at);
+		};
+		list.addMouseListener(new java.awt.event.MouseAdapter(){
+			@Override public void mouseClicked(java.awt.event.MouseEvent e){
+				if(e.getClickCount()==2 && list.locationToIndex(e.getPoint())>=0) choose.run();
+			}
+		});
+		JPanel content = new JPanel(new BorderLayout(0, 8));
+		content.setBorder(javax.swing.BorderFactory.createEmptyBorder(10, 10, 10, 10));
+		content.add(new JLabel(title), BorderLayout.NORTH);
+		javax.swing.JScrollPane scroll = new javax.swing.JScrollPane(list);
+		scroll.setPreferredSize(new Dimension(320, scroll.getPreferredSize().height));
+		content.add(scroll, BorderLayout.CENTER);
+		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+		JButton cancel = new JButton(PCARD.pc.intl.getDialogText("Cancel"));
+		cancel.addActionListener(e -> d.dispose());
+		JButton ok = new JButton("OK");
+		ok.setName("partListOK");
+		ok.setEnabled(!rows.isEmpty());
+		ok.addActionListener(e -> choose.run());
+		buttons.add(cancel); buttons.add(ok);
+		content.add(buttons, BorderLayout.SOUTH);
+		d.setContentPane(content);
+		d.getRootPane().setDefaultButton(ok);
+		d.getRootPane().registerKeyboardAction(e -> d.dispose(),
+			javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0), javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+		d.pack();
+		d.setLocationRelativeTo(owner);
+		d.setVisible(true);
 	}
 
 	static String buildPartListText(OCardBase owner, boolean buttons, International intl) {
@@ -1391,13 +1501,13 @@ public class AuthDialog extends JDialog
 				new SizeDialog(AuthDialog.authDialog);
 			}
 			else if(cmd.equals("Card List…")){
-				String str = "";
-				for(int i=0;i<PCARD.pc.stack.cardIdList.size();i++){
-					int id = PCARD.pc.stack.cardIdList.get(i);
-					OCard card = PCARD.pc.stack.GetCardbyId(id);
-					str += "card("+ i +") id:"+ id +" name:"+card.name+" btns:"+card.btnList.size()+" flds:"+card.fldList.size()+"\n";
-				}
-				new GScrollDialog(null, str, null, null, null, "OK");
+				//the cards as Button List… has the parts (it was a debugging dump in English); the one chosen is gone to
+				OStack stack = PCARD.pc.stack;
+				java.util.List<String> rows = cardListRows(stack, PCARD.pc.intl);
+				java.util.List<Integer> ids = new java.util.ArrayList<>(stack.cardIdList);
+				chooseFromList(PCARD.pc.intl.getDialogText("Card List…").replace("…", ""), rows, at -> {
+					try{ TTalk.doScriptforMenu("go to card id "+ids.get(at)); }catch(xTalkException ex){}
+				});
 			}
 			else{
 				System.out.println("AuthTool AuthStackListener actionPerformed Error!!");
@@ -1425,6 +1535,7 @@ public class AuthDialog extends JDialog
 					((OButton)object).setName(jfield.getText());
 				}else{
 					object.name = jfield.getText();
+					markChanged(object);
 				}
 				if(object instanceof OPanel){
 					((OPanel)object).owner.changed = true;
@@ -1453,6 +1564,7 @@ public class AuthDialog extends JDialog
 		
 		SizeDialog(JDialog owner) {
 			super(owner, true);
+			setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 			getContentPane().setLayout(new BorderLayout());
 
 			//パネルを追加する
@@ -1495,9 +1607,10 @@ public class AuthDialog extends JDialog
 			getContentPane().add("South",btmPanel);
 
 			{
-				JButton btn1 = new JButton("Cancel");
+				JButton btn1 = DialogPlace.cancelButton();
 				btn1.addActionListener(this);
 				btmPanel.add(btn1);
+				DialogPlace.escape(this, btn1);
 			}
 			
 			{
@@ -1508,7 +1621,7 @@ public class AuthDialog extends JDialog
 				defaultButton = btn2;
 			}
 
-			setBounds(owner.getX()+owner.getWidth()/2-120,owner.getY()+owner.getHeight()/2-120,240,160);
+			DialogPlace.center(this, owner, 240, 160, -40); //(in the IDE the info window is hidden: over the card window)
 			setUndecorated(true);//タイトルバー非表示
 			
 			SwingUtilities.invokeLater(new Runnable() {
@@ -1521,24 +1634,30 @@ public class AuthDialog extends JDialog
 			
 		}
 		
+		/** A card's size the program can draw (65536 × 65536 counted as 0 points, an int's overflow, and was taken) */
+		static boolean usable(int width, int height){
+			return width>32 && height>32 && width<=8192 && height<=8192 && (long)width*height < 4000L*3000;
+		}
+
 		public void actionPerformed(ActionEvent e) {
 			if(e.getActionCommand().equals("OK")){
 				int width = 0;
 				int height = 0;
 				try{
-					width = Integer.valueOf(widthField.getText());
-					height = Integer.valueOf(heightField.getText());
+					width = Integer.valueOf(widthField.getText().trim());
+					height = Integer.valueOf(heightField.getText().trim());
 				}catch(Exception e2){
 					
 				}
-				if(width<=32 || height <=32 || width*height >= 4000*3000){
+				if(!usable(width, height)){
 		    		new GDialog(PCARD.pc, PCARD.pc.intl.getDialogText("Illegal size.")
 		    				,null,"OK",null,null);
+		    		return; //(what was typed stays, to be put right)
 				}
 				else
 				{
-					PCARD.pc.stack.width = width;
-					PCARD.pc.stack.height = height;
+					final int w = width, h = height;
+					edit(PCARD.pc.stack, () -> { PCARD.pc.stack.width = w; PCARD.pc.stack.height = h; });
 					PCARD.pc.stack.windowNominal = null; //the window shows the whole card at its new size
 					//width/heightは論理座標。2倍拡大モード中はウインドウ・mainPaneを
 					//scale()倍しないとサイズが合わない。ツールバー幅・メニューバー高さ

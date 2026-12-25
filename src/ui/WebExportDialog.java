@@ -16,7 +16,7 @@ final class WebExportDialog {
 	private WebExportDialog() {}
 
 	/** The choices made the last time (the next export starts with them) */
-	private static boolean lastMenuBar = true, lastCompile = true, lastApp = true, lastHandPad = false;
+	private static boolean lastMenuBar = true, lastCompile = true, lastApp = true, lastHandPad = false, lastLater = true;
 
 	/** The dialog's VR rows (Export for Web): the ways a headset may show the stack's 3D, and the hand pad */
 	static final class XrChoice {
@@ -104,6 +104,10 @@ final class WebExportDialog {
 		checks.add(padRow);
 		// an app for phones (INPUT-TOUCH-PWA-SPEC-ja.md §5): a home screen icon, offline, a new version offered; the screen's
 		// orientation is the stack's (a wide card suggests landscape)
+		// the big pictures, sounds and 3D models the first card does not use come while the stack plays (WebLater): it starts sooner
+		javax.swing.JCheckBox later = new javax.swing.JCheckBox(intl.getDialogText("Download big files while the stack plays (starts sooner)"), lastLater);
+		later.setToolTipText(intl.getDialogText("Pictures, sounds and 3D models the first card does not use are put beside the stack and downloaded after it has started"));
+		checks.add(later);
 		javax.swing.JCheckBox app = new javax.swing.JCheckBox(intl.getDialogText("Make it an app for phones (works offline)"), lastApp);
 		checks.add(app);
 		String[] ways = {"any", "landscape", "portrait"};
@@ -163,6 +167,7 @@ final class WebExportDialog {
 		options.menuBar = lastMenuBar;
 		lastApp = app.isSelected();
 		options.pwa = lastApp;
+		options.later = lastLater = later.isSelected();
 		if (lastApp) {
 			String chosen = ways[Math.max(0, way.getSelectedIndex())];
 			String kept = chosen.equals("any") ? "" : chosen;
@@ -190,9 +195,7 @@ final class WebExportDialog {
 			m.append('\r').append(intl.getDialogText("Put the folder on a web server and open index.html there (opened as a file, it does not run)."));
 			for (String n : notes) m.append('\r').append("• ").append(n);
 			String tryIt = intl.getDialogText("Try in Browser");
-			GDialog.clicked = "";
-			new GDialog(PCARD.pc, m.toString(), null, "OK", null, tryIt);
-			if (tryIt.equals(GDialog.clicked)) startTestServer(out);
+			if (tryIt.equals(GDialog.exported(PCARD.pc, m.toString(), out, tryIt))) startTestServer(out);
 		} catch (IOException e) {
 			new GDialog(PCARD.pc, intl.getDialogText("Could not export the stack for the web.") + "\r" + e.getMessage(), null, "OK", null, null);
 		} finally {

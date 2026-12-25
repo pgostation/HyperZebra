@@ -67,7 +67,28 @@ final class TextEdit68k {
 		}
 	}
 
+	/**
+	 * TextEdit draws in the record's inPort whatever port is current, and leaves that one current (measured on System 7.5.3 and
+	 * Mac OS 9.0: TEUpdate, TEActivate, TESetSelect, TEKey, TEInsert, TEScroll, TEDeactivate). Excel 2.2 updates its formula bar so.
+	 * hTE is the last argument of all these, on top of the stack (under the selector of TEDispatch).
+	 */
 	boolean handle(M68kCpu cpu,int trap) throws M68kException {
+		switch(trap){
+			case 0x9d1:case 0x9d3:case 0x9d4:case 0x9d6:case 0x9d7:case 0x9d8:case 0x9d9:case 0x9da:case 0x9db:case 0x9dc:case 0x9dd:case 0x9de:case 0x811:case 0x812:case 0x83d:{
+				int h=memory.readLong(cpu.a[7]+(trap==0x83d?2:0)),before=known(h)?enterPort(memory.readLong(rec(h)+IN_PORT)):0;
+				try{return perform(cpu,trap);}finally{leavePort(before);}}
+			default:return perform(cpu,trap);
+		}
+	}
+	/** Makes {@code port} current for TextEdit's own drawing; returns the port to give back with {@link #leavePort}, 0 when there is nothing to do. */
+	private int enterPort(int port) throws M68kCpuException {
+		int current=tb.api.currentQuickDrawPort();if(port==0||current==0||port==current||!tb.api.quickDraw().knownPort(port))return 0;
+		switchPort(port);return current;
+	}
+	private void leavePort(int port) throws M68kCpuException {if(port!=0)switchPort(port);}
+	/** (Not a SetPort of the program's own, which the Window Manager counts during an update.) */
+	private void switchPort(int port) throws M68kCpuException {int sets=tb.api.quickDraw().portSets;setPort(port);tb.api.quickDraw().portSets=sets;}
+	private boolean perform(M68kCpu cpu,int trap) throws M68kException {
 		switch(trap){
 			case 0x9cc:{ensureScrap();return true;}
 			// A record made without TEInit still finds a scrap: Prometheus prints to its console by PtrToXHand into TEScrpHandle and
@@ -134,7 +155,7 @@ final class TextEdit68k {
 		memory.writeWord(r+LINE_HEIGHT,fi[0]+fi[1]+fi[3]);memory.writeWord(r+FONT_ASCENT,fi[0]);
 		memory.writeWord(r+WORD_BREAK,0);memory.writeLong(r+CLICK_LOOP,defaultClikLoop());memory.writeLong(r+CARET_TIME,32);memory.writeWord(r+CR_ONLY,0);
 		memory.writeLong(r+H_TEXT,tb.api.createHandle(new byte[0]));
-		memory.writeWord(r+N_LINES,1);memory.writeWord(r+LINE_STARTS,0);memory.writeWord(r+LINE_STARTS+2,0);
+		memory.writeWord(r+N_LINES,0);memory.writeWord(r+LINE_STARTS,0);memory.writeWord(r+LINE_STARTS+2,0);
 		if(styled){int st=createStyleRec(t[0],t[1],t[3],fi[0]+fi[1]+fi[3],fi[0],tb.api.quickDraw().foregroundRgb48());memory.writeLong(r+TX_FONT,st);memory.writeWord(r+TX_SIZE,-1); // txSize -1: txFont/txFace hold the TEStyleHandle
 			memory.writeWord(r+LINE_HEIGHT,-1);memory.writeWord(r+FONT_ASCENT,-1);} // TEStyleNew: -1 = each line as tall as its styles (see fixedMetrics)
 		State s=new State();s.styled=styled;records.put(handle,s);
@@ -306,7 +327,7 @@ final class TextEdit68k {
 	 *  and style runs reached past the new text - its redraw failed with "arraycopy: length -4 is negative". */
 	private void fitLayout(int handle) throws M68kCpuException {
 		int r=rec(handle);int h=memory.readLong(r+H_TEXT);int length=h==0?0:Math.min(memory.readWord(r+LENGTH),Math.max(0,tb.api.handleSize(h)));
-		if(lineEnd(r,lineCount(r)-1)!=length)recalc(handle);
+		if(memory.readWord(r+LINE_STARTS+memory.readWord(r+N_LINES)*2)!=length)recalc(handle);
 	}
 
 	void recalc(int handle) throws M68kCpuException {
@@ -316,7 +337,7 @@ final class TextEdit68k {
 		if(!styled){int[] fi=Fonts68k.fontInfo(font);memory.writeWord(r+LINE_HEIGHT,fi[0]+fi[1]+fi[3]);memory.writeWord(r+FONT_ASCENT,fi[0]);} // a styled record's are the program's (fixedMetrics)
 		int size=tb.api.handleSize(handle);int needed=LINE_STARTS+(starts.size()+1)*2;
 		if(size<needed){tb.api.resizeHandle(handle,needed+128);r=rec(handle);}
-		memory.writeWord(r+N_LINES,starts.size());
+		memory.writeWord(r+N_LINES,starts.size()-(starts.get(starts.size()-1)==text.length?1:0)); // see lineCount
 		for(int i=0;i<starts.size();i++)memory.writeWord(r+LINE_STARTS+i*2,starts.get(i));
 		memory.writeWord(r+LINE_STARTS+starts.size()*2,text.length);
 		if(styled)writeLineHeights(r);
@@ -342,9 +363,20 @@ final class TextEdit68k {
 		return starts;
 	}
 
-	private int lineCount(int r) throws M68kCpuException {return Math.max(1,memory.readWord(r+N_LINES));}
+	/**
+	 * The lines on show. The record's nLines leaves out an empty last one, as Apple's TextEdit does (measured on System 7.5.3 and
+	 * Mac OS 9, tools/vmtest: "a", return = 1 line, no text = 0): programs add it themselves after looking at the last character
+	 * (SimpleText's scroll range), and with it counted here they had one line too many.
+	 */
+	private int lineCount(int r) throws M68kCpuException {
+		int n=memory.readWord(r+N_LINES);if(n==0)return 1;
+		int length=memory.readWord(r+LENGTH),h=memory.readLong(r+H_TEXT),text=h==0?0:memory.readLong(h);
+		return length>0&&text!=0&&length<=tb.api.handleSize(h)&&memory.readWord(r+LINE_STARTS+n*2)==length&&memory.readByte(text+length-1)=='\r'?n+1:n;
+	}
+	/** {@link #lineCount} of a record's Handle, for MLTE. */
+	int shownLines(int handle) throws M68kCpuException {return lineCount(rec(handle));}
 	private int lineStart(int r,int line) throws M68kCpuException {return memory.readWord(r+LINE_STARTS+line*2);}
-	private int lineEnd(int r,int line) throws M68kCpuException {return memory.readWord(r+LINE_STARTS+(line+1)*2);}
+	private int lineEnd(int r,int line) throws M68kCpuException {return line>=memory.readWord(r+N_LINES)?memory.readWord(r+LENGTH):memory.readWord(r+LINE_STARTS+(line+1)*2);} // past nLines: the empty last line
 	private int lineOf(int r,int offset) throws M68kCpuException {int n=lineCount(r);for(int i=0;i<n;i++)if(offset<lineEnd(r,i)||(i==n-1))return i;return n-1;}
 
 	/** Horizontal pixel of an offset within its line, including justification. */
@@ -601,7 +633,7 @@ final class TextEdit68k {
 		int textProc=port!=0&&tb.api.currentQuickDrawPort()==port?tb.api.quickDraw().customBottleneck(0):0;
 		Graphics2D g=textProc!=0?null:tb.quickDraw.surface(port,new int[]{top,left,bottom,right});
 		if(g==null){ // non-direct port: draw text only through QuickDraw, kept inside the view rectangle (a field's text is often longer than its view)
-			boolean own=tb.api.currentQuickDrawPort()==port;
+			int before=enterPort(port);boolean own=tb.api.currentQuickDrawPort()==port;
 			Object savedClip=tb.api.quickDraw().setHostClip(top,left,bottom,right);
 			try{
 				if(erase)tb.api.quickDraw().fillRgb(top,left,bottom,right,own?tb.api.quickDraw().backgroundRgb():0xffffff);
@@ -620,7 +652,7 @@ final class TextEdit68k {
 						int x1=xOf(r,text,font,i,a),x2=b>=end&&end>start&&text[end-1]=='\r'?dest[3]:xOf(r,text,font,i,b);
 						int t=Math.max(top,y),bt=Math.min(bottom,y+lineHeight),l=Math.max(left,x1),rt=Math.min(right,Math.max(x1+1,x2));
 						if(bt>t&&rt>l)invertThroughPort(t,l,bt,rt);}}
-			}finally{tb.api.quickDraw().restoreHostClip(savedClip);}
+			}finally{tb.api.quickDraw().restoreHostClip(savedClip);leavePort(before);}
 			return;
 		}
 		// the colours of the record's own port, current or not (TextEdit draws in inPort with them: a coloured dialog's fields had a
@@ -1102,7 +1134,7 @@ final class TextEdit68k {
 					int scrap=styles==0?0:memory.readLong(styles);if(scrap!=0&&styleHandle(r)!=0)applyScrapStyles(h,scrap,at,length);
 					update(h,firstLine,TO_BOTTOM);}return true;} // TEStyleInsert
 			case 8:{int h=memory.readLong(cpu.a[7]),offset=(short)memory.readWord(cpu.a[7]+4);cpu.a[7]+=6;int result=0;if(known(h)){int r=rec(h);byte[] text=text(h);int line=lineOf(r,offset);int x=xOf(r,text,font(r),line,offset);int[] d=rect(r+DEST);int y=d[0]+lineTops(r)[line+1];result=(y&0xffff)<<16|(x&0xffff);}memory.writeLong(cpu.a[7],result);return true;} // TEGetPoint: the bottom of the offset's line (each line its own height when styled)
-			case 9:{int h=memory.readLong(cpu.a[7]),start=memory.readLong(cpu.a[7]+4),end=memory.readLong(cpu.a[7]+8);cpu.a[7]+=12;int result=0;if(known(h)){int r=rec(h);int n=lineCount(r);start=Math.max(1,Math.min(n,start));end=Math.max(1,Math.min(n,end));int[] tops=lineTops(r);result=tops[Math.max(start,end)]-tops[Math.min(start,end)-1];}memory.writeLong(cpu.a[7],result);return true;} // TEGetHeight(endLine, startLine): lines are 1-based and each has its own height in a styled record
+			case 9:{int h=memory.readLong(cpu.a[7]),start=memory.readLong(cpu.a[7]+4),end=memory.readLong(cpu.a[7]+8);cpu.a[7]+=12;int result=0;if(known(h)){int r=rec(h);int n=Math.max(1,memory.readWord(r+N_LINES))/* an empty last line has no height here either */;start=Math.max(1,Math.min(n,start));end=Math.max(1,Math.min(n,end));int[] tops=lineTops(r);result=tops[Math.max(start,end)]-tops[Math.min(start,end)-1];}memory.writeLong(cpu.a[7],result);return true;} // TEGetHeight(endLine, startLine): lines are 1-based and each has its own height in a styled record
 			case 10:{int h=memory.readLong(cpu.a[7]),style=memory.readLong(cpu.a[7]+4),modePtr=memory.readLong(cpu.a[7]+8);cpu.a[7]+=12;if(known(h)){writeStyle(style,rec(h));}tb.writeBoolean(cpu.a[7],true);return true;} // TEContinuousStyle
 			case 11:{int h=memory.readLong(cpu.a[7]);boolean redraw=memory.readByte(cpu.a[7]+4)!=0;int scrap=memory.readLong(cpu.a[7]+6);cpu.a[7]+=18; // TEUseStyleScrap(rangeStart, rangeEnd, newStyles, fRedraw, hTE): 18 bytes of arguments; popping 8 corrupts the return
 				int data=scrap==0?0:memory.readLong(scrap);

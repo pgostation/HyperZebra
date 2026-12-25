@@ -1,0 +1,168 @@
+-- Table chunks (TalkTable; LibreXTalk's TBL chunks, OpenXTalk's words): cell, column (col), row, the columnDelimiter and the
+-- rowDelimiter, split and combine by row and by column. Run by test.sh, or with:
+--   hz test tests/hts/table-chunks.test.hts --stack tests/data/stacktext/Sample.hzb
+
+-- A table written with | between cells and / between rows
+function grid s
+  return replaceText(replaceText(s, "\|", tab), "/", return)
+end grid
+
+on testRead
+  put grid("Ann|34|Tokyo/Bob|27|Osaka") into t
+  assertEqual cell 2,1 of t, "34", "cell column,row"
+  assertEqual cell 3 of row 2 of t, "Osaka", "cell n of row m"
+  assertEqual column 2 of t, "34" & return & "27"
+  assertEqual col 1 of t, "Ann" & return & "Bob", "col"
+  assertEqual row 2 of t, grid("Bob|27|Osaka")
+  assertEqual column 2 to 3 of t, grid("34|Tokyo/27|Osaka"), "a range of columns"
+  assertEqual last column of t, "Tokyo" & return & "Osaka", "an ordinal"
+  assertEqual the second cell of the first row of t, "34"
+  assertEqual middle column of t, "34" & return & "27"
+  assertEqual column (1+1) of t, "34" & return & "27", "a number in parentheses"
+end testRead
+
+on testNumberOf
+  put grid("a|b|c/d|e") into t
+  assertEqual the number of columns of t, 3, "the widest row"
+  assertEqual the number of cols in t, 3
+  assertEqual the number of rows of t, 2
+  assertEqual the number of cells of row 2 of t, 2
+  assertEqual the number of rows of (t & return), 2, "a return at the end ends the last row"
+  assertEqual the number of columns of empty, 0
+end testNumberOf
+
+on testPutInto
+  put grid("a|b/c|d") into t
+  put "X" into cell 2,1 of t
+  assertEqual t, grid("a|X/c|d")
+  put "1/2/3" into column 1 of t
+  put replaceText("1/2/3", "/", return) into column 1 of t
+  assertEqual t, grid("1|X/2|d/3"), "a longer column adds rows"
+  put "Z" into cell 3,2 of t
+  assertEqual t, grid("1|X/2|d|Z/3"), "cells are added as items are"
+  put empty into u
+  put "x" into cell 3,2 of u
+  assertEqual u, grid("/||x"), "rows and cells before it"
+  put "q" into row 1 of t
+  assertEqual row 1 of t, "q"
+  put grid("a|b/c|d/e") into t
+  put "X" into column 3 of t
+  assertEqual t, grid("a|b|X/c|d/e"), "rows past the value's lines get no cells added"
+  put "Y" into column 2 of t
+  assertEqual t, grid("a|Y|X/c|/e"), "but lose theirs there"
+end testPutInto
+
+on testPutBeforeAndAfter
+  put grid("a|b/c|d") into t
+  put "!" after cell 2,2 of t
+  assertEqual t, grid("a|b/c|d!")
+  put ">" & return & ">" before column 1 of t
+  assertEqual t, grid(">a|b/>c|d!"), "line k of the value before row k's cell"
+  put "+" after column 2 of t
+  assertEqual t, grid(">a|b+/>c|d!"), "a one-line value changes the first row"
+end testPutBeforeAndAfter
+
+on testDelete
+  put grid("a|b|c/d|e|f") into t
+  delete column 2 of t
+  assertEqual t, grid("a|c/d|f")
+  delete cell 1,2 of t
+  assertEqual t, grid("a|c/f")
+  delete row 1 of t
+  assertEqual t, "f"
+  put grid("a|b/c|d") & return into t
+  delete last column of t
+  assertEqual t, "a" & return & "c" & return, "the return at the end stays"
+end testDelete
+
+on testNested
+  put "1,2,3" & tab & "x" & return & "y" & tab & "z" into t
+  assertEqual item 2 of cell 1 of t, "2", "an item of a cell"
+  assertEqual char 1 of cell 2,2 of t, "z"
+  assertEqual line 2 of column 2 of t, "z", "a line of a column"
+  put "Q" into item 3 of cell 1,1 of t
+  assertEqual cell 1 of row 1 of t, "1,2,Q"
+  put "W" into line 2 of column 1 of t
+  assertEqual t, "1,2,Q" & tab & "x" & return & "W" & tab & "z"
+end testNested
+
+on testDelimiters
+  set the columnDelimiter to "|"
+  assertEqual the columnDelimiter, "|"
+  assertEqual cell 2,2 of ("a|b" & return & "c|d"), "d"
+  set the columnDel to ";;"
+  assertEqual the columnDel, ";;"
+  assertEqual column 2 of ("a;;b" & return & "c;;d"), "b" & return & "d", "a delimiter of several characters"
+  set the columnDelimiter to empty
+  assertEqual the columnDelimiter, tab, "empty gives back a tab"
+  assertEqual the rowDelimiter, return
+  assertEqual the rowDel, return
+  assertEqual cell 2 of ("1,2" & tab & "3"), "3", "the itemDelimiter is not the columnDelimiter"
+end testDelimiters
+
+on testRepeatForEach
+  put grid("a|b/c|d") into t
+  put empty into r
+  repeat for each column c in t
+    put replaceText(c, return, "+") & ";" after r
+  end repeat
+  assertEqual r, "a+c;b+d;"
+  put empty into r
+  repeat for each row w in t
+    put cell 2 of w after r
+  end repeat
+  assertEqual r, "bd"
+end testRepeatForEach
+
+on testSplitAndCombine
+  put grid("a|b/c|d") into t
+  split t by row
+  assertEqual t[2], grid("c|d")
+  combine t by row
+  assertEqual t, grid("a|b/c|d")
+  split t by column
+  assertEqual t[1], "a" & return & "c"
+  assertEqual t[2], "b" & return & "d"
+  combine t with column
+  assertEqual t, grid("a|b/c|d")
+  set the rowDelimiter to ";"
+  put "1,2;3,4" into r
+  split r by row
+  assertEqual r[2], "3,4", "the rowDelimiter"
+  combine r using row
+  assertEqual r, "1,2;3,4"
+  set the rowDelimiter to empty
+  put "x,y" into s
+  put "," into row
+  split s by row
+  assertEqual s[2], "y", "a variable named row holding a delimiter"
+end testSplitAndCombine
+
+on testVariablesKeepTheirNames
+  put 5 into row
+  put 2 into col
+  assertEqual row - 1 && row && col + 1, "4 5 3"
+  assertEqual item col of line row - 4 of ("p,q" & return & "r,s"), "q"
+  put 0 into s
+  repeat with cell = 1 to 3
+    add cell to s
+  end repeat
+  assertEqual s, 6, "a loop variable named cell"
+  assertEqual cell 2 of ("a" & tab & "b"), "b", "and the chunk in the same handler"
+  put 3 into column
+  assertEqual column * 2, 6
+  put "p" & tab & "q" into col
+  assertEqual item 1 of col, "p" & tab & "q"
+end testVariablesKeepTheirNames
+
+on testField
+  create field "Grid"
+  put grid("a|b/c|d") into field "Grid"
+  put "X" into cell 2,1 of field "Grid"
+  assertEqual field "Grid", grid("a|X/c|d")
+  delete column 1 of field "Grid"
+  assertEqual field "Grid", grid("X/d")
+  put "!" after cell 1,2 of field "Grid"
+  assertEqual cell 1 of row 2 of field "Grid", "d!"
+  delete field "Grid"
+end testField

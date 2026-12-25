@@ -359,9 +359,10 @@ final class GIdeResources extends JPanel {
 		if(e.shared()){ JOptionPane.showMessageDialog(this, International.t("{0} #{1} belongs to {2}. Copy it into this stack first.", e.type(), e.id(), stackName(e.from()))); return; }
 		String answer = JOptionPane.showInputDialog(this, International.t("New ID for {0} #{1}:", e.type(), e.id()), Integer.toString(e.id()));
 		if(answer==null) return;
-		int newId;
-		try{ newId = Integer.parseInt(answer.trim()); }catch(NumberFormatException ex){ java.awt.Toolkit.getDefaultToolkit().beep(); return; }
-		if(newId==e.id()) return;
+		Integer typed = ResEdit.typedId(answer);
+		if(typed!=null && typed==e.id()) return;
+		if(ResEdit.idProblem(typed)!=null){ JOptionPane.showMessageDialog(this, ResEdit.idProblem(typed)); return; }
+		int newId = typed;
 		if(session.work.getResource1(newId, e.type())!=null){
 			JOptionPane.showMessageDialog(this, International.t("{0} #{1} already exists.", e.type(), newId));
 			return;

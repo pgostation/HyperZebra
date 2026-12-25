@@ -140,7 +140,7 @@ final class Scene3DFigures {
 		int b=m.bones.indexOf(name);
 		if(b<0)return null;
 		int clip=n.animation.isEmpty()?-1:m.rig.clip(n.animation);
-		float time=n.clipTime();
+		float time=n.clipTime(Scene3DPart.poseTime());
 		float[][] w=m.rig.worlds(clip,time,adjust(n,m,clip,time));
 		float[] at=w[b+1];
 		float[] socket=m.sockets==null?null:m.sockets.get(name);
@@ -177,8 +177,8 @@ final class Scene3DFigures {
 	/**
 	 * A mesh with its outline (the inverted hull: every vertex pushed out along its normal by the width, every triangle turned
 	 * the other way, in a slot of its own): drawn on the far side of the model it shows as a rim round it, the same with every
-	 * renderer, and it follows a pose because it is made from the posed mesh. Triangles whose material has noOutline are left
-	 * out (a figure's eyes and mouth).
+	 * renderer, and it follows a pose because it is made from the posed mesh. Triangles whose material is leftOut have
+	 * none (a figure's eyes and mouth, what is see-through).
 	 */
 	static Render3DScene.Mesh withOutline(Render3DScene.Mesh m,Render3DScene.Node r,float width,Render3DScene.Material look){
 		int n=m.vertexCount(),t=m.triangleCount();
@@ -194,14 +194,32 @@ final class Scene3DFigures {
 		System.arraycopy(m.triangleSlots,0,slots,0,t);
 		int k=t;
 		for(int i=0;i<t;i++){
-			Render3DScene.Material mt=r.material(m.triangleSlots[i]);
-			if(mt!=null&&(mt.noOutline||mt.blend||mt.sky))continue;
+			if(leftOut(r.material(m.triangleSlots[i])))continue;
 			idx[k*3]=n+m.indices[i*3]; idx[k*3+1]=n+m.indices[i*3+2]; idx[k*3+2]=n+m.indices[i*3+1];
 			slots[k]=slot; k++;
 		}
 		Render3DScene.Mesh out=new Render3DScene.Mesh(pos,nrm,uv,java.util.Arrays.copyOf(idx,k*3),java.util.Arrays.copyOf(slots,k));
 		out.slots.addAll(m.slots); out.slots.add(look);
 		return out;
+	}
+
+	/** A material whose triangles have no outline: a figure's eyes and mouth, the sky, what is see-through (the shell would show
+	 *  through it, all of it in the outline's colour; a model3D's alpha is in its colour alone) or cut out altogether */
+	private static boolean leftOut(Render3DScene.Material mt){
+		return mt!=null&&(mt.noOutline||mt.blend||mt.sky||mt.baseColor.length>3&&mt.baseColor[3]<(mt.cutout?mt.cutoff:1));
+	}
+	private static int slotCount(Render3DScene.Node r){ return Math.max(r.mesh.slots.size(),r.overrides==null?0:r.overrides.length); }
+	/** Which slots of r's mesh withOutline leaves out, as their materials are now */
+	static boolean[] outlineLeftOut(Render3DScene.Node r){
+		boolean[] out=new boolean[slotCount(r)];
+		for(int i=0;i<out.length;i++)out[i]=leftOut(r.material(i));
+		return out;
+	}
+	/** Whether withOutline would still leave out the slots it did (outlineLeftOut then): asked each frame, nothing is made */
+	static boolean outlineFits(Render3DScene.Node r,boolean[] was){
+		if(was==null||was.length!=slotCount(r))return false;
+		for(int i=0;i<was.length;i++)if(was[i]!=leftOut(r.material(i)))return false;
+		return true;
 	}
 
 	/** The outline mesh made by withOutline from m brought to m's new pose in place (same arrays: the renderer refills its

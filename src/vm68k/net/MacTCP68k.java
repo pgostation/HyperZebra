@@ -15,23 +15,14 @@ import java.util.Map;
 /**
  * MacTCP compatibility: the ".IPP" driver (TCP and UDP streams over Java
  * sockets, with asynchronous completion and notification routines) and the
- * Domain Name Resolver code resource ('dnrp'), so classic networking programs
- * can use the host's TCP/IP stack.
+ * Domain Name Resolver, so classic networking programs can use the host's
+ * TCP/IP stack.
  */
-class MacTCP68k {
-	static final int IN_PROGRESS=1,NO_ERR=0,IP_BAD_ADDR=-23004,CONNECTION_CLOSING=-23005,INVALID_LENGTH=-23006,CONNECTION_DOESNT_EXIST=-23008,INSUFFICIENT_RESOURCES=-23009,INVALID_STREAM=-23010,STREAM_ALREADY_OPEN=-23011,CONNECTION_TERMINATED=-23012,INVALID_BUF=-23013,OPEN_FAILED=-23015,COMMAND_TIMEOUT=-23016,DUPLICATE_SOCKET=-23017,NAME_SYNTAX_ERR=-23041,CACHE_FAULT=-23042,NO_NAME_SERVER=-23044,AUTH_NAME_ERR=-23045,NO_ANS_ERR=-23046,DNR_ERR=-23047;
-	private static final int DRIVER_REF=-32;
-	private static final int CS_CODE=26,STREAM=28,CS=32;
-
-	private final Toolbox68k tb;
-	private final M68kMemory memory;
+class MacTCP68k extends MacTcpCore {
 	private final Map<Integer,Stream> streams=new HashMap<Integer,Stream>();
-	/** The TCP/UDP streams open now (an external that created one keeps its VM: Xcmd68k). */
-	int openStreams(){return streams.size();}
+	@Override int openStreams(){return streams.size();}
 	private int nextStream=0x00fe0000;
-	private int dnrGate;
 	private boolean resolverOpen;
-	private volatile boolean shutDown;
 
 	final class Stream {
 		final int pointer;boolean udp;int notifyProc,userData,rcvBuff,rcvBuffLen,localPort,remoteHost,remotePort,localHost;
@@ -50,23 +41,13 @@ class MacTCP68k {
 		Stream(int pointer){this.pointer=pointer;}
 	}
 
-	MacTCP68k(Toolbox68k tb){this.tb=tb;memory=tb.memory;}
+	MacTCP68k(Toolbox68k tb){super(tb);}
 
-	int driverRefNum(){return DRIVER_REF;}
-	int version(){return 0x0203;}
-
-	/** Installs the 'dnrp' stub (JMP to the host gate) into the System resource file. */
-	void installDnr(ResourceFile68k system){
-		if(dnrGate==0)dnrGate=tb.registerGate(new Toolbox68k.Gate(){@Override public void call(M68kCpu cpu) throws M68kException {dnr(cpu);}});
-		byte[] stub={0x4e,(byte)0xf9,(byte)(dnrGate>>>24),(byte)(dnrGate>>>16),(byte)(dnrGate>>>8),(byte)dnrGate,0x4e,0x75};
-		system.add(new ResourceFile68k.Resource(ResourceFile68k.fourcc("dnrp"),1,"MacTCP DNR",0,stub));
-	}
-
-	void shutDown(){shutDown=true;for(Stream s:streams.values())closeStream(s);streams.clear();}
+	@Override void shutDown(){shutDown=true;for(Stream s:streams.values())closeStream(s);streams.clear();}
 
 	// ------------------------------------------------------------------ driver control calls
 
-	boolean control(M68kCpu cpu,int pb,int trap,boolean async) throws M68kException {
+	@Override boolean control(M68kCpu cpu,int pb,int trap,boolean async) throws M68kException {
 		if(trap==0x06){finish(pb,NO_ERR,async);return true;}
 		int csCode=(short)memory.readWord(pb+CS_CODE);
 		if(trap==0x05){ // Status: TCPStatus/UDP status use Control in MacTCP; treat the same
@@ -99,27 +80,6 @@ class MacTCP68k {
 		}
 	}
 
-	private void finish(int pb,int result,boolean async) throws M68kException {
-		memory.writeWord(pb+16,result);tb.cpu.d[0]=(tb.cpu.d[0]&0xffff0000)|(result&0xffff);
-		if(Mac68kApi.TRACE&&result!=NO_ERR)System.err.println("[tcp] csCode "+(short)memory.readWord(pb+CS_CODE)+" -> "+result);
-		if(async)complete(pb);
-	}
-	/** Runs the ioCompletion routine of an asynchronous call. MacTCP's TCPIOCompletionProc/UDPIOCompletionProc take the
-	 *  parameter block as a C stack argument (kCStackBased in MacTCP.h), not only in A0 as other drivers pass it: Netscape
-	 *  Navigator 2.02 read a zero from its stack, logged "complete bad", never retired the call and hung at Quit waiting for
-	 *  network operations. A0 and D0 are set as well for completion routines written against the Device Manager convention. */
-	private int completionDepth;
-	private void complete(final int pb) throws M68kException {
-		int proc=memory.readLong(pb+12);if(proc==0)return;
-		// A completion routine that issues the next asynchronous call and gets it back finished at once (a released stream, a datagram
-		// already waiting) would recurse without end (Maven 2.0d23 at Quit: StackOverflowError); MacTCP completes such a call after
-		// the routine has returned.
-		if(completionDepth>0){tb.later(new Runnable(){@Override public void run(){try{complete(pb);}catch(M68kException e){}}});return;}
-		M68kCpu cpu=tb.cpu;int[] d=cpu.d.clone(),a=cpu.a.clone();int sr=cpu.sr;
-		completionDepth++;
-		try{cpu.a[7]-=Toolbox68k.INTERRUPT_STACK_SLACK;cpu.a[0]=pb;cpu.d[0]=(short)memory.readWord(pb+16);cpu.pushLong(pb);cpu.call(proc);}
-		finally{completionDepth--;System.arraycopy(d,0,cpu.d,0,8);System.arraycopy(a,0,cpu.a,0,8);cpu.sr=sr;}
-	}
 	/** Completes an asynchronous call from a background thread: results are applied on the emulation thread. */
 	private void completeLater(final int pb,final int result,final Runnable before){
 		tb.later(new Runnable(){@Override public void run(){try{if(before!=null)before.run();memory.writeWord(pb+16,result);if(Mac68kApi.TRACE)System.err.println("[tcp] async csCode "+(short)memory.readWord(pb+CS_CODE)+" completed -> "+result);complete(pb);}catch(M68kException e){throw Toolbox68k.wrap(e);}}});
@@ -152,7 +112,14 @@ class MacTCP68k {
 		final boolean[] done={false};final int[] result={NO_ERR};
 		s.state=6;s.opening=async;
 		Thread t=new Thread(new Runnable(){@Override public void run(){
-			try{Socket socket=new Socket();socket.connect(new InetSocketAddress(fromInt(host),mappedPort(port)),30000);socket.setTcpNoDelay(true);attach(s,socket);s.remotePort=port;}
+			try{
+				Socket socket=new Socket();InetAddress target=fromInt(host);
+				InetSocketAddress gateway=WebGateway68k.redirect(target,port); // plain HTTP to the internet: through the web gateway (HTTPS)
+				socket.connect(gateway!=null?gateway:new InetSocketAddress(target,mappedPort(port)),30000);
+				if(gateway!=null)WebGateway68k.connected(socket,null,target,port,tb.programLanguage());
+				socket.setTcpNoDelay(true);attach(s,socket);s.remotePort=port;
+				if(gateway!=null){s.remoteHost=host;InetAddress local=localAddress();if(local!=null)s.localHost=toInt(local);} // the program sees the host it asked for
+			}
 			catch(IOException e){result[0]=OPEN_FAILED;s.state=0;if(Mac68kApi.TRACE)System.err.println("[tcp] active open $"+Integer.toHexString(host)+":"+port+" failed: "+e);}
 			finally{signal(done);}
 		}},"MacTCP open");t.setDaemon(true);t.start();
@@ -381,7 +348,7 @@ class MacTCP68k {
 
 	// ------------------------------------------------------------------ DNR
 
-	void dnr(M68kCpu cpu) throws M68kException {
+	@Override void dnr(M68kCpu cpu) throws M68kException {
 		int sp=cpu.a[7];int selector=memory.readLong(sp);
 		if(Mac68kApi.TRACE)System.err.println("[tcp] DNR selector "+selector+(selector==3?" "+cString(memory.readLong(sp+4))+" hostInfo $"+Integer.toHexString(memory.readLong(sp+8))+" resultProc $"+Integer.toHexString(memory.readLong(sp+12)):""));
 		switch(selector){
@@ -391,48 +358,33 @@ class MacTCP68k {
 				final int hostName=memory.readLong(sp+4),info=memory.readLong(sp+8),resultProc=memory.readLong(sp+12),userData=memory.readLong(sp+16);
 				final String name=cString(hostName);
 				Integer immediate=parseDotted(name);
-				// a lookup the sandbox refuses fails like one without an answer - with a resultProc after StrToAddr has returned
-				// cacheFault, as MacTCP always answers then, at the program's next event call: MacWeb shows its window and draws its toolbar while it waits; failing at
-				// once put the "Can't locate remote host" alert up before the toolbar's first update
-				if(immediate==null&&!Sandbox68k.allowNetwork(tb.name,Sandbox68k.NET_LOOKUP,name,0)){
-					writeHostInfo(info,NO_ANS_ERR,name,new int[0]);
-					if(resultProc==0){cpu.d[0]=NO_ANS_ERR;return;}
-					memory.writeLong(info,CACHE_FAULT);cpu.d[0]=CACHE_FAULT;
-					tb.laterAtEvent(new Runnable(){@Override public void run(){try{writeHostInfo(info,NO_ANS_ERR,name,new int[0]);
-						M68kCpu c=tb.cpu;int[] d=c.d.clone(),a=c.a.clone();c.pushLong(info);c.pushLong(userData);try{c.callPascal(resultProc,8);}finally{System.arraycopy(d,0,c.d,0,8);System.arraycopy(a,0,c.a,0,8);}}catch(M68kException e){throw Toolbox68k.wrap(e);}}});
-					return;}
+				// a lookup the sandbox refuses fails like one without an answer
+				if(immediate==null&&!Sandbox68k.allowNetwork(tb.name,Sandbox68k.NET_LOOKUP,name,0)){lookupFails(cpu,info,name,resultProc,userData,NO_ANS_ERR);return;}
 				// a dotted-decimal address is answered at once with an EMPTY cname: MacWeb's inet_addr (StrToAddr, then "cname empty
 				// = it was a number") returned INADDR_NONE when the cname held the address text, and connected to 255.255.255.255
 				if(immediate!=null){writeHostInfo(info,NO_ERR,"",new int[]{immediate});cpu.d[0]=NO_ERR;return;}
 				final boolean[] done={false};final int[][] addresses={null};final String[] cname={name};
-				Thread t=new Thread(new Runnable(){@Override public void run(){try{InetAddress[] all=InetAddress.getAllByName(name);java.util.List<Integer> v4=new java.util.ArrayList<Integer>();for(InetAddress a:all)if(a.getAddress().length==4)v4.add(toInt(a));int[] arr=new int[v4.size()];for(int i=0;i<arr.length;i++)arr[i]=v4.get(i);addresses[0]=arr;String[] dottedAll=new String[arr.length];for(int i=0;i<arr.length;i++)dottedAll[i]=dotted(arr[i]);Sandbox68k.hostResolved(name,dottedAll);try{cname[0]=all.length>0?all[0].getCanonicalHostName():name;}catch(Exception e){}}catch(IOException e){addresses[0]=null;}finally{signal(done);}}},"DNR");
+				Thread t=new Thread(new Runnable(){@Override public void run(){try{InetAddress[] all=InetAddress.getAllByName(name);java.util.List<Integer> v4=new java.util.ArrayList<Integer>();for(InetAddress a:all)if(a.getAddress().length==4)v4.add(toInt(a));int[] arr=new int[v4.size()];for(int i=0;i<arr.length;i++)arr[i]=v4.get(i);addresses[0]=arr;String[] dottedAll=new String[arr.length];for(int i=0;i<arr.length;i++)dottedAll[i]=dotted(arr[i]);Sandbox68k.hostResolved(name,dottedAll);WebGateway68k.hostResolved(name,dottedAll);try{cname[0]=all.length>0?all[0].getCanonicalHostName():name;}catch(Exception e){}}catch(IOException e){addresses[0]=null;}finally{signal(done);}}},"DNR");
 				t.setDaemon(true);t.start();
 				if(resultProc!=0){
 					memory.writeLong(info,CACHE_FAULT);cpu.d[0]=CACHE_FAULT;
 					Thread w=new Thread(new Runnable(){@Override public void run(){synchronized(done){while(!done[0]&&!shutDown){try{done.wait(50);}catch(InterruptedException e){return;}}}
 						tb.later(new Runnable(){@Override public void run(){try{int[] addr=addresses[0];writeHostInfo(info,addr==null||addr.length==0?NO_ANS_ERR:NO_ERR,cname[0],addr==null?new int[0]:addr);
-							M68kCpu c=tb.cpu;int[] d=c.d.clone(),a=c.a.clone();c.pushLong(info);c.pushLong(userData);try{c.callPascal(resultProc,8);}finally{System.arraycopy(d,0,c.d,0,8);System.arraycopy(a,0,c.a,0,8);}}catch(M68kException e){throw Toolbox68k.wrap(e);}}});}},"DNR completion");
+							callResult(resultProc,info,userData);}catch(M68kException e){throw Toolbox68k.wrap(e);}}});}},"DNR completion");
 					w.setDaemon(true);w.start();return;
 				}
 				waitFor(done,30000);
 				int[] addr=addresses[0];int rc=addr==null||addr.length==0?NO_ANS_ERR:NO_ERR;writeHostInfo(info,rc,cname[0],addr==null?new int[0]:addr);cpu.d[0]=rc;return;}
-			case 4:{int addr=memory.readLong(sp+4),str=memory.readLong(sp+8);String s=dotted(addr);byte[] b=s.getBytes(java.nio.charset.StandardCharsets.US_ASCII);memory.load(str,b);memory.writeByte(str+b.length,0);cpu.d[0]=NO_ERR;return;}
+			case 4:addressText(memory.readLong(sp+4),memory.readLong(sp+8));cpu.d[0]=NO_ERR;return;
 			case 5:cpu.d[0]=NO_ERR;return;
 			case 6:{final int addr=memory.readLong(sp+4),info=memory.readLong(sp+8),resultProc=memory.readLong(sp+12),userData=memory.readLong(sp+16);
 				String host;try{host=fromInt(addr).getCanonicalHostName();}catch(Exception e){host=dotted(addr);}
 				writeHostInfo(info,NO_ERR,host,new int[]{addr});
-				if(resultProc!=0){M68kCpu c=tb.cpu;int[] d=c.d.clone(),a=c.a.clone();c.pushLong(info);c.pushLong(userData);try{c.callPascal(resultProc,8);}finally{System.arraycopy(d,0,c.d,0,8);System.arraycopy(a,0,c.a,0,8);}}
+				if(resultProc!=0)callResult(resultProc,info,userData);
 				cpu.d[0]=NO_ERR;return;}
 			default:cpu.d[0]=AUTH_NAME_ERR;return;
 		}
 	}
-	private void writeHostInfo(int info,int rc,String cname,int[] addresses) throws M68kCpuException {
-		memory.writeLong(info,rc);byte[] b=cname.getBytes(java.nio.charset.StandardCharsets.US_ASCII);int n=Math.min(254,b.length);memory.load(info+4,java.util.Arrays.copyOf(b,n));memory.writeByte(info+4+n,0);
-		for(int i=0;i<4;i++)memory.writeLong(info+260+i*4,i<addresses.length?addresses[i]:0);
-	}
-	private String cString(int p) throws M68kCpuException {if(p==0)return "";return new String(memory.readCString(p,255),java.nio.charset.StandardCharsets.US_ASCII);}
-	private static Integer parseDotted(String s){String[] parts=s.trim().split("\\.");if(parts.length!=4)return null;int v=0;try{for(String p:parts){int n=Integer.parseInt(p);if(n<0||n>255)return null;v=v<<8|n;}}catch(NumberFormatException e){return null;}return v;}
-	static String dotted(int a){return ((a>>>24)&255)+"."+((a>>>16)&255)+"."+((a>>>8)&255)+"."+(a&255);}
 	static int toInt(InetAddress a){if(a==null)return 0;byte[] b=a.getAddress();if(b.length!=4)return 0x7f000001;return (b[0]&255)<<24|(b[1]&255)<<16|(b[2]&255)<<8|(b[3]&255);}
 	static InetAddress fromInt(int a) throws IOException {return InetAddress.getByAddress(new byte[]{(byte)(a>>>24),(byte)(a>>>16),(byte)(a>>>8),(byte)a});}
 	/**

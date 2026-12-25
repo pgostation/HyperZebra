@@ -21,6 +21,12 @@ public class GDialog extends JDialog implements ActionListener {
 	 * 
 	 */
 	private static final long serialVersionUID = 1L;
+	/** Other stacks that run beside this one (StackSpaces) are not kept waiting by it. */
+	@SuppressWarnings("deprecation") @Override public void show(){
+		OwnWindows.modalShowing(this);
+		try{ super.show(); }finally{ OwnWindows.modalHiding(this); }
+	}
+	@SuppressWarnings("deprecation") @Override public void hide(){ OwnWindows.modalHiding(this); super.hide(); }
 	static String clicked="";
 	static String inputText="";
 	static JTextField inputArea;
@@ -41,9 +47,32 @@ public class GDialog extends JDialog implements ActionListener {
 	 *            names (clicked) whatever they show. */
 	GDialog(Frame owner, StackTranslation.Dialog tr, String text, String input, String b1, String b2, String b3) {
 		super((Frame)null,true);//オーナー無し(理由はGPictWindow.prepareForModalDialog参照)
+		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		translation = tr;
 		prompt = text;
 		if(input!=null){ buildAsk(owner, new JTextField(input), b1, b2); return; }
+		java.util.List<String> names = new java.util.ArrayList<String>();
+		for(String b : new String[]{b1, b2, b3}) if(b!=null) names.add(b);
+		// answer's last button (b3) is the default, as HyperCard's; HyperZebra's own message with one button (its "OK" in b1)
+		// has that one, so Return closes it. Two buttons without b3 (Cancel and Replace, Delete…) keep none: a click decides
+		buildAnswer(owner, names, b3!=null || names.size()==1);
+	}
+
+	/** HyperZebra's own message with any number of buttons, the last the default; it comes up over {@code owner}, which
+	 *  is in front again when it closes (see {@link #exported}). */
+	private GDialog(Window owner, String text, java.util.List<String> buttons) {
+		super((Frame)null,true);
+		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+		prompt = text;
+		backTo = owner;
+		buildAnswer(owner, buttons, true);
+	}
+
+	/** The window in front again when the dialog closes, when it is not the card window ({@link #returnToCard}). */
+	private Window backTo;
+
+	/** answer's layout: the prompt, then {@code buttons} in a row; {@code lastIsDefault}: the last one answers Return. */
+	private void buildAnswer(Window owner, java.util.List<String> buttons, boolean lastIsDefault) {
 		getContentPane().setLayout(new BorderLayout());
 
 		//パネルを追加する
@@ -62,20 +91,14 @@ public class GDialog extends JDialog implements ActionListener {
 		area.setFocusable(false);
 		topPanel.add(area);
 
-		if(b1!=null){
-			JButton btn1 = namedButton(b1);
-			btmPanel.add(btn1);
+		JButton last = null;
+		for(String name : buttons){
+			last = namedButton(name);
+			btmPanel.add(last);
 		}
-		if(b2!=null){
-			JButton btn2 = namedButton(b2);
-			btmPanel.add(btn2);
-		}
-		if(b3!=null){
-			JButton btn3 = namedButton(b3);
-			btmPanel.add(btn3);
-			getRootPane().setDefaultButton(btn3);
-			defaultButton = btn3;
-		}
+		final JButton dflt = lastIsDefault ? last : null;
+		defaultButton = dflt; // not the last dialog's, whose button is gone
+		if(dflt!=null) getRootPane().setDefaultButton(dflt);
 
 		buttonRow = btmPanel;
 		int w = answerWidth();
@@ -94,7 +117,7 @@ public class GDialog extends JDialog implements ActionListener {
 		SwingUtilities.invokeLater(new Runnable() {
 			@Override
 			public void run() {
-				if(defaultButton!=null) defaultButton.requestFocus();
+				if(dflt!=null) dflt.requestFocus();
 			}
 		});
 
@@ -102,14 +125,44 @@ public class GDialog extends JDialog implements ActionListener {
 		GPictWindow.prepareForModalDialog(this);
 		setVisible(true);
 		GPictWindow.restorePictureWindows();
-		GDialog.returnToCard(this, closedActive);
-		
+		if(backTo!=null && backTo!=PCARD.pc && backTo.isShowing()){ if(closedActive) backTo.toFront(); }
+		else GDialog.returnToCard(this, closedActive);
+	}
+
+	/** Tests: what "Show in Finder" of {@link #exported} shows instead of the file manager. */
+	static volatile java.util.function.Consumer<java.io.File> revealForTest;
+
+	/**
+	 * The end of an export, the same for each kind (the web, Apple devices, Godot, a HyperCard stack, an application): what
+	 * was written and where, then [the export's own next steps…] [Show in Finder] [OK]. OK is the default, so Return only
+	 * closes it: a test server, Xcode or Godot starts from its own button, never from Return. "Show in Finder" shows
+	 * {@code out} where it is.
+	 * @param owner the window the export was chosen in (the card window, the launcher, a program's window)
+	 * @param steps the export's own buttons, left to right (null ones left out)
+	 * @return the name of the step clicked, or "" (OK, Show in Finder)
+	 */
+	static String exported(Window owner, String message, java.io.File out, String... steps) {
+		String reveal = HZ.intl().getDialogText("Show in Finder");
+		java.util.List<String> buttons = new java.util.ArrayList<String>();
+		for(String s : steps) if(s!=null) buttons.add(s);
+		if(out!=null) buttons.add(reveal);
+		buttons.add("OK");
+		clicked = "";
+		new GDialog(owner, message, buttons);
+		String c = clicked;
+		if(out!=null && reveal.equals(c)){
+			java.util.function.Consumer<java.io.File> t = revealForTest;
+			if(t!=null) t.accept(out); else OStack.revealInFileManager(out);
+			return "";
+		}
+		return "OK".equals(c) ? "" : c;
 	}
 
 	/** ask, or ask password with {@code hidden}: HyperCard J-2.3 in the VM shows the same dialog for both, no icon or title,
 	 *  only the entry hidden. */
 	GDialog(Frame owner, StackTranslation.Dialog tr, String text, String input, String cancel, String ok, boolean hidden) {
 		super((Frame)null,true);//オーナー無し(理由はGPictWindow.prepareForModalDialog参照)
+		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		translation = tr;
 		prompt = text;
 		buildAsk(owner, hidden ? new JPasswordField(input) : new JTextField(input), cancel, ok);
@@ -296,6 +349,12 @@ class GScrollDialog extends JDialog implements ActionListener {
 	 * 
 	 */
 	private static final long serialVersionUID = 1L;
+	/** Other stacks that run beside this one (StackSpaces) are not kept waiting by it. */
+	@SuppressWarnings("deprecation") @Override public void show(){
+		OwnWindows.modalShowing(this);
+		try{ super.show(); }finally{ OwnWindows.modalHiding(this); }
+	}
+	@SuppressWarnings("deprecation") @Override public void hide(){ OwnWindows.modalHiding(this); super.hide(); }
 	static String clicked="";
 	static String inputText="";
 	static JTextField inputArea;
@@ -303,6 +362,7 @@ class GScrollDialog extends JDialog implements ActionListener {
 	
 	GScrollDialog(Frame owner, String text, String input, String b1, String b2, String b3) {
 		super((Frame)null,true);//オーナー無し(理由はGPictWindow.prepareForModalDialog参照)
+		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		getContentPane().setLayout(new BorderLayout());
 
 		//パネルを追加する

@@ -17,12 +17,12 @@ final class IndexedScreenText {
 	/** Words (lower case, Mac OS Roman / ASCII) saying the text is about the screen or a requirement ("can only": Storybook
 	 *  Reader's "This file can only be opened in 256 colors." names neither the monitor nor a mode). */
 	private static final String[] SCREEN_WORDS={"monitor","mode","screen","display","require","need","must","switch","set your","set the","works","run","play","can only"};
-	/** The same in Shift-JIS: モニタ, モード, 表示, 環境, 必要, 切り替え, 起動, 動作, お楽しみ. */
+	/** The same in Shift-JIS: モニタ, モード, 表示, 環境, 必要, 切り替え, 起動, 動作, お楽しみ, 動き ("このアプリケーションは２５６色で動きます。": くりくり, 彩札). */
 	private static final byte[][] SCREEN_WORDS_SJIS={
 		{(byte)0x83,(byte)0x82,(byte)0x83,(byte)0x6a,(byte)0x83,(byte)0x5e},{(byte)0x83,(byte)0x82,(byte)0x81,(byte)0x5b,(byte)0x83,(byte)0x68},
 		{(byte)0x95,(byte)0x5c,(byte)0x8e,(byte)0xa6},{(byte)0x8a,(byte)0xc2,(byte)0x8b,(byte)0xab},{(byte)0x95,(byte)0x4b,(byte)0x97,(byte)0x76},
 		{(byte)0x90,(byte)0xd8,(byte)0x82,(byte)0xe8},{(byte)0x8b,(byte)0x4e,(byte)0x93,(byte)0xae},{(byte)0x93,(byte)0xae,(byte)0x8d,(byte)0xec},
-		{(byte)0x82,(byte)0xa8,(byte)0x8a,(byte)0x79,(byte)0x82,(byte)0xb5,(byte)0x82,(byte)0xdd}};
+		{(byte)0x82,(byte)0xa8,(byte)0x8a,(byte)0x79,(byte)0x82,(byte)0xb5,(byte)0x82,(byte)0xdd},{(byte)0x93,(byte)0xae,(byte)0x82,(byte)0xab}};
 	/** Wording that makes it something else: a benchmark, a palette or file-format choice, a document's colours, a list of depths the program handles (thousands/millions), a limit of a mode. */
 	private static final String[] OTHER_WORDS={"test","palette","standard","export","save","gif","bmp","jpeg","windows","vga","document","thousand","million","applicable","up to"};
 	/**
@@ -31,8 +31,10 @@ final class IndexedScreenText {
 	 * 16-bit mode)" and Fractal! manual's "When running on 8-bit color (or any clut type display)" ask for no depth.
 	 */
 	private static final String[] REQUEST_WORDS={"require","need","must","only","couldn","can't","cannot","switch","set the monitor","set your monitor","set the screen","set your screen"};
-	/** The requests among {@link #SCREEN_WORDS_SJIS}: 必要, 切り替え. */
-	private static final byte[][] REQUEST_WORDS_SJIS={SCREEN_WORDS_SJIS[4],SCREEN_WORDS_SJIS[5]};
+	/** The requests among {@link #SCREEN_WORDS_SJIS}: 必要, 切り替え; and のみ ("8bitカラーモードでのみ動作します。": FullSecret). */
+	private static final byte[][] REQUEST_WORDS_SJIS={SCREEN_WORDS_SJIS[4],SCREEN_WORDS_SJIS[5],{(byte)0x82,(byte)0xcc,(byte)0x82,(byte)0xdd}};
+	/** カラー in Shift-JIS. */
+	private static final byte[] KARAA={(byte)0x83,(byte)0x4a,(byte)0x83,(byte)0x89,(byte)0x81,(byte)0x5b};
 	/** Wording that rules a match out only within its own string: a conversion to 8 bits (NIH Image), a mode's colour maximum (CFG's help), a request denied (Ingemar's skiing game: "8-bit color not required"),
 	 *  an option that draws in that many colours whatever the screen shows (Infini-D 2.0.1's balloon help: "render to 16 colors regardless of the number of colors"),
 	 *  a depth above it ("displays more than 256 colors"; a complaint about one is {@link #tooManyEnd}'s). */
@@ -83,6 +85,35 @@ final class IndexedScreenText {
 		return null;
 	}
 
+	/** What a black-and-white-only program calls the screen it wants ... */
+	private static final String[] BLACK_AND_WHITE={"b&w screen","1-bit color","1 bit color","1-bit mode","black and white mode","black & white mode","black and white screen"};
+	/** ... the wording of its request ... */
+	private static final String[] ONE_BIT_REQUEST={"set one of the monitors to","set your monitor to","set the monitor to","set monitor to","requires a b&w","requires a black","change your monitor to","switch your monitor to"};
+	/** ... and what makes it one choice among several, or advice. */
+	private static final String[] ONE_BIT_OTHER={"256","8-bit","8 bit","4-bit","4 bit","2-bit","16 colo","16-colo","or color","or 4","or 16","recommend","faster","best","better","thousand","gray","grey"};
+	/** The request for a black-and-white screen in {@code resources}, or null: StarRunner 1.2 "requires a B&W screen setting to run.
+	 *  Please set one of the monitors to 1-bit color and run the application again." and quits on every deeper screen. */
+	static String findOneBitIn(ResourceFile68k resources){
+		int text=ResourceFile68k.fourcc("TEXT");
+		for(ResourceFile68k.Resource r:resources.all()){
+			if(r.type==text)continue;
+			byte[] data;try{data=r.data();}catch(Exception e){continue;}
+			if(data!=null){String hit=findOneBit(data);if(hit!=null)return hit;}
+		}
+		return null;
+	}
+	static String findOneBit(byte[] data){
+		for(int i=0;i+9<data.length;i++){
+			int c=data[i]&0xff;if(c!='b'&&c!='B'&&c!='1')continue;
+			String word=null;for(String w:BLACK_AND_WHITE)if(startsWith(data,i,w)){word=w;break;}
+			if(word==null)continue;
+			int from=Math.max(0,i-CONTEXT),to=Math.min(data.length,i+word.length()+CONTEXT);
+			if(!mentions(data,from,to,ONE_BIT_REQUEST,null)||mentions(data,from,to,ONE_BIT_OTHER,null))continue;
+			return text(data,Math.max(0,i-40),Math.min(data.length,i+word.length()+30));
+		}
+		return null;
+	}
+
 	/** The matching text around the first request for 256 colours in {@code data}, or null. */
 	static String find(byte[] data){
 		for(int i=0;i+5<data.length;i++){
@@ -97,7 +128,7 @@ final class IndexedScreenText {
 				int j=i+1;if(j<data.length&&(data[j]==' '||data[j]=='-'))j++;
 				if(startsWith(data,j,"bit")){j+=3;if(j<data.length&&data[j]==' ')j++;
 					if(j<data.length&&data[j]=='('){int close=j+1;while(close<Math.min(data.length,j+16)&&data[close]!=')'&&!boundary(data[close]))close++;if(close<data.length&&data[close]==')'){j=close+1;if(j<data.length&&data[j]==' ')j++;}} // "8 bit (256) color/gray" (SpaceInvader!)
-					if(startsWith(data,j,"mode"))end=j+4;else end=colourWordEnd(data,j);}
+					if(startsWith(data,j,"mode"))end=j+4;else if(matchAt6(data,j,KARAA))end=j+6;else end=colourWordEnd(data,j);}
 				eightBit=true;
 			}
 			else if(matchAt6(data,i,FULL_WIDTH_256))end=colourWordEnd(data,i+6); // ALICE CATCHER: "２５６色カラーでお楽しみくださいませ。", and it quits on OK

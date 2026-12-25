@@ -87,8 +87,8 @@ final class M68kMemory {
 	private final Map<Integer,Integer> endsAt = new HashMap<Integer,Integer>();
 	/** What the program asked for in each block (block -> size), when known: the rest of the block up to its end is spare. */
 	private final Map<Integer,Integer> requested = new HashMap<Integer,Integer>();
-	private void putBlock(int address,int length){if(FREE_WATCH!=0&&FREE_WATCH>=address&&FREE_WATCH<address+length)new Throwable("[68K] allocating watched block $"+Integer.toHexString(address)+" ("+length+" bytes)").printStackTrace();Integer old=allocated.put(address,length);if(old!=null)endsAt.remove(address+old);endsAt.put(address+length,address);requested.remove(address);}
-	private Integer removeBlock(int address){Integer length=allocated.remove(address);if(length!=null)endsAt.remove(address+length);requested.remove(address);blockHandles.remove(address);return length;}
+	private void putBlock(int address,int length){chainStale=true;if(FREE_WATCH!=0&&FREE_WATCH>=address&&FREE_WATCH<address+length)new Throwable("[68K] allocating watched block $"+Integer.toHexString(address)+" ("+length+" bytes)").printStackTrace();Integer old=allocated.put(address,length);if(old!=null)endsAt.remove(address+old);endsAt.put(address+length,address);requested.remove(address);}
+	private Integer removeBlock(int address){chainStale=true;Integer length=allocated.remove(address);if(length!=null)endsAt.remove(address+length);requested.remove(address);blockHandles.remove(address);return length;}
 	private long freeBytes;
 
 	M68kMemory() { this(SIZE, 0x00100000); }
@@ -612,6 +612,90 @@ final class M68kMemory {
 	 * on forever over the zero bytes that stood there. The 8-byte trailer every block keeps is that room.
 	 */
 	volatile boolean blockHeaders24;
+	/**
+	 * The zone as the 24-bit Memory Manager keeps it, for a program that works on it itself (MacApp68k.splitsHeap; Excel 1.0): from
+	 * heapData to bkLim every block, free ones too, has its header and ends where the next one's begins. Excel takes the free
+	 * block at the end of the zone for its code segments - it shortens the free block's header, writes the headers of blocks of its
+	 * own after it and counts zcbFree down - and moves the border between the two later on. So the chain is written after each trap
+	 * that changed the heap ({@link #writeHeapChain}), and what the program did to the free block before the border is read before
+	 * each ({@link #readHeapChain}). The zone ends below the rest of the heap, where the host's big blocks go (screen and window
+	 * pixels, which are not in the application zone of a Mac either).
+	 */
+	volatile boolean heapChain;
+	/** bkLim, and where the blocks the program laid out itself begin (bkLim: none yet). */
+	private int chainLimit,chainBorder;
+	/** The free bytes of the zone at the last {@link #writeHeapChain}: zcbFree moves by the difference, as the program counts its own changes. */
+	private int chainFree;
+	private boolean chainStale;
+	private int longAt(int at){return bytes[at]<<24|(bytes[at+1]&0xff)<<16|(bytes[at+2]&0xff)<<8|bytes[at+3]&0xff;}
+	private void longAt(int at,int v){bytes[at]=(byte)(v>>24);bytes[at+1]=(byte)(v>>16);bytes[at+2]=(byte)(v>>8);bytes[at+3]=(byte)v;}
+	/** Ends the zone at {@code limit} (the heap is still empty). */
+	synchronized void chainHeap(int limit){
+		removeFree(heapStart,heapEnd-heapStart);
+		heapChain=blockHeaders24=true;chainLimit=chainBorder=(limit&~7)-8;
+		addFree(heapStart,heapEnd-heapStart);chainStale=true;
+	}
+	/** The zone's bkLim ({@link #heapEnd} when it is the whole heap). */
+	int zoneLimit(){return heapChain?chainLimit:heapEnd;}
+	/** The zone record was written anew: zcbFree counts from the chain. */
+	synchronized void startHeapChain(){chainFree=0;longAt(headerZone+12,0);chainStale=true;writeHeapChain();}
+	/** The room at the start of the program's own blocks that it gave back, or the end of the last free block that it took. */
+	synchronized void readHeapChain(){
+		if(chainStale)return; // the headers are older than the heap (the host allocated something between two traps)
+		Map.Entry<Integer,Integer> last=freeByAddress.lowerEntry(chainBorder+8);
+		if(last!=null&&last.getKey()+last.getValue()!=chainBorder+8)last=null;
+		int start=last==null?chainBorder:last.getKey()-8,at=start;
+		while(at<chainLimit){int header=longAt(at),length=header&0xffffff;if(header>>>30!=0)break;if(length<8||(length&1)!=0||at+length>chainLimit)return;at+=length;}
+		if(at==chainBorder)return;
+		if(last!=null)removeFree(last.getKey(),last.getValue());
+		addFree(start+8,at-start);
+		chainFree+=at-start-(last==null?0:last.getValue());chainBorder=at;
+	}
+	/** Writes the headers from heapData to the program's own blocks; nothing when no block changed. */
+	synchronized void writeHeapChain(){
+		if(!chainStale)return;
+		chainStale=false;
+		int head=headerZone+52,data=0,spareFrom=0,free=0; // the first block is what is left of the zone record before the heap
+		for(int at=heapStart;at<=chainBorder+8;){
+			Integer length=null;
+			if(at<chainBorder+8){length=allocated.get(at);if(length==null)length=freeByAddress.get(at);if(length==null)return;}
+			if(at-8>=spareFrom){ // the 8 bytes before this block are nobody's: its header (the pieces of a run have none of their own)
+				free+=chainBlock(head,at-8-head,data);head=at-8;data=at;}
+			if(length==null)break;
+			Integer used=allocated.containsKey(at)?requested.get(at):Integer.valueOf(0),reserve=reservedAfter.get(at);
+			spareFrom=Math.max(spareFrom,at+(used==null?length:used));at+=length+(reserve==null?0:reserve);
+		}
+		longAt(headerZone+12,longAt(headerZone+12)+free-chainFree);chainFree=free;
+	}
+	/** One header: the block of {@code length} bytes at {@code head} whose data starts at {@code data}. Returns its free bytes. */
+	private int chainBlock(int head,int length,int data){
+		if(length<4)return 0;
+		if(freeByAddress.containsKey(data)){longAt(head,length);longAt(head+4,0);return length;}
+		Integer used=requested.get(data),handle=blockHandles.get(data);
+		int logical=used==null||data==0?Math.max(0,length-8):used,physical=8+Math.max(4,(logical+3)&~3);
+		if(length-physical<12)physical=length;else{longAt(head+physical,length-physical);longAt(head+physical+4,0);} // growth room after it
+		longAt(head,(handle!=null?0x80000000:0x40000000)|Math.min(15,Math.max(0,physical-8-logical))<<24|physical);
+		if(physical>=8)longAt(head+4,handle!=null?handle-headerZone:headerZone);
+		return 0;
+	}
+	/** A block in the zone, the first free room from its start on; 0 when it has none (the program's own NewPtr and NewHandle). */
+	synchronized int allocateInZone(int size){
+		int needed=Math.max(4,(size+3)&~3)+trailer();
+		for(Map.Entry<Integer,Integer> free:freeByAddress.headMap(chainBorder,true).entrySet())if(free.getValue()>=needed)return takeFree(free.getKey(),free.getValue(),needed,size);
+		return 0;
+	}
+	/** A block after the zone: the host's big ones. */
+	private int allocateAfterZone(int size){
+		int needed=Math.max(4,(size+3)&~3)+trailer();
+		for(Map.Entry<Integer,Integer> free:freeByAddress.tailMap(chainLimit+8,true).entrySet())if(free.getValue()>=needed)return takeFree(free.getKey(),free.getValue(),needed,size);
+		return 0;
+	}
+	private int takeFree(int address,int length,int needed,int size){
+		removeFree(address,length);
+		if(length-needed>=8)addFree(address+needed,length-needed);else needed=length;
+		putBlock(address,needed);Arrays.fill(bytes,address,address+needed,(byte)0);requested.put(address,size);codeRange(address,needed);
+		return address;
+	}
 	/** The zone written into block headers ({@link #blockHeaders}): the application zone record. */
 	volatile int headerZone;
 	/** Handle blocks (block -> Handle), for the relative handle of {@link #blockHeaders}. */
@@ -620,13 +704,16 @@ final class M68kMemory {
 	synchronized void noteHandleBlock(int handle,int block,int size){
 		if(!(blockHeaders||blockHeaders24)||block<=0)return;
 		block&=mask;Integer length=allocated.get(block);if(length==null)return;
-		blockHandles.put(block,handle);requested.put(block,Math.max(0,size));tagAt(block);
+		blockHandles.put(block,handle);requested.put(block,Math.max(0,size));
+		if(heapChain){chainStale=true;return;}
+		tagAt(block);
 	}
 	private void tagBlocks(int address,int size){
 		if(address<=0)return;
 		Integer length=allocated.get(address);if(length==null)return;
 		requested.put(address,Math.max(0,size));
 		if(!(blockTags||blockHeaders||blockHeaders24))return;
+		if(heapChain){chainStale=true;return;}
 		tagAt(address);if(allocated.containsKey(address+length))tagAt(address+length); // this block's zero fill cleared the next one's tag
 	}
 	/**
@@ -694,6 +781,7 @@ final class M68kMemory {
 	private String outOfHeap(int size){return "out of 68K heap memory (a block of "+size+" bytes; "+freeBytes+" free, largest "+(freeBySize.isEmpty()?0:(int)(freeBySize.lastKey()>>>32))+")";}
 	private int allocateUntagged(int size, int alignment) throws M68kCpuException {
 		if(size<0)throw new M68kCpuException(0,"negative allocation");
+		if(heapChain){int block=size<HIGH_ALLOCATION?allocateInZone(size):0;if(block==0)block=allocateAfterZone(size);if(block!=0)return block;}
 		int align=blockAlignment;
 		if(align>4){int needed=Math.max(4,(size+3)&~3)+trailer(),search=needed+align-4;
 			Map.Entry<Long,Boolean> fit=size<HIGH_ALLOCATION?freeBySizeLow.ceilingEntry(((long)search<<32)):null;
@@ -731,7 +819,7 @@ final class M68kMemory {
 	synchronized int allocateRun(int count,int size) throws M68kCpuException {
 		int base=allocate(count*size,2),total=allocated.get(base);
 		for(int i=0;i<count;i++)putBlock(base+i*size,i==count-1?total-(count-1)*size:size);
-		if(blockHeaders)requested.put(base+(count-1)*size,size); // the last piece keeps the run's trailer: room for the next block's header
+		if(blockHeaders||heapChain)requested.put(base+(count-1)*size,size); // the last piece keeps the run's trailer: room for the next block's header
 		return base;
 	}
 	/** {@link #allocate} anywhere but in [{@code lo}, {@code hi}) (the room a locked block is being grown into); 0 when no free
@@ -848,6 +936,16 @@ final class M68kMemory {
 		addFree(start,length);
 	}
 
+	/** Allocates {@code size} bytes at {@code address} again when they all lie in one free run: a block the program disposed of
+	 *  and still uses ({@link WindowManager68k#create}). What is in it stays. False: some of it has another owner. */
+	synchronized boolean takeBack(int address,int size){
+		address&=mask;Map.Entry<Integer,Integer> run=freeByAddress.floorEntry(address);if(run==null||(address&3)!=0||size<=0)return false;
+		int start=run.getKey(),length=run.getValue(),needed=((size+3)&~3)+trailer();
+		if(address-start>length-needed)return false;
+		removeFree(start,length);addFree(start,address-start);addFree(address+needed,start+length-address-needed);
+		putBlock(address,needed);requested.put(address,size);
+		return true;
+	}
 	/** The start of the allocated block holding {@code address}, or -1 (a linear search: for rare checks only). */
 	synchronized int blockContaining(int address){
 		address&=mask;
@@ -936,6 +1034,8 @@ final class M68kMemory {
 			if(end>holeEnd)addFree(holeEnd,end-holeEnd);
 			return;}
 		// a run across the end of the system reserve stays two blocks: the reserve's part is never handed to allocate()
+		if(heapChain&&address<chainLimit+8&&address+length>chainLimit+8){addFree(address,chainLimit+8-address);addFree(chainLimit+8,address+length-chainLimit-8);return;} // the zone's last block ends there
+		chainStale=true;
 		if(address<reserveEnd&&address+length>reserveEnd){addFree(address,reserveEnd-address);addFree(reserveEnd,address+length-reserveEnd);return;}
 		long key=((long)length<<32)|(address&0xffffffffL);
 		freeByAddress.put(address,length);freeBytes+=length;

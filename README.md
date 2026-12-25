@@ -3,9 +3,8 @@
 HyperZebra is an environment for HyperCard stacks and classic Mac
 applications, written in Java for macOS, Windows, and Linux.
 
-The sources in this repository are those of release 3.0.5, updated on
-December 12, 2026. The application version is `longVersion` in
-`src/core/HZ.java`.
+The sources in this repository are those of release 3.0.6. The application
+version is `longVersion` in `src/core/HZ.java`.
 
 - **HyperCard stacks**: import a stack, browse and edit its cards, and run its
   HyperTalk scripts and XCMD/XFCN externals. HyperZebra keeps HyperCard’s ease
@@ -55,14 +54,21 @@ complete rewrite, developed entirely by AI coding agents.
 ### Games, animation, and 3D
 
 - Run a game loop on a card, with sprites, spawned parts, hit tests, a 2D
-  camera, tile maps (Tiled and LDtk maps can be imported), particles, touch
-  controls, game controllers, and save data kept apart from the stack.
+  camera, tile maps (Tiled and LDtk maps can be imported), way finding,
+  particles, touch controls, game controllers, and save data kept apart from
+  the stack.
+- Write talk, choices, and scene steps as dialogues, and give objects tweens
+  and states.
+- Mix sounds on named channels with cross-fades, muffling, and reverb.
+- Connect stacks with the WebRTC extension for voice calls, chat, and network
+  play.
 - Use 2D physics from the Box2D extension.
 - Put a BGM, sound effects, part motions, and card changes on one timeline.
 - Give a card a 3D space: models built from presets or imported from glTF,
-  OBJ, and FBX, lights and shadows, your own shaders, 3D physics, 3D
-  particles, and 3D sound. 3D is drawn on the graphics card through
-  wgpu-native when it is available, and in Java otherwise.
+  OBJ, and FBX, lights and shadows, cameras that follow a character, your own
+  shaders, 3D physics, 3D particles, and 3D sound. The desktop application draws 3D on the graphics
+  card through wgpu-native (see Optional runtime components below); the Web
+  player draws it with WebGPU, or in Java where the browser has none.
 - Import game assets from Godot and Unity projects and asset packs (scenes,
   prefabs, OGG, WebP, PSD, Aseprite, fonts, tile maps).
 
@@ -99,7 +105,7 @@ complete rewrite, developed entirely by AI coding agents.
 ### General
 
 - Open stacks, applications, and documents from a launcher with a history and
-  a dock.
+  a dock, several stacks at once, each in its own window.
 - Use the interface in English, Japanese, German, French, Spanish, Italian,
   Portuguese, Korean, and Simplified or Traditional Chinese.
 - Read HyperZebra Help for stack import, editing, the HyperZebraTalk
@@ -128,9 +134,9 @@ Ready-to-use packages are available from
 
 Use a release package if you want to run HyperZebra with its supporting files.
 
-This repository contains only the source files needed to build the
-application jar. It does not contain the runtime data or packaging tools used
-for the complete release distributions.
+This repository contains the sources of the application jar and of the archive
+expanders, the tests, and the sample stacks. It does not contain the runtime
+data or packaging tools used for the complete release distributions.
 
 ## Build from source
 
@@ -166,7 +172,8 @@ From the repository root in PowerShell:
 .\build.ps1
 ```
 
-Both scripts generate `build/HyperZebra.jar`. Besides the compiled classes,
+Both scripts generate `build/HyperZebra.jar`, and the archive expanders in
+`build/expanders/`. Besides the compiled classes,
 the jar includes:
 
 - the UI translation catalogs from `lang/*.po`;
@@ -187,7 +194,7 @@ java -jar build/HyperZebra.jar run MyStack.hzb --eval "the number of cards"
 
 The desktop application also reads supporting files that are not in this
 repository (paint patterns and icons in `resource/`, the Home stack template,
-the archive expanders, the Web player, wgpu-native). To use the jar with
+the Web player, wgpu-native). To use the jar with
 those files:
 
 1. Extract the portable JAR package of the latest release from
@@ -197,20 +204,34 @@ those files:
 3. Keep the package's other files together and start it with `sh ./run.sh`
    on macOS/Linux or `run.bat` on Windows.
 
-The 3.0.5 package matches these sources. Its `Support Files/WebPlayer/` was
-built from the same sources as the jar, so **Export for Web…** works with
-`build/HyperZebra.jar`, and its `wgpu/` folder holds wgpu-native for 3D on the
-graphics card (see below). Sources newer than the latest release may use files
-that its package lacks; in particular, **Export for Web…** needs a player
-built for the same sources.
+Use the package of the same version as these sources: **Export for Web…** needs
+a player built for them.
+The package's `wgpu/` folder holds wgpu-native for 3D on the graphics card (see
+below).
 
 The jar build does not create a complete distribution. This repository omits
-runtime resources (`resource/`), Home stack data, the archive expanders
-(`Expanders/`), the Web player, the `hz` launcher scripts, the VS Code
-extension, the Xcode template for **Export for Apple Devices…**, samples,
-tests, release packaging tools, and the optional native helpers (the MP4
+runtime resources (`resource/`), Home stack data, the Web player, the VS Code
+extension, release packaging tools, and the optional native helpers (the MP4
 helper `hz-video` and the macOS translation helper). Use a release package
 for the complete runtime layout.
+
+## Tests
+
+```sh
+./test.sh                  # builds, then runs all tests side by side
+./test.sh Paint Sprite     # only the tests with these in their names
+```
+
+On Windows, use `.\test.ps1`. Each test's output goes to `build/test-logs/`.
+Every test runs with a scratch home folder, so your own HyperZebra settings are
+not touched. Window tests need a desktop session. Parts that need Godot, FFmpeg,
+Node, or a particular system are skipped where it is missing and listed at the
+end of the run.
+
+Five tests need files that are not in this repository (`resource/`, the Home
+stack template, and the Web player), and fail without them:
+`App68kXcmdsFolderTest`, `BundledHomeTest`, `HzMcpImportExportTest`,
+`NavigationTest`, and `PaintRegressionTest`.
 
 ### Optional runtime components
 
@@ -221,14 +242,17 @@ helpers when it runs on Java 22 or later. It looks for the library in
 `wgpu/wgpu-macos-aarch64/libwgpu_native.dylib`,
 `wgpu/wgpu-windows-x86_64-msvc/wgpu_native.dll`, or
 `wgpu/wgpu-linux-x86_64/libwgpu_native.so`), or at the path given with
-`-Dhz.wgpu.path=<file>`. Without it, 3D is drawn in Java.
+`-Dhz.wgpu.path=<file>`. Without the library, or on Java older than 22, stacks
+still open and their scripts still run, but each 3D scene shows why it cannot
+be drawn in place of its picture. The command line (for example `run`) needs no
+library: it draws 3D in Java.
 
 **Web export.** Export for Web needs the matching player files in
 `Support Files/WebPlayer/` beside the runtime jar. These files are supplied by
 the release package, not by this source build. If the optional script compiler
 is not included, it can be downloaded from the export dialog. Its URL and
 SHA-256 come from the player's `compiler.properties`; downloads are published
-under tags such as `web-compiler-3.0.5` and checked before installation. The
+under tags such as `web-compiler-3.0.6` and checked before installation. The
 prebuilt player can be used without installing the compiler.
 
 **Tesseract OCR** runs as a separate program. On macOS, HyperZebra can
@@ -261,16 +285,23 @@ on Windows, and `$XDG_STATE_HOME/HyperZebra` (default
 | [`src/web/`](src/web/), [`src/godot/`](src/godot/), [`src/movies/`](src/movies/) | Export for Web, Godot projects, and movie export and playback. |
 | [`src/cli/`](src/cli/) | The `hz` command line and the MCP server. |
 | [`src/ffm/`](src/ffm/) | Optional platform helpers requiring JDK 22 or later. |
+| [`tests/`](tests/) | The tests and their data; `test.sh` lists and runs them. |
+| [`samples/`](samples/) | Sample stacks; see their [list and credits](samples/README.md). |
+| [`expanders/`](expanders/) | The archive expanders Peeler.jar and jLHA.jar, separate programs with their own licenses. |
+| [`native/apple/`](native/apple/) | The Xcode template for **Export for Apple Devices…**. |
 | [`lang/`](lang/) | UI translation catalogs included in the jar. |
 | [`native/box2d/`](native/box2d/) | Prebuilt Box2D 3.1.0 WebAssembly module for the Box2D extension, and its license. |
 | [`godot/addon/hyperzebra/`](godot/addon/hyperzebra/) | The Godot runtime (GDScript) included in the jar and copied into exported Godot projects. |
 | `build.sh`, `build.ps1` | Build scripts for macOS/Linux and Windows. |
-| `tools/jdk.ps1` | JDK discovery and command helpers used by the Windows build. |
+| `test.sh`, `test.ps1` | Test runners for macOS/Linux and Windows. |
+| `tools/` | JDK helpers for Windows, the `hz` launcher scripts, the layer check of the build, and what the tests use. |
 
 ## License
 
 The source code in this repository is available under the
-[MIT License](LICENSE.txt).
+[MIT License](LICENSE.txt). Some sample stacks carry models and voices under
+other terms: see [samples/README.md](samples/README.md). The archive expanders
+have their own licenses in `expanders/`.
 See [THIRD_PARTY.md](THIRD_PARTY.md) for third-party notices.
 
 Stacks and classic Mac applications have their own authors and terms of use

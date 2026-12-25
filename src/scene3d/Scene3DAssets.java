@@ -252,6 +252,16 @@ final class Scene3DAssets {
 			return made instanceof GltfReader.Model m?m:null;
 		}
 	}
+	/**
+	 * Whether {@link #model} gives that asset's model without waiting: read already, or a file the stack has here (not one the
+	 * web page has still to download: HzImages.comesLater)
+	 */
+	static boolean ready(OStack st,String asset){
+		if(st==null||asset==null||asset.isEmpty())return true;
+		synchronized(MODELS){ Map<String,Object> forStack=MODELS.get(st); if(forStack!=null&&forStack.get(asset)!=null)return true; }
+		synchronized(MEMORY){ Map<String,byte[]> m=MEMORY.get(st); if(m!=null&&m.containsKey(asset))return true; }
+		return !HzImages.comesLater(st,asset);
+	}
 	/** Why {@link #model} gave null for that asset */
 	static String problem(OStack st,String asset){
 		synchronized(MODELS){

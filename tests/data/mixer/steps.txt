@@ -1,0 +1,169 @@
+# The steps of the sound channels' check (SOUND-MIXER-SPEC-ja.md §16): the same stack played by HyperZebra
+# (tests/SoundExportCheck.java) and by Godot (tests/data/godot/tween.gd, the same words as tests/data/tween/steps.txt). What
+# plays on each channel, the results, the values and the texts of the errors have to be the same. The sounds go by the real
+# clock in Godot (real …), the tweens by its ticks. Coin is 1 second long, Cave 2, Field 3.
+card Room
+case clean
+show the soundChannels
+show the soundChannel && the sound
+show the volume of soundChannel "Effects" && the muted of soundChannel "Effects" && the muffle of soundChannel "Effects"
+show the reverb of soundChannel "Effects" && the reverbSize of soundChannel "Effects" && the playing of soundChannel "Effects"
+show the name of soundChannel "EFFECTS" && the name of soundChannel 2 && the name of soundChannel "3"
+show the soundChannels
+show there is a soundChannel "Anything" && there is a soundChannel 3
+# a channel with a name: over each other, the notes of a line one sound
+case overEachOther
+show the playingSounds of soundChannel "Effects"
+show the playing of soundChannel "Effects" && the playing of soundChannel 1 && the sound
+show the soundChannels
+real 1.4
+show the playingSounds of soundChannel "effects"
+do play stop on soundChannel "Effects"
+show the playing of soundChannel "Effects"
+case sameMoment
+show the playingSounds of soundChannel "Effects"
+case tooMany
+show the number of lines of the playingSounds of soundChannel "Effects"
+do play "Coin" on soundChannel "Effects"
+show the number of lines of the playingSounds of soundChannel "Effects" && the last line of the playingSounds of soundChannel "Effects"
+# looping sounds
+case tunes
+show the playingSounds of soundChannel "Music"
+real 1.4
+show the playingSounds of soundChannel "Music"
+do play "field" looping on soundChannel "music"
+show the playingSounds of soundChannel "Music"
+do play "Nowhere" looping on soundChannel "Music"
+show gSaw && the playingSounds of soundChannel "Music"
+do play "Coin" on soundChannel "Music"
+show the playingSounds of soundChannel "Music"
+send tuneEnds
+show the playingSounds of soundChannel "Music"
+real 0.9
+show "Field" is in the playingSounds of soundChannel "Music"
+real 1
+show the playing of soundChannel "Music"
+# numbered ones: a queue and one looping
+case tunesNumbered
+show the playingSounds of soundChannel 1
+show the playingSounds of soundChannel 2 && the sound
+show the soundChannels
+real 1.4
+show the playingSounds of soundChannel 1
+do play stop looping
+show the playingSounds of soundChannel 1
+show the playingSounds of soundChannel 2
+do play stop on soundChannel 2
+show the playing of soundChannel 1 && the playing of soundChannel 2
+do play "Nowhere"
+show gSaw
+do play stop with fade 1 second
+show the sound && the playing of soundChannel 1
+case clean
+do play "Cave" looping
+do play "Nowhere" looping
+show gSaw && the playing of soundChannel 1
+do play "Cave" looping with fade 1 second
+do play "Nowhere" looping with fade 1 second
+show gSaw && the playingSounds of soundChannel 1
+# 3D nodes
+case fromNode
+show the playingSounds of soundChannel "Effects" && the playingSounds of soundChannel "Voice" && the sound3D of model3D "Crate"
+do play "Field" at model3D "Crate" looping on soundChannel "Effects"
+show the playingSounds of soundChannel "Effects" && the sound3D of model3D "Crate"
+do play "Nowhere" at model3D "Crate" on soundChannel "Effects"
+show gSaw && the playingSounds of soundChannel "Effects"
+do play stop looping on soundChannel "Effects"
+show the playingSounds of soundChannel "Effects"
+send nodeStops
+real 0.3
+show the playingSounds of soundChannel "Effects" && "/" && the sound3D of model3D "Crate"
+real 1.4
+show the playing of soundChannel "Effects"
+do play "Field" at model3D "Crate" looping
+show the playingSounds of soundChannel 1
+do play stop
+show the playing of soundChannel 1 && "/" && the sound3D of model3D "Crate"
+# the soundChannel with a name, waiting for the end
+case waitForIt
+show gSaw
+case namedNow
+show gSaw
+real 0.8
+show the sound
+do play stop
+show the sound && the soundChannel
+do set the soundChannel to 2
+show the soundChannel
+do set the soundChannel to 0
+show the soundChannel
+do set the soundChannel to empty
+show the soundChannel
+case variables
+show gSaw
+# its properties
+case clean
+do set the volume of soundChannel "Music" to 130
+show the volume of soundChannel "Music"
+do set the volume of soundChannel "Music" to -3
+show the volume of soundChannel "Music"
+do set the muffle of soundChannel "Music" to 12.5
+show the muffle of soundChannel "Music"
+do set the reverbSize of soundChannel 2 to 80
+show the reverbSize of soundChannel 2 && the reverbSize of soundChannel "2" && the reverbSize of soundChannel (1 + 1)
+do set the muted of soundChannel "Voice" to true
+show the muted of soundChannel "Voice" && the volume of soundChannel "Voice"
+do get the long name of soundChannel "Music"
+show gErr
+do get the abbreviated name of soundChannel "Music"
+show gErr
+show the short name of soundChannel 2
+# tweened
+case louder
+ticks 15
+near 12 the volume of soundChannel "Music"
+show the tweening of soundChannel "Music"
+show the tweens
+ticks 30
+show the volume of soundChannel "Music" && the reverb of soundChannel "Music" && the tweening of soundChannel "Music" && gLog
+case pastItsEnd
+ticks 45
+show the volume of soundChannel "Music" && the volume of soundChannel 1 && gLog
+case setOnTheWay
+ticks 40
+show the volume of soundChannel "Music" && gLog
+case clean
+do set the volume of soundChannel "Music" to 5
+do set the soundChannel to 1
+show the soundChannel & "x"
+show the soundChannel + 1
+# the errors
+do set the volume of soundChannel "Music" to "loud"
+show gErr && the volume of soundChannel "Music"
+do set the muted of soundChannel "Music" to 3
+show gErr
+do set the size of soundChannel "Music" to 3
+show gErr
+do set the playing of soundChannel "Music" to false
+show gErr
+do put the size of soundChannel "Music"
+show gErr
+do tween the reverbsize of soundChannel "Music" to 3 in 1 second
+show gErr
+do play "Coin" on soundChannel ""
+show gErr
+do play "Coin" on soundChannel 0
+show gErr
+do put the volume of soundChannel 0
+show gErr
+do play "Coin" on soundChannel "Music" with fade 2
+show gErr
+do play "Coin" with fade "x" seconds
+show gErr
+do play "Coin" with fade -1 seconds
+show gErr
+do play "Coin" on soundChannel
+show gErr
+do play "Coin" on soundChannel "A" on soundChannel "B"
+show gErr
+show the playing of soundChannel "Music" && the sound

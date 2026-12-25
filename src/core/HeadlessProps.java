@@ -16,7 +16,7 @@ final class HeadlessProps {
 			"polysides", "4", "gradient", "off", "filltexture", "none", "gradientangle", "0", "filltolerance", "0",
 			"brushsize", "3", "brushhardness", "100", "smudgestrength", "50", "stampsource", "", "brushopacity", "100",
 			"brushspacing", "10", "brushstabilization", "0", "brushpressure", "size", "penpressure", "",
-			"screenfilter", "", "screenoverlay", "", "zoom", "100", "zoomorigin", "0,0", "powerkeys", "false",
+			"zoom", "100", "zoomorigin", "0,0", "powerkeys", "false",
 			"gridsize", "8", "paintlayer", "1", "paintlayercount", "1", "grid", "false", "linesize", "1",
 			"layername", "", "layeropacity", "100", "layerblend", "Normal", "layervisible", "true", "layeralphalock", "false",
 			"layerclip", "false", "symmetry", "none", "symmetryaxes", "6", "symmetrycenter", "", "pattern", "12",
@@ -46,7 +46,12 @@ final class HeadlessProps {
 
 	/** The property's value (name in lower case), or null when it is not one of these. */
 	static String get(String name) {
+		if (name.equals("screenfilter") || name.equals("screenoverlay")) return CardScreen.get(name);
 		if (name.equals("userlevel")) return Integer.toString(HZ.userLevel);
+		String dragged = HeadlessPointer.dragRead(name); // (a drag going on: the pointer moves as scripts read it)
+		if (dragged != null) return dragged;
+		String touched = HeadlessTouch.read(name); // (hz mcp's touch: the first finger is the mouse)
+		if (touched != null) return touched;
 		if (name.equals("systemlang") && HZ.intl() != null) return languageName(HZ.intl().tag());
 		if (name.equals("brushstabilizer")) name = "brushstabilization";
 		name = patternAlias(name);
@@ -55,7 +60,6 @@ final class HeadlessProps {
 
 	/** Remembers a value (any name: the headless core accepts what the desktop's windows and tools take). */
 	static boolean set(String name, String value) {
-		if (name.equals("screenoverlay")) PixelOverlay.current = null;
 		if (name.equals("userlevel")) {
 			try { HZ.userLevel = Math.max(1, Math.min(5, (int) Double.parseDouble(value.trim()))); } catch (NumberFormatException e) { return false; }
 			return true;

@@ -42,7 +42,7 @@ final class SpriteWindow {
 	private static final String[][] FIELDS = {{"name","Name"},{"loc","Location"},{"width","Width"},{"height","Height"},
 		{"rotation","Rotation"},{"scale","Scale"},{"depth","Depth"},{"opacity","Opacity"},{"blendingMode","Blending Mode"},{"icon","Icon"},{"animation","Animation"},
 		{"fill","Fill"},{"velocity","Velocity"},{"group","Group"},{"hitBox","Hit Box"},{"visible","Visible"},{"pickable","Pickable"},
-		{"offscreen","Off Screen"}};
+		{"offscreen","Off Screen"},{"state","State"}};
 	private static final JTextField[] inputs = new JTextField[FIELDS.length];
 
 	static boolean isOpen(){ return window!=null && window.isShowing(); }
@@ -198,14 +198,21 @@ final class SpriteWindow {
 
 	private static OSprite selected(){ return spriteList!=null && spriteList.getSelectedValue() instanceof OSprite s ? s : null; }
 
+	/** The sprite whose values the form shows: a field left by a click on another sprite is still this one's */
+	private static OSprite shown;
+
 	private static void showSelected(){
-		OSprite s = selected();
+		//(a click on the list selects before the field typed in loses the focus: what was typed is applied first)
+		if(shown!=null && shown!=selected() && !refreshing){
+			for(int i=0; i<FIELDS.length; i++) if(inputs[i].isFocusOwner()) apply(i);
+		}
+		OSprite s = shown = selected();
 		problem.setText(" ");
 		for(int i=0; i<FIELDS.length; i++){
 			inputs[i].setEnabled(s!=null);
 			if(s==null){ inputs[i].setText(""); continue; }
 			String p = FIELDS[i][0].toLowerCase(java.util.Locale.ROOT);
-			String v = p.equals("name") ? s.name : s.property(p);
+			String v = p.equals("name") ? s.name : p.equals("state") ? States.get(s, p) : s.property(p);
 			if(p.equals("width") && s.w<0 || p.equals("height") && s.h<0) v = "";
 			inputs[i].setText(v==null ? "" : v);
 		}
@@ -213,16 +220,17 @@ final class SpriteWindow {
 
 	/** A field changed: the sprite's property set to it (one undo step); an error shown under the form */
 	private static void apply(int k){
-		OSprite s = selected();
+		OSprite s = shown;
 		if(s==null) return;
 		String p = FIELDS[k][0].toLowerCase(java.util.Locale.ROOT);
 		String v = inputs[k].getText();
-		String now = p.equals("name") ? s.name : s.property(p);
+		String now = p.equals("name") ? s.name : p.equals("state") ? States.get(s, p) : s.property(p);
 		if((p.equals("width") && s.w<0 || p.equals("height") && s.h<0) && v.isEmpty()) return;
 		if(v.equals(now)) return;
 		AuthoringUndo.Snapshot before = AuthoringUndo.capture();
 		try{
 			if((p.equals("width") || p.equals("height")) && v.trim().isEmpty()){ if(p.equals("width")) s.w = -1; else s.h = -1; s.changed(); }
+			else if(p.equals("state")) States.set(s, p, v.trim()); //(no enterState from an editor: STATE-MACHINE-SPEC-ja.md §8)
 			else s.setProperty(p, v);
 			problem.setText(" ");
 		}
@@ -401,7 +409,7 @@ final class SpriteWindow {
 			sh.name = s.name; sh.left = l; sh.top = tp; sh.width = w; sh.height = h;
 			if(s.fill!=0) sh.fillColor = new Color(s.fill & 0xFFFFFF);
 			sh.rotation = (float)s.rotation;
-			owner.shapeList.add(sh);
+			owner.addShapeOnTop(sh);
 			part = sh;
 		}
 		part.setScript(String.join("\n", s.scriptList));

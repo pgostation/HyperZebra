@@ -20,17 +20,25 @@ final class SwingUiHost extends UiHost {
 	//the web player's loop modules (pixel loops: TalkWasmLoops) as JVM code here too
 	static { TalkWasmJvm.install(); WasmVm.install(); BuiltInExtensions.installAll(); ExtensionStore.install(ExtensionsWindow::approve); }
 	// ---- dialogs: the GDialog the commands showed (it waits for the click) ----
+	// (an AI assistant's run over the live link stands in for the user: LiveRun.standingIn() takes its dialogs, no window shows)
 	@Override String answer(OStack stack, String text, String b1, String b2, String b3) {
+		LiveRun run = LiveRun.standingIn();
+		if(run!=null) return run.answer(text, b1, b2, b3);
 		new GDialog(PCARD.pc, new StackTranslation.Dialog(stack), text, null, b1, b2, b3);
 		return GDialog.clicked;
 	}
 	@Override String[] ask(OStack stack, String text, String input, String cancel, String ok, boolean hidden) {
+		LiveRun run = LiveRun.standingIn();
+		if(run!=null) return run.ask(text, input, cancel, ok, hidden);
 		new GDialog(PCARD.pc, new StackTranslation.Dialog(stack), text, input, cancel, ok, hidden);
 		return new String[]{GDialog.clicked, GDialog.inputText};
 	}
 
 	@Override boolean typeIntoViews(String text, int[] modKeys, OField fieldWithCaret) throws xTalkException { return KeysUI.typeIntoViews(text, modKeys, fieldWithCaret); }
-	@Override void typeWithKeyboard(String text, int[] modKeys) { KeysUI.typeWithKeyboard(text, modKeys); }
+	@Override void typeWithKeyboard(String text, int[] modKeys) {
+		if(PointerUI.aiStandsIn()) return; // (an AI assistant's run: not the OS keyboard, which types into the program in front; as the player, nothing)
+		KeysUI.typeWithKeyboard(text, modKeys);
+	}
 
 	// ---- menus: GMenu's code the core called before ----
 	@Override void doMenu(String item, String menuName) throws xTalkException { GMenuBrowse.doMenu(item, menuName); }
@@ -116,7 +124,11 @@ final class SwingUiHost extends UiHost {
 	@Override void setMsgVisible(boolean shown) { GMsg.msg.setVisible(shown); }
 	@Override String msgText() { return GMsg.msg.getText(); }
 	@Override String msgAreaText() { return GMsg.area.getText(); }
-	@Override void setMsgText(String text) { GMsg.msg.setText(text); }
+	@Override void setMsgText(String text) {
+		GMsg.msg.setText(text);
+		LiveRun run = LiveRun.standingIn();
+		if(run!=null) run.messageBox(text);
+	}
 	// the selection read on the event thread: a focus gain there moves the caret and puts it back (GMsg's area), and a
 	// script reading in between saw char 1 to 0 for the selectedChunk
 	@Override int msgSelectionStart() { int[] at = new int[1]; WindowUI.runOnEventThread(() -> at[0] = GMsg.area.getSelectionStart()); return at[0]; }
@@ -131,7 +143,8 @@ final class SwingUiHost extends UiHost {
 	@Override OStack newStack() { return new OStack(PCARD.pc); }
 	@Override java.awt.Point cardWindowLocation() { return PCARD.pc.isShowing() ? PCARD.pc.getLocation() : null; }
 	@Override boolean cardWindowUndecorated() { return PCARD.pc.isUndecorated(); }
-	@Override boolean scriptsKeptOnLeave(OStack s) { return !ScriptEditor.stackLeaving(s); }
+	@Override boolean scriptsKeptOnLeave(OStack s) { return !UnappliedQuestion.settle(s, false) || !ScriptEditor.stackLeaving(s); }
+	@Override boolean editsKeptOnPark(OStack s) { return !UnappliedQuestion.settle(s, true); }
 	@Override void parkStackEditing(OStack s) { StackParking.park(s); }
 	@Override void cancelParkStackEditing(OStack s) { StackParking.cancel(s); }
 	@Override void unparkStackEditing(OStack s) { StackParking.unpark(s); }
@@ -254,15 +267,23 @@ final class SwingUiHost extends UiHost {
 	}
 
 	// ---- the rest of the desktop's pieces (S10 part 3) ----
-	@Override void playStop() { SoundsUI.sound().PlayStop(); }
-	@Override Object sound3DStart(OStack s, String name, boolean looping) { return SoundsUI.sound().start3D(s, name, looping); }
-	@Override void sound3DGains(Object voice, float left, float right) { if (voice instanceof TSound.Voice3D v) v.gains(left, right); }
-	@Override void sound3DStop(Object voice) { if (voice instanceof TSound.Voice3D v) v.stop(); }
-	@Override boolean sound3DPlaying(Object voice) { return voice instanceof TSound.Voice3D v && v.playing(); }
-	@Override boolean playNotes(OStack s, String sound, String[] notes, int tempo, int volume) throws xTalkException { return SoundsUI.sound().Play(s, sound, notes, tempo, volume); }
-	@Override boolean playLooping(OStack s, String sound) { return SoundsUI.sound().playLooping(s, sound); }
-	@Override void playStopLooping() { SoundsUI.sound().stopLooping(); }
-	@Override String soundLastError() { return SoundsUI.sound().lastError; }
+	@Override void playStop(int channel, double fade) { SoundsUI.sound(channel).PlayStop(false, fade); }
+	@Override boolean playNotes(OStack s, String sound, String[] notes, int tempo, int volume, int channel, double fade) throws xTalkException {
+		TSound t = SoundsUI.sound(channel);
+		boolean played = t.Play(s, sound, notes, tempo, volume, fade);
+		soundError = t.lastError;
+		return played;
+	}
+	@Override boolean playLooping(OStack s, String sound, int channel, double fade) {
+		TSound t = SoundsUI.sound(channel);
+		boolean played = t.playLooping(s, sound, fade);
+		soundError = t.lastError;
+		return played;
+	}
+	@Override void playStopLooping(int channel, double fade) { SoundsUI.sound(channel).stopLooping(fade); }
+	@Override SoundChannels.Output soundOutput() { return ChannelSound.OUT; }
+	private String soundError = "";
+	@Override String soundLastError() { return soundError; }
 	@Override void focusCardPane() { if(PCARD.pc.mainPane!=null) PCARD.pc.mainPane.requestFocusInWindow(); }
 	@Override void repaintCardPane() { if(PCARD.pc!=null && PCARD.pc.mainPane!=null) PCARD.pc.mainPane.repaint(); }
 	@Override void presentPixels(PixelOverlay frame) { TalkImage.presentPixels(frame); }
@@ -274,6 +295,8 @@ final class SwingUiHost extends UiHost {
 		}catch(Exception e){ /* no clipboard (headless): nothing to put into */ }
 	}
 	@Override String askFile(OStack stack, String answerStr, String filename) {
+		LiveRun run = LiveRun.standingIn();
+		if(run!=null){ run.cancelledDialog("ask file: "+answerStr); return null; }
 		javax.swing.JFileChooser chooser;
 		java.io.File stackFolder = HZ.stack().file!=null ? TTalk.fileDialogFolder(GMenuBrowse.stackChooserDirectory(HZ.stack().file)) : null;
 		if(stackFolder!=null){
@@ -378,6 +401,8 @@ final class SwingUiHost extends UiHost {
 	/** StackProtection.askPassword: a password field in a dialog over the card window (none when headless) */
 	@Override String askStackPassword(String message) {
 		if(java.awt.GraphicsEnvironment.isHeadless()) return null;
+		LiveRun run = LiveRun.standingIn();
+		if(run!=null){ run.cancelledDialog("stack password: "+message); return null; }
 		final String[] answer = new String[1];
 		Runnable ask = () -> {
 			javax.swing.JPasswordField field = new javax.swing.JPasswordField(24);
@@ -498,7 +523,7 @@ final class SwingUiHost extends UiHost {
 	@Override void stackFileIconApply(java.io.File folder, java.io.File file) { StackFileIcon.apply(folder, file); }
 	@Override boolean stackFileIconApplyIfMissing(java.io.File folder, java.io.File file) { return StackFileIcon.applyIfMissing(folder, file); }
 	@Override java.awt.image.BufferedImage pictureCacheReadShared(java.io.File file, String kind, ImageLoader loader) throws java.io.IOException { return PictureCache.readShared(file, kind, loader::load); }
-	@Override String fonts68kFamilyFor(int id) { return Fonts68k.familyFor(id); }
+	@Override int fonts68kDrawPictureText(java.awt.Graphics2D g, int id, int size, int style, String text, int x, int y) { return Fonts68k.drawPictureText(g, id, size, style, text, x, y); }
 	@Override Object fonts68kTextAntialiasHint() { return Fonts68k.textAntialiasHint(); }
 	@Override void stackSavingAutosaveFailed(OStack stack) { StackSaving.autosaveFailed(stack); }
 	@Override void stackSavingRecovered(OStack stack) { StackSaving.recovered(stack); }
@@ -513,7 +538,10 @@ final class SwingUiHost extends UiHost {
 	@Override boolean stackBundleIsPacked(java.io.File a0) { return StackBundle.isPacked(a0); }
 	@Override java.io.File stackBundleFolderAround(java.io.File a0) { return StackBundle.folderAround(a0); }
 	@Override ScriptTasks.Backend scriptTaskBackend() { return ScriptWeb.TASKS; }
+	/** rtcJoin…: HyperZebra's own WebRTC; the user is asked before the first connection, and for the microphone */
+	@Override RtcBackend rtcBackend() { return new RtcDesktop((verb, detail) -> Sandbox.allowOther(Sandbox.scriptRequester(), verb, detail)); }
 	@Override java.lang.String scriptWebFetch(java.lang.String a0) throws xTalkException { return ScriptWeb.fetch(a0); }
+	@Override WebRequest.Answer scriptWebRequest(WebRequest request) throws xTalkException { return ScriptWeb.request(request); }
 	@Override void scriptWebStore(java.lang.String a0, java.lang.String a1, boolean a2) throws xTalkException { ScriptWeb.store(a0, a1, a2); }
 	@Override java.lang.String speechProgramName() { return Speech.programName(); }
 	@Override void speechSpeak(java.lang.String a0, java.lang.String a1) { Speech.speak(a0, a1); }
@@ -618,7 +646,11 @@ final class SwingUiHost extends UiHost {
 	@Override void scrollSelectionIntoView(OField fld, int offset) { WindowUI.scrollSelectionIntoView(fld, offset); }
 	@Override boolean choosePopupItem(OButton b) { return WindowUI.choosePopupItem(b); }
 	@Override boolean authToolDrag(TTalk self, int sx, int sy, int ex, int ey, int[] modKeys, MemoryData memData) throws xTalkException { return WindowUI.authToolDrag(self, sx, sy, ex, ey, modKeys, memData); }
-	@Override String askWhereIsStack(TTalk self, String ref) { return WindowUI.askWhereIsStack(self, ref); }
+	@Override String askWhereIsStack(TTalk self, String ref) {
+		LiveRun run = LiveRun.standingIn();
+		if(run!=null){ run.cancelledDialog("Where is "+ref+"?"); return null; }
+		return WindowUI.askWhereIsStack(self, ref);
+	}
 	@Override boolean launch68kApplication(String path) { return ProgramsUI.launch68kApplication(path); }
 	@Override String openApplication(TTalk self, String app, String document) { return ProgramsUI.openApplication(self, app, document); }
 	@Override void commandKeyShortcut(String ch) { ProgramsUI.commandKeyShortcut(ch); }
@@ -638,9 +670,22 @@ final class SwingUiHost extends UiHost {
 	@Override boolean windowSetRect(OObject obj, String inProperty, String value, String prpty, OButton btn, OField fld, OCard cd, int v1, int v2, int v3, int v4) throws xTalkException { return WindowUI.windowSetRect(obj, inProperty, value, prpty, btn, fld, cd, v1, v2, v3, v4); }
 	@Override boolean windowSetZoomed(OObject obj, String inProperty, String value, String prpty, OButton btn, OField fld, OCard cd) throws xTalkException { return WindowUI.windowSetZoomed(obj, inProperty, value, prpty, btn, fld, cd); }
 	@Override boolean clickAndDrag(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { return PointerUI.clickAndDrag(self, stringList, typeAry, object, target, memData, result, str); }
-	@Override Result answerProgram(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, int next) throws xTalkException { return DialogsUI.answerProgram(self, stringList, typeAry, object, target, memData, result, str, next); }
-	@Override Result answerFolder(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, int next) throws xTalkException { return DialogsUI.answerFolder(self, stringList, typeAry, object, target, memData, result, str, next); }
-	@Override boolean answerFile(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, int next) throws xTalkException { return DialogsUI.answerFile(self, stringList, typeAry, object, target, memData, result, str, next); }
+	@Override Result answerProgram(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, int next) throws xTalkException {
+		LiveRun run = LiveRun.standingIn();
+		if(run!=null){ run.cancelledDialog("answer program"); return super.answerProgram(self, stringList, typeAry, object, target, memData, result, str, next); }
+		return DialogsUI.answerProgram(self, stringList, typeAry, object, target, memData, result, str, next); }
+	@Override Result answerFolder(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, int next) throws xTalkException {
+		LiveRun run = LiveRun.standingIn();
+		if(run!=null){ run.cancelledDialog("answer folder"); return super.answerFolder(self, stringList, typeAry, object, target, memData, result, str, next); }
+		return DialogsUI.answerFolder(self, stringList, typeAry, object, target, memData, result, str, next); }
+	@Override boolean answerFile(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, int next) throws xTalkException {
+		LiveRun run = LiveRun.standingIn();
+		if(run!=null){
+			boolean file = super.answerFile(self, stringList, typeAry, object, target, memData, result, str, next);
+			if(file) run.cancelledDialog("answer file");
+			return file;
+		}
+		return DialogsUI.answerFile(self, stringList, typeAry, object, target, memData, result, str, next); }
 	@Override void endPaintBeforeHome(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { CardUI.endPaintBeforeHome(self, stringList, typeAry, object, target, memData, result, str); }
 	@Override boolean closesStackWithoutHome() { return true; }
 	@Override void emptyCardWindow(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { CardUI.emptyCardWindow(self, stringList, typeAry, object, target, memData, result, str); }
@@ -665,10 +710,10 @@ final class SwingUiHost extends UiHost {
 	@Override boolean editorsAndPictures(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { return EditorsUI.editorsAndPictures(self, stringList, typeAry, object, target, memData, result, str); }
 	@Override void virusScanOpened(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, OStack ostack) throws xTalkException { ProgramsUI.virusScanOpened(self, stringList, typeAry, object, target, memData, result, str, ostack); }
 	@Override void writeStackOnce(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, OStack ostack) throws xTalkException { ProgramsUI.writeStackOnce(self, stringList, typeAry, object, target, memData, result, str, ostack); }
-	@Override void stopSound(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { SoundsUI.stopSound(self, stringList, typeAry, object, target, memData, result, str); }
 	@Override void stopSpeech(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { SoundsUI.stopSpeech(self, stringList, typeAry, object, target, memData, result, str); }
 	@Override void traceMode(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { EditorsUI.traceMode(self, stringList, typeAry, object, target, memData, result, str); }
 	@Override void aboutDialog(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { DialogsUI.aboutDialog(self, stringList, typeAry, object, target, memData, result, str); }
+	@Override boolean playTones(short[] samples, double rate, double gain) { return SoundsUI.playTones(samples, rate, gain); }
 	@Override void beepOnce(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { SoundsUI.beepOnce(self, stringList, typeAry, object, target, memData, result, str); }
 	@Override void flashScreen(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, int cnt) throws xTalkException { CardUI.flashScreen(self, stringList, typeAry, object, target, memData, result, str, cnt); }
 	@Override boolean speechFunctions(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException { return SoundsUI.speechFunctions(message, params, target, memData, isFunc, result); }
@@ -688,7 +733,10 @@ final class SwingUiHost extends UiHost {
 	@Override boolean appleEventCommands(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { return ProgramsUI.appleEventCommands(self, stringList, typeAry, object, target, memData, result, str); }
 	@Override boolean saveCommand(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { return FilesUI.saveCommand(self, stringList, typeAry, object, target, memData, result, str); }
 	@Override boolean chooseCommand(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { return ToolsUI.chooseCommand(self, stringList, typeAry, object, target, memData, result, str); }
-	@Override String printCommand(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, MemoryData memData, OObject object, OObject target) throws xTalkException { return ProgramsUI.printCommand(self, stringList, typeAry, memData, object, target); }
+	@Override boolean printCardPage(java.awt.Rectangle rect) { return Printing.cardPage(rect); }
+	@Override void printTextPage(String text, String font, int style, int size, int lineHeight, int align, int[] margins) { Printing.pages.add(new Printing.TextPage(text, new java.awt.Font(font, style, size), lineHeight, align, margins)); }
+	@Override String printPages(boolean withDialog) { return Printing.flush(withDialog); }
+	@Override void printNothing() { Printing.pages.clear(); }
 	@Override String getPictureWindowProperty(Object gpw, String prpty) { return WindowUI.getPictureWindowProperty((GPictWindow) gpw, prpty); }
 	@Override void browseCursorNow() { ToolsUI.browseCursorNow(); }
 	@Override boolean paintLayerFunctions(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException { return ToolsUI.paintLayerFunctions(message, params, target, memData, isFunc, result); }
@@ -728,6 +776,7 @@ final class SwingUiHost extends UiHost {
 	@Override void cardWindowScrolled(OStack self, int x, int y) { WindowUI.cardWindowScrolled(self, x, y); }
 	@Override void cardWindowTitled(OStack self, String in) { WindowUI.cardWindowTitled(self, in); }
 	@Override void cardWindowResizable(OStack self, Boolean in) { WindowUI.cardWindowResizable(self, in); }
+	@Override void claimStack(String path) throws xTalkException { StackSpace.claim(path); }
 	@Override void endPaintBeforeStack(TTalk self, String stackPath, String cardSpec, MemoryData memData, OObject object, OObject target) throws xTalkException { CardUI.endPaintBeforeStack(self, stackPath, cardSpec, memData, object, target); }
 	@Override void leaveStackWindow(TTalk self, String stackPath, String cardSpec, MemoryData memData, OObject object, OObject target, String leftKey, OStack saveStack) throws xTalkException { WindowUI.leaveStackWindow(self, stackPath, cardSpec, memData, object, target, leftKey, saveStack); }
 	@Override void virusScanStack(TTalk self, String stackPath, String cardSpec, MemoryData memData, OObject object, OObject target, boolean res) throws xTalkException { ProgramsUI.virusScanStack(self, stackPath, cardSpec, memData, object, target, res); }
@@ -763,7 +812,15 @@ final class SwingUiHost extends UiHost {
 		};
 		if (javax.swing.SwingUtilities.isEventDispatchThread()) r.run(); else javax.swing.SwingUtilities.invokeLater(r);
 	}
-	@Override String heldKeys(String keys) { return TXcmd.kStealKeyX(keys); }
+	@Override String heldKeys(String keys) {
+		String down = TXcmd.kStealKeyX(keys);
+		// an AI assistant's play holds keys down too (LiveRun.play): added to the user's own
+		boolean[] ai = LiveRun.heldKeys();
+		if (ai == null || !TUtil.KEYS_DOWN_QUERY.equals(keys) || down == null) return down;
+		StringBuilder b = new StringBuilder(down);
+		for (int i = 0; i < ai.length && i < b.length(); i++) if (ai[i]) b.setCharAt(i, '1');
+		return b.toString();
+	}
 	@Override boolean mouseHeldNow() { return GUI.mouseDown; }
 	@Override String playerActions(OStack st) { return StackSettings.playerActions(st); }
 	@Override void savePlayerActions(OStack st, String text) { StackSettings.savePlayerActions(st, text); }
@@ -813,8 +870,6 @@ final class SwingUiHost extends UiHost {
 		try { java.nio.file.Files.write(f.toPath(), bytes); return GifImport.convert(f); } finally { f.delete(); }
 	}
 	@Override String num(double v) { return ShapesUI.num(v); }
-	@Override void scalePath(OShape self, int w,int h) { ShapesUI.scalePath(self, w, h); }
-	@Override void outlineAsPath(OShape self, String value, String k) throws xTalkException { ShapesUI.outlineAsPath(self, value, k); }
 	@Override void setShowNameView529(OButton self, boolean in) { PartViews.setShowNameView529(self, in); }
 	@Override void setVisibleView371(OButton self, boolean in) { PartViews.setVisibleView371(self, in); }
 	@Override void setTextView356(OButton self, String in) { PartViews.setTextView356(self, in); }
@@ -832,7 +887,6 @@ final class SwingUiHost extends UiHost {
 	@Override int showScriptErrorDialog(String errorMessage, ErrorHelp.Help help, String statement, int line, OObject object, boolean hasScript, boolean canDebug) { return DialogsUI.showScriptErrorDialog(errorMessage, help, statement, line, object, hasScript, canDebug); }
 	@Override void runOnEventThread(Runnable r) { WindowUI.runOnEventThread(r); }
 	@Override java.io.File expandShortHfsNames(java.io.File path) { return FilesUI.expandShortHfsNames(path); }
-	@Override String printText(TTalk self, String text, java.awt.Font font) throws xTalkException { return ProgramsUI.printText(self, text, font); }
 	@Override java.awt.Point windowOrigin() { return WindowUI.windowOrigin(); }
 	@Override boolean setWatcherWindowProperty(OWindow w, String prpty, String value) throws xTalkException { return EditorsUI.setWatcherWindowProperty(w, prpty, value); }
 	@Override java.awt.Rectangle messageBoxRect() { return WindowUI.messageBoxRect(); }
@@ -856,8 +910,6 @@ final class SwingUiHost extends UiHost {
 	@Override void selectNewButton(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, OButton obtn) throws xTalkException { ToolsUI.selectNewButton(self, stringList, typeAry, object, target, memData, result, str, obtn); }
 	@Override void newFieldView(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, OField ofld) throws xTalkException { PartViews.newFieldView(self, stringList, typeAry, object, target, memData, result, str, ofld); }
 	@Override void selectNewField(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, OField ofld) throws xTalkException { ToolsUI.selectNewField(self, stringList, typeAry, object, target, memData, result, str, ofld); }
-	@Override void openPrinting(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { ProgramsUI.openPrinting(self, stringList, typeAry, object, target, memData, result, str); }
-	@Override void closePrinting(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { ProgramsUI.closePrinting(self, stringList, typeAry, object, target, memData, result, str); }
 	@Override void popupBoundsView(OObject obj, String inProperty, String value, OButton btn) throws xTalkException { PartViews.popupBoundsView(obj, inProperty, value, btn); }
 	@Override void buttonFontSizeView(OObject obj, String inProperty, String value, OButton btn, int size) throws xTalkException { PartViews.buttonFontSizeView(obj, inProperty, value, btn, size); }
 	@Override void buttonFontStyleView(OObject obj, String inProperty, String value, OButton btn, int style) throws xTalkException { PartViews.buttonFontStyleView(obj, inProperty, value, btn, style); }

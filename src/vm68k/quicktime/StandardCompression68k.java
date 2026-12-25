@@ -166,18 +166,12 @@ final class StandardCompression68k implements Components68k.Native {
 	 */
 	boolean request(Settings s){
 		if(scriptedAnswer!=null)return scriptedAnswer;
-		if(java.awt.GraphicsEnvironment.isHeadless())return true;
-		javax.swing.JComboBox<String> codecs=new javax.swing.JComboBox<String>(CODEC_NAMES);int i=indexOf(s.codecType);codecs.setSelectedIndex(i<0?0:i);
-		javax.swing.JSlider quality=new javax.swing.JSlider(0,100,(int)Math.round(Math.min(s.spatialQuality,PictureCompression68k.CODEC_LOSSLESS_QUALITY)*100.0/PictureCompression68k.CODEC_LOSSLESS_QUALITY));
-		quality.setMajorTickSpacing(25);quality.setPaintTicks(true);
-		javax.swing.JPanel panel=new javax.swing.JPanel(new java.awt.GridLayout(2,2,8,8));
-		panel.add(new javax.swing.JLabel(International.t("Compressor:")));panel.add(codecs);
-		panel.add(new javax.swing.JLabel(International.t("Quality:")));panel.add(quality);
-		java.awt.Component parent=tb.app==null?(java.awt.Component)UiHost.get().cardWindowFrame():null; // an external's dialog over the card window
-		int answer=javax.swing.JOptionPane.showConfirmDialog(parent,panel,International.t("Compression Settings"),javax.swing.JOptionPane.OK_CANCEL_OPTION,javax.swing.JOptionPane.PLAIN_MESSAGE);
-		if(answer!=javax.swing.JOptionPane.OK_OPTION)return false;
-		s.codecType=CODECS[Math.max(0,codecs.getSelectedIndex())];s.codec=0;
-		s.spatialQuality=(int)Math.round(quality.getValue()*PictureCompression68k.CODEC_LOSSLESS_QUALITY/100.0);
+		int compressor=indexOf(s.codecType),quality=(int)Math.round(Math.min(s.spatialQuality,PictureCompression68k.CODEC_LOSSLESS_QUALITY)*100.0/PictureCompression68k.CODEC_LOSSLESS_QUALITY);
+		int[] chosen=Toolbox68k.PARTS.compressionSettings(tb,CODEC_NAMES,compressor,quality);
+		if(chosen==null)return false;
+		if(chosen[0]==compressor&&chosen[1]==quality)return true; // as they were
+		s.codecType=CODECS[Math.max(0,chosen[0])];s.codec=0;
+		s.spatialQuality=(int)Math.round(chosen[1]*PictureCompression68k.CODEC_LOSSLESS_QUALITY/100.0);
 		return true;
 	}
 }

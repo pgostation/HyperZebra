@@ -1,0 +1,6 @@
+; A third-person camera on a SpringArm3D whose script turns the arm (FOLLOW-CAMERA-3D-SPEC-ja.md §8)
+config_version=5
+
+[application]
+config/name="Arm"
+run/main_scene="res://main.tscn"

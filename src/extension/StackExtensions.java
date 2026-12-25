@@ -3,7 +3,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -11,7 +10,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.WeakHashMap;
 
 /**
  * The third-party extensions of the stacks (ThirdPartyExtension; EXTENSIONS-ja.md): what a stack declares, the exact
@@ -259,10 +257,17 @@ final class StackExtensions {
 		final List<String> problems = new ArrayList<>();
 		StackSet(String key) { this.key = key; }
 	}
-	private static final Map<OStack,StackSet> sets = Collections.synchronizedMap(new WeakHashMap<>());
+	/** (a Loaded refers to its stack: PerStack) */
+	private static final PerStack<StackSet> sets = new PerStack<>();
 
 	/** Loads them again at the next use (the declarations or the store changed) */
-	static void forget(OStack st) { if (st != null) sets.remove(st); }
+	static void forget(OStack st) { sets.remove(st); }
+	/** Whether o is the library stack of an extension loaded for this stack (none is loaded to find out) */
+	static boolean isLibraryOf(OObject o, OStack st) {
+		StackSet s = sets.get(st);
+		if (s != null) for (Loaded l : List.copyOf(s.loaded)) if (l.library == o) return true;
+		return false;
+	}
 	static void forgetAll() { sets.clear(); }
 
 	/** What a stack's loaded set was made for: its declarations and locks */

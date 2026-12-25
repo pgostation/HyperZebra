@@ -21,7 +21,7 @@ import javax.swing.SwingUtilities;
 
 /**
  * The tile tool's view over the card (TileCardEdit): it draws the grid of the layer painted, the hits (solid red, platform
- * blue), the layer's edge, the card's camera (the stage the card shows when played) and the sprite bounds, what the tool would
+ * blue, a walkCost as a number), the layer's edge, the card's camera (the stage the card shows when played) and the sprite bounds, what the tool would
  * put under the pointer and the selection; and it takes the mouse and the keys.
  * <p>
  * Mouse: the tool's drag (pen, rectangle, fill, eraser, eyedropper, selection: drag inside it to move its cells); the right
@@ -342,7 +342,7 @@ final class TileEditView extends JComponent {
 	private void drawHits(Graphics2D g, double vl, double vt, double vr, double vb, float px){
 		for(OTileLayer l : TileLayers.shown(card)){
 			OTileset ts = l.tileset();
-			if(ts==null || !ts.anyHits()) continue;
+			if(ts==null || !ts.anyGround()) continue;
 			int c0 = Math.max(0, (int)Math.floor((vl-l.originX)/ts.tileW)), c1 = Math.min(l.cols-1, (int)Math.floor((vr-l.originX)/ts.tileW));
 			int r0 = Math.max(0, (int)Math.floor((vt-l.originY)/ts.tileH)), r1 = Math.min(l.rows-1, (int)Math.floor((vb-l.originY)/ts.tileH));
 			if((long)(c1-c0+1)*(r1-r0+1) > 250_000) continue; // (zoomed far out: too many to mark)
@@ -352,8 +352,34 @@ final class TileEditView extends JComponent {
 				double x = l.originX + (double)c*ts.tileW, y = l.originY + (double)r*ts.tileH;
 				if(ts.solid(n)){ g.setColor(new Color(255, 40, 40, 70)); g.fill(new Rectangle2D.Double(x, y, ts.tileW, ts.tileH)); }
 				else if(ts.platform(n)){ g.setColor(new Color(40, 90, 255, 150)); g.fill(new Rectangle2D.Double(x, y, ts.tileW, Math.max(2*px, ts.tileH/5.0))); }
+				float cost = ts.walkCost(n); //(walk2D, PATHFINDING-2D-SPEC-ja.md §9: 0 not walked on, though it is no wall)
+				if(cost<0 || cost==1 || ts.solid(n)) continue;
+				g.setColor(cost==0 ? new Color(150, 40, 220, 70) : new Color(255, 170, 0, 60));
+				g.fill(new Rectangle2D.Double(x, y, ts.tileW, ts.tileH));
+				costText(g, cost, x, y, ts.tileW, ts.tileH, px);
 			}
 		}
+	}
+	/** A walkCost in the middle of a cell, when the cell is big enough on the screen (px: a screen pixel there) */
+	static void costText(Graphics2D g, float cost, double x, double y, double w, double h, float px){
+		double size = Math.min(13*px, Math.min(w, h)*0.8);
+		if(size < 7*px) return;
+		String s = cost==Math.rint(cost) ? Integer.toString((int)cost) : Float.toString(Math.round(cost*100)/100f);
+		java.awt.Font was = g.getFont();
+		// (at 100 points: a font of a point or two has no widths to go by)
+		java.awt.font.TextLayout text = new java.awt.font.TextLayout(s, new java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.BOLD, 100), new java.awt.font.FontRenderContext(null, true, true));
+		Rectangle2D b = text.getBounds();
+		double k = Math.min(size/100, w*0.9/b.getWidth());
+		java.awt.geom.AffineTransform at = java.awt.geom.AffineTransform.getTranslateInstance(x+w/2, y+h/2);
+		at.scale(k, k);
+		at.translate(-b.getCenterX(), -b.getCenterY());
+		java.awt.Shape o = text.getOutline(at);
+		g.setColor(new Color(255, 255, 255, 220));
+		g.setStroke(new BasicStroke(3*px, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+		g.draw(o);
+		g.setColor(new Color(0x402060));
+		g.fill(o);
+		g.setFont(was);
 	}
 
 	/** What the tool would put at the pointer: the stamp, the rectangle being dragged, the eraser's cell */

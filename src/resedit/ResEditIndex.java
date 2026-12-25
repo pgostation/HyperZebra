@@ -388,7 +388,8 @@ class NewResourceTypeDialog extends JDialog implements ActionListener {
 		getRootPane().setDefaultButton(okButton);
 
 		setSize(320, 120);
-		setLocationRelativeTo(owner);
+		DialogPlace.escape(this, cancelButton);
+		setLocationRelativeTo(DialogPlace.over(owner));
 		setVisible(true);
 	}
 

@@ -1,0 +1,136 @@
+on errorDialog e
+  global gErr
+  put e into gErr
+end errorDialog
+
+on tell
+  global gExpr, gOut, gSaw, gErr, gLog
+  put empty into gOut
+  do "put " & gExpr & " into gOut"
+end tell
+
+on runLine
+  global gLine, gSaw, gErr, gLog
+  put empty into gErr
+  do gLine
+  put the result into gSaw
+end runLine
+
+on clean
+  global gSaw, gErr, gLog
+  put empty into gSaw
+  put empty into gErr
+  put empty into gLog
+  set the soundChannel to 1
+  play stop
+  play stop on soundChannel 2
+  repeat for each line c in the soundChannels
+    play stop on soundChannel c
+  end repeat
+end clean
+
+on putBack
+  set the playLoudness to 100
+  repeat for each item c in "Music,Effects,Voice,1,2"
+    set the volume of soundChannel c to 100
+    set the muted of soundChannel c to false
+    set the muffle of soundChannel c to 0
+    set the reverb of soundChannel c to 0
+    set the reverbSize of soundChannel c to 50
+  end repeat
+end putBack
+
+on tweenDone n
+  global gLog
+  put n & ";" after gLog
+end tweenDone
+
+-- lines of a handler: GDScript in Godot (those of do are read as they run)
+on overEachOther
+  play "Coin" on soundChannel "Effects"
+  play "Cave" "c4q e4q" on soundChannel "Effects"
+  play "Field" on soundChannel "Effects" with fade 1/2 seconds
+end overEachOther
+
+on sameMoment
+  repeat 20
+    play "Coin" on soundChannel "Effects"
+  end repeat
+  play "Coin" "e" on soundChannel "Effects"
+end sameMoment
+
+on tooMany
+  repeat with i = 1 to 20
+    play "Cave" tempo 60 + i "c4q" on soundChannel "Effects"
+  end repeat
+end tooMany
+
+on tunes
+  put "Music" into where
+  play "Cave" looping on soundChannel where
+  play "Field" looping on soundChannel where with fade 1 second
+end tunes
+
+on tunesNumbered
+  play "Cave" looping
+  play "Field" looping on soundChannel 2
+  play "Coin"
+  play "Cave"
+  play "Field" on soundChannel 2
+end tunesNumbered
+
+on tuneEnds
+  play stop looping on soundChannel "Music" with fade 30 ticks
+end tuneEnds
+
+on fromNode
+  play "Field" at model3D "Crate" looping on soundChannel "Effects"
+  play "Cave" at model3D "Crate" on soundChannel "Voice" with fade 200 milliseconds
+end fromNode
+
+on nodeStops
+  play stop at model3D "Crate" with fade 1 second
+end nodeStops
+
+on waitForIt
+  global gSaw
+  play "Coin" on soundChannel "Voice"
+  put the ticks into t
+  wait until not the playing of soundChannel "Voice"
+  put the ticks - t into t
+  put t >= 54 and t <= 80 into gSaw
+end waitForIt
+
+on namedNow
+  global gSaw
+  set the soundChannel to "Voice"
+  play "Field"
+  play "Coin" "c4q"
+  put the soundChannel & "," & the sound into gSaw
+end namedNow
+
+on louder
+  set the volume of soundChannel "Music" to 0
+  tween the volume of soundChannel "Music" to 60 in 30 ticks with easing "linear" as "up"
+  tween the reverb of soundChannel "Music" to 40 in 30 ticks with easing "linear"
+end louder
+
+on pastItsEnd
+  set the volume of soundChannel "Music" to 50
+  tween the volume of soundChannel "Music" to 100 in 20 ticks with easing "overshoot"
+  tween the volume of soundChannel 1 by -30 in 1/2 seconds as "down"
+end pastItsEnd
+
+on setOnTheWay
+  tween the volume of soundChannel "Music" to 0 in 30 ticks
+  set the volume of soundChannel "Music" to 5
+end setOnTheWay
+
+-- soundChannel and fade as variables
+on variables
+  global gSaw
+  put 3 into fade
+  put "Voice" into c
+  set the volume of soundChannel c to 40 + fade
+  put the soundChannel + fade && the volume of soundChannel c && the volume of soundChannel "Voice" into gSaw
+end variables

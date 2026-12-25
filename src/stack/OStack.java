@@ -22,6 +22,8 @@ import javax.swing.JProgressBar;
 
 
 public class OStack extends OObject {
+	/** What other classes keep for this stack while it is in memory (PerStack) */
+	final java.util.Map<PerStack<?>,Object> perStack=new java.util.concurrent.ConcurrentHashMap<PerStack<?>,Object>();
 	/** Stack timelines (Show), which keep playing across card changes; empty for every stack that has none. */
 	volatile java.util.List<Show.Def> shows=java.util.List.of();
     volatile PixelEffects pixelEffects=PixelEffects.EMPTY;
@@ -187,6 +189,22 @@ public class OStack extends OObject {
 		StackCompat c = compatCache;
 		if(c==null || !key.equals(compatCacheKey)){ c = StackCompat.derived(this); compatCache = c; compatCacheKey = key; }
 		return c;
+	}
+	/** The card shown, as it was when it opened, on a HyperCard stack that can't be modified (LockedCardVisit), or null */
+	private LockedCardVisit lockedVisit;
+	/** A card of this stack opened: on a HyperCard stack (hc1, hc2) that can't be modified it is noted as it is now, to be put
+	 *  back when it is left - HyperCard J-2.3 / 2.4 let scripts change a locked stack's card and discard the changes then.
+	 *  A HyperZebra stack keeps them while it is open (cantModify only keeps a game's state from being written). */
+	public void beginLockedVisit(OCard card){
+		lockedVisit = card!=null && cantModify && compat().hyperCard() ? new LockedCardVisit(card) : null;
+	}
+	/** The card {@code leaving} is left, its views gone: the changes made to it since it opened are discarded while the
+	 *  stack still can't be modified - not when a script unlocked it meanwhile (HyperCard writes the card then) nor when the
+	 *  user edited it with HyperZebra's tools or menus (userEdited: never discarded) */
+	public void endLockedVisit(OCard leaving){
+		LockedCardVisit v = lockedVisit;
+		lockedVisit = null;
+		if(v!=null && v.card==leaving && cantModify && !userEdited && compat().hyperCard()) v.revert();
 	}
 	/** Why this HyperZebra must never write the stack (it was saved by a newer one that wrote what this one does not
 	 *  know: StackFormat.tooNewReason), or null. The stack is then read-only, whatever its cantModify. */
@@ -437,9 +455,19 @@ public class OStack extends OObject {
 	public Boolean getCantPeek() {return cantPeek;}
 	public Boolean getResizeable() {return resizable;}
 
+	/** Whether an object is this stack, a part of it or the library of one of its extensions */
+	boolean owns(OObject object){
+		OObject o = object;
+		//(a card that was cleaned has no stack any more, but still its background, and that its stack)
+		while(o!=null && !(o instanceof OStack)) o = o instanceof OCardBase && ((OCardBase)o).stack!=null ? ((OCardBase)o).stack : o instanceof OCardBase ? o.parent : o.ownerObject();
+		return o!=null && (o==this || StackExtensions.isLibraryOf(o, this));
+	}
+
 	public void clean(){
 		ScriptTasks.stackClosed(this); //start task: the stack's tasks end and their results are dropped
+		Rtc.stackClosed(this); //and the room it is in is left
 		TalkClosure.stackClosed(this); //create closure: the stack's closures expire
+		TTalk.stackClosed(this); //the Message Watcher's list keeps its objects' names only
 		animations.clear();
 		Scene3DVideo.stackClosed(this); //the 3D boards' videos (VR-SPEC-ja.md §9.6)
 		//files opened with open file stay open when the stack is left (HC J-2.3: open file, write, go stack X, write: both
@@ -707,7 +735,7 @@ public class OStack extends OObject {
 		String os = System.getProperty("os.name","").toLowerCase(java.util.Locale.ROOT);
 		try {
 			if(os.startsWith("mac")){ new ProcessBuilder("open","-R",item.getAbsolutePath()).start(); return true; }
-			if(os.startsWith("windows")){ new ProcessBuilder("explorer.exe","/select,"+item.getAbsolutePath()).start(); return true; }
+			if(os.startsWith("windows")){ new ProcessBuilder(explorerSelect(item)).start(); return true; }
 		} catch(Exception ignored) {
 		}
 		try {
@@ -717,6 +745,16 @@ public class OStack extends OObject {
 		} catch(Exception ignored) {
 		}
 		return revealInFileManager(parent);
+	}
+
+	/**
+	 * The command that shows an item selected in its folder in the Windows Explorer. The path is an argument of its own, in
+	 * quotes: ProcessBuilder puts quotes round a whole argument with a space in it, and Explorer does not know
+	 * "/select,C:\\My Stack.hzb" in quotes for its /select - it opened the Documents folder instead. The quotes given here
+	 * are left as they are, and also keep a comma in the path from ending it.
+	 */
+	static String[] explorerSelect(File item) {
+		return new String[]{"explorer.exe", "/select,", "\""+item.getAbsolutePath()+"\""};
 	}
 
 	//68K Macアプリなら起動してtrueを返す。
@@ -1023,14 +1061,43 @@ public class OStack extends OObject {
 		}
 	}
 
-	int ensureFontForStyle(String fontName){
+	synchronized int ensureFontForStyle(String fontName){
 		for(fontClass entry : fontList){
 			if(entry.name.equals(fontName)) return entry.id;
 		}
 		int id = 1;
 		for(fontClass entry : fontList) id = Math.max(id, entry.id+1);
-		fontList.add(new fontClass(id, fontName));
+		//a new list: a save may add a font while the event thread goes through the fonts to draw a field
+		ArrayList<fontClass> grown = new ArrayList<fontClass>(fontList);
+		grown.add(new fontClass(id, fontName));
+		fontList = grown;
 		return id;
+	}
+
+	/**
+	 * The font table's id for a button's or field's textFont, as its XML keeps it. A font the table does not have yet goes into
+	 * it: one set by a script, the font dialog or hz mcp was written as 0 and gone after the save. No font of its own: the entry
+	 * without a name, which a styled run of such a field makes (addRawTextStyle), else 0.
+	 */
+	int partFontId(String fontName){
+		if(fontName!=null && !fontName.isEmpty()) return ensureFontForStyle(fontName);
+		for(fontClass entry : fontList) if(entry.name.isEmpty()) return entry.id;
+		return 0;
+	}
+
+	/** The fonts of all the parts into the font table, which is written before them (StackXml, HCExport, MovieScene) */
+	void addPartFonts(){
+		java.util.HashSet<String> seen = new java.util.HashSet<String>();
+		for(int i=0; i<bgCacheList.size(); i++) addPartFonts(bgCacheList.get(i), seen);
+		for(int i=0; i<cdCacheList.size(); i++) addPartFonts(cdCacheList.get(i), seen);
+	}
+	private void addPartFonts(OCardBase owner, java.util.HashSet<String> seen){
+		if(owner==null || owner.partsList==null) return;
+		for(Object o : owner.partsList.toArray()){
+			if(!(o instanceof OObject part) || part.spawned) continue; //(a spawned part is not saved)
+			String font = part instanceof OButton b ? b.textFont : part instanceof OField f ? f.textFont : null;
+			if(font!=null && seen.add(font)) partFontId(font);
+		}
 	}
 
 	/** A style-table entry from raw values (-1 = the attribute is not overridden). */

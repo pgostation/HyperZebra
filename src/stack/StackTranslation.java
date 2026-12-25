@@ -53,6 +53,11 @@ final class StackTranslation {
 		settingsChanged();
 	}
 
+	/** A stack's file was renamed: its switch of this session goes with it (its settings do with the launcher's). */
+	static void stackMoved(String was,String now){
+		synchronized(switched){Boolean on=switched.remove(was);if(on!=null)switched.put(now,on);}
+	}
+
 	static boolean isOn(File stack){return stack!=null&&configFor(stack).on;}
 
 	/** The stack's file for its settings: its folder (a folder stack) or its file; null for a stack not saved yet. */
@@ -83,6 +88,9 @@ final class StackTranslation {
 		volatile int generation;
 		/** Whether the text in its pictures is translated too (PictureTranslation; its settings, read once). */
 		final boolean pictures;
+		/** The last text worked out for each field: {text, styles, generation, Shown or NOTHING, own, translator}. Fields are drawn
+		 *  often. Kept here, not in a static map: the translator refers to the stack, so to the field. */
+		private final Map<OField,Object[]> memo=Collections.synchronizedMap(new WeakHashMap<OField,Object[]>());
 		private Translation.Vocabulary vocabulary;
 		/** The stack's texts, which a misread line in a picture is snapped to (made when first wanted). */
 		synchronized Translation.Vocabulary vocabulary(){
@@ -115,7 +123,8 @@ final class StackTranslation {
 		}
 	}
 
-	private static final Map<OStack,State> states=Collections.synchronizedMap(new WeakHashMap<OStack,State>());
+	/** (a State refers to its stack: PerStack) */
+	private static final PerStack<State> states=new PerStack<State>();
 
 	static State state(OStack st){
 		if(st==null)return null;
@@ -129,7 +138,7 @@ final class StackTranslation {
 	/** The settings changed (the switch, a translation ahead finished): every stack reads them again and is redrawn. */
 	static void settingsChanged(){
 		List<State> old;
-		synchronized(states){old=new ArrayList<State>(states.values());states.clear();}
+		synchronized(states){old=states.values();states.clear();}
 		for(State s:old){
 			if(s.translator!=null)s.translator.closed=true;
 			OStack st=s.stack;
@@ -215,8 +224,6 @@ final class StackTranslation {
 	}
 
 	private static final Object NOTHING=new Object();
-	/** The last text worked out for each field: {text, styles, generation, Shown or NOTHING}. Fields are drawn often. */
-	private static final Map<OField,Object[]> memo=Collections.synchronizedMap(new WeakHashMap<OField,Object[]>());
 
 	/** The field's text as shown, or null when nothing in it is translated (yet). */
 	static Shown field(OField f,String text){
@@ -227,10 +234,10 @@ final class StackTranslation {
 		if(t==null&&own==null)return null;
 		State s=state(base!=null&&base.stack!=null?base.stack:HZ.stack());
 		int generation=s.generation;
-		Object[] m=memo.get(f);
+		Object[] m=s.memo.get(f);
 		if(m!=null&&m[0].equals(text)&&m[1]==f.styleList&&(Integer)m[2]==generation&&m[4]==own&&m[5]==t)return m[3]==NOTHING?null:(Shown)m[3];
 		Shown shown=Shown.of(lookup(own,t,Translation.Kind.TEXT),text,f.styleList);
-		memo.put(f,new Object[]{text,f.styleList,generation,shown==null?NOTHING:shown,own,t});
+		s.memo.put(f,new Object[]{text,f.styleList,generation,shown==null?NOTHING:shown,own,t});
 		return shown;
 	}
 
@@ -313,23 +320,29 @@ final class StackTranslation {
 	static List<Translation.ProgramText> stackTexts(OStack st){return stackTexts(st,null);}
 	/** @param templates gets the dialog lines put together at run time, as templates ("{1}位です！", addDialogTexts); they
 	 *  are among the dialog texts too (translated ahead as templates) */
-	private static List<Translation.ProgramText> stackTexts(OStack st,Set<String> templates){
+	private static List<Translation.ProgramText> stackTexts(OStack st,Set<String> templates){return stackTexts(st,templates,true);}
+	/** @param dialogues with the talk and the choices of the scripts' dialogues, line by line (addDialogueTexts) */
+	static List<Translation.ProgramText> stackTexts(OStack st,Set<String> templates,boolean dialogues){
 		if(templates==null)templates=new LinkedHashSet<String>();
 		LinkedHashSet<String> names=new LinkedHashSet<String>(),choices=new LinkedHashSet<String>(),lines=new LinkedHashSet<String>(),
 			dialogs=new LinkedHashSet<String>();
 		List<OCardBase> bases=new ArrayList<OCardBase>();
 		try{bases.addAll(new ArrayList<OBackground>(st.bgCacheList));bases.addAll(new ArrayList<OCard>(st.cdCacheList));}catch(RuntimeException ignored){}
 		addDialogTexts(dialogs,templates,st.scriptList);
+		if(dialogues)addDialogueTexts(lines,dialogs,templates,st.scriptList);
 		for(OCardBase base:bases){
 			try{
 				addDialogTexts(dialogs,templates,base.scriptList);
+				if(dialogues)addDialogueTexts(lines,dialogs,templates,base.scriptList);
 				for(OButton b:new ArrayList<OButton>(base.btnList)){
 					if(b.style==8){if(b.getText()!=null)for(String c:b.getText().split("\r\n|\r|\n"))add(choices,c);}
 					if(b.showName)add(names,b.name);
 					addDialogTexts(dialogs,templates,b.scriptList);
+					if(dialogues)addDialogueTexts(lines,dialogs,templates,b.scriptList);
 				}
 				for(OField f:new ArrayList<OField>(base.fldList)){
 					addDialogTexts(dialogs,templates,f.scriptList);
+					if(dialogues)addDialogueTexts(lines,dialogs,templates,f.scriptList);
 					if(f.tableStyle||f.outlineStyle)continue;
 					if(base instanceof OCard||f.sharedText)addLines(lines,f.getText());
 				}
@@ -401,6 +414,19 @@ final class StackTranslation {
 				if(s!=null&&!s.equals(text))m.put(text,s);
 				break;
 			}
+		}
+	}
+
+	/** What the dialogues of a script say (DIALOGUE-SPEC-ja.md §6): the talk and the speakers' names line by line as a field's
+	 *  text, the choices as button names, a line with values in it as a template ({1}, {2}...). */
+	private static void addDialogueTexts(Set<String> lines,Set<String> dialogs,Set<String> templates,List<String> script){
+		if(script==null)return;
+		for(DialogueScript d:DialogueScript.of(script)){
+			Set<String> choices=d.choiceTexts();
+			for(String text:d.texts())for(String line:text.split("\n"))
+				if(line.matches("(?s).*\\{\\d+\\}.*"))templates.add(line.strip());
+				else if(choices.contains(text))add(dialogs,line);
+				else add(lines,line);
 		}
 	}
 

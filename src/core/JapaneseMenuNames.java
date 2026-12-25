@@ -377,6 +377,7 @@ final class JapaneseMenuNames {
 		"Save All", "すべて保存",
 		"Changes and History…", "変更と履歴…",
 		"Edit Scripts in Another Editor…", "別のエディタでスクリプトを編集…",
+		"Allow AI Assistant Connections", "AIアシスタントの接続を許可",
 		"Export MP4…", "MP4を書き出す…",
 		"Record Stack…", "スタックを記録…",
 		"Open Recording…", "記録を開く…",
@@ -384,13 +385,21 @@ final class JapaneseMenuNames {
 		"Export 3D as USDZ…", "3D を USDZ で書き出す…",
 		"Behaviors…", "ビヘイビア…",
 		"Panel Templates…", "パネルテンプレート…",
+		"Select Parts in Panels", "パネル内の部品を個別に選択",
 		"Edit Mode", "編集モード",
+		"IDE Size", "IDEの大きさ",
+		"Small  (90%)", "小  (90%)",
+		"Standard  (100%)", "標準  (100%)",
+		"Large  (115%)", "大  (115%)",
+		"Extra Large  (130%)", "特大  (130%)",
+		"Largest  (150%)", "最大  (150%)",
 		"Extensions…", "拡張機能…",
 		"New 3D Scene", "新規 3D シーン",
 		"New Model 3D", "新規モデル 3D",
 		"New Camera 3D", "新規カメラ 3D",
 		"New Light 3D", "新規ライト 3D",
 		"Edit 3D Space", "3D 空間を編集",
+		"View Through Card Camera", "カードのカメラで見る",
 		"Import Game Assets…", "ゲームエンジンの素材を取り込む…",
 		"3D Presets…", "3D プリセット…",
 		"3D Look…", "3D の見た目…",
@@ -411,7 +420,9 @@ final class JapaneseMenuNames {
 		"Find Selection", "選択部分を検索",
 		"Check Syntax", "構文を確認",
 		"Trace Into", "トレースイン",
-		"Export for Godot…", "Godot 用に書き出す…"
+		"Export for Godot…", "Godot 用に書き出す…",
+		"New Dialogue Window", "新規会話の窓",
+		"Dialogue Flow…", "会話の流れ…"
 	};
 
 	private static java.util.Map<String, String> english;

@@ -21,7 +21,7 @@ interface PlayerHost {
 	/** The line chosen in the menu of a pop-up button the page showed ("popup"): its number as text, "0" when none was */
 	int POPUP = 11;
 	/** A fetch of start task "fetchURL" (PlayerNet): x the fetch's number, y NET_DONE or NET_PIECE. NET_DONE: keyCode the outcome
-	 *  (NET_OK…), character the HTTP status, extra the body's length. NET_PIECE: keyCode where the piece starts in the body,
+	 *  (NET_OK…), character the HTTP status, extra the body's length (NET_HTTP's too: what the server says of the error). NET_PIECE: keyCode where the piece starts in the body,
 	 *  character its length, extra the Content-Type's length (the piece and the Content-Type are in the net buffer). */
 	int NET = 12;
 	/** A VR pointer (the browser's xr.js: a headset's controller, hand or gaze): x the phase (RAY_PRESS…), then six words, the
@@ -33,6 +33,11 @@ interface PlayerHost {
 	/** The page says how the stack is shown in space (the Apple app, REALITYKIT-SPEC-ja.md §3): the text is "the styles this
 	 *  device can show (a comma list)\nthe style shown now" (SpaceStyle3D.shown) */
 	int SPACE_STYLE = 20;
+	/** The page's clipboard as the user pastes (just before the Command-V's KEY_DOWN): the text is what it holds. The other way, what
+	 *  is copied here is posted as "copy" */
+	int CLIPBOARD = 21;
+	/** Something happened in the room (the WebRTC extension's RtcPage takes it in, rtcTake) */
+	int RTC = 22;
 	int RAY_PRESS = 1, RAY_RELEASE = 2, RAY_MOVE = 3, RAY_GONE = 4;
 	int NET_DONE = 1, NET_PIECE = 2;
 	/** start task function's end (PlayerNet): keyCode the failure (TaskFunction.OK …, 15 the page could not run it) | its line << 4,
@@ -41,11 +46,27 @@ interface PlayerHost {
 	int NET_OK = 0, NET_HTTP = 1, NET_NETWORK = 2, NET_TIMEOUT = 3, NET_TOO_LARGE = 4;
 	int SHIFT = 1, OPTION = 2, COMMAND = 4, CONTROL = 8, CAPS_LOCK = 16;
 
+	// ---- the WebRTC extension in the browser: the page has the connections, the microphone and the sound (rtc.js, RtcPage) ----
+	/** The page can make WebRTC connections */
+	default boolean rtcAvailable() { return false; }
+	/** Tells the page what to do: {"op":"connect","url":…} and the others of RtcPage */
+	default void rtcDo(String json) {}
+	/** Sends data to another by a connection's channel (RtcBackend.RELIABLE, FAST) */
+	default void rtcSend(int link, int channel, byte[] data) {}
+	/** The next thing that happened there (RtcPage: its kind, the connection, what it brought), null: nothing more */
+	default byte[] rtcTake() { return null; }
+	/** How many bytes given to rtcSend have left the page by this connection (it goes round as an int does) */
+	default int rtcGone(int link) { return 0; }
+	/** How loud a voice is now, 0 to 100 (link 0: the microphone) */
+	default int rtcLevel(int link) { return 0; }
+	/** The signaling server at the page's own address (ws://…/rtc), or null */
+	default String rtcServer() { return null; }
+
 	// ---- start task "fetchURL" in the browser: the page fetches, the body comes back a piece at a time (PlayerNet) ----
 	/** The page can fetch for the player */
 	default boolean netAvailable() { return false; }
-	/** The page begins fetch number id; its end comes as a NET_DONE event */
-	default void netFetch(int id, String url, int maxBytes, int timeoutMillis) {}
+	/** The page begins fetch number id (headers: lines "Name: value"; body: null for none); its end comes as a NET_DONE event */
+	default void netFetch(int id, String url, String method, String headers, byte[] body, int maxBytes, int timeoutMillis) {}
 	/** The page stops fetch number id (and forgets its body) */
 	default void netCancel(int id) {}
 	/** The page puts n bytes of fetch id's body from at into the net buffer; a NET_PIECE event says when */
@@ -82,7 +103,7 @@ interface PlayerHost {
 	default boolean writeSaveSlot(String saveId, String slot, String json) { return SaveData.Files.write(saveId, slot, json); }
 	default boolean deleteSaveSlot(String saveId, String slot) { return SaveData.Files.delete(saveId, slot); }
 	default String[] saveSlotNames(String saveId) { return SaveData.Files.names(saveId); }
-	/** A stack started to use its save data (the page's Save button) */
+	/** A stack started to use its save data (the page's Save Data panel) */
 	default void saveDataUsed(String saveId) {}
 	/** The page's Save panel: a slot imported from a file (text "slot\njson") or deleted (text: the slot) */
 	int SAVE_IMPORT = 15, SAVE_DELETE = 16;
@@ -144,6 +165,21 @@ interface PlayerHost {
 	/** A composed frame (the views the renderer was handed: Renderer3D.post); layers: the two layers were drawn this time
 	 *  (false: only the 3D changed, they stay as they are) */
 	default void presentComposed(boolean layers) { present(); }
+	/**
+	 * The page applies the stack's and backgrounds' effects itself over the layers it composes (VisualEffects.pageFilter: SVG
+	 * filters its browser draws as HyperZebra does), so they do not keep the card from being composed: the layers are drawn
+	 * without them, and presentComposed hands them over.
+	 */
+	default boolean canFilterComposed() { return false; }
+	/** The layer of the background's parts, between the 3D and overCanvas(), when the page applies the background's effects
+	 *  (CardRenderer.BG_PARTS; the size of canvas()); null when there is none */
+	default Gfx bgPartsCanvas(int width, int height) { return null; }
+	/**
+	 * A composed frame with the effects the page applies (canFilterComposed; null: none): bgFilter over the background's
+	 * picture (canvas(), its colour left out), the 3D and the background's parts (bgPartsCanvas) together, white under them,
+	 * then overCanvas(); stackFilter over all of that, white under it. SVG filter elements, sizes in the canvas's pixels.
+	 */
+	default void presentComposed(boolean layers, String bgFilter, String stackFilter) { presentComposed(layers); }
 	/** The screen wants the card drawn again though nothing changed (the browser's page shows it at another size) */
 	default boolean redrawWanted() { return false; }
 	/** How the host draws the card again while a dialog waits (redrawWanted then: the page fitted the card to the window
@@ -161,11 +197,35 @@ interface PlayerHost {
 
 	/** A sound's samples, given once before notes use it (ids from 1); right is null for a mono sound. */
 	void soundData(int id, short[] left, short[] right, double rate);
+	/** Lets go of a sound's samples (one that plays goes on to its end); no note uses this id again. False: the host keeps
+	 *  them all (a movie, whose sound is mixed at its end). */
+	default boolean soundDrop(int id) { return false; }
 	/** A note after the ones queued: the sound (0: a rest), the playback rate (the pitch), its length in seconds, the loop in
 	 *  the sound's frames (0, 0: none), the gain. A note shorter than its sound ends with a short fade. */
 	void playNote(int id, double pitch, double seconds, int loopStart, int loopEnd, double gain);
 	/** play stop: the playing note fades out, the queued ones are dropped. */
 	void stopSound();
+	// ---- the sound channels (SOUND-MIXER-SPEC-ja.md): a channel is a number, HyperCard's from 1, those with a name below 0
+	/** A note after the ones queued on its channel (1: as the one above), coming in over fade seconds (0: at once) */
+	default void playNote(int channel, int id, double pitch, double seconds, int loopStart, int loopEnd, double gain, double fade) { playNote(id, pitch, seconds, loopStart, loopEnd, gain); }
+	/** play stop on a channel: its playing note goes out over so many seconds */
+	default void stopSound(int channel, double fade) { stopSound(); }
+	/** A part of a voice beside the queues: the sound from `at` seconds after the voice began (its first part starts it), at
+	 *  this pitch; seconds: cut off then (0: to its end), loopStart and loopEnd: a note held longer than the sound; looping:
+	 *  over and over until it is stopped; the voice comes in over fade seconds */
+	default void voice(int voice, int channel, int sound, double at, double pitch, double seconds, int loopStart, int loopEnd, boolean looping, double gain, double fade) {}
+	/** A voice goes out over so many seconds and is over */
+	default void voiceStop(int voice, double seconds) { voice3DStop(voice); }
+	/** How loud all the sounds of a channel are together, 0 to 1: they glide there (SoundChannels.GLIDE_SECONDS) */
+	default void channel(int channel, double level, double muffle, double reverb, double reverbSize) {}
+	/** The samples a second the host's sound runs at, when it has to be given the reverb's answer to a click (channelRoom);
+	 *  0: it works the reverb out itself (SoundFx), or has none */
+	default int roomRate() { return 0; }
+	/** The reverb of a channel from now on: what each ear hears of one click (SoundFx.impulse, at roomRate). Told before the
+	 *  channel's values that need it */
+	default void channelRoom(int channel, float[] left, float[] right) {}
+	/** As voice3D below, on a channel and coming in over fade seconds */
+	default void voice3D(int voice, int channel, int sound, boolean loop, double left, double right, double fade) { voice3D(voice, sound, loop, left, right); }
 	/** A sound played from a 3D node (Scene3DSound): the voice's number (from 1), the sound (as soundData gave it), looping,
 	 *  its gains left and right; it plays beside the notes, not after them. */
 	default void voice3D(int voice, int sound, boolean loop, double left, double right) {}
@@ -208,6 +268,35 @@ interface PlayerHost {
 	default void saveStack(String name, String fingerprint, byte[] xml) {}
 	/** saveStack with the stack's other files the player wrote (painted pictures, HzPaint), by path: kept with it */
 	default void saveStack(String name, String fingerprint, byte[] xml, java.util.Map<String, byte[]> files) { saveStack(name, fingerprint, xml); }
+	/** A canvas to draw a page for the printer on (PlayerPrinting): finer than the card where the host can (Gfx.pixelScale) */
+	default Gfx printCanvas(int width, int height) { return offscreen(width, height); }
+	/** All of a printCanvas as it keeps its pixels (pixelScale times its width and height), ARGB */
+	default int[] printedPixels(Gfx canvas) { return canvas.getPixels(0, 0, canvas.width(), canvas.height()); }
+	/** The next page of the print job: a picture, opaque ARGB, so many points (1/72 inch) large on the paper */
+	default void printPicture(int[] argb, int width, int height, double widthPoints, double heightPoints) {}
+	/** As above, a page an external or a classic program drew (PrintDevice68k) */
+	default void printPicture(HzImage page, double widthPoints, double heightPoints) {
+		int[] px = page.argb.clone();
+		for (int i = 0; i < px.length; i++) { int c = page.canvasOrder ? px[i] & 0xFF00FF00 | (px[i] >> 16) & 0xFF | (px[i] & 0xFF) << 16 : px[i]; px[i] = c | 0xFF000000; }
+		printPicture(px, page.width, page.height, widthPoints, heightPoints);
+	}
+	/** The next page of the print job: a text (it may take several sheets), in HzFonts' CSS font whose pixels are points,
+	 *  align 0 left, 1 centre, 2 right, margins left, top, right and bottom inside the paper's own (points) */
+	default void printText(String text, String cssFont, int lineHeight, int align, int[] margins) {}
+	/** The pages since the last one printed: a job for the browser's print dialog; print false: thrown away */
+	default void printEnd(boolean print) {}
+	/** The stack quit (doMenu "Quit HyperCard"): the page says so and offers to start it again */
+	default void quit(String stackName) {}
+	/** HyperTalk's speak through the browser's speech engine: after what it is saying; voice a name of voices() or "" for the
+	 *  default one of the language ("ja-JP", "ko-KR", "han": the page's Chinese or Japanese, "en": English, "": the page's own);
+	 *  rate and pitch 1 as the voice speaks by itself, 2 twice as fast or high */
+	default void speak(String text, String voice, String language, double rate, double pitch) {}
+	/** stop speech: what is being said, and what waits */
+	default void stopSpeaking() {}
+	/** Whether something is being said or waits to be */
+	default boolean speaking() { return false; }
+	/** The engine's voices, a line each: the name, a tab, its language; "" where the browser has none */
+	default String voices() { return ""; }
 	/** A file for the user to download (File > Save a Copy…) */
 	default void download(String fileName, byte[] bytes) {}
 	/** The bytes of the file the user picked from the computer in an answer file dialog (its reply named it and its size),

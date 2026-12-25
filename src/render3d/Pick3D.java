@@ -68,7 +68,8 @@ final class Pick3D {
 	static Hit cast(Render3DScene scene,Ray ray,java.util.function.Predicate<Render3DScene.Node> pickable){
 		Hit best=null;
 		for(Render3DScene.Node node:scene.nodes){
-			if(!node.visible||!node.pickable||node.mesh==null||node.mesh.triangleCount()==0)continue;
+			Render3DScene.Mesh mesh=node.mesh;
+			if(!node.visible||!node.pickable||mesh==null||mesh.triangleCount()==0)continue;
 			if(pickable!=null&&!pickable.test(node))continue;
 			Hit h=castNode(node,ray,best!=null?best.distance:Float.MAX_VALUE);
 			if(h!=null)best=h;
@@ -78,25 +79,28 @@ final class Pick3D {
 
 	/** The ray against one node, nearer than maxDistance (world units) */
 	static Hit castNode(Render3DScene.Node node,Ray ray,float maxDistance){
-		Bvh bvh=tree(node.mesh);
+		// (read once: the picture's thread sets it again each frame - the plain mesh, then the one with its outline - and a tree
+		// of one read against the triangles of the other runs past their end)
+		Render3DScene.Mesh m=node.mesh;
+		if(m==null)return null;
+		Bvh bvh=tree(m);
 		float[] best={maxDistance,-1,0,0};
 		synchronized(bvh){
-			if(bvh.version!=node.mesh.version){
+			if(bvh.version!=m.version){
 				// posed since (an animated model, each frame): its bounds first; the boxes measured again only for a ray near it
-				if(!Bvh.mayHit(node.mesh.bounds(),node.world,ray,maxDistance))return null;
-				bvh.refit(node.mesh);
+				if(!Bvh.mayHit(m.bounds(),node.world,ray,maxDistance))return null;
+				bvh.refit(m);
 			}else if(!bvh.mayHit(node.world,ray,maxDistance))return null; // (most nodes: the ray passes by, no inverse or tree walk)
 			float[] inv=Math3D.invert(node.world);
 			if(inv==null)return null;
 			// the ray in the mesh's space: the direction is not normalised, so t stays the world distance
 			float[] o=Math3D.transformPoint(inv,ray.ox,ray.oy,ray.oz);
 			float lx=inv[0]*ray.dx+inv[4]*ray.dy+inv[8]*ray.dz,ly=inv[1]*ray.dx+inv[5]*ray.dy+inv[9]*ray.dz,lz=inv[2]*ray.dx+inv[6]*ray.dy+inv[10]*ray.dz;
-			bvh.cast(node,o[0],o[1],o[2],lx,ly,lz,best);
+			bvh.cast(node,m,o[0],o[1],o[2],lx,ly,lz,best);
 		}
 		if(best[1]<0)return null;
 		int tri=(int)best[1];
 		float t=best[0];
-		Render3DScene.Mesh m=node.mesh;
 		int a=m.indices[tri*3]*3,b=m.indices[tri*3+1]*3,c=m.indices[tri*3+2]*3;
 		float[] p=m.positions;
 		// the face normal in world space, turned to face the ray
@@ -259,8 +263,7 @@ final class Pick3D {
 		}
 
 		/** best: [distance, triangle, ...] updated in place (node: one whose mesh this tree was made for) */
-		void cast(Render3DScene.Node node,float ox,float oy,float oz,float dx,float dy,float dz,float[] best){
-			Render3DScene.Mesh mesh=node.mesh;
+		void cast(Render3DScene.Node node,Render3DScene.Mesh mesh,float ox,float oy,float oz,float dx,float dy,float dz,float[] best){
 			if(count==0||mesh.triangleCount()==0)return;
 			float ix=1/dx,iy=1/dy,iz=1/dz;
 			int[] stack=new int[64];

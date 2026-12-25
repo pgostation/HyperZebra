@@ -157,7 +157,7 @@ final class PpcStdCLib {
 	// jmp_buf: LR, CR, SP, TOC (the caller's saved one), host call depth, r13-r31, f14-f31, FPSCR
 	private static void setjmp(PpcRuntime r,PpcCpu c) throws M68kException {
 		int b=r.arg(0);M68kMemory m=r.memory;
-		m.writeLong(b,c.lr);m.writeLong(b+4,c.cr);m.writeLong(b+8,c.r[1]);m.writeLong(b+12,m.readLong(c.r[1]+20));m.writeLong(b+16,c.nestingDepth());
+		m.writeLong(b,c.lr);m.writeLong(b+4,c.cr);m.writeLong(b+8,c.r[1]);m.writeLong(b+12,m.readLong(c.r[1]+20));m.writeLong(b+16,c.nestingDepth()-c.threadBase);
 		for(int i=13;i<32;i++)m.writeLong(b+20+4*(i-13),c.r[i]);
 		for(int i=14;i<32;i++){long v=c.f[i];m.writeLong(b+96+8*(i-14),(int)(v>>>32));m.writeLong(b+100+8*(i-14),(int)v);}
 		m.writeLong(b+240,c.fpscr);
@@ -165,7 +165,7 @@ final class PpcStdCLib {
 	}
 	private static void longjmp(PpcRuntime r,PpcCpu c) throws M68kException {
 		final int b=r.arg(0);final int value=r.arg(1)==0?1:r.arg(1);final M68kMemory m=r.memory;
-		int depth=m.readLong(b+16);
+		int depth=m.readLong(b+16)+c.threadBase;
 		final int lr=m.readLong(b),cr=m.readLong(b+4),sp=m.readLong(b+8),fpscr=m.readLong(b+240);
 		final int[] gr=new int[19];final long[] fr=new long[18];
 		for(int i=0;i<19;i++)gr[i]=m.readLong(b+20+4*i);

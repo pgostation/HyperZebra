@@ -1,0 +1,23 @@
+on putBack
+  set the loc of sprite "Cat" to 30,30
+  set the loc of sprite "Hero" to 480,320
+  set the visible of card button "B" to true
+  set the visible of card shape "Wall" to true
+  set the loc of card button "B" to 200,150
+  pass putBack
+end putBack
+
+on past
+  walk2D sprite "Cat" to 450,300 at speed 300
+end past
+
+on hides
+  global gSaw
+  put walkPath2D(the long id of sprite "Cat", 300, 250) into gSaw
+  hide card shape "Wall"
+  put return & "then " & walkPath2D(the long id of sprite "Cat", 300, 250) after gSaw
+end hides
+
+on slowly
+  walk2D sprite "Cat" to 330,30 at speed 100
+end slowly

@@ -247,6 +247,7 @@ final class StacksUI {
 			}
 
 	    	HZ.lockedScreen = false;
+	    	self.beginLockedVisit(self.curCard); //(a locked HyperCard stack: its first card is put back when it is left)
 			self.mainPane.repaint();
 			//「リーセント」メニュー用に、開いた直後のカードも履歴に記録しておく
 			self.recordRecentCard(self.curCard);

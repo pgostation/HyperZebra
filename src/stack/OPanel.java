@@ -124,16 +124,7 @@ public class OPanel extends OObject {
 	/** Moves the members together so that the rectangle round them starts at x,y. */
 	void setTopLeft(int x, int y){
 		int dx=x-getLeft(), dy=y-getTop();
-		ArrayList<OObject> parts=members();
-		if(parts.isEmpty()) return;
-		//the first member moves and its peers go with it (OCardBase.movePanelPeers); in a stack from OpenXTalk a control of a
-		//group moves alone, so each one is moved here (Kanban Board's cards: only their tags went to their places)
-		boolean each = owner!=null && owner.stack!=null && owner.stack.oxtOrigin;
-		for(OObject anchor : each ? parts : parts.subList(0, 1)){
-			if(anchor instanceof OButton) ((OButton)anchor).setTopLeft(anchor.left+dx,anchor.top+dy);
-			else if(anchor instanceof OField) ((OField)anchor).setTopLeft(anchor.left+dx,anchor.top+dy);
-			else if(anchor instanceof OShape) ((OShape)anchor).setTopLeft(anchor.left+dx,anchor.top+dy);
-		}
+		OCardBase.moveParts(members(), dx, dy);
 	}
 
 	/** copy panel: a new panel on {@code dest} (this card or background, or another) with copies of the members, which get ids

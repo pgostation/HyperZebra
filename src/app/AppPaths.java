@@ -14,6 +14,11 @@ final class AppPaths {
 			try {
 				File code = new File(AppPaths.class.getProtectionDomain().getCodeSource().getLocation().toURI());
 				if(code.isFile()) return code.getAbsoluteFile().getParentFile();
+				// build/classes: the project's folder, wherever the process was started (hz mcp's child processes, the tests' servers)
+				File classes = code.getAbsoluteFile();
+				if(classes.isDirectory() && classes.getName().equals("classes") && classes.getParentFile()!=null
+					&& classes.getParentFile().getName().equals("build") && classes.getParentFile().getParentFile()!=null)
+					return classes.getParentFile().getParentFile();
 			} catch(Exception ignored){}
 			return new File(".").getAbsoluteFile();
 		}
@@ -65,6 +70,9 @@ final class AppPaths {
 		try{return (File)Class.forName("PortableProgram").getDeclaredMethod("activeHd").invoke(null);}
 		catch(ReflectiveOperationException|LinkageError|ClassCastException e){System.err.println("portable program: "+e);return null;}
 	}
+
+	/** Whether this run is a portable program's (its HyperZebra HD goes with it). */
+	static boolean portable(){return portableHd()!=null;}
 
 	private static String os(){return System.getProperty("os.name","").toLowerCase(java.util.Locale.ROOT);}
 	private static File home(){return new File(System.getProperty("user.home","."));}

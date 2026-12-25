@@ -34,7 +34,7 @@ static func clear() -> void:
 static func _read(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		return {"error": "No such model file: " + path}
-	var bytes := FileAccess.get_file_as_bytes(path)
+	var bytes := _plain_pictures(FileAccess.get_file_as_bytes(path))
 	var doc := GLTFDocument.new()
 	var state := GLTFState.new()
 	state.handle_binary_image = GLTFState.HANDLE_BINARY_EMBED_AS_UNCOMPRESSED
@@ -90,6 +90,29 @@ static func _read(path: String) -> Dictionary:
 		"animations": anims, "lengths": lengths}
 	_expressions(json, state, scene, out)
 	return out
+
+
+## The GLB with the JPEGs in it as Godot reads them (HZTextures3D.plain_jpeg)
+static func _plain_pictures(bytes: PackedByteArray) -> PackedByteArray:
+	if bytes.size() < 28 or bytes.decode_u32(0) != 0x46546C67:
+		return bytes
+	var length := bytes.decode_u32(12)
+	var data := 20 + length + 8
+	if data > bytes.size():
+		return bytes
+	var json = JSON.parse_string(bytes.slice(20, 20 + length).get_string_from_utf8())
+	if not json is Dictionary:
+		return bytes
+	var views: Array = json.get("bufferViews", [])
+	for i in json.get("images", []):
+		var k := int(i.get("bufferView", -1)) if i is Dictionary else -1
+		if k < 0 or k >= views.size() or int(views[k].get("buffer", 0)) != 0:
+			continue
+		var at := data + int(views[k].get("byteOffset", 0))
+		var end := at + int(views[k].get("byteLength", 0))
+		if at >= data and end <= bytes.size():
+			bytes = HZTextures3D.plain_jpeg(bytes, at, end)
+	return bytes
 
 
 ## The model's expressions (GltfReader.expressions) into out: "expressions" {name: [[glTF node, morph index, weight] …]} from

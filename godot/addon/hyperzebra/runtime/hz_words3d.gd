@@ -8,7 +8,7 @@ extends RefCounted
 
 const FUNCTIONS := ["clicknode3d", "clickpoint3d", "clicknormal3d", "screenloc3d", "ray3d", "raycast3d", "texturefromimagedata3d",
 	"raycastbody3d", "spherecastbody3d", "bodiesnear3d", "bodiesin3d", "presets3d", "height3d", "bounds3d", "rooms3d",
-	"walkpoint3d", "walkpath3d", "distance3d", "nodesnear3d", "shaders3d"]
+	"walkpoint3d", "walkpath3d", "distance3d", "nodesnear3d", "shaders3d", "cameravector3d"]
 
 
 static func handles(lower: String) -> bool:
@@ -129,6 +129,29 @@ static func run(hz, lower: String, args: Array) -> Variant:
 			for f in found:
 				out.append(hz.node_long_id(f[2]))
 			return "\n".join(out)
+		"cameravector3d":
+			# a way on the picture (x right, y down: actionVector's) as a way along the ground, x,0,z, times the speed: walking the
+			# way the stick is pushed as the camera sees it (FOLLOW-CAMERA-3D-SPEC-ja.md §3.2)
+			var xy = _numbers("cameraVector3D", params, 2)
+			if xy is String:
+				return [xy]
+			var used := _number_params(params, 2)
+			var speed := 1.0
+			if used < params.size() and not str(params[used]).strip_edges().is_empty():
+				var sp = HZNode3D.numbers(str(params[used]))
+				if sp != null and sp.size() == 1:
+					speed = sp[0]
+					used += 1
+			var cam: HZNode3D = null
+			if used < params.size() and not str(params[used]).strip_edges().is_empty():
+				var sc = scene(hz, params.slice(used), 0)
+				if sc is String:
+					return [sc]
+				cam = (sc[0] as HZView3D).camera()
+			elif view != null:
+				cam = view.camera()
+			var g := ground_vector(Quaternion.IDENTITY if cam == null else cam.world_rotation(), xy[0], xy[1], speed)
+			return HZNode3D.nums(g)
 		"screenloc3d":
 			var p = _numbers("screenLoc3D", params, 3)
 			if p is String:
@@ -367,6 +390,29 @@ static func scene(hz, params: Array, numbers: int) -> Variant:
 	if found == null and nm.is_empty() and hz.view3d != null:
 		return [hz.view3d, Vector2.ZERO] # (no window on the card: its own 3D, as before)
 	return hz._scene_error if found == null else _t2("No such scene3D: %s" % nm, "その scene3D はありません: %s" % nm)
+
+
+## A way on the picture as a way along the ground (Scene3DWords.groundVector): forward is where the camera looks across the
+## ground (looking straight down: its top), right across it; x right, y down, times the speed
+static func ground_vector(q: Quaternion, x: float, y: float, speed: float) -> Array:
+	var f := q * Vector3(0, 0, -1)
+	var u := q * Vector3(0, 1, 0)
+	var fx: float = f.x
+	var fz: float = f.z
+	var l := sqrt(fx * fx + fz * fz)
+	if l < 1e-3:
+		fx = u.x
+		fz = u.z
+		l = sqrt(fx * fx + fz * fz)
+	if l < 1e-9:
+		fx = 0
+		fz = -1
+		l = 1
+	fx /= l
+	fz /= l
+	var rx := -fz
+	var rz := fx
+	return [HZPresets3D.f32((rx * x - fx * y) * speed) + 0.0, 0, HZPresets3D.f32((rz * x - fz * y) * speed) + 0.0]
 
 
 ## A node of this card's 3D (its space, its background's) from a reference, a name or an id, or null (Scene3DWords.node)

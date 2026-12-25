@@ -234,6 +234,8 @@ final class GamepadHost {
 		if(preferenceMapping==null){String s=prefs.get("mapping",null);preferenceMapping=s==null?Mapping.defaults():Mapping.parse(s);}
 		return preferenceMapping;
 	}
+	/** Stored by another space (StackSpaces): read again at its next use. */
+	static synchronized void preferenceMappingStored(){preferenceMapping=null;}
 	static synchronized void setPreferenceMapping(Mapping m){preferenceMapping=m.copy();prefs.put("mapping",m.format());}
 	static void setEnabled(boolean on){enabled=on;prefs.putBoolean("enabled",on);}
 
@@ -292,6 +294,7 @@ final class GamepadHost {
 					Binding bn=current.get(neg),bp=current.get(pos);
 					Binding mouse=bp!=null&&bp.isMouseAxis()?bp:bn!=null&&bn.isMouseAxis()?bn:null;
 					if(mouse!=null){
+						if(Follow3D.turnsByPad)continue; // (a camera that follows takes the stick as look x and look y: FOLLOW-CAMERA-3D-SPEC-ja.md §3.3)
 						float m=Math.abs(v)<=MOUSE_DEAD_ZONE?0f:(Math.abs(v)-MOUSE_DEAD_ZONE)/(1f-MOUSE_DEAD_ZONE);
 						float px=Math.signum(v)*m*m*MOUSE_SPEED*dt;
 						if(mouse.kind==Binding.MOUSE_H)mouseDx+=px;else mouseDy+=px;
@@ -347,11 +350,11 @@ final class GamepadHost {
 		/** Modifier keys held through bindings, as extended modifier bits for the events that follow. */
 		private int modifiers;
 		private float mouseRemX,mouseRemY;
-		@Override public boolean active(){return KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow()!=null;}
+		@Override public boolean active(){return OwnWindows.active()!=null;}
 		private String appMappingText;private Mapping appMapping;
 		private static final Mapping NONE=Mapping.parse("");
 		@Override public Mapping mapping(){
-			Window w=KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
+			Window w=OwnWindows.active();
 			MacApp68k app=w==null?null:MacApp68k.applicationOf(w);
 			String own=null;
 			if(app!=null&&LauncherStore.enabled){

@@ -40,7 +40,7 @@ final class Scene3DWords {
 	/** The functions answered here (lower case); the script checker knows them too (ScriptLint) */
 	static final java.util.Set<String> FUNCTIONS=java.util.Set.of("clicknode3d","clickpoint3d","clicknormal3d","screenloc3d","ray3d",
 		"raycast3d","texturefromimagedata3d","raycastbody3d","spherecastbody3d","bodiesnear3d","bodiesin3d",
-		"presets3d","height3d","bounds3d","rooms3d","walkpoint3d","walkpath3d","distance3d","nodesnear3d","shaders3d");
+		"presets3d","height3d","bounds3d","rooms3d","walkpoint3d","walkpath3d","distance3d","nodesnear3d","shaders3d","cameravector3d");
 
 	static boolean handles(String message,boolean isFunc){
 		return isFunc&&FUNCTIONS.contains(message.toLowerCase(java.util.Locale.ROOT));
@@ -123,7 +123,7 @@ final class Scene3DWords {
 			}
 			case "nodesnear3d":{
 				// the place: a node (left out of the answer) or x,y,z; then the radius, then a name's start
-				if(params.length<2)throw new xTalkException("Use nodesNear3D(a, radius [, nameStart]): a a 3D object or x,y,z");
+				if(params.length<2)throw new xTalkException("Use nodesNear3D(a, radius [, nameStart]): a is a 3D object or x,y,z");
 				float[] at; ONode3D self=null; int i;
 				float[] v=ONode3D.numbers(params[0]==null?"":params[0].trim());
 				if(v!=null&&v.length==3){ at=v; i=1; }
@@ -152,6 +152,22 @@ final class Scene3DWords {
 			case "clicknode3d": return Scene3DPart.clickNode==null?"":Scene3DPart.clickNode.getLongId();
 			case "clickpoint3d": return Scene3DPart.clickPoint==null?"":ONode3D.nums(Scene3DPart.clickPoint);
 			case "clicknormal3d": return Scene3DPart.clickNormal==null?"":ONode3D.nums(Scene3DPart.clickNormal);
+			case "cameravector3d":{
+				// a way on the picture (x right, y down: actionVector's) as a way along the ground, x,0,z, times the speed: walking
+				// the way the stick is pushed as the camera sees it (FOLLOW-CAMERA-3D-SPEC-ja.md §3.2)
+				float[] xy=numbers("cameraVector3D",params,2);
+				int used=numberParams(params,2);
+				float speed=1;
+				if(used<params.length&&params[used]!=null&&!params[used].trim().isEmpty()){
+					float[] sp=ONode3D.numbers(params[used]);
+					if(sp!=null&&sp.length==1){ speed=sp[0]; used++; }
+				}
+				OShape scene;
+				try{ scene=scene(java.util.Arrays.copyOfRange(params,used,params.length),0); }
+				catch(xTalkException e){ if(used<params.length&&params[used]!=null&&!params[used].trim().isEmpty())throw e; scene=null; } // (no 3D: as a camera looking along -Z)
+				ONode3D cam=scene==null?null:Scene3DPart.seenIn(scene.scene3d).camera();
+				return ONode3D.nums(groundVector(cam==null?Math3D.quatIdentity():cam.worldRotation(),xy[0],xy[1],speed));
+			}
 			case "screenloc3d":{
 				float[] p=numbers("screenLoc3D",params,3);
 				OShape scene=scene(params,3);
@@ -182,6 +198,21 @@ final class Scene3DWords {
 			}
 		}
 		return "";
+	}
+
+	/**
+	 * A way on the picture (x to the right, y down) as a way along the ground for a camera turned by q, times speed: up the
+	 * picture is where the camera looks across the ground (looking straight down, where its top points)
+	 */
+	static float[] groundVector(float[] q,double x,double y,double speed){
+		float[] f=Math3D.rotate(q,new float[]{0,0,-1}),u=Math3D.rotate(q,new float[]{0,1,0});
+		double fx=f[0],fz=f[2],l=Math.hypot(fx,fz);
+		if(l<1e-3){ fx=u[0]; fz=u[2]; l=Math.hypot(fx,fz); }
+		if(l<1e-9){ fx=0; fz=-1; l=1; }
+		fx/=l; fz/=l;
+		double rx=-fz,rz=fx; // (the picture's right, across the ground)
+		double wx=(rx*x-fx*y)*speed,wz=(rz*x-fz*y)*speed;
+		return new float[]{(float)wx+0f,0,(float)wz+0f};
 	}
 
 	/** A node of this card's 3D (its space, its background's, its scene3D parts) from a reference, name or id, or null */

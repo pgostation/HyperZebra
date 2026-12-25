@@ -96,6 +96,8 @@ class QuickDraw68k {
 	private final Map<Integer,PixelMapState> offscreenPixMaps=new HashMap<Integer,PixelMapState>();
 	private final Map<Integer,PixelMapState> offscreenPixMapData=new HashMap<Integer,PixelMapState>();
 	private final Map<Integer,DynamicDeviceState> dynamicDevices=new HashMap<Integer,DynamicDeviceState>();
+	/** The low-memory global TheGDevice: see {@link #setCurrentDevice}. */
+	private static final int THE_GDEVICE=0xcc8;
 	private int currentGDevice;
 	private int mainGDevice,mainDevicePixMap;
 	/** Depth of the main screen device hosted programs see (1, 4, 8, 16 or 32; PCARD preference "screenDepth68k", -Dhz68k.depth for scripts, which also takes 2). */
@@ -481,7 +483,7 @@ class QuickDraw68k {
 			replacement.pixMap=old.pixMap;offscreenPixMaps.put(old.pixMap,replacement);offscreenPixMapData.put(oldData,replacement);
 			// The former pixels must really be freed (disposeHandle only forgets the Handle): a screen buffer is megabytes, and
 			// Speedometer's Color QuickDraw test switches 32->1->32->2->32->4->32->8 bits and ran out of heap on the fourth round.
-			if(old.colorTable!=0&&!old.sharedColorTable)macApi.disposeHandleAndFree(old.colorTable);macApi.disposeHandleAndFree(old.pixels);old=null;
+			if(old.colorTable!=0&&!old.sharedColorTable)macApi.disposeHandleAndFree(old.colorTable);freeScreenBlock(old);macApi.disposeHandleAndFree(old.pixels);old=null;
 		}
 		exposeDevicePixels(replacement);
 		if(device==mainGDevice){int former=mainDevicePixMap;mainDevicePixMap=replacement.pixMap;writeScreenRow(replacement);retargetScreenPortCopies(formerBase);retargetScreenPorts(former,replacement.pixMap);retargetWindowTables(replacement);}
@@ -642,7 +644,7 @@ class QuickDraw68k {
 		PixelMapState pixels=createOffscreenPixMap(depth,bounds,0,SCREEN_MEMORY);mainDevicePixMap=pixels.pixMap;exposeDevicePixels(pixels);writeScreenRow(pixels);
 		byte[] device=new byte[62];putWord(device,0,VIDEO_DRIVER_REF);/* gdRefNum: programs may set the CLUT through the video driver */putWord(device,4,hosted&&depth<=8?0:2);putWord(device,10,4);putLong(device,6,macApi.createHandle(new byte[4])); // gdResPref 4: inverse-table resolution (3..5); gdITable: never NIL on a real Mac (QuickTime's NewGWorld patch resizes the device's table)
 		putWord(device,20,(1<<0)|(1<<7)|(1<<8)|(1<<11)|(1<<13)|(1<<14)|(1<<15));putLong(device,22,pixels.pixMap);
-		putRect(device,34,bounds);putLong(device,42,videoMode(depth));mainGDevice=macApi.createHandle(device);if(currentGDevice==0)currentGDevice=mainGDevice;
+		putRect(device,34,bounds);putLong(device,42,videoMode(depth));mainGDevice=macApi.createHandle(device);if(currentGDevice==0)setCurrentDevice(mainGDevice);
 		refreshDeviceInverseTable(mainGDevice);
 		Toolbox68k tb=macApi.application();if(tb!=null&&tb.hosted()&&tb.windows!=null)tb.windows.describePixMaps();return mainGDevice;
 	}
@@ -673,8 +675,18 @@ class QuickDraw68k {
 			memory.writeWord(data+20,value?flags|1<<attribute:flags&~(1<<attribute));}}return true;
 	}
 
+	/**
+	 * Makes {@code device} theGDevice (0: none chosen, the main device), in the low-memory global TheGDevice ($CC8) as well:
+	 * programs read it there. QuickTime's Image Compression Manager calls SetGWorld(port, nil) and takes the world's device from
+	 * $CC8 for its decompression sequence; with the main device left there it built the 8-bit to 32-bit colour table of a movie
+	 * in a 32-bit GWorld for the depth of a 16-bit screen (each pixel's low word twice: red drawn as blue).
+	 */
+	private void setCurrentDevice(int device) throws M68kCpuException {
+		currentGDevice=device;memory.writeLong(THE_GDEVICE,device!=0?device:mainGDevice);
+	}
+
 	private boolean setGraphicsDevice(M68kCpu cpu) throws M68kCpuException {
-		int device=memory.readLong(cpu.a[7]);cpu.a[7]+=4;currentGDevice=device==0?ensureMainGDevice():device;return true;
+		int device=memory.readLong(cpu.a[7]);cpu.a[7]+=4;setCurrentDevice(device==0?ensureMainGDevice():device);return true;
 	}
 
 	private boolean newGraphicsDevice(M68kCpu cpu) throws M68kCpuException {
@@ -721,7 +733,7 @@ class QuickDraw68k {
 
 	private boolean disposeGraphicsDevice(M68kCpu cpu) throws M68kCpuException {
 		int device=memory.readLong(cpu.a[7]);cpu.a[7]+=4;if(device==0||device==mainGDevice)return true;
-		if(currentGDevice==device)currentGDevice=ensureMainGDevice();DynamicDeviceState state=dynamicDevices.remove(device);if(state!=null){
+		if(currentGDevice==device)setCurrentDevice(ensureMainGDevice());DynamicDeviceState state=dynamicDevices.remove(device);if(state!=null){
 			disposeOffscreenPixMap(state.pixels);
 			if(state.inverseTable!=0)macApi.disposeHandle(state.inverseTable);macApi.disposeHandle(device);
 		}else macApi.disposeHandle(device);return true;
@@ -768,6 +780,7 @@ class QuickDraw68k {
 		if(depth==0){int selected=device!=0?device:currentGDevice;if(selected!=0){int data=memory.readLong(selected),pixMap=data==0?0:memory.readLong(data+22);
 			int map=pixMap==0?0:memory.readLong(pixMap);if(map!=0){int deviceDepth=memory.readWord(map+32);if(deviceDepth==1||deviceDepth==2||deviceDepth==4||deviceDepth==8||deviceDepth==16||deviceDepth==32)return deviceDepth;}}
 			return currentPort!=0&&isColorPort(currentPort)?currentPixelSize():32;}
+		if(depth==24)return 32; // the colour depth of a 'PICT' or a codec passed on: ELFDUST EFFECT 2.6.2 asks for it and quits ("Memory empty") when refused
 		return depth==1||depth==2||depth==4||depth==8||depth==16||depth==32?depth:0;
 	}
 
@@ -822,11 +835,14 @@ class QuickDraw68k {
 	}
 
 	/**
-	 * createOffscreenPixMap flag for a screen device's pixels: a quarter of the frame more is allocated behind the visible rows,
-	 * as video memory goes on past the screen on a real Mac. Programs that draw straight to the screen from their window's
-	 * global position write past the last row when the window hangs over the bottom edge: Revenge of Monsters centres its
-	 * 640x480 window below the menu bar on a 640x480 screen and its dissolve wrote 20 rows into the heap behind the screen
-	 * (its own PowerPC globals), then into low memory through the clobbered screen pointer, and stopped right after its logo.
+	 * createOffscreenPixMap flag for a screen device's pixels: a quarter of the frame more is allocated, a third of it before the
+	 * visible rows and the rest behind them, as video memory goes on past the screen on a real Mac. Programs that draw straight
+	 * to the screen from their window's global position write past the last row when the window hangs over the bottom edge:
+	 * Revenge of Monsters centres its 640x480 window below the menu bar on a 640x480 screen and its dissolve wrote 20 rows into
+	 * the heap behind the screen (its own PowerPC globals), then into low memory through the clobbered screen pointer, and
+	 * stopped right after its logo. The rows before it are for PegLeg: its blit starts a row and 4 pixels above the screen, and
+	 * the heap block there was the game's own code. (Not more in all: a 1920-pixel screen in millions of colours takes most of
+	 * an external's VM as it is.)
 	 */
 	private static final int SCREEN_MEMORY=1<<30;
 	private PixelMapState createOffscreenPixMap(int depth,Rect bounds,int requestedTable,int flags) throws M68kCpuException {return createOffscreenPixMap(depth,bounds,requestedTable,flags,0,0,false);}
@@ -845,8 +861,11 @@ class QuickDraw68k {
 		// baseAddr carries the pixel pointer, as a real GWorld's does once its pixels are locked; many games read it
 		// straight from the record after LockPixels instead of calling GetPixBaseAddr; the Handle stays in the PixelMapState
 		// (for a caller's buffer a Handle of no block of its own whose master pointer is that buffer)
-		int slack=(flags&SCREEN_MEMORY)!=0?rowBytes*(height/4):0;
-		int pixels;if(buffer!=0){pixels=macApi.createEmptyHandle(rowBytes*height);memory.writeLong(pixels,buffer);}else pixels=macApi.createHandle(new byte[rowBytes*height+slack]);
+		int pixels,screenBlock=0;if(buffer!=0){pixels=macApi.createEmptyHandle(rowBytes*height);memory.writeLong(pixels,buffer);}
+		else if((flags&SCREEN_MEMORY)!=0){ // a block of its own, the pixels' Handle pointing past the rows before the screen
+			int size=rowBytes*(height+height/4),before=rowBytes*(height/4/3);screenBlock=macApi.createHandle(new byte[size]);
+			pixels=macApi.createEmptyHandle(size-before);memory.writeLong(pixels,memory.readLong(screenBlock)+before);}
+		else pixels=macApi.createHandle(new byte[rowBytes*height]);
 		byte[] pixMap=new byte[50];putLong(pixMap,0,memory.readLong(pixels));
 		putWord(pixMap,4,0x8000|rowBytes);putRect(pixMap,6,bounds);putLong(pixMap,22,0x00480000);putLong(pixMap,26,0x00480000);
 		// pmVersion 1: baseAddr points into the pixels' Handle, as 32-Bit QuickDraw's GWorlds say; QuickTime 5/6's QTNewGWorldFromPtr
@@ -855,7 +874,7 @@ class QuickDraw68k {
 		putWord(pixMap,30,depth>=16?16:0);putWord(pixMap,32,depth);putWord(pixMap,34,depth>=16?3:1);
 		putWord(pixMap,36,depth==16?5:depth>=32?8:depth);putLong(pixMap,42,table);int pixMapHandle=macApi.createHandle(pixMap);
 		PixelMapState state=new PixelMapState(pixMapHandle,pixels,table,depth,rowBytes,bounds);if((flags&1)!=0)state.pixelState|=PIXELS_PURGEABLE;
-		state.externalPixels=buffer!=0;registerOffscreenPixMap(state);return state;
+		state.externalPixels=buffer!=0;state.screenBlock=screenBlock;registerOffscreenPixMap(state);return state;
 	}
 
 	/**
@@ -1254,14 +1273,14 @@ class QuickDraw68k {
 	/** @param hiRes the same text for the smooth zoom's plane (see {@link #smoothTextBegin}), or null */
 	void drawMask(BufferedImage mask,int h,int top,int mode,int[] box,SmoothZoom.Text hiRes) throws M68kCpuException {
 		if(Mac68kApi.TRACE)System.err.println("[68K] drawMask "+mask.getWidth()+"x"+mask.getHeight()+" at "+h+","+top+" mode "+mode);
-		if(currentPort==0)return;Bitmap bitmap=readCurrentBitmap();boolean clearToo=box!=null&&boxActs(mode);
+		if(currentPort==0)return;Bitmap bitmap=readCurrentBitmap();boolean clearToo=box!=null&&boxActs(mode,bitmap);
 		int[] area=clearToo?union(h,top,mask.getWidth(),mask.getHeight(),box):new int[]{h,top,h+mask.getWidth(),top+mask.getHeight()};
 		SmoothText hi=smoothTextBegin(bitmap,area,hiRes);
 		try{
 			for(int tv=area[1];tv<area[3];tv++)for(int th=area[0];th<area[2];th++){int x=th-h,y=tv-top;
 				boolean bit=x>=0&&y>=0&&x<mask.getWidth()&&y<mask.getHeight()&&(mask.getRGB(x,y)&0xffffff)!=0;
 				if(!bit&&!(clearToo&&inBox(th,tv,box)))continue;
-				if(portAllows(th,tv))bitmap.setInkRgb(th,tv,transferBit(bit,bitmap.getInkRgb(th,tv),mode,bitmap.pixelSize));}
+				if(portAllows(th,tv))bitmap.setInkRgb(th,tv,textBit(bit,bitmap.getInkRgb(th,tv),mode,bitmap));}
 			smoothTextDraw(hi,bitmap,h,top,mode,box,clearToo?SMOOTH_CLEAR_IN_BOX:SMOOTH_CLEAR_NONE,area);
 		}finally{smoothTextEnd(hi);}
 	}
@@ -1270,7 +1289,19 @@ class QuickDraw68k {
 	/** The clear pixels of the character boxes act as well: the inverted-source modes, and srcCopy, which paints them in the
 	 *  background colour (Dialoger's group-box label "Resource Type" is drawn in srcCopy over its FrameRoundRect line, which
 	 *  showed through the text on a non-direct port; the direct-port path paints the box). */
-	private static boolean boxActs(int mode){return mode==0||invertedSource(mode);}
+	private static boolean boxActs(int mode,Bitmap bitmap){
+		if(mode>=32&&mode<=39&&bitmap.pixelSize==1&&!bitmap.direct)mode=oneBitMode(mode);
+		return mode==0||invertedSource(mode)||blackOnWhite(mode)&&mode<96;}
+	/**
+	 * Text in an arithmetic mode is black characters on white boxes, whatever the port's colours are, except at one bit a pixel: so
+	 * System 7.5.3 and Mac OS 9.0.4 draw it (tools/vmtest). With the mask bit (64) added only the characters act, as Inside Macintosh
+	 * says and 7.5.3 does; 9.0.4 draws the boxes there as well. transparent keeps the foreground colour and leaves the boxes alone.
+	 */
+	private static boolean blackOnWhite(int mode){return mode>=32&&mode<=39&&mode!=36||mode>=96&&mode<=103;}
+	private int textBit(boolean bit,int destination,int mode,Bitmap bitmap) throws M68kCpuException {
+		if(!blackOnWhite(mode)||bitmap.pixelSize==1&&!bitmap.direct)return transferBit(bit,destination,mode,bitmap);
+		if(mode==100)return bit?0xffffff:destination&0xffffff;
+		return transferInk(bit?0xffffff:0,destination,mode,bitmap);}
 	private static boolean inBox(int h,int v,int[] box){return h>=box[0]&&h<box[0]+box[2]&&v>=box[1]&&v<box[1]+box[3];}
 	/** {left, top, right, bottom} covering a mask at (h,top) and a {left, top, width, height} box. */
 	private static int[] union(int h,int top,int width,int height,int[] box){
@@ -1286,13 +1317,13 @@ class QuickDraw68k {
 	/** @param hiRes the same text for the smooth zoom's plane (see {@link #smoothTextBegin}), or null */
 	void drawGlyphMask(BufferedImage mask,int h,int top,int mode,int[] box,SmoothZoom.Text hiRes) throws M68kCpuException {
 		if(Mac68kApi.TRACE)System.err.println("[68K] drawGlyphMask "+mask.getWidth()+"x"+mask.getHeight()+" at "+h+","+top+" mode "+mode+(box==null?"":" box "+java.util.Arrays.toString(box)));
-		if(currentPort==0)return;Bitmap bitmap=readCurrentBitmap();boolean paintClear=(mode&3)==0||invertedSource(mode);
+		if(currentPort==0)return;Bitmap bitmap=readCurrentBitmap();boolean paintClear=(mode>=0&&mode<=15?(mode&3)==0:boxActs(mode,bitmap))||invertedSource(mode);
 		int[] area={h,top,h+mask.getWidth(),top+mask.getHeight()};
 		SmoothText hi=smoothTextBegin(bitmap,area,hiRes);
 		try{
 			for(int y=0;y<mask.getHeight();y++)for(int x=0;x<mask.getWidth();x++){boolean bit=(mask.getRGB(x,y)&0xffffff)!=0;int th=h+x,tv=top+y;
 				if(!bit&&(!paintClear||box!=null&&(th<box[0]||th>=box[0]+box[2]||tv<box[1]||tv>=box[1]+box[3])))continue;
-				if(portAllows(th,tv))bitmap.setInkRgb(th,tv,transferBit(bit,bitmap.getInkRgb(th,tv),mode,bitmap.pixelSize));}
+				if(portAllows(th,tv))bitmap.setInkRgb(th,tv,textBit(bit,bitmap.getInkRgb(th,tv),mode,bitmap));}
 			smoothTextDraw(hi,bitmap,h,top,mode,box,!paintClear?SMOOTH_CLEAR_NONE:box==null?SMOOTH_CLEAR_ALL:SMOOTH_CLEAR_IN_BOX,area);
 		}finally{smoothTextEnd(hi);}
 	}
@@ -1312,15 +1343,16 @@ class QuickDraw68k {
 	/** @param hiRes the same text for the smooth zoom's plane (see {@link #smoothTextBegin}), or null */
 	void drawCoverageMask(BufferedImage mask,int h,int top,int mode,int[] box,SmoothZoom.Text hiRes) throws M68kCpuException {
 		if(Mac68kApi.TRACE)System.err.println("[68K] drawCoverageMask "+mask.getWidth()+"x"+mask.getHeight()+" at "+h+","+top+" mode "+mode);
-		if(currentPort==0)return;Bitmap bitmap=readCurrentBitmap();java.awt.image.Raster raster=mask.getRaster();boolean clearToo=box!=null&&boxActs(mode);
+		if(currentPort==0)return;Bitmap bitmap=readCurrentBitmap();java.awt.image.Raster raster=mask.getRaster();boolean clearToo=box!=null&&boxActs(mode,bitmap);
 		int[] area=clearToo?union(h,top,mask.getWidth(),mask.getHeight(),box):new int[]{h,top,h+mask.getWidth(),top+mask.getHeight()};
 		SmoothText hi=smoothTextBegin(bitmap,area,hiRes);
 		try{
 			for(int tv=area[1];tv<area[3];tv++)for(int th=area[0];th<area[2];th++){int x=th-h,y=tv-top;
 				int coverage=x>=0&&y>=0&&x<mask.getWidth()&&y<mask.getHeight()?raster.getSample(x,y,0):0;if(coverage==0&&!(clearToo&&inBox(th,tv,box)))continue;
-				if(!portAllows(th,tv))continue;int destination=bitmap.getInkRgb(th,tv),on=transferBit(true,destination,mode,bitmap.pixelSize);
+				if(!portAllows(th,tv))continue;int destination=bitmap.getInkRgb(th,tv),on=textBit(true,destination,mode,bitmap);
 				if(coverage>=255){bitmap.setInkRgb(th,tv,on);continue;}
-				int off=transferBit(false,destination,mode,bitmap.pixelSize);bitmap.setInkRgb(th,tv,blendInk(off,on,coverage));}
+				if(on==INVERT_INK)on=invertedShown(destination,bitmap);else on=rgbInk(on,bitmap);
+				int off=textBit(false,destination,mode,bitmap);off=off==INVERT_INK?invertedShown(destination,bitmap):rgbInk(off,bitmap);bitmap.setInkRgb(th,tv,blendInk(off,on,coverage));}
 			smoothTextDraw(hi,bitmap,h,top,mode,box,clearToo?SMOOTH_CLEAR_IN_BOX:SMOOTH_CLEAR_NONE,area);
 		}finally{smoothTextEnd(hi);}
 	}
@@ -1604,7 +1636,7 @@ class QuickDraw68k {
 				boolean wasCurrent=old!=null&&currentPort==old.port;GWorldState replacement=createGWorld(actualDepth,bounds,table,device,flags,0,0,old!=null?old.offscreenDevice!=old.device:givenDevice==0&&(flags&NO_NEW_DEVICE)==0);if(old!=null)replacement.sharedDevice=old.sharedDevice;
 				if(old!=null){replacement.pixelState=old.pixelState;copyOffscreenPixels(old,replacement);}memory.writeLong(destination,replacement.port);
 				result=1<<20;if(old==null||old.depth!=actualDepth)result|=1<<17;if(old==null||old.rowBytes!=replacement.rowBytes)result|=1<<19;
-				if(actualDepth<=8&&table!=0)result|=1<<16;if(old!=null)disposeGWorldState(old);if(wasCurrent){currentGDevice=replacement.offscreenDevice;setCurrentPort(replacement.port);}}}
+				if(actualDepth<=8&&table!=0)result|=1<<16;if(old!=null)disposeGWorldState(old);if(wasCurrent){setCurrentDevice(replacement.offscreenDevice);setCurrentPort(replacement.port);}}}
 		if(Mac68kApi.TRACE)System.err.println("[68K] UpdateGWorld port $"+Integer.toHexString(oldPort)+" depth "+depth+" -> "+actualDepth+(boundsPointer==0?"":" bounds "+readRect(boundsPointer).left+","+readRect(boundsPointer).top+","+readRect(boundsPointer).right+","+readRect(boundsPointer).bottom)+" table $"+Integer.toHexString(table)+" -> $"+Integer.toHexString(result)+(destination==0?"":" port $"+Integer.toHexString(memory.readLong(destination))+(gWorlds.get(memory.readLong(destination))==null?"":" pixels handle $"+Integer.toHexString(gWorlds.get(memory.readLong(destination)).pixels))));
 		memory.writeLong(cpu.a[7],result);return true;
 	}
@@ -1673,8 +1705,8 @@ class QuickDraw68k {
 		gWorlds.remove(state.port);ports.remove(state.port);disposeDefaultPixPats(state.port);
 		macApi.disposeHandle(memory.readLong(state.port+VIS_RGN));macApi.disposeHandle(memory.readLong(state.port+CLIP_RGN));
 		macApi.disposeHandle(memory.readLong(state.port+GRAF_VARS));disposeOffscreenPixMap(state);
-		if(state.offscreenDevice!=state.device){if(currentGDevice==state.offscreenDevice)currentGDevice=0;disposeOffscreenDevice(state.offscreenDevice);}
-		if(currentPort==state.port){setCurrentPort(0);currentGDevice=0;}
+		if(state.offscreenDevice!=state.device){if(currentGDevice==state.offscreenDevice)setCurrentDevice(0);disposeOffscreenDevice(state.offscreenDevice);}
+		if(currentPort==state.port){setCurrentPort(0);setCurrentDevice(0);}
 		if(memory.isAllocated(state.port))memory.free(state.port); // the CGrafPort record itself (DisposeGWorld disposes the port too)
 	}
 
@@ -1688,6 +1720,12 @@ class QuickDraw68k {
 		forgetPlane(state);
 		offscreenPixMaps.remove(state.pixMap);offscreenPixMapData.remove(memory.readLong(state.pixMap));
 		if(state.colorTable!=0&&!state.sharedColorTable)macApi.disposeHandleAndFree(state.colorTable);macApi.disposeHandleAndFree(state.pixMap);macApi.disposeHandleAndFree(state.pixels);
+	}
+
+	/** A screen's pixels lie inside a block with rows before them ({@link #SCREEN_MEMORY}): the block goes, and their Handle points at nothing. */
+	private void freeScreenBlock(PixelMapState state) throws M68kCpuException {
+		if(state.screenBlock==0)return;
+		memory.writeLong(state.pixels,0);macApi.disposeHandleAndFree(state.screenBlock);state.screenBlock=0;
 	}
 
 	/** The smooth zoom forgets the plane of pixels about to be freed (new pixels in the same memory start afresh). */
@@ -1772,13 +1810,14 @@ class QuickDraw68k {
 		// disposing the original again handed its master pointer out twice
 		int table=data==0?0:memory.readLong(data+42);
 		if(state.externalPixels)memory.writeLong(state.pixels,0); // the caller's buffer (NewGWorldFromPtr) is not freed with the Handle
+		freeScreenBlock(state);
 		if(state.colorTable!=0&&!state.sharedColorTable&&table==state.colorTable)macApi.disposeHandle(state.colorTable);macApi.disposeHandle(state.pixMap);macApi.disposeHandle(state.pixels);
 	}
 
 	private boolean newScreenBuffer(M68kCpu cpu,boolean temporary) throws M68kCpuException {
 		int pixMapDestination=memory.readLong(cpu.a[7]),deviceDestination=memory.readLong(cpu.a[7]+4);
 		boolean purgeable=memory.readByte(cpu.a[7]+8)!=0;int boundsPointer=memory.readLong(cpu.a[7]+10);cpu.a[7]+=14;int error=PARAM_ERR;
-		if(pixMapDestination!=0&&boundsPointer!=0){if(currentGDevice==0)currentGDevice=ensureMainGDevice();Rect bounds=readRect(boundsPointer);
+		if(pixMapDestination!=0&&boundsPointer!=0){if(currentGDevice==0)setCurrentDevice(ensureMainGDevice());Rect bounds=readRect(boundsPointer);
 			int depth=normalizedGWorldDepth(0,currentGDevice);
 			if(validGWorldBounds(bounds,depth)){PixelMapState state=createOffscreenPixMap(depth,bounds,0,purgeable?1:0);
 				memory.writeLong(pixMapDestination,state.pixMap);if(deviceDestination!=0)memory.writeLong(deviceDestination,currentGDevice);error=NO_ERR;}}
@@ -1793,14 +1832,14 @@ class QuickDraw68k {
 
 	private boolean getGWorld(M68kCpu cpu) throws M68kCpuException {
 		int deviceDestination=memory.readLong(cpu.a[7]),portDestination=memory.readLong(cpu.a[7]+4);cpu.a[7]+=8;
-		if(currentGDevice==0)currentGDevice=ensureMainGDevice();
+		if(currentGDevice==0)setCurrentDevice(ensureMainGDevice());
 		if(deviceDestination!=0)memory.writeLong(deviceDestination,currentGDevice);if(portDestination!=0)memory.writeLong(portDestination,currentPort);return true;
 	}
 
 	private boolean setGWorld(M68kCpu cpu) throws M68kCpuException {
 		int device=memory.readLong(cpu.a[7]),port=memory.readLong(cpu.a[7]+4);cpu.a[7]+=8;portSets++;
 		if(port!=0&&!ports.containsKey(port))ports.put(port,stateFromMemory(port));GWorldState world=gWorlds.get(port);
-		currentGDevice=device!=0?device:world!=null?world.offscreenDevice:ensureMainGDevice();setCurrentPort(port);return true;
+		setCurrentDevice(device!=0?device:world!=null?world.offscreenDevice:ensureMainGDevice());setCurrentPort(port);return true;
 	}
 
 	private boolean colorTableChanged(M68kCpu cpu) throws M68kCpuException {int table=memory.readLong(cpu.a[7]);cpu.a[7]+=4;changeColorTableSeed(table);return true;}
@@ -1838,13 +1877,15 @@ class QuickDraw68k {
 	private boolean getGWorldDevice(M68kCpu cpu) throws M68kCpuException {int port=memory.readLong(cpu.a[7]);cpu.a[7]+=4;
 		// a window or other plain port answers the current device (IM Imaging 6-38); NIL made QuickTime's text media handler take
 		// its offscreen for a 1-bit one (DesktopMovie: dark red karaoke text on black became an all-black box)
-		GWorldState state=gWorlds.get(port);memory.writeLong(cpu.a[7],state!=null?state.offscreenDevice:memory.readLong(0xcc8));return true;}
+		GWorldState state=gWorlds.get(port);memory.writeLong(cpu.a[7],state!=null?state.offscreenDevice:memory.readLong(THE_GDEVICE));return true;}
 	private boolean quickDrawDone(M68kCpu cpu) throws M68kCpuException {cpu.a[7]+=4;writeBoolean(cpu.a[7],true);return true;}
 	private boolean pixMap32Bit(M68kCpu cpu) throws M68kCpuException {int pixMap=memory.readLong(cpu.a[7]);cpu.a[7]+=4;int data=pixMap==0?0:memory.readLong(pixMap);
 		writeBoolean(cpu.a[7],data!=0&&(memory.readWord(data+4)&0x8000)!=0);return true;}
 	private boolean getGWorldPixMap(M68kCpu cpu) throws M68kCpuException {int port=memory.readLong(cpu.a[7]);cpu.a[7]+=4;
 		memory.writeLong(cpu.a[7],port!=0&&isColorPort(port)?memory.readLong(port+PORT_BITS):0);return true;}
 
+	/** The width and height of the screen the program sees (JScrnSize). */
+	int[] mainScreenSize(){Rect r=screenRect();return new int[]{r.right-r.left,r.bottom-r.top};}
 	/** The virtual screen: the host screen for hosted programs (no wider than the main device's rowBytes allows at the preferred depth, see {@link #MAX_SCREEN_ROW_BYTES}), the classic 512x342 otherwise. */
 	Rect screenRect(){
 		Toolbox68k tb=macApi.application();
@@ -1991,8 +2032,16 @@ class QuickDraw68k {
 
 	/** Counts SetPort/SetGWorld calls: the Window Manager tells whether a program chose a port itself during an update. */
 	int portSets;
+	/**
+	 * The offscreen port a menu definition draws in at the moment instead of the screen, or 0 (WindowManager68k.overrideWMgrPort).
+	 * An MDEF takes the port from GetWMgrPort, which answers this one - or remembers the Window Manager port it once asked for
+	 * (BBEdit 2.1.3) or has a GrafPort of its own on the screen (Square Wars PLUS): SetPort to any port whose bits are the
+	 * screen gives this one as well.
+	 */
+	int menuPort;
+	private boolean onScreen(int port) throws M68kCpuException {int bits=port==0?0:bitmapPointer(port);return bits!=0&&screenBitmaps.contains(bits)&&describesScreen(bits);}
 	private boolean setPort(M68kCpu cpu) throws M68kCpuException {
-		int port=memory.readLong(cpu.a[7]);cpu.a[7]+=4;portSets++;
+		int port=memory.readLong(cpu.a[7]);cpu.a[7]+=4;portSets++;if(menuPort!=0&&onScreen(port))port=menuPort;
 		if(port!=0&&!ports.containsKey(port))ports.put(port,stateFromMemory(port));
 		setCurrentPort(port);return true;
 	}
@@ -2111,7 +2160,7 @@ class QuickDraw68k {
 	 */
 	private boolean newPixMap(M68kCpu cpu) throws M68kCpuException {
 		int handle=newPixMapHandle();
-		int device=memory.readLong(0xcc8),deviceData=device==0?0:memory.readLong(device),devicePixMap=deviceData==0?0:memory.readLong(deviceData+22);
+		int device=memory.readLong(THE_GDEVICE),deviceData=device==0?0:memory.readLong(device),devicePixMap=deviceData==0?0:memory.readLong(deviceData+22);
 		int source=devicePixMap==0?0:memory.readLong(devicePixMap);
 		if(source!=0){int data=memory.readLong(handle),table=memory.readLong(data+42);
 			for(int i=0;i<42;i++)memory.writeByte(data+i,memory.readByte(source+i));
@@ -2256,7 +2305,11 @@ class QuickDraw68k {
 			if(currentPort!=0){Bitmap bitmap=screenWithWindowsAbove(bitmapPointer(currentPort),readCurrentBitmap());
 				// the pixel value is looked up in theGDevice's table (a bitmap editor may read its icon under its own device, whose
 				// table lists black at 0, to decide between painting and erasing)
-				rgb=bitmap.throughDevice&&bitmap.contains(h,v)?bitmap.matchPalette[bitmap.getIndex(h,v)&bitmap.matchPalette.length-1]:~bitmap.getInkRgb(h,v)&0xffffff;}
+				rgb=bitmap.throughDevice&&bitmap.contains(h,v)?bitmap.matchPalette[bitmap.getIndex(h,v)&bitmap.matchPalette.length-1]:~bitmap.getInkRgb(h,v)&0xffffff;
+				if(bitmap.contains(h,v)){ // all 16 bits: five of them repeated in a 16-bit pixel, a table's own entry (yellow is $FC00 $F37D $052F)
+					long full=-1;if(bitmap.direct&&bitmap.pixelSize==16)full=expand5(rgb>>>19&31)<<32|expand5(rgb>>>11&31)<<16|expand5(rgb>>>3&31);
+					else if(!bitmap.direct&&bitmap.pixelSize>1)full=indexColor(bitmap.getIndex(h,v));
+					if(full>=0&&((int)(full>>>40&255)<<16|(int)(full>>>24&255)<<8|(int)(full>>>8&255))==rgb){writeRgb(color,(int)(full>>>32)&0xffff,(int)(full>>>16)&0xffff,(int)full&0xffff);return true;}}}
 			writeRgb(color,(rgb>>>16&255)*257,(rgb>>>8&255)*257,(rgb&255)*257);}return true;}
 	private boolean getColorTable(M68kCpu cpu) throws M68kCpuException {int id=(short)memory.readWord(cpu.a[7]);cpu.a[7]+=2;
 		int handle=standardColorTable(id);if(handle==0){handle=macApi.detachedResource(CLUT_TYPE,id);if(!validColorTable(handle)){if(handle!=0)macApi.disposeHandle(handle);handle=0;}
@@ -2273,7 +2326,9 @@ class QuickDraw68k {
 	private boolean invertColor(M68kCpu cpu) throws M68kCpuException {int color=memory.readLong(cpu.a[7]);cpu.a[7]+=4;
 		if(color!=0)writeRgb(color,~memory.readWord(color)&0xffff,~memory.readWord(color+2)&0xffff,~memory.readWord(color+4)&0xffff);return true;}
 	private boolean realColor(M68kCpu cpu) throws M68kCpuException {int color=memory.readLong(cpu.a[7]);cpu.a[7]+=4;
-		writeBoolean(cpu.a[7],color!=0&&indexColor(colorIndex(readRgb16(color)))==readRgb16(color));return true;}
+		// a table's colour need only agree in the top 4 bits, its inverse table's; a direct device's in all (System 7.5.3; Mac OS 9.0.4 says yes to any there)
+		int map=devicePixMapData();boolean direct=map!=0&&memory.readWord(map+32)>8;long mask=direct?0xffffffffffffL:0xf000f000f000L;
+		writeBoolean(cpu.a[7],color!=0&&((indexColor(colorIndex(readRgb16(color)))^readRgb16(color))&mask)==0);return true;}
 	/**
 	 * MakeITable(cTabH, iTabH, res): fills an inverse table (iTabSeed, iTabRes, then 2^(3*res) bytes indexed by the
 	 * top {@code res} bits of each of R, G, B) with the nearest entry of the colour table. Paint applications
@@ -2311,13 +2366,9 @@ class QuickDraw68k {
 		String key=res+":"+Arrays.hashCode(index)+":"+Arrays.hashCode(reds)+":"+Arrays.hashCode(greens)+":"+Arrays.hashCode(blues);
 		byte[] cells=inverseCells.get(key);
 		if(cells==null){
-			int levels=1<<res;cells=new byte[levels*levels*levels];
-			for(int r=0;r<levels;r++)for(int g=0;g<levels;g++)for(int b=0;b<levels;b++){
-				int red=r*0xffff/(levels-1),green=g*0xffff/(levels-1),blue=b*0xffff/(levels-1);
-				long bestDistance=Long.MAX_VALUE;int best=0;
-				for(int i=0;i<count;i++){int dr=red-reds[i],dg=green-greens[i],db=blue-blues[i];long distance=(long)dr*dr+(long)dg*dg+(long)db*db;if(distance<bestDistance){bestDistance=distance;best=index[i];}}
-				cells[(r<<(2*res))+(g<<res)+b]=(byte)best;
-			}
+			int[] colors=new int[count];for(int i=0;i<count;i++)colors[i]=reds[i]>>>8<<16|greens[i]>>>8<<8|blues[i]>>>8;
+			cells=ColorMatch.inverse(colors,res);
+			for(int i=0;i<cells.length;i++){int at=cells[i]&255;if(at<count)cells[i]=(byte)index[at];}
 			if(inverseCells.size()>16)inverseCells.clear();inverseCells.put(key,cells);
 		}
 		byte[] bytes=new byte[6+cells.length];putLong(bytes,0,seed);putWord(bytes,4,res);System.arraycopy(cells,0,bytes,6,cells.length);
@@ -2537,14 +2588,19 @@ class QuickDraw68k {
 		int count=1<<depth;int[] colors=new int[count];
 		if(id>=32&&id<64){for(int i=0;i<count;i++){int gray=count==1?255:255-i*255/(count-1);colors[i]=gray<<16|gray<<8|gray;}}
 		else if(depth==1){colors[0]=0xffffff;colors[1]=0;}
-		else if(depth==2){colors[0]=0xffffff;colors[1]=0xff0000;colors[2]=0x00ff00;colors[3]=0;}
+		else if(depth==2){colors[0]=0xffffff;colors[1]=0xacacac;colors[2]=0x555555;colors[3]=0;} // greys in the System's 'clut' 2 as well
 		else if(depth==4){ // the ROM's 'clut' 4 (the System file's 'clut' 127 and 5 carry the same entries: yellow $FC00 $F37D $052F...)
 			int[] classic={0xffffff,0xfcf305,0xff6402,0xdd0806,0xf20884,0x4600a5,0x0000d4,0x02abea,
 			0x1fb714,0x006411,0x562c05,0x90713a,0xc0c0c0,0x808080,0x404040,0};System.arraycopy(classic,0,colors,0,colors.length);}
 		else {for(int i=0;i<count;i++)colors[i]=MacSystemPalette.rgb(i);} // classic order: 0 = white, 255 = black
 		byte[] table=new byte[8+count*8];putLong(table,0,id);putWord(table,6,count-1); // a standard table's seed is its ID
 		for(int i=0;i<count;i++){int offset=8+i*8,color=colors[i];putWord(table,offset,i);putWord(table,offset+2,(color>>>16&255)*257);
-			putWord(table,offset+4,(color>>>8&255)*257);putWord(table,offset+6,(color&255)*257);}return macApi.createHandle(table);}
+			putWord(table,offset+4,(color>>>8&255)*257);putWord(table,offset+6,(color&255)*257);}
+		if(id==4||id==68)for(int i=0;i<CLUT_4.length;i++)putWord(table,8+(i/3+1)*8+2+i%3*2,CLUT_4[i]);
+		return macApi.createHandle(table);}
+	/** 'clut' 4's entries 1 to 14 in full: not the 8-bit components repeated. */
+	private static final int[] CLUT_4={0xfc00,0xf37d,0x052f,0xffff,0x648a,0x028c,0xdd6b,0x08c2,0x06a2,0xf2d7,0x0856,0x84ec,0x46e3,0,0xa53e,0,0,0xd400,0x0241,0xab54,0xeaff,
+		0x1f21,0xb793,0x1431,0,0x64af,0x11b0,0x5600,0x2c9d,0x0524,0x90d7,0x7160,0x3a34,0xc000,0xc000,0xc000,0x8000,0x8000,0x8000,0x4000,0x4000,0x4000};
 	private int currentPixelSize() throws M68kCpuException {if(currentPort==0||!isColorPort(currentPort))return 1;int map=bitmapPointer(currentPort);return map==0?1:memory.readWord(map+32);}
 	private boolean currentDirect() throws M68kCpuException {if(currentPort==0||!isColorPort(currentPort))return false;int map=bitmapPointer(currentPort);return map!=0&&memory.readWord(map+32)>8;}
 	private int currentColorTable() throws M68kCpuException {if(currentPort==0||!isColorPort(currentPort))return 0;int map=bitmapPointer(currentPort);return map==0?0:memory.readLong(map+42);}
@@ -2575,21 +2631,24 @@ class QuickDraw68k {
 	/** The pixel value of an 0xRRGGBB colour on theGDevice when that is a direct device (as Color2Index gives it), else -1. */
 	int directPixelValue(int rgb) throws M68kCpuException {int map=devicePixMapData();if(map==0||memory.readWord(map+32)<=8)return -1;
 		return colorIndex((long)((rgb>>>16&255)*257)<<32|(long)((rgb>>>8&255)*257)<<16|(rgb&255)*257);}
+	/** An index is an entry's place in the device's table, whatever the entry's value field and ctFlags say (measured on System 7.5.3
+	 *  and Mac OS 9.0 with tables numbered backwards): Seahaven Towers makes its GDevice's table with every value 0. */
 	private int colorIndex(long rgb16) throws M68kCpuException {int map=devicePixMapData();int size=map==0?1:memory.readWord(map+32);boolean direct=map!=0&&size>8;
 		int red=(int)(rgb16>>>32)&0xffff,green=(int)(rgb16>>>16)&0xffff,blue=(int)rgb16&0xffff;if(direct){
 		if(size==16)return (red>>>11&31)<<10|(green>>>11&31)<<5|(blue>>>11&31);
 		return (red>>>8)<<16|(green>>>8)<<8|blue>>>8;}
 		int handle=map==0?0:memory.readLong(map+42),data=handle==0?0:memory.readLong(handle),last=data==0?-1:(short)memory.readWord(data+6),count=Math.min(256,last+1);
-		if(count<=0){int gray=(red*299+green*587+blue*114)/1000;return gray<0x8000?1:0;}
-		long bestDistance=Long.MAX_VALUE;int best=0;
-		BitSet reserved=reservedEntries.get(handle);for(int i=0;i<count;i++){int entry=data+8+i*8,index=memory.readWord(entry);if(reserved!=null&&reserved.get(index))continue;
-			int dr=red-memory.readWord(entry+2),dg=green-memory.readWord(entry+4),db=blue-memory.readWord(entry+6);
-			long distance=(long)dr*dr+(long)dg*dg+(long)db*db;if(distance<bestDistance){bestDistance=distance;best=index;}}return best;}
+		int rgb=(red>>>8)<<16|(green>>>8)<<8|blue>>>8;if(count<=0)return matchFor(WHITE_BLACK).index(rgb);
+		BitSet reserved=reservedEntries.get(handle);int[] colors=new int[count];
+		for(int i=0;i<count;i++){int entry=data+8+i*8;colors[i]=memory.readWord(entry+2)>>>8<<16|memory.readWord(entry+4)>>>8<<8|memory.readWord(entry+6)>>>8;}
+		int best;
+		if(reserved==null||reserved.isEmpty())best=searchColor(colors,rgb);
+		else{boolean[] skip=new boolean[count];for(int i=0;i<count;i++)skip[i]=reserved.get(i);best=searchSteadyColor(colors,rgb,skip);}
+		return best;}
 	private long indexColor(int index) throws M68kCpuException {int map=devicePixMapData();int size=map==0?1:memory.readWord(map+32);boolean direct=map!=0&&size>8;if(direct){
 		if(size==16)return expand5(index>>>10&31)<<32|expand5(index>>>5&31)<<16|expand5(index&31); // the ROM repeats the 5 bits: 19 -> 40167 (Caliban's mappedColor), not 19*65535/31 = 40166
 		return (long)(index>>>16&255)*257<<32|(long)(index>>>8&255)*257<<16|(long)(index&255)*257;}
 		int handle=map==0?0:memory.readLong(map+42),data=handle==0?0:memory.readLong(handle),last=data==0?-1:(short)memory.readWord(data+6),count=Math.min(256,last+1);
-		for(int i=0;i<count;i++){int entry=data+8+i*8;if(memory.readWord(entry)==(index&0xffff))return readRgb16(entry+2);}
 		if(count>0&&index>=0&&index<count)return readRgb16(data+8+index*8+2);long value=index==0?0xffffL:0;return value<<32|value<<16|value;}
 	private static long expand5(int c){return c<<11|c<<6|c<<1|c>>>4;}
 	private long readRgb16(int pointer) throws M68kCpuException {return (long)memory.readWord(pointer)<<32|(long)memory.readWord(pointer+2)<<16|memory.readWord(pointer+4);}
@@ -2912,10 +2971,10 @@ class QuickDraw68k {
 		Bitmap bitmap=readCurrentBitmap();int top=baseline-ascent,mode=(short)memory.readWord(currentPort+TX_MODE);
 		for(int y=0;y<glyph.getHeight();y++)for(int x=0;x<glyph.getWidth();x++)if((glyph.getRGB(x,y)&0xffffff)!=0) {
 			int targetH=h+x,targetV=top+y;if(portAllows(targetH,targetV))
-				bitmap.setInkRgb(targetH,targetV,transferBit(true,bitmap.getInkRgb(targetH,targetV),mode,bitmap.pixelSize));
+				bitmap.setInkRgb(targetH,targetV,transferBit(true,bitmap.getInkRgb(targetH,targetV),mode,bitmap));
 		}
 		if((face&4)!=0)for(int x=0;x<advance;x++)if(portAllows(h+x,baseline+1))
-			bitmap.setInkRgb(h+x,baseline+1,transferBit(true,bitmap.getInkRgb(h+x,baseline+1),mode,bitmap.pixelSize));
+			bitmap.setInkRgb(h+x,baseline+1,transferBit(true,bitmap.getInkRgb(h+x,baseline+1),mode,bitmap));
 	}
 
 	private boolean getFontInfo(M68kCpu cpu) throws M68kCpuException {
@@ -3041,27 +3100,11 @@ class QuickDraw68k {
 	private boolean closeRegion(M68kCpu cpu) throws M68kCpuException {
 		int region=memory.readLong(cpu.a[7]);cpu.a[7]+=4;
 		if(region!=0){QdRegion shape=openRegionShape==null?QdRegion.empty():openRegionShape;
-			if(!openRegionLines.isEmpty())shape=QdRegion.combine(shape,linesRegion(openRegionLines),QdRegion.XOR);
+			if(!openRegionLines.isEmpty())shape=QdRegion.combine(shape,QdShapes.outline(openRegionLines).region(),QdRegion.XOR);
 			writeRegion(region,shape);}
 		if(regionOpen&&openRegionPort!=0)memory.writeWord(openRegionPort+PN_VIS,(short)memory.readWord(openRegionPort+PN_VIS)+1); // ShowPen (uncapped, as the ROM)
 		regionOpen=false;openRegionLines.clear();openRegionShape=null;return true;
 	}
-	/** The even-odd fill of a set of line segments: crossings at each pixel row's centre, paired left to right. */
-	private static QdRegion linesRegion(List<int[]> lines) {
-		int top=Integer.MAX_VALUE,bottom=Integer.MIN_VALUE;
-		for(int[] l:lines){if(l[1]==l[3])continue;top=Math.min(top,Math.min(l[1],l[3]));bottom=Math.max(bottom,Math.max(l[1],l[3]));}
-		if(top>=bottom)return QdRegion.empty();
-		List<int[]> rows=new ArrayList<int[]>();int[] crossings=new int[16];
-		for(int v=top;v<bottom;v++){int n=0;
-			for(int[] l:lines){int v0=l[1],v1=l[3];if(v0==v1||v<Math.min(v0,v1)||v>=Math.max(v0,v1))continue;
-				double x=l[0]+(double)(l[2]-l[0])*((v+0.5)-v0)/(v1-v0);
-				if(n==crossings.length)crossings=Arrays.copyOf(crossings,n*2);crossings[n++]=(int)Math.ceil(x-0.5);}
-			Arrays.sort(crossings,0,n);int[] xs=new int[n];int m=0;
-			for(int i=0;i+1<n;i+=2){int l=crossings[i],r=crossings[i+1];if(l>=r)continue;if(m>0&&xs[m-1]==l)xs[m-1]=r;else{xs[m++]=l;xs[m++]=r;}}
-			rows.add(Arrays.copyOf(xs,m));}
-		return QdRegion.fromRows(top,rows);
-	}
-
 	/**
 	 * BitMapToRegion(region, bitMap): OSErr - the black pixels of a bitmap become the region (a PixMap, or a CGrafPort's
 	 * portBits whose rowBytes flag $C000 leads to the PixMap Handle, is read the same way). WDEFs of shaped windows draw
@@ -3396,30 +3439,16 @@ class QuickDraw68k {
 	private void recordOpenRegionLine(int h0,int v0,int h1,int v1) {
 		if(regionOpen&&currentPort==openRegionPort)openRegionLines.add(new int[]{h0,v0,h1,v1});
 	}
-	/** The pixels of {@code bounds} passing {@code test} as a region (ovals, round rectangles, arcs, polygons). */
-	private QdRegion regionOfShape(Rect bounds,PixelTest test) {
-		if(bounds.empty())return QdRegion.empty();List<int[]> rows=new ArrayList<int[]>();int[] xs=new int[8];
-		for(int v=bounds.top;v<bounds.bottom;v++){int n=0;boolean in=false;
-			for(int h=bounds.left;h<=bounds.right;h++){boolean inside=h<bounds.right&&test.inside(h,v);
-				if(inside!=in){if(n==xs.length)xs=Arrays.copyOf(xs,n*2);xs[n++]=h;in=inside;}}
-			rows.add(Arrays.copyOf(xs,n));}
-		return QdRegion.fromRows(bounds.top,rows);
+	private QdRegion ovalRegion(Rect rect){return QdShapes.oval(rect.left,rect.top,rect.right,rect.bottom).region();}
+	private QdRegion roundRectRegion(Rect rect,int ovalWidth,int ovalHeight){return QdShapes.roundRect(rect.left,rect.top,rect.right,rect.bottom,ovalWidth,ovalHeight).region();}
+	private QdRegion arcRegion(Rect rect,int startAngle,int arcAngle){
+		return QdShapes.oval(rect.left,rect.top,rect.right,rect.bottom).arc(rect.left,rect.top,rect.right,rect.bottom,startAngle,arcAngle).region();
 	}
-	private interface PixelTest {boolean inside(int h,int v);}
-	private QdRegion ovalRegion(final Rect rect) {
-		final double radiusX=(rect.right-rect.left)/2.0,radiusY=(rect.bottom-rect.top)/2.0,centerX=rect.left+radiusX,centerY=rect.top+radiusY;
-		return regionOfShape(rect,new PixelTest(){@Override public boolean inside(int h,int v){double dx=(h+0.5-centerX)/radiusX,dy=(v+0.5-centerY)/radiusY;return dx*dx+dy*dy<=1.0;}});
-	}
-	private QdRegion roundRectRegion(final Rect rect,final int ovalWidth,final int ovalHeight) {
-		return regionOfShape(rect,new PixelTest(){@Override public boolean inside(int h,int v){return insideRoundRect(h,v,rect,ovalWidth,ovalHeight);}});
-	}
-	private QdRegion arcRegion(final Rect rect,final int startAngle,final int arcAngle) {
-		final double radiusX=(rect.right-rect.left)/2.0,radiusY=(rect.bottom-rect.top)/2.0,centerX=rect.left+radiusX,centerY=rect.top+radiusY;
-		return regionOfShape(rect,new PixelTest(){@Override public boolean inside(int h,int v){double dx=(h+0.5-centerX)/radiusX,dy=(v+0.5-centerY)/radiusY;if(dx*dx+dy*dy>1.0)return false;
-			double angle=Math.toDegrees(Math.atan2(dx,-dy));if(angle<0)angle+=360.0;return angleInSweep(angle,startAngle,arcAngle);}});
-	}
-	private QdRegion polygonRegion(final List<QdPoint> points) {
-		return regionOfShape(polygonBounds(points),new PixelTest(){@Override public boolean inside(int h,int v){return pointInPolygon(h+0.5,v+0.5,points);}});
+	private QdRegion polygonRegion(List<QdPoint> points){return QdShapes.inside(polygonLines(points)).region();}
+	/** A polygon's edges, the closing one included. */
+	private static List<int[]> polygonLines(List<QdPoint> points){
+		int[] h=new int[points.size()],v=new int[points.size()];for(int i=0;i<h.length;i++){h[i]=points.get(i).h;v[i]=points.get(i).v;}
+		return QdShapes.closed(h,v);
 	}
 
 	/** Colour QuickDraw matches colours through theGDevice's inverse table, not the destination PixMap's own table. When a
@@ -3458,9 +3487,10 @@ class QuickDraw68k {
 	 * without colorizing, black went to 0 and the whole editor showed inverted. Black on white (the default) changes nothing,
 	 * so sources keep their own tables then; other bitmaps are returned as they are.
 	 */
-	private Bitmap colorized(Bitmap source) throws M68kCpuException {
+	private Bitmap colorized(Bitmap source,Bitmap destination,int mode) throws M68kCpuException {
 		if(source.pixelSize!=1||source.direct||source.getClass()!=Bitmap.class||currentPort==0||!isColorPort(currentPort))return source;
-		int foreground=~portForegroundInk()&0xffffff,background=~portBackgroundInk()&0xffffff;
+		int foreground=~rgbInk(foregroundInk(destination),destination)&0xffffff,background=~portBackgroundInk()&0xffffff;
+		if((mode&~0x40)==36)background=0xffffff; // transparent leaves out pixels of the background colour, and there a clear bit is none (measured)
 		if(foreground==0&&background==0xffffff)return source;
 		return new Bitmap(source.base,source.rowBytes,source.bounds,1,false,new int[]{background,foreground});
 	}
@@ -3581,9 +3611,10 @@ class QuickDraw68k {
 		int destinationRect=memory.readLong(sp+6),sourceRect=memory.readLong(sp+10);
 		int destinationBits=memory.readLong(sp+14),sourceBits=memory.readLong(sp+18);cpu.a[7]+=22;
 		if(sourceBits==0||destinationBits==0||sourceRect==0||destinationRect==0)return true;
-		Bitmap source=colorized(screenWithWindowsAbove(sourceBits,readBitmap(sourceBits))),destination=readBitmap(destinationBits);
+		Bitmap destination=readBitmap(destinationBits);matchThroughCurrentDevice(destination);
+		Bitmap source=colorized(screenWithWindowsAbove(sourceBits,readBitmap(sourceBits)),destination,mode);
 		Rect sourceArea=readRect(sourceRect),destinationArea=readRect(destinationRect);
-		matchThroughCurrentDevice(destination);screenBlitBegins(destination);
+		screenBlitBegins(destination);
 		if(Mac68kApi.TRACE)System.err.println("[68K] CopyBits cur $"+Integer.toHexString(currentPort)+" bk "+Integer.toHexString(~portBackgroundInk()&0xffffff)+" src $"+Integer.toHexString(sourceBits)+" rowBytes="+source.rowBytes+" depth="+source.pixelSize+" bounds="+source.bounds.left+","+source.bounds.top+","+source.bounds.right+","+source.bounds.bottom+" base=$"+Integer.toHexString(source.base)+" rect="+sourceArea.left+","+sourceArea.top+","+sourceArea.right+","+sourceArea.bottom+" -> dst $"+Integer.toHexString(destinationBits)+" base=$"+Integer.toHexString(destination.base)+" bounds="+destination.bounds+" depth="+destination.pixelSize+" clip "+currentClip()+" rect="+destinationArea.left+","+destinationArea.top+","+destinationArea.right+","+destinationArea.bottom+" mode="+mode+" srcPalette="+(source.palette==null?"direct":describePalette(source.palette))+" dstPalette="+(destination.palette==null?"direct":describePalette(destination.palette))+" tables $"+Integer.toHexString(source.colorTable)+"/$"+Integer.toHexString(destination.colorTable)+" seeds "+tableSeed(source.colorTable)+"/"+tableSeed(destination.colorTable));
 		int sourceWidth=sourceArea.right-sourceArea.left,sourceHeight=sourceArea.bottom-sourceArea.top;
 		int destinationWidth=destinationArea.right-destinationArea.left,destinationHeight=destinationArea.bottom-destinationArea.top;
@@ -3606,7 +3637,9 @@ class QuickDraw68k {
 		// ditherCopy that shrinks a colour source averages the source pixels each destination pixel covers (Inside Macintosh:
 		// Imaging With QuickDraw, ditherCopy), where srcCopy drops all but one: ColorizeHC "Add" with "Copy with Dithering"
 		// shrinks its 16-bit picture so, and ColorHCテクニカル's mosaic (card モザイク, スクリプト2) showed no in-between colours
-		boolean average=mode==64&&colorize==null&&source.pixelSize>1&&(sourceWidth>destinationWidth||sourceHeight>destinationHeight);
+		// A direct (16- or 32-bit) source is averaged so in every mode; a shrunk indexed one keeps the highest pixel value covered.
+		boolean shrinks=sourceWidth>destinationWidth||sourceHeight>destinationHeight;
+		boolean average=shrinks&&(source.direct||mode==64&&colorize==null&&source.pixelSize>1);
 		boolean byIndex=!average&&colorize==null&&(mode&~0x40)==0&&!source.direct&&(destination.direct?destination instanceof ScreenBitmap&&((ScreenBitmap)destination).indexed(source.pixelSize)&&drawnThroughScreen(source,destination):paletteMap!=null||source.pixelSize==destination.pixelSize&&source.pixelSize>1&&(sameColorTable(source,destination)||drawnThroughScreen(source,destination)));
 		Rect mask=maskRegion==0?null:readRegionRect(maskRegion);
 		Rect drawingArea=intersection(destinationArea,destination.bounds);
@@ -3618,6 +3651,12 @@ class QuickDraw68k {
 		if(clipped&&penHidden())return true;
 		if(clipped)drawingArea=intersection(drawingArea,currentClipBounds(destination));
 		if(drawingArea.empty())return true;
+		if(Stereo68k.on()){ // a 3D renderer's frame carried on (a headset's right eye: Stereo68k), in each buffer's own pixels
+			Rect sb=source.bounds,db=destination.bounds;
+			Stereo68k.copied(source.base,sourceArea.left-sb.left,sourceArea.top-sb.top,sourceArea.right-sb.left,sourceArea.bottom-sb.top,
+				destination.base,destinationArea.left-db.left,destinationArea.top-db.top,destinationArea.right-db.left,destinationArea.bottom-db.top,
+				drawingArea.left-db.left,drawingArea.top-db.top,drawingArea.right-db.left,drawingArea.bottom-db.top);
+		}
 		if(clipped&&mask==null&&(mode&~0x40)==0&&!clipHasShape()&&app!=null&&app.windows!=null){Rect port=readRect(currentPort+PORT_RECT);
 			app.windows.drawnOver(currentPort,drawingArea.top-port.top,drawingArea.left-port.left,drawingArea.bottom-port.top,drawingArea.right-port.left);}
 		if(sourceWidth==destinationWidth&&sourceHeight==destinationHeight&&(long)sourceWidth*sourceHeight>16_777_216L){
@@ -3678,18 +3717,25 @@ class QuickDraw68k {
 		int[] snapshot=null;
 		if(!byIndex){snapshot=snapshotScratch=ints(snapshotScratch,(int)pixels);
 			for(int y=0;y<sourceHeight;y++)for(int x=0;x<sourceWidth;x++)
-				snapshot[y*sourceWidth+x]=source.getInkRgbUnclipped(sourceArea.left+x,sourceArea.top+y);
-			if(average){snapshot=averagedSnapshot(snapshot,sourceWidth,sourceHeight,destinationWidth,destinationHeight);sourceWidth=destinationWidth;sourceHeight=destinationHeight;pixels=(long)sourceWidth*sourceHeight;}}
+				snapshot[y*sourceWidth+x]=source.getInkRgbUnclipped(sourceArea.left+x,sourceArea.top+y);}
+		// the pixel values too, for shrinking and for the modes below that work on them
+		int booleanMode=mode&~0x40;int[] values=null;
+		if(!source.direct&&(shrinks||booleanMode>=1&&booleanMode<=7&&booleanMode!=4||booleanMode==36)){values=new int[(int)pixels];
+			for(int y=0;y<sourceHeight;y++)for(int x=0;x<sourceWidth;x++)values[y*sourceWidth+x]=source.getIndexUnclipped(sourceArea.left+x,sourceArea.top+y);}
+		if(shrinks){ // from here on the source is as small as the destination where it was larger
+			if(average)snapshot=QdShapes.mean(snapshot,sourceWidth,sourceHeight,destinationWidth,destinationHeight,source.pixelSize==16);
+			if(values!=null){int[] picked=QdShapes.highest(values,sourceWidth,sourceHeight,destinationWidth,destinationHeight);
+				if(!average&&snapshot!=null)snapshot=pick(snapshot,picked);values=pick(values,picked);}
+			sourceWidth=Math.min(sourceWidth,destinationWidth);sourceHeight=Math.min(sourceHeight,destinationHeight);pixels=(long)sourceWidth*sourceHeight;}
 		// srcOr/srcXor/srcBic (and the not- forms) between indexed PixMaps work on the pixel values, the source matched into the
 		// destination's table first: a dark grey ORed over a colour gives an entry near black, not a mix of the two colours.
 		// PUGO_GT ORs its road over the 8-bit "人工大陸のシルエット" picture; on a Mac the shapes show black on the road.
-		int booleanMode=mode&~0x40;int[] sourceIndexes=null;
-		if(colorize==null&&booleanMode>=1&&booleanMode<=7&&booleanMode!=4&&!source.direct&&!destination.direct&&source.pixelSize>1&&destination.pixelSize>1
+		int[] sourceIndexes=null;
+		if(colorize==null&&booleanMode>=1&&booleanMode<=7&&booleanMode!=4&&!destination.direct&&source.pixelSize>1&&destination.pixelSize>1
 			&&!(source instanceof ScreenBitmap)&&!(destination instanceof ScreenBitmap)){
-			boolean shared=source.pixelSize==destination.pixelSize&&(sameColorTable(source,destination)||drawnThroughScreen(source,destination));
+			boolean shared=!source.direct&&source.pixelSize==destination.pixelSize&&(sameColorTable(source,destination)||drawnThroughScreen(source,destination));
 			sourceIndexes=new int[(int)pixels];
-			for(int y=0;y<sourceHeight;y++)for(int x=0;x<sourceWidth;x++)
-				sourceIndexes[y*sourceWidth+x]=paletteMap!=null?paletteMap[source.getIndexUnclipped(sourceArea.left+x,sourceArea.top+y)]:shared?source.getIndexUnclipped(sourceArea.left+x,sourceArea.top+y):destination.nearestColor(~snapshot[y*sourceWidth+x]&0xffffff);
+			for(int i=0;i<pixels;i++)sourceIndexes[i]=paletteMap!=null?paletteMap[values[i]]:shared?values[i]:source.direct?destination.cellColor(~snapshot[i]&0xffffff):destination.nearestColor(~snapshot[i]&0xffffff);
 		}
 		// transparent between indexed PixMaps of one table leaves the background out and moves the other pixel values untouched, as
 		// srcCopy does (byIndex): matching ctSeeds are one table whatever the entries say. Director draws a stretched Background
@@ -3697,9 +3743,8 @@ class QuickDraw68k {
 		// entries Quarry's navy board got the 'clut' 8 index of navy, which is pink in the Windows palette on the screen.
 		if(colorize==null&&booleanMode==36&&!source.direct&&!destination.direct&&source.pixelSize>1&&!(source instanceof ScreenBitmap)&&!(destination instanceof ScreenBitmap)
 			&&(paletteMap!=null||source.pixelSize==destination.pixelSize&&(sameColorTable(source,destination)||drawnThroughScreen(source,destination)))){
-			int background=transparentBackgroundRgb();sourceIndexes=new int[(int)pixels];
-			for(int y=0;y<sourceHeight;y++)for(int x=0;x<sourceWidth;x++){int value=source.getIndexUnclipped(sourceArea.left+x,sourceArea.top+y);
-				sourceIndexes[y*sourceWidth+x]=(~snapshot[y*sourceWidth+x]&0xffffff)==background?-1:paletteMap!=null?paletteMap[value]:value;}
+			int background=transparentBackgroundRgb(),backgroundIndex=destination.nearestColor(background);sourceIndexes=new int[(int)pixels];
+			for(int i=0;i<pixels;i++){int s=paletteMap!=null?paletteMap[values[i]]:values[i];sourceIndexes[i]=(~snapshot[i]&0xffffff)==background||s==backgroundIndex?-1:s;}
 		}
 		// A one-bit source in srcOr/srcXor/srcBic (and the not- forms) on a colour destination: a set bit gives the foreground
 		// colour (srcOr), inverts (srcXor) or gives the background colour (srcBic) and a clear bit leaves the pixel (Inside
@@ -3707,9 +3752,9 @@ class QuickDraw68k {
 		// ORing the colorized inks drew a white foreground as nothing: SoftWindows writes Windows' captions and selected icon
 		// titles so, white glyphs in srcOr, and they were missing.
 		boolean[] oneBitSource=null;
-		if(colorize==null&&sourceIndexes==null&&source.pixelSize==1&&!source.direct&&destination.pixelSize>1&&booleanMode>=1&&booleanMode<=7&&booleanMode!=4){
+		if(colorize==null&&sourceIndexes==null&&source.pixelSize==1&&!source.direct&&(destination.pixelSize>1||currentPort!=0&&isColorPort(currentPort))&&(booleanMode>=1&&booleanMode<=7&&booleanMode!=4||booleanMode==36&&destination.pixelSize==1)){
 			oneBitSource=new boolean[(int)pixels];
-			for(int y=0;y<sourceHeight;y++)for(int x=0;x<sourceWidth;x++)oneBitSource[y*sourceWidth+x]=source.getIndexUnclipped(sourceArea.left+x,sourceArea.top+y)!=0;
+			for(int i=0;i<pixels;i++)oneBitSource[i]=values[i]!=0;
 		}
 		// ditherCopy into fewer colours (a 1-bit or indexed destination from a deeper source): the source's colours with their
 		// error diffused, as QuickDraw dithers; it was srcCopy here, a hard threshold at half luminance (Rinaldi's PictToClip "d=1")
@@ -3721,16 +3766,15 @@ class QuickDraw68k {
 		for(int v=drawingArea.top;v<drawingArea.bottom;v++)for(int h=drawingArea.left;h<drawingArea.right;h++) {
 			if(shaped&&!regionsAllow(h,v)){skipped++;continue;}if(maskShape!=null&&!maskShape.contains(h,v))continue;
 			changed++;
-			int sx=(int)(((long)(h-destinationArea.left)*sourceWidth)/destinationWidth);
-			int sy=(int)(((long)(v-destinationArea.top)*sourceHeight)/destinationHeight);
-			if(byIndex){int value=source.getIndexUnclipped(sourceArea.left+sx,sourceArea.top+sy);destination.setIndex(h,v,paletteMap!=null?paletteMap[value]:value);continue;}
+			int sx=QdShapes.source(h-destinationArea.left,sourceWidth,destinationWidth),sy=QdShapes.source(v-destinationArea.top,sourceHeight,destinationHeight);
+			if(byIndex){int value=values!=null?values[sy*sourceWidth+sx]:source.getIndexUnclipped(sourceArea.left+sx,sourceArea.top+sy);destination.setIndex(h,v,paletteMap!=null?paletteMap[value]:value);continue;}
 			if(sourceIndexes!=null&&booleanMode==36){int s=sourceIndexes[sy*sourceWidth+sx];if(s>=0)destination.setIndex(h,v,s);continue;}
 			if(sourceIndexes!=null){int s=sourceIndexes[sy*sourceWidth+sx],d=destination.getIndex(h,v);if((booleanMode&4)!=0)s=~s;
 				destination.setIndex(h,v,(booleanMode&3)==1?s|d:(booleanMode&3)==2?s^d:~s&d);continue;}
-			if(oneBitSource!=null){destination.setInkRgb(h,v,transferBit(oneBitSource[sy*sourceWidth+sx],destination.getInkRgb(h,v),booleanMode,destination.pixelSize));continue;}
+			if(oneBitSource!=null){destination.setInkRgb(h,v,transferBit(oneBitSource[sy*sourceWidth+sx],destination.getInkRgb(h,v),booleanMode,destination));continue;}
 			int sourcePixel=snapshot[sy*sourceWidth+sx],destinationPixel=destination.getInkRgb(h,v);
 			if(colorize!=null)sourcePixel=(sourcePixel&colorize[0]|~sourcePixel&colorize[1])&0xffffff;
-			destination.setInkRgb(h,v,transferInk(sourcePixel,destinationPixel,mode,destination));
+			destination.setInkRgb(h,v,transferInk(sourcePixel,destinationPixel,mode,destination,colorize!=null||source.pixelSize==1?0:source.pixelSize));
 		}
 		if(Mac68kApi.TRACE)System.err.println("[68K] CopyBits drawingArea "+drawingArea+" clipped="+clipped+" shaped="+shaped+" changed="+changed+" skipped="+skipped);
 		return true;
@@ -3746,9 +3790,9 @@ class QuickDraw68k {
 		int[] table=d.matchPalette!=null?d.matchPalette:d.palette;
 		float[][] here={new float[w+2],new float[w+2],new float[w+2]},below={new float[w+2],new float[w+2],new float[w+2]};
 		for(int v=area.top;v<area.bottom;v++){
-			int sy=(int)(((long)(v-destinationArea.top)*sh)/dh);
+			int sy=QdShapes.source(v-destinationArea.top,sh,dh);
 			for(int x=0;x<w;x++){
-				int h=area.left+x,sx=(int)(((long)(h-destinationArea.left)*sw)/dw),rgb=~inks[sy*sw+sx]&0xffffff;
+				int h=area.left+x,sx=QdShapes.source(h-destinationArea.left,sw,dw),rgb=~inks[sy*sw+sx]&0xffffff;
 				float r=clamp((rgb>>>16&255)+here[0][x+1]),g=clamp((rgb>>>8&255)+here[1][x+1]),b=clamp((rgb&255)+here[2][x+1]);
 				int chosen,index=-1;
 				if(d.pixelSize==1||table==null)chosen=(r*30+g*59+b*11)/100<128?0:0xffffff;
@@ -3762,17 +3806,7 @@ class QuickDraw68k {
 		}
 	}
 	private static float clamp(float value){return value<0?0:value>255?255:value;}
-	/** A snapshot (inks: inverted RGB, {@code sw} x {@code sh}) shrunk to {@code dw} x {@code dh}: each pixel the mean of the source
-	 *  pixels it covers along a shrunk axis (one pixel along a stretched one), for ditherCopy's shrinking. */
-	private static int[] averagedSnapshot(int[] inks,int sw,int sh,int dw,int dh){
-		int[] result=new int[dw*dh];
-		for(int y=0;y<dh;y++){int y0=(int)((long)y*sh/dh),y1=Math.max(y0+1,(int)((long)(y+1)*sh/dh));
-			for(int x=0;x<dw;x++){int x0=(int)((long)x*sw/dw),x1=Math.max(x0+1,(int)((long)(x+1)*sw/dw));
-				long r=0,g=0,b=0;int n=(y1-y0)*(x1-x0);
-				for(int sy=y0;sy<y1;sy++)for(int sx=x0;sx<x1;sx++){int rgb=~inks[sy*sw+sx];r+=rgb>>>16&255;g+=rgb>>>8&255;b+=rgb&255;}
-				result[y*dw+x]=~((int)((r+n/2)/n)<<16|(int)((g+n/2)/n)<<8|(int)((b+n/2)/n))&0xffffff;}}
-		return result;
-	}
+	private static int[] pick(int[] values,int[] positions){int[] picked=new int[positions.length];for(int i=0;i<picked.length;i++)picked[i]=values[positions[i]];return picked;}
 
 	/**
 	 * The source index -> destination index map of a row copy between indexed PixMaps with different tables, or null when
@@ -3807,7 +3841,7 @@ class QuickDraw68k {
 		if(!byIndex)for(int y=0;y<sourceHeight;y++)for(int x=0;x<sourceWidth;x++)snapshot[y*sourceWidth+x]=source.getInkRgb(sourceArea.left+x,sourceArea.top+y);
 		for(int v=drawingArea.top;v<drawingArea.bottom;v++)for(int h=drawingArea.left;h<drawingArea.right;h++){int sx=h-destinationArea.left,sy=v-destinationArea.top;
 			if(byIndex){destination.setIndex(h,v,source.getIndex(sourceArea.left+sx,sourceArea.top+sy));continue;}
-			destination.setInkRgb(h,v,transferInk(snapshot[sy*sourceWidth+sx],destination.getInkRgb(h,v),mode,destination));}
+			destination.setInkRgb(h,v,transferInk(snapshot[sy*sourceWidth+sx],destination.getInkRgb(h,v),mode,destination,source.pixelSize));}
 		byte[] generic=memory.readBytes(destination.base,length);int mismatches=0,first=-1;
 		for(int i=0;i<length;i++)if(rows[i]!=generic[i]){if(first<0)first=i;mismatches++;}
 		if(mismatches>0)System.err.println("[68K] CopyBits row copy MISMATCH: "+mismatches+" bytes, first at row "+(first/destination.rowBytes)+" byte "+(first%destination.rowBytes)+" src depth "+source.pixelSize+" bounds "+source.bounds+" rect "+sourceArea+" -> dst depth "+destination.pixelSize+" bounds "+destination.bounds+" rect "+destinationArea+" drawing "+drawingArea+(indexMap!=null?" (index map)":sourceColors!=null?" (to direct)":" (raw)")+" byIndex="+byIndex);
@@ -3853,7 +3887,7 @@ class QuickDraw68k {
 			if(sourceColors!=null){
 				for(int x=0,o=0;x<width;x++){int v=values[x],rgb=v<sourceColors.length?sourceColors[v]:0;
 					if(dps==16){int value=(rgb>>>19&31)<<10|(rgb>>>11&31)<<5|(rgb>>>3&31);row[o++]=(byte)(value>>>8);row[o++]=(byte)value;}
-					else{row[o++]=(byte)0xff;row[o++]=(byte)(rgb>>>16);row[o++]=(byte)(rgb>>>8);row[o++]=(byte)rgb;}}
+					else{row[o++]=0;row[o++]=(byte)(rgb>>>16);row[o++]=(byte)(rgb>>>8);row[o++]=(byte)rgb;}}
 			}else{
 				java.util.Arrays.fill(row,0,destinationSpan,(byte)0);
 				if(headMask!=0)row[0]=(byte)(memory.readByte(address)&headMask);
@@ -3887,7 +3921,7 @@ class QuickDraw68k {
 		int sp=cpu.a[7],destinationRect=memory.readLong(sp),maskRect=memory.readLong(sp+4),sourceRect=memory.readLong(sp+8);
 		int destinationBits=memory.readLong(sp+12),maskBits=memory.readLong(sp+16),sourceBits=memory.readLong(sp+20);cpu.a[7]+=24;
 		if(sourceBits==0||maskBits==0||destinationBits==0||sourceRect==0||maskRect==0||destinationRect==0)return true;
-		Bitmap source=colorized(readBitmap(sourceBits)),mask=readBitmap(maskBits),destination=readBitmap(destinationBits);
+		Bitmap mask=readBitmap(maskBits),destination=readBitmap(destinationBits),source=colorized(readBitmap(sourceBits),destination,0);
 		Rect sourceArea=readRect(sourceRect),maskArea=readRect(maskRect),destinationArea=readRect(destinationRect);
 		matchThroughCurrentDevice(destination); // a paint bucket copies the flooded area under the editor's device
 		int sourceWidth=sourceArea.right-sourceArea.left,sourceHeight=sourceArea.bottom-sourceArea.top;
@@ -3912,6 +3946,18 @@ class QuickDraw68k {
 		if(mask.pixelSize>1){weights=new int[(int)maskPixels];
 			for(int v=0;v<maskHeight;v++)for(int h=0;h<maskWidth;h++){int ink=mask.getInkRgb(maskArea.left+h,maskArea.top+v);int w=(299*(ink>>>16&255)+587*(ink>>>8&255)+114*(ink&255))/1000;weights[v*maskWidth+h]=w;maskSnapshot[v*maskWidth+h]=w>0;}}
 		else for(int v=0;v<maskHeight;v++)for(int h=0;h<maskWidth;h++)maskSnapshot[v*maskWidth+h]=mask.get(maskArea.left+h,maskArea.top+v);
+		// shrunk as CopyBits does: one-bit bitmaps keep their black pixels, indexed ones the highest value, deep ones are averaged
+		if(sourceWidth>destinationWidth||sourceHeight>destinationHeight){
+			if(source.direct)sourceSnapshot=QdShapes.mean(sourceSnapshot,sourceWidth,sourceHeight,destinationWidth,destinationHeight,source.pixelSize==16);
+			else{int[] values=new int[(int)sourcePixels];
+				for(int v=0;v<sourceHeight;v++)for(int h=0;h<sourceWidth;h++)values[v*sourceWidth+h]=source.getIndex(sourceArea.left+h,sourceArea.top+v);
+				sourceSnapshot=pick(sourceSnapshot,QdShapes.highest(values,sourceWidth,sourceHeight,destinationWidth,destinationHeight));}
+			sourceWidth=Math.min(sourceWidth,destinationWidth);sourceHeight=Math.min(sourceHeight,destinationHeight);}
+		if(maskWidth>destinationWidth||maskHeight>destinationHeight){
+			int[] values=new int[(int)maskPixels];for(int i=0;i<maskPixels;i++)values[i]=weights!=null?weights[i]:maskSnapshot[i]?1:0;
+			values=weights!=null?QdShapes.mean(values,maskWidth,maskHeight,destinationWidth,destinationHeight,false):pick(values,QdShapes.highest(values,maskWidth,maskHeight,destinationWidth,destinationHeight));
+			maskWidth=Math.min(maskWidth,destinationWidth);maskHeight=Math.min(maskHeight,destinationHeight);maskPixels=(long)maskWidth*maskHeight;
+			for(int i=0;i<maskPixels;i++)maskSnapshot[i]=values[i]>0;if(weights!=null)weights=values;}
 		if(Mac68kApi.TRACE){int on=0;for(int i=0;i<maskPixels;i++)if(maskSnapshot[i])on++;System.err.println("[68K] CopyMask mask covers "+on+" of "+maskPixels+" pixels");}
 		Rect drawingArea=intersection(destinationArea,destination.bounds);
 		boolean clipped=currentPort!=0&&isCurrentBitmapArgument(destinationBits);
@@ -3921,12 +3967,12 @@ class QuickDraw68k {
 		// hi-res blocks go where the mask copies the source whole (SmoothZoom); blended pixels are scaled up from their 1x colours
 		final boolean[] maskOn=maskSnapshot;final int[] maskWeights=weights;final int mw=maskWidth,mh=maskHeight,dw=destinationWidth,dh=destinationHeight;final Rect to=destinationArea;
 		SmoothCopy carry=smoothCopyBegin(source,sourceArea,destination,destinationArea,drawingArea,0,shaped,null,(th,tv)->{
-			int mx=(int)(((long)(th-to.left)*mw)/dw),my=(int)(((long)(tv-to.top)*mh)/dh);return maskOn[my*mw+mx]&&(maskWeights==null||maskWeights[my*mw+mx]>=255);});
+			int mx=QdShapes.source(th-to.left,mw,dw),my=QdShapes.source(tv-to.top,mh,dh);return maskOn[my*mw+mx]&&(maskWeights==null||maskWeights[my*mw+mx]>=255);});
 		try{
 			for(int v=drawingArea.top;v<drawingArea.bottom;v++)for(int h=drawingArea.left;h<drawingArea.right;h++) {
 				if(shaped&&!regionsAllow(h,v))continue;
-				int sx=(int)(((long)(h-destinationArea.left)*sourceWidth)/destinationWidth),sy=(int)(((long)(v-destinationArea.top)*sourceHeight)/destinationHeight);
-				int mx=(int)(((long)(h-destinationArea.left)*maskWidth)/destinationWidth),my=(int)(((long)(v-destinationArea.top)*maskHeight)/destinationHeight);
+				int sx=QdShapes.source(h-destinationArea.left,sourceWidth,destinationWidth),sy=QdShapes.source(v-destinationArea.top,sourceHeight,destinationHeight);
+				int mx=QdShapes.source(h-destinationArea.left,maskWidth,destinationWidth),my=QdShapes.source(v-destinationArea.top,maskHeight,destinationHeight);
 				if(!maskSnapshot[my*maskWidth+mx])continue;
 				int ink=sourceSnapshot[sy*sourceWidth+sx],weight=weights==null?255:weights[my*maskWidth+mx];
 				if(byIndex){destination.setIndex(h,v,ink);continue;}
@@ -3946,7 +3992,7 @@ class QuickDraw68k {
 		int sp=cpu.a[7],maskRegion=memory.readLong(sp),mode=(short)memory.readWord(sp+4),destinationRect=memory.readLong(sp+6),maskRect=memory.readLong(sp+10),sourceRect=memory.readLong(sp+14);
 		int destinationBits=memory.readLong(sp+18),maskBits=memory.readLong(sp+22),sourceBits=memory.readLong(sp+26);cpu.a[7]+=30;
 		if(sourceBits==0||maskBits==0||destinationBits==0||sourceRect==0||maskRect==0||destinationRect==0)return true;
-		Bitmap source=colorized(readBitmap(sourceBits)),mask=readBitmap(maskBits),destination=readBitmap(destinationBits);
+		Bitmap mask=readBitmap(maskBits),destination=readBitmap(destinationBits),source=colorized(readBitmap(sourceBits),destination,0);
 		Rect sourceArea=readRect(sourceRect),maskArea=readRect(maskRect),destinationArea=readRect(destinationRect);
 		matchThroughCurrentDevice(destination);
 		int sourceWidth=sourceArea.right-sourceArea.left,sourceHeight=sourceArea.bottom-sourceArea.top;
@@ -3959,6 +4005,15 @@ class QuickDraw68k {
 		int[] sourceSnapshot=maskSourceScratch=ints(maskSourceScratch,(int)sourcePixels);int[] weights=new int[(int)maskPixels];
 		for(int v=0;v<sourceHeight;v++)for(int h=0;h<sourceWidth;h++)sourceSnapshot[v*sourceWidth+h]=source.getInkRgb(sourceArea.left+h,sourceArea.top+v);
 		for(int v=0;v<maskHeight;v++)for(int h=0;h<maskWidth;h++){int ink=mask.getInkRgb(maskArea.left+h,maskArea.top+v);weights[v*maskWidth+h]=(299*(ink>>>16&255)+587*(ink>>>8&255)+114*(ink&255))/1000;}
+		if(sourceWidth>destinationWidth||sourceHeight>destinationHeight){
+			if(source.direct)sourceSnapshot=QdShapes.mean(sourceSnapshot,sourceWidth,sourceHeight,destinationWidth,destinationHeight,source.pixelSize==16);
+			else{int[] values=new int[(int)sourcePixels];
+				for(int v=0;v<sourceHeight;v++)for(int h=0;h<sourceWidth;h++)values[v*sourceWidth+h]=source.getIndex(sourceArea.left+h,sourceArea.top+v);
+				sourceSnapshot=pick(sourceSnapshot,QdShapes.highest(values,sourceWidth,sourceHeight,destinationWidth,destinationHeight));}
+			sourceWidth=Math.min(sourceWidth,destinationWidth);sourceHeight=Math.min(sourceHeight,destinationHeight);}
+		if(maskWidth>destinationWidth||maskHeight>destinationHeight){
+			weights=mask.pixelSize==1?pick(weights,QdShapes.highest(weights,maskWidth,maskHeight,destinationWidth,destinationHeight)):QdShapes.mean(weights,maskWidth,maskHeight,destinationWidth,destinationHeight,false);
+			maskWidth=Math.min(maskWidth,destinationWidth);maskHeight=Math.min(maskHeight,destinationHeight);}
 		Rect drawingArea=intersection(destinationArea,destination.bounds);
 		if(maskRegion!=0)drawingArea=intersection(drawingArea,readRegionRect(maskRegion));
 		boolean clipped=currentPort!=0&&isCurrentBitmapArgument(destinationBits);
@@ -3969,15 +4024,15 @@ class QuickDraw68k {
 		boolean shaped=clipped&&clipHasShape();QdRegion maskShape=maskRegion==0?null:readRegion(maskRegion);if(maskShape!=null&&maskShape.isRect())maskShape=null;
 		final int[] maskWeights=weights;final int mw=maskWidth,mh=maskHeight,dw=destinationWidth,dh=destinationHeight;final Rect to=destinationArea;
 		SmoothCopy carry=smoothCopyBegin(source,sourceArea,destination,destinationArea,drawingArea,mode,shaped,maskShape,(th,tv)->{
-			int mx=(int)(((long)(th-to.left)*mw)/dw),my=(int)(((long)(tv-to.top)*mh)/dh);return maskWeights[my*mw+mx]>=255;});
+			int mx=QdShapes.source(th-to.left,mw,dw),my=QdShapes.source(tv-to.top,mh,dh);return maskWeights[my*mw+mx]>=255;});
 		try{
 			for(int v=drawingArea.top;v<drawingArea.bottom;v++)for(int h=drawingArea.left;h<drawingArea.right;h++) {
 				if(shaped&&!regionsAllow(h,v))continue;if(maskShape!=null&&!maskShape.contains(h,v))continue;
-				int mx=(int)(((long)(h-destinationArea.left)*maskWidth)/destinationWidth),my=(int)(((long)(v-destinationArea.top)*maskHeight)/destinationHeight);
+				int mx=QdShapes.source(h-destinationArea.left,maskWidth,destinationWidth),my=QdShapes.source(v-destinationArea.top,maskHeight,destinationHeight);
 				int weight=weights[my*maskWidth+mx];if(weight==0)continue;
-				int sx=(int)(((long)(h-destinationArea.left)*sourceWidth)/destinationWidth),sy=(int)(((long)(v-destinationArea.top)*sourceHeight)/destinationHeight);
-				int before=destination.getInkRgb(h,v),after=transferInk(sourceSnapshot[sy*sourceWidth+sx],before,mode,destination);
-				if(weight<255)after=mixInk(after,before,weight);
+				int sx=QdShapes.source(h-destinationArea.left,sourceWidth,destinationWidth),sy=QdShapes.source(v-destinationArea.top,sourceHeight,destinationHeight);
+				int before=destination.getInkRgb(h,v),after=transferInk(sourceSnapshot[sy*sourceWidth+sx],before,mode,destination,source.pixelSize);
+				if(weight<255)after=mixInk(rgbInk(after,destination),before,weight);
 				destination.setInkRgb(h,v,after);
 			}
 			if(carry!=null){SmoothCopy c=carry;carry=null;c.end();}
@@ -4010,7 +4065,7 @@ class QuickDraw68k {
 		int width=area.right-area.left,height=area.bottom-area.top;
 		if((long)width*height>16_777_216L)throw new M68kCpuException(rectPointer,"ScrollRect rectangle is too large");
 		chargeBlit(cpu,area,bitmap,BLIT_PLAIN);
-		Rect exposed=null;boolean shaped=clipHasShape();
+		QdRegion exposed=QdRegion.empty();boolean shaped=clipHasShape();
 		// the hi-res blocks of what stays move along (SmoothZoom: scrolled text keeps its smooth glyphs)
 		Rect stays=intersection(area,new Rect(area.top+dv,area.left+dh,area.bottom+dv,area.right+dh));
 		SmoothCopy carry=stays.empty()?null:smoothCopyBegin(bitmap,new Rect(stays.top-dv,stays.left-dh,stays.bottom-dv,stays.right-dh),bitmap,stays,stays,0,shaped,null,null);
@@ -4022,21 +4077,23 @@ class QuickDraw68k {
 		if(!shaped&&bitmap.base!=0&&!(bitmap instanceof ScreenBitmap)&&!NO_ROW_COPY&&area.equals(intersection(area,bitmap.bounds))){
 			Rect moved=intersection(area,new Rect(area.top+dv,area.left+dh,area.bottom+dv,area.right+dh)); // destination of the pixels that stay
 			if(!moved.empty())copyRows(bitmap,new Rect(moved.top-dv,moved.left-dh,moved.bottom-dv,moved.right-dh),bitmap,moved,moved,null,null);
-			if(dv!=0){Rect strip=dv>0?new Rect(area.top,area.left,Math.min(area.bottom,area.top+dv),area.right):new Rect(Math.max(area.top,area.bottom+dv),area.left,area.bottom,area.right);rasterRect(strip,2,0);exposed=strip;}
-			if(dh!=0){Rect strip=dh>0?new Rect(area.top,area.left,area.bottom,Math.min(area.right,area.left+dh)):new Rect(area.top,Math.max(area.left,area.right+dh),area.bottom,area.right);rasterRect(strip,2,0);exposed=exposed==null?strip:union(exposed,strip);}
-			if(updateRegion!=0)writeRegionRect(updateRegion,exposed==null?new Rect(0,0,0,0):exposed);return true;
+			if(dv!=0){Rect strip=dv>0?new Rect(area.top,area.left,Math.min(area.bottom,area.top+dv),area.right):new Rect(Math.max(area.top,area.bottom+dv),area.left,area.bottom,area.right);rasterRect(strip,2,0);exposed=regionOf(strip);}
+			if(dh!=0){Rect strip=dh>0?new Rect(area.top,area.left,area.bottom,Math.min(area.right,area.left+dh)):new Rect(area.top,Math.max(area.left,area.right+dh),area.bottom,area.right);rasterRect(strip,2,0);exposed=QdRegion.combine(exposed,regionOf(strip),QdRegion.UNION);}
+			if(updateRegion!=0)writeRegion(updateRegion,exposed);return true;
 		}
 		int[] snapshot=new int[width*height];
 		for(int v=area.top;v<area.bottom;v++)for(int h=area.left;h<area.right;h++)
 			snapshot[(v-area.top)*width+h-area.left]=bitmap.getInkRgb(h,v);
-		for(int v=area.top;v<area.bottom;v++)for(int h=area.left;h<area.right;h++) {
+		List<int[]> uncovered=new ArrayList<int[]>();
+		for(int v=area.top;v<area.bottom;v++){int[] row=new int[8];int n=0;for(int h=area.left;h<area.right;h++) {
 			if(shaped&&!regionsAllow(h,v))continue;
 			int sourceH=h-dh,sourceV=v-dv;
 			if(contains(area,sourceH,sourceV))bitmap.setInkRgb(h,v,snapshot[(sourceV-area.top)*width+sourceH-area.left]);
 			else {bitmap.setInkRgb(h,v,patternInk(currentPort+BK_PAT,h,v));
-				Rect pixel=new Rect(v,h,v+1,h+1);exposed=exposed==null?pixel:union(exposed,pixel);}
-		}
-		if(updateRegion!=0)writeRegionRect(updateRegion,exposed==null?new Rect(0,0,0,0):exposed);return true;
+				if(n>0&&row[n-1]==h)row[n-1]=h+1;else{if(n==row.length)row=Arrays.copyOf(row,n*2);row[n++]=h;row[n++]=h+1;}}
+		}uncovered.add(Arrays.copyOf(row,n));}
+		exposed=QdRegion.fromRows(area.top,uncovered);
+		if(updateRegion!=0)writeRegion(updateRegion,exposed);return true;
 		}finally{if(carry!=null)carry.end();}
 	}
 
@@ -4152,9 +4209,9 @@ class QuickDraw68k {
 	void drawPictureInto(int port,int device,byte[] picture,int[] dest) throws M68kCpuException {
 		if(port==0||picture==null||picture.length<11)return;
 		int handle=macApi.createHandle(picture),savedPort=currentPort,savedDevice=currentGDevice;GWorldState world=gWorlds.get(port);
-		try{currentGDevice=device!=0?device:world!=null?world.offscreenDevice:currentGDevice!=0?currentGDevice:ensureMainGDevice();setCurrentPort(port);
+		try{setCurrentDevice(device!=0?device:world!=null?world.offscreenDevice:currentGDevice!=0?currentGDevice:ensureMainGDevice());setCurrentPort(port);
 			int data=memory.readLong(handle);playPicture(data,picture.length,readRect(data+2),new Rect(dest[0],dest[1],dest[2],dest[3]));}
-		finally{setCurrentPort(savedPort);currentGDevice=savedDevice;macApi.disposeHandleAndFree(handle);}
+		finally{setCurrentPort(savedPort);setCurrentDevice(savedDevice);macApi.disposeHandleAndFree(handle);}
 	}
 
 	/** DrawPicture calls and icons plotted (PlotIcon, PlotCIcon, icon suites: {@link HostQuickDraw68k#drawImage}) so far: the Menu
@@ -4479,7 +4536,7 @@ class QuickDraw68k {
 		int device=ensureMainGDevice(),savedPort=currentPort,savedDevice=currentGDevice;
 		GWorldState world=createGWorld(depth,bounds,0,device,0);fillWhiteOpaque(world);int handle=macApi.createHandle(picture);
 		try {
-			currentGDevice=device;setCurrentPort(world.port);
+			setCurrentDevice(device);setCurrentPort(world.port);
 			playPicture(memory.readLong(handle),picture.length,frame,bounds);
 			BufferedImage image=new BufferedImage(width,height,BufferedImage.TYPE_INT_RGB);
 			int[] pixels=((java.awt.image.DataBufferInt)image.getRaster().getDataBuffer()).getData();
@@ -4487,7 +4544,7 @@ class QuickDraw68k {
 			for(int y=0;y<height;y++)for(int x=0;x<width;x++)pixels[y*width+x]=~bitmap.getInkRgb(x,y)&0xffffff;
 			return image;
 		} finally {
-			setCurrentPort(savedPort);currentGDevice=savedDevice;macApi.disposeHandleAndFree(handle);
+			setCurrentPort(savedPort);setCurrentDevice(savedDevice);macApi.disposeHandleAndFree(handle);
 			disposeGWorldState(world); // frees the world's Handles (pixels, PixMap, regions, grafVars), its offscreen device and the port
 		}
 	}
@@ -4753,27 +4810,36 @@ class QuickDraw68k {
 		return source.right>source.left&&source.bottom>source.top?source:null;
 	}
 
-	/** A picture must identify its version before drawing. Allow the NOP padding used by Infini-D and the
-	 * comments before VersionOp in MacBench's pictures, but do not interpret other data as version 1 commands.
-	 * MacBench's CD Script G includes a header-only picture (picSize 380); the next script command is not PICT data. */
-	private boolean hasPictureVersion(int data,int size) throws M68kCpuException {
+	/** Bytes that follow the opcodes $00 to $1F in a version 1 picture; -1: not known here, or (the clip) not a fixed number. */
+	private static final int[] STATE_OPCODE_BYTES={0,-1,8,2,1,2,4,4,2,8,8,4,4,2,4,4, 8,-1,-1,-1,-1,-1,-1,-1,-1,-1,6,6,0,6,0,6};
+	/**
+	 * Whether a picture's data can be played: it names its version, or it sets its clip before it draws anything. A picture without
+	 * a VersionOp is version 1 to QuickDraw, and nothing shows until a clip opcode comes (measured on Mac OS 9.0). The pages of some
+	 * electronic documents are such pictures: version 2 opcodes without the header, which read byte by byte come to the same, as
+	 * the high bytes and the padding are NOPs. Other data must not be taken for version 1 commands: MacBench's CD Script G includes a
+	 * header-only picture (picSize 380); the next script command is not PICT data. NOP padding (Infini-D) and comments (MacBench's
+	 * pictures) may come before the VersionOp.
+	 */
+	private boolean playablePicture(int data,int size) throws M68kCpuException {
 		int cursor=10;
 		while(cursor<size){
-			int op=memory.readByte(data+cursor++);
-			if(op==0)continue;
+			int op=memory.readByte(data+cursor++),left=size-cursor,skip;
 			if(op==0x11){
-				if(cursor>=size)return false;
+				if(left<1)return false;
 				int version=memory.readByte(data+cursor++);
 				return version==1||version==2&&cursor<size&&memory.readByte(data+cursor)==0xff;
 			}
-			if(op==0xa0){if(size-cursor<2)return false;cursor+=2;continue;}
-			if(op==0xa1){if(size-cursor<4)return false;int count=readPictureWord(data+cursor+2);cursor+=4;if(count>size-cursor)return false;cursor+=count;continue;}
-			return false;
+			if(op==0x01){if(left<10||readPictureWord(data+cursor)<10)return false;Rect clip=readPictureRect(data+cursor+2);return clip.bottom>=clip.top&&clip.right>=clip.left;}
+			if(op==0xa0)skip=2;
+			else if(op==0xa1){if(left<4)return false;skip=4+readPictureWord(data+cursor+2);}
+			else skip=op<STATE_OPCODE_BYTES.length?STATE_OPCODE_BYTES[op]:-1;
+			if(skip<0||skip>left)return false;
+			cursor+=skip;
 		}
 		return false;
 	}
 	private void playPicture(int data,int size,Rect frame,Rect destination) throws M68kCpuException {
-		if(!hasPictureVersion(data,size))return;
+		if(!playablePicture(data,size))return;
 		byte[] savedPort=new byte[GRAF_PORT_SIZE];for(int i=0;i<GRAF_PORT_SIZE;i++)savedPort[i]=(byte)memory.readByte(currentPort+i);
 		PortState portState=state();int savedOriginV=portState.originV,savedOriginH=portState.originH;Rect savedClip=currentClip(),savedStateClip=portState.clip;portState.clip=savedClip;QdRegion savedPictureClip=portState.pictureClip;
 		int savedFgIndex=portState.fgIndex,savedBkIndex=portState.bkIndex,savedFgValue=portState.fgValue,savedBkValue=portState.bkValue;
@@ -5037,7 +5103,7 @@ class QuickDraw68k {
 		Rect area=intersection(destination,currentClipBounds(bitmap));if(area.empty())return;boolean shaped=clipHasShape();
 		for(int v=area.top;v<area.bottom;v++)for(int h=area.left;h<area.right;h++){
 			if(shaped&&!regionsAllow(h,v))continue;
-			int sx=source.left+(int)(((long)(h-destination.left)*sourceWidth)/destinationWidth),sy=source.top+(int)(((long)(v-destination.top)*sourceHeight)/destinationHeight);
+			int sx=source.left+QdShapes.source(h-destination.left,sourceWidth,destinationWidth),sy=source.top+QdShapes.source(v-destination.top,sourceHeight,destinationHeight);
 			if(sx<0||sy<0||sx>=width||sy>=height)continue;int pixel=argb[sy*width+sx];if((pixel>>>24)==0)continue;
 			int ink=~pixel&0xffffff,m=mode&~0x40;bitmap.setInkRgb(h,v,m==0||m==8?ink:transferInk(ink,bitmap.getInkRgb(h,v),m,bitmap));
 		}
@@ -5110,12 +5176,29 @@ class QuickDraw68k {
 		// the clip and visible regions' shapes, not just their boxes: A Farewell to Kings draws its About picture through a clipRgn
 		// with holes (DiffRgn of each text box) and the picture went over the registration texts
 		boolean shaped=clipHasShape();
+		int shownWidth=Math.min(sourceWidth,targetWidth),shownHeight=Math.min(sourceHeight,targetHeight);
+		int[] picked=null,means=null; // a shrunk image: which source pixel each takes, or the colours averaged (as in CopyBits)
+		if((long)sourceWidth*sourceHeight>16_777_216L){shownWidth=sourceWidth;shownHeight=sourceHeight;} // (a very large scan: one pixel of each)
+		else if((shownWidth<sourceWidth||shownHeight<sourceHeight)&&!drawing.empty()){
+			int[] values=new int[sourceWidth*sourceHeight];
+			for(int y=0;y<sourceHeight;y++){int from=sourceRect.top+y-bounds.top;if(from<0||from>=height)continue;byte[] row=rows[from];
+				for(int x=0;x<sourceWidth;x++){int at=sourceRect.left+x-bounds.left;if(at<0)continue;
+					if(direct)values[y*sourceWidth+x]=~directPixelRgb(row,at,pixelSize)&0xffffff;
+					else{int bit=at*pixelSize;if(bit+pixelSize<=rowBytes*8)values[y*sourceWidth+x]=(row[bit>>>3]&0xff)>>>(8-pixelSize-(bit&7))&((1<<pixelSize)-1);}}}
+			if(direct&&matte==null)means=QdShapes.mean(values,sourceWidth,sourceHeight,targetWidth,targetHeight,pixelSize==16);
+			else picked=QdShapes.highest(values,sourceWidth,sourceHeight,targetWidth,targetHeight);
+		}
 		for(int v=drawing.top;v<drawing.bottom;v++)for(int h=drawing.left;h<drawing.right;h++) {
 			if(shaped&&!regionsAllow(h,v))continue;
 			if(maskShape!=null&&!maskShape.contains(maskSource.left+(int)((long)(h-mask.left)*(maskSource.right-maskSource.left)/maskWidth),
 				maskSource.top+(int)((long)(v-mask.top)*(maskSource.bottom-maskSource.top)/maskHeight)))continue;
-			int sx=sourceRect.left+(int)((long)(h-target.left)*sourceWidth/targetWidth);
-			int sy=sourceRect.top+(int)((long)(v-target.top)*sourceHeight/targetHeight),pixel=sx-bounds.left;
+			int sx=QdShapes.source(h-target.left,shownWidth,targetWidth),sy=QdShapes.source(v-target.top,shownHeight,targetHeight);
+			if(means!=null){int ink=means[sy*shownWidth+sx],r=~ink&0xffffff;
+				if(color)destination.setInkRgb(h,v,transferInk(ink,destination.getInkRgb(h,v),mode,destination,pixelSize==16?16:32));
+				else destination.set(h,v,transfer(299*(r>>>16&255)+587*(r>>>8&255)+114*(r&255)<127_500,destination.get(h,v),mode));
+				continue;}
+			if(picked!=null){int at=picked[sy*shownWidth+sx];sx=at%sourceWidth;sy=at/sourceWidth;}
+			sx+=sourceRect.left;sy+=sourceRect.top;int pixel=sx-bounds.left;
 			boolean source=false;int rgb=0xffffff;boolean have=false;
 			if(sy>=bounds.top&&sy<bounds.bottom&&pixel>=0) {
 				byte[] row=rows[sy-bounds.top];
@@ -5132,13 +5215,13 @@ class QuickDraw68k {
 					for(int shift=0;shift<24;shift+=8)mixed|=(((ink>>>shift&255)*weight+(under>>>shift&255)*(255-weight))/255)<<shift;
 					destination.setInkRgb(h,v,mixed);continue;}}
 			if(rawCopy&&have){byte[] row=rows[sy-bounds.top];int o=pixel*4;if(o+3<row.length){destination.setArgb(h,v,(row[o]&0xff)<<24|rgb);continue;}}
-			if(color&&have){int ink=~rgb&0xffffff;destination.setInkRgb(h,v,mode==0?ink:transferInk(ink,destination.getInkRgb(h,v),mode,destination));}
+			if(color&&have){int ink=~rgb&0xffffff;destination.setInkRgb(h,v,mode==0&&!direct?ink:transferInk(ink,destination.getInkRgb(h,v),mode,destination,direct?pixelSize==16?16:32:8));}
 			// a one-bit bitmap in srcOr/srcXor/srcBic (and their not- forms) leaves the colour under its clear bits: ClarisWorks
 			// lays its tool panel picture over a grey (cccccc) column and hilites the chosen tool by swapping that grey
-			else if(destination.pixelSize>1&&(mode&3)!=0&&mode>=0&&mode<=15)destination.setInkRgb(h,v,transferBit(source,destination.getInkRgb(h,v),mode,destination.pixelSize));
+			else if(destination.pixelSize>1&&(mode&3)!=0&&mode>=0&&mode<=15)destination.setInkRgb(h,v,transferBit(source,destination.getInkRgb(h,v),mode,destination));
 			// a one-bit bitmap in an arithmetic mode on a colour destination: its foreground/background colours through the mode,
 			// as transferInk does for patterns (it took mode & 7 as a boolean mode before)
-			else if(destination.pixelSize>1&&(mode<0||mode>15))destination.setInkRgb(h,v,transferBit(source,destination.getInkRgb(h,v),mode,destination.pixelSize));
+			else if(destination.pixelSize>1&&(mode<0||mode>15))destination.setInkRgb(h,v,transferBit(source,destination.getInkRgb(h,v),mode,destination));
 			else destination.set(h,v,transfer(source,destination.get(h,v),mode));
 		}return cursor;
 	}
@@ -5173,7 +5256,7 @@ class QuickDraw68k {
 
 	private int directPixelRgb(byte[] row,int pixel,int pixelSize) {
 		if(pixelSize==16){int offset=pixel*2;if(offset+1>=row.length)return 0xffffff;int value=(row[offset]&0xff)<<8|row[offset+1]&0xff;
-			int red=value>>>10&31,green=value>>>5&31,blue=value&31;return (red*255/31)<<16|(green*255/31)<<8|(blue*255/31);}
+			return ColorMatch.rgb555(value);}
 		int offset=pixel*4;if(offset+3>=row.length)return 0xffffff;return (row[offset+1]&0xff)<<16|(row[offset+2]&0xff)<<8|(row[offset+3]&0xff);
 	}
 
@@ -5198,13 +5281,11 @@ class QuickDraw68k {
 			mapV(rect.bottom,source,destination),mapH(rect.right,source,destination));
 	}
 	private int mapH(int value,Rect source,Rect destination) {int width=source.right-source.left;
-		return width==0?destination.left:destination.left+(int)((long)(value-source.left)*(destination.right-destination.left)/width);}
+		return destination.left+(width==0?0:QdShapes.scaled(value-source.left,width,destination.right-destination.left));}
 	private int mapV(int value,Rect source,Rect destination) {int height=source.bottom-source.top;
-		return height==0?destination.top:destination.top+(int)((long)(value-source.top)*(destination.bottom-destination.top)/height);}
-	private int scaleH(int value,Rect source,Rect destination) {int width=source.right-source.left;
-		return width==0?value:(int)((long)value*(destination.right-destination.left)/width);}
-	private int scaleV(int value,Rect source,Rect destination) {int height=source.bottom-source.top;
-		return height==0?value:(int)((long)value*(destination.bottom-destination.top)/height);}
+		return destination.top+(height==0?0:QdShapes.scaled(value-source.top,height,destination.bottom-destination.top));}
+	private int scaleH(int value,Rect source,Rect destination) {return QdShapes.scaledSize(value,source.right-source.left,destination.right-destination.left);}
+	private int scaleV(int value,Rect source,Rect destination) {return QdShapes.scaledSize(value,source.bottom-source.top,destination.bottom-destination.top);}
 	private M68kCpuException pictureError(int address,String detail) {return new M68kCpuException(address,detail);}
 
 	/** HidePen's effect: while pnVis is negative the shape, line and text bottlenecks draw nothing (they still record into an
@@ -5215,16 +5296,15 @@ class QuickDraw68k {
 		if(currentPort==0||(short)memory.readWord(currentPort+PN_VIS)<0)return;
 		Bitmap bitmap=readCurrentBitmap();int penHeight=Math.max(1,(short)memory.readWord(currentPort+PN_SIZE));
 		int penWidth=Math.max(1,(short)memory.readWord(currentPort+PN_SIZE+2));
-		int dx=Math.abs(x1-x0),stepX=x0<x1?1:-1,dy=-Math.abs(y1-y0),stepY=y0<y1?1:-1,error=dx+dy;Fill fill=new Fill(bitmap,1,0);
 		// a wide pen paints the shape it sweeps once, as QuickDraw does: stamped at every step, a 12-pixel xor line came out
 		// hollow (the stamps cancelled) and a blend line many times blended (PgColorX "Line" in xor/blend)
-		int left=Math.min(x0,x1),top=Math.min(y0,y1),width=dx+penWidth,height=-dy+penHeight;
-		boolean[] swept=(penWidth>1||penHeight>1)&&(long)width*height<=16_000_000L?new boolean[width*height]:null;
-		while(true){for(int pv=0;pv<penHeight;pv++)for(int ph=0;ph<penWidth;ph++)
-			if(swept!=null)swept[(y0+pv-top)*width+(x0+ph-left)]=true;else fill.pixel(x0+ph,y0+pv);
-			if(x0==x1&&y0==y1)break;int twice=error*2;
-			if(twice>=dy){error+=dy;x0+=stepX;}if(twice<=dx){error+=dx;y0+=stepY;}}
-		if(swept!=null)for(int y=0;y<height;y++)for(int x=0;x<width;x++)if(swept[y*width+x])fill.pixel(left+x,top+y);
+		fillShape(new Fill(bitmap,1,0),QdShapes.line(x0,y0,x1,y1,penWidth,penHeight));
+	}
+	/** The pixels of a shape inside the clip, each drawn once. */
+	private void fillShape(Fill fill,QdShapes shape) throws M68kCpuException {
+		Rect clip=fill.clip.bounds;
+		for(int v=Math.max(clip.top,shape.top),end=Math.min(clip.bottom,shape.top+shape.rows.length);v<end;v++){int[] row=shape.rows[v-shape.top];
+			for(int i=0;i+1<row.length;i+=2)fill.span(v,Math.max(row[i],clip.left),Math.min(row[i+1],clip.right));}
 	}
 
 	private void rasterRect(Rect rect,int verb,int suppliedPattern) throws M68kCpuException {
@@ -5246,69 +5326,29 @@ class QuickDraw68k {
 	}
 
 	private void rasterOval(Rect rect,int verb,int suppliedPattern) throws M68kCpuException {
-		if(currentPort==0||rect.empty()||penHidden())return;
-		Bitmap bitmap=readCurrentBitmap();Fill fill=new Fill(bitmap,verb,suppliedPattern);double radiusX=(rect.right-rect.left)/2.0,radiusY=(rect.bottom-rect.top)/2.0;
-		double centerX=rect.left+radiusX,centerY=rect.top+radiusY;
-		int penHeight=Math.max(1,(short)memory.readWord(currentPort+PN_SIZE));
-		int penWidth=Math.max(1,(short)memory.readWord(currentPort+PN_SIZE+2));
-		double innerRadiusX=Math.max(0,radiusX-penWidth),innerRadiusY=Math.max(0,radiusY-penHeight);
-		fill.smoothInvert(rect);
-		try{for(int v=rect.top;v<rect.bottom;v++)for(int h=rect.left;h<rect.right;h++) {
-			double dx=(h+0.5-centerX)/radiusX,dy=(v+0.5-centerY)/radiusY;
-			if(dx*dx+dy*dy>1.0)continue;
-			if(verb==0&&innerRadiusX>0&&innerRadiusY>0) {
-				double innerDx=(h+0.5-centerX)/innerRadiusX,innerDy=(v+0.5-centerY)/innerRadiusY;
-				if(innerDx*innerDx+innerDy*innerDy<=1.0)continue;
-			}
-			fill.pixel(h,v);
-		}}finally{fill.end();}
+		rasterRoundRect(rect,rect.right-rect.left,rect.bottom-rect.top,verb,suppliedPattern);
 	}
 
 	private void rasterRoundRect(Rect rect,int ovalWidth,int ovalHeight,int verb,int suppliedPattern) throws M68kCpuException {
 		if(currentPort==0||rect.empty()||penHidden())return;
-		Bitmap bitmap=readCurrentBitmap();Fill fill=new Fill(bitmap,verb,suppliedPattern);ovalWidth=Math.max(0,Math.min(ovalWidth,rect.right-rect.left));
-		ovalHeight=Math.max(0,Math.min(ovalHeight,rect.bottom-rect.top));
-		int penHeight=Math.max(1,(short)memory.readWord(currentPort+PN_SIZE));
-		int penWidth=Math.max(1,(short)memory.readWord(currentPort+PN_SIZE+2));
-		Rect inner=new Rect(rect.top+penHeight,rect.left+penWidth,rect.bottom-penHeight,rect.right-penWidth);
-		int innerOvalWidth=Math.max(0,ovalWidth-2*penWidth),innerOvalHeight=Math.max(0,ovalHeight-2*penHeight);
-		fill.smoothInvert(rect);
-		try{for(int v=rect.top;v<rect.bottom;v++)for(int h=rect.left;h<rect.right;h++) {
-			if(!insideRoundRect(h,v,rect,ovalWidth,ovalHeight))continue;
-			if(verb==0&&!inner.empty()&&insideRoundRect(h,v,inner,innerOvalWidth,innerOvalHeight))continue;
-			fill.pixel(h,v);
-		}}finally{fill.end();}
+		rasterShape(ovalShape(rect,ovalWidth,ovalHeight,verb),rect,verb,suppliedPattern);
 	}
-
-	private boolean insideRoundRect(int h,int v,Rect rect,int ovalWidth,int ovalHeight) {
-		if(!contains(rect,h,v))return false;if(ovalWidth<=0||ovalHeight<=0)return true;
-		double radiusX=ovalWidth/2.0,radiusY=ovalHeight/2.0,x=h+0.5,y=v+0.5;
-		if(x>=rect.left+radiusX&&x<=rect.right-radiusX)return true;
-		if(y>=rect.top+radiusY&&y<=rect.bottom-radiusY)return true;
-		double centerX=x<rect.left+radiusX?rect.left+radiusX:rect.right-radiusX;
-		double centerY=y<rect.top+radiusY?rect.top+radiusY:rect.bottom-radiusY;
-		double dx=(x-centerX)/radiusX,dy=(y-centerY)/radiusY;return dx*dx+dy*dy<=1.0;
+	/** A round rectangle, or for verb 0 the frame the pen leaves inside it. */
+	private QdShapes ovalShape(Rect rect,int ovalWidth,int ovalHeight,int verb) throws M68kCpuException {
+		ovalWidth=Math.max(0,Math.min(ovalWidth,rect.right-rect.left));ovalHeight=Math.max(0,Math.min(ovalHeight,rect.bottom-rect.top));
+		QdShapes shape=QdShapes.roundRect(rect.left,rect.top,rect.right,rect.bottom,ovalWidth,ovalHeight);if(verb!=0)return shape;
+		int penHeight=Math.max(1,(short)memory.readWord(currentPort+PN_SIZE)),penWidth=Math.max(1,(short)memory.readWord(currentPort+PN_SIZE+2));
+		return shape.frame(rect.left,rect.top,rect.right,rect.bottom,ovalWidth,ovalHeight,penWidth,penHeight);
+	}
+	private void rasterShape(QdShapes shape,Rect bounds,int verb,int suppliedPattern) throws M68kCpuException {
+		Fill fill=new Fill(readCurrentBitmap(),verb,suppliedPattern);fill.smoothInvert(bounds);
+		try{fillShape(fill,shape);}finally{fill.end();}
 	}
 
 	private void rasterArc(Rect rect,int startAngle,int arcAngle,int verb,int suppliedPattern) throws M68kCpuException {
 		if(currentPort==0||rect.empty()||arcAngle==0||penHidden())return;
-		Bitmap bitmap=readCurrentBitmap();Fill fill=new Fill(bitmap,verb,suppliedPattern);double radiusX=(rect.right-rect.left)/2.0,radiusY=(rect.bottom-rect.top)/2.0;
-		double centerX=rect.left+radiusX,centerY=rect.top+radiusY;
-		int penHeight=Math.max(1,(short)memory.readWord(currentPort+PN_SIZE));
-		int penWidth=Math.max(1,(short)memory.readWord(currentPort+PN_SIZE+2));
-		double innerRadiusX=Math.max(0,radiusX-penWidth),innerRadiusY=Math.max(0,radiusY-penHeight);
-		fill.smoothInvert(rect);
-		try{for(int v=rect.top;v<rect.bottom;v++)for(int h=rect.left;h<rect.right;h++) {
-			double pixelX=h+0.5-centerX,pixelY=v+0.5-centerY;
-			double dx=pixelX/radiusX,dy=pixelY/radiusY;if(dx*dx+dy*dy>1.0)continue;
-			double angle=Math.toDegrees(Math.atan2(dx,-dy));if(angle<0)angle+=360.0;
-			if(!angleInSweep(angle,startAngle,arcAngle))continue;
-			if(verb==0&&innerRadiusX>0&&innerRadiusY>0) {
-				double innerDx=pixelX/innerRadiusX,innerDy=pixelY/innerRadiusY;
-				if(innerDx*innerDx+innerDy*innerDy<=1.0)continue;
-			}
-			fill.pixel(h,v);
-		}}finally{fill.end();}
+		rasterShape(ovalShape(rect,rect.right-rect.left,rect.bottom-rect.top,verb).arc(rect.left,rect.top,rect.right,rect.bottom,startAngle,arcAngle),
+			rect,verb,suppliedPattern);
 	}
 
 	private void rasterPolygon(List<QdPoint> points,int verb,int suppliedPattern) throws M68kCpuException {
@@ -5318,23 +5358,8 @@ class QuickDraw68k {
 			for(int i=0;i+1<points.size();i++){QdPoint first=points.get(i),second=points.get(i+1);
 				rasterLine(first.h,first.v,second.h,second.v);}
 			if(points.size()==1)rasterLine(points.get(0).h,points.get(0).v,points.get(0).h,points.get(0).v);return;}
-		Rect bounds=polygonBounds(points);Bitmap bitmap=readCurrentBitmap();Fill fill=new Fill(bitmap,verb,suppliedPattern);
-		fill.smoothInvert(new Rect(bounds.top,bounds.left,bounds.bottom+1,bounds.right+1));
-		try{for(int v=bounds.top;v<=bounds.bottom;v++)for(int h=bounds.left;h<=bounds.right;h++)
-			if(pointInPolygon(h+0.5,v+0.5,points))fill.pixel(h,v);}finally{fill.end();}
-	}
-
-	private boolean pointInPolygon(double h,double v,List<QdPoint> points) {
-		boolean inside=false;for(int i=0,j=points.size()-1;i<points.size();j=i++) {
-			QdPoint a=points.get(i),b=points.get(j);
-			if((a.v>v)!=(b.v>v)&&h<(double)(b.h-a.h)*(v-a.v)/(b.v-a.v)+a.h)inside=!inside;
-		}return inside;
-	}
-
-	private boolean angleInSweep(double angle,int startAngle,int arcAngle) {
-		if(Math.abs((long)arcAngle)>=360)return true;double start=((startAngle%360)+360)%360;
-		if(arcAngle>0)return (angle-start+360.0)%360.0<arcAngle;
-		return (start-angle+360.0)%360.0<-arcAngle;
+		if(points.size()<2)return;Rect bounds=polygonBounds(points);
+		rasterShape(QdShapes.inside(polygonLines(points)),new Rect(bounds.top,bounds.left,bounds.bottom+1,bounds.right+1),verb,suppliedPattern);
 	}
 
 	/** The current port's clip for one drawing operation: the rectangle every pixel must lie in, plus the region shapes when they are not plain rectangles. */
@@ -5393,7 +5418,6 @@ class QuickDraw68k {
 			else if(colorPort&&(pattern==currentPort+PN_PAT||pattern==currentPort+FILL_PAT||pattern==currentPort+COLOR_FILL_PIX_PAT))b=ALL_ONES;
 			else b=pattern==0?ALL_ZEROS:memory.readBytes(pattern,8);
 			bits=alignedPattern(b);
-			int pixelSize=bitmap.pixelSize;
 			// hilite: an invert (or an XOR drawing) right after the program cleared HiliteMode's bit swaps the background and the
 			// highlight colour (transfer mode 50), and QuickDraw sets the bit again - once it draws (ColorMap): a shape clipped away
 			// entirely leaves the bit clear for the next call. Excel 2.2 clears it once, then inverts its selection through four
@@ -5403,8 +5427,8 @@ class QuickDraw68k {
 			boolean independent=b!=null&&verb!=3&&mode>=0&&mode<=15&&(mode&3)==0;
 			simple=independent;
 			if(!independent){onInk=offInk=0;return;}
-			if(solid>=0){onInk=offInk=transferInk(solid,0,mode,pixelSize);}
-			else{onInk=transferBit(true,0,mode,pixelSize);offInk=transferBit(false,0,mode,pixelSize);}
+			if(solid>=0){onInk=offInk=transferInk(solid,0,mode,bitmap);}
+			else{onInk=transferBit(true,0,mode,bitmap);offInk=transferBit(false,0,mode,bitmap);}
 		}
 		/** One pixel through the general path (shapes, pattern modes that read the destination). */
 		void pixel(int h,int v) throws M68kCpuException {
@@ -5413,9 +5437,9 @@ class QuickDraw68k {
 			int destination=bitmap.getInkRgb(h,v);
 			if(hilite){if(hiliteArmed){hiliteArmed=false;memory.writeByte(HILITE_MODE,memory.readByte(HILITE_MODE)|0x80);}
 				if(verb==3||bits==null||(bits[v&7]&(0x80>>>(h&7)))!=0){boolean owned=plane!=null&&verb==3&&bitmap.owned(h,v);bitmap.setInkRgb(h,v,transferInk(0xffffff,destination,50,bitmap));if(owned)invertBlock(h,v);}return;}
-			if(verb==3){boolean owned=plane!=null&&bitmap.owned(h,v);bitmap.setInkRgb(h,v,~destination&0xffffff);if(owned)invertBlock(h,v);return;}
-			if(solidForeground){bitmap.setInkRgb(h,v,transferBit(true,destination,mode,bitmap.pixelSize));return;}
-			bitmap.setInkRgb(h,v,patternTransfer(pattern,pixPat,h,v,destination,mode,bitmap.pixelSize));
+			if(verb==3){boolean owned=plane!=null&&bitmap.owned(h,v);bitmap.setInkRgb(h,v,invertedInk(destination,bitmap));if(owned)invertBlock(h,v);return;}
+			if(solidForeground){bitmap.setInkRgb(h,v,transferBit(true,destination,mode,bitmap));return;}
+			bitmap.setInkRgb(h,v,patternTransfer(pattern,pixPat,h,v,destination,mode,bitmap));
 		}
 		/** An invert over a buffer with a smooth zoom plane: the blocks drawn at hi-res of the pixels inverted are inverted (or
 		 *  hilited) the same way, so selected text keeps its smooth glyphs; other pixels are scaled up from their new colours. */
@@ -5434,7 +5458,7 @@ class QuickDraw68k {
 			SmoothZoom.Plane p=plane; // (only blocks that were hi-res before the 1x write: a block scaled up is scaled again from the new pixel)
 			int s=p.s,stride=p.width*s;
 			for(int j=0;j<s;j++){int o=(y*s+j)*stride+x*s;
-				for(int i=0;i<s;i++)p.hi[o+i]=hilite?~rgbInk(transferInk(0xffffff,~p.hi[o+i]&0xffffff,50,bitmap),bitmap)&0xffffff:~p.hi[o+i]&0xffffff;}
+				for(int i=0;i<s;i++)p.hi[o+i]=hilite?~rgbInk(transferInk(0xffffff,~p.hi[o+i]&0xffffff,50,bitmap),bitmap)&0xffffff:~invertedShown(~p.hi[o+i]&0xffffff,bitmap)&0xffffff;}
 			if(inverted==null)inverted=new java.util.BitSet();inverted.set((y-r[1])*(r[2]-r[0])+(x-r[0]));
 		}
 		/** After the shape: the plane takes the new 1x colours, the inverted blocks as drawn at hi-res. */
@@ -5486,35 +5510,49 @@ class QuickDraw68k {
 	}
 
 	/** Transfers one pattern pixel: one-bit patterns go through {@link #transferBit}, colour PixPats through {@link #transferInk}. */
-	private int patternTransfer(int pattern,int pixPat,int h,int v,int destination,int mode,int pixelSize) throws M68kCpuException {
+	private int patternTransfer(int pattern,int pixPat,int h,int v,int destination,int mode,Bitmap target) throws M68kCpuException {
 		if(anyPatternOrigin){PortState s=patternOriginState();if(s!=null){h+=s.patternOriginH;v+=s.patternOriginV;}}
 		int handle=pixPat;
-		if(handle==0&&currentPort!=0&&isColorPort(currentPort)){if(pokedPattern(pattern))return transferBit((memory.readByte(pattern+(v&7))&(0x80>>>(h&7)))!=0,destination,mode,pixelSize);
+		if(handle==0&&currentPort!=0&&isColorPort(currentPort)){if(pokedPattern(pattern))return transferBit((memory.readByte(pattern+(v&7))&(0x80>>>(h&7)))!=0,destination,mode,target);
 			handle=slotHandle(pattern);}
 		if(handle!=0){int data=memory.readLong(handle);
-			if(data==0)return transferBit(true,destination,mode,pixelSize);
-			if((short)memory.readWord(data)==0)return transferBit((memory.readByte(data+20+(v&7))&(0x80>>>(h&7)))!=0,destination,mode,pixelSize);
-			return transferInk(pixelPatternInk(handle,h,v),destination,mode,pixelSize);}
-		return transferBit(patternBit(pattern,h,v),destination,mode,pixelSize);
+			if(data==0)return transferBit(true,destination,mode,target);
+			if((short)memory.readWord(data)==0)return transferBit((memory.readByte(data+20+(v&7))&(0x80>>>(h&7)))!=0,destination,mode,target);
+			return transferInk(pixelPatternInk(handle,h,v),destination,mode,target);}
+		return transferBit(patternBit(pattern,h,v),destination,mode,target);
 	}
 
 	/**
 	 * Transfers a one-bit source pixel (a glyph or pattern bit). On colour destinations the Boolean modes treat the bit
 	 * as a mask selecting the foreground or background colour (Inside Macintosh: Imaging with QuickDraw, table 4-2):
 	 * srcOr paints the foreground colour where the bit is set even when that colour is white, which is how programs
-	 * draw white text over coloured backgrounds. One-bit destinations and the arithmetic modes use {@link #transferInk}.
+	 * draw white text over coloured backgrounds. The arithmetic modes use {@link #transferInk}.
 	 */
-	private int transferBit(boolean bit,int destination,int mode,int pixelSize) throws M68kCpuException {
+	private int transferBit(boolean bit,int destination,int mode,Bitmap target) throws M68kCpuException {
+		if(target!=null&&target.pixelSize==1&&!target.direct&&(mode<0||mode>15))mode=oneBitMode(mode); // the Boolean mode it acts as, colours and all
 		// the XOR modes ignore the foreground and background colours at every depth: a set bit inverts the destination pixel.
 		// Infini-D 2.0.1's Workshop paints its 1-bit GWorld black and draws its grid and profile in patXor under
 		// ForeColor(whiteColor); colourised, white is index 0 there and nothing showed.
-		if(mode>=0&&mode<=15&&(mode&3)==2){boolean on=(mode&4)!=0?!bit:bit;return on?~destination&0xffffff:destination&0xffffff;}
-		// a classic port's 1-bit bitmap too (ColorMap): srcOr/patOr leave the 0 bits alone whatever bkColor is
-		if((pixelSize>1||currentPort!=0&&!isColorPort(currentPort))&&mode>=0&&mode<=15){boolean on=(mode&4)!=0?!bit:bit;
-			switch(mode&3){case 0:return on?portForegroundInk():portBackgroundInk();case 1:return on?portForegroundInk():destination&0xffffff;
-				case 2:return on?~destination&0xffffff:destination&0xffffff;default:return on?portBackgroundInk():destination&0xffffff;}}
-		return transferInk(bit?portForegroundInk():portBackgroundInk(),destination,mode,pixelSize);
+		if(mode>=0&&mode<=15&&(mode&3)==2){boolean on=(mode&4)!=0?!bit:bit;return on?invertedInk(destination,target):destination&0xffffff;}
+		// at every depth: a 1-bit bitmap too, where srcOr/patOr leave the 0 bits alone whatever bkColor is (ColorMap)
+		if(mode>=0&&mode<=15){boolean on=(mode&4)!=0?!bit:bit;
+			switch(mode&3){case 0:return on?foregroundInk(target):portBackgroundInk();case 1:return on?foregroundInk(target):destination&0xffffff;
+				default:return on?portBackgroundInk():destination&0xffffff;}}
+		return transferInk(bit?foregroundInk(target):portBackgroundInk(),destination,mode,target);
 	}
+	/** The foreground colour as it is drawn: at 1 and 2 bits QuickDraw turns its pixel value round when the background, another
+	 *  colour, has the same one, so that drawing still shows (light grey on white at one bit: black). */
+	private int foregroundInk(Bitmap target) throws M68kCpuException {
+		int ink=portForegroundInk();if(target==null||target.direct||target.pixelSize>2||currentPort==0||!isColorPort(currentPort))return ink;
+		int background=portBackgroundInk();if((ink|background)>=INDEX_INK||ink==background)return ink;
+		int value=target.pixelValue(ink);return value==target.pixelValue(background)?INDEX_INK|~value&(1<<target.pixelSize)-1:ink;}
+	/** A pixel turned round: its value at an indexed depth ({@link #INVERT_INK}), else its colour. */
+	private static int invertedInk(int destination,Bitmap target){return target!=null&&!target.direct&&target.pixelSize>1?INVERT_INK:~destination&0xffffff;}
+	/** An inverted hi-res pixel over {@code target}: the colour of the inverted value where the pixel shows one of its table's colours. */
+	private static int invertedShown(int destination,Bitmap target){
+		if(target!=null&&!target.direct&&target.pixelSize>1&&target.palette!=null){int rgb=~destination&0xffffff,value=target.nearestColor(rgb),n=target.palette.length;
+			if((target.palette[value&n-1]&0xffffff)==rgb)return ~target.palette[~value&n-1]&0xffffff;}
+		return ~destination&0xffffff;}
 
 	private int patternInk(int pattern,int h,int v) throws M68kCpuException {
 		if(anyPatternOrigin){PortState s=patternOriginState();if(s!=null){h+=s.patternOriginH;v+=s.patternOriginV;}}
@@ -5615,8 +5653,25 @@ class QuickDraw68k {
 	/** {@link #transferInk} onto {@code target}: hilite mode (50) there compares pixel VALUES at the target's depth, as QuickDraw
 	 *  does (Color2Index of the background and highlight colours), not RGBs - on a 16-bit screen HiliteRGB #CCCCFF reads back as
 	 *  #CDCDFF, so the Yennie colorHilite XFCN's second InvertRect matched neither colour and its button stayed light blue. */
-	private int transferInk(int source,int destination,int mode,Bitmap target) throws M68kCpuException {
-		if(mode!=50||target.pixelSize==1)return transferInk(source,destination,mode,target.pixelSize);
+	private int transferInk(int source,int destination,int mode,Bitmap target) throws M68kCpuException {return transferInk(source,destination,mode,target,0);}
+	/** @param target the destination, or null for hi-res (direct RGB) pixels
+	 *  @param from the depth of the source pixel; 0 for the port's colours and patterns, which are matched as a table's are */
+	private int transferInk(int source,int destination,int mode,Bitmap target,int from) throws M68kCpuException {
+		int plain=arithmeticPatternMode(mode>=96&&mode<=103?mode-64:mode);
+		if(target!=null&&!target.direct){
+			if(target.pixelSize==1){
+				if(from<=8&&(plain==4||plain==12)){source=~source&0xffffff;mode=plain-4;} // the colour is turned round, then matched
+				source=sourceIndexInk(source,target,from,true);if(plain==36)mode=target.pixelValue(~transparentBackgroundRgb()&0xffffff)!=0?3:1;}
+			else if((plain==0||plain==64)&&from>8)return INDEX_INK|target.copiedColor(~source&0xffffff,from);
+			else if(plain==4||plain==12)return from>8?INDEX_INK|target.cellColor(source&0xffffff):~source&0xffffff;
+			else if(plain==36){int value=sourceIndex(source,target,from,false);
+				return value==target.nearestColor(transparentBackgroundRgb())?destination&0xffffff:INDEX_INK|value;}
+			else if(plain>=32&&plain<=39){
+				// a source with a table (or the pen) is first matched to the destination's; 16-bit pixels are reckoned with 5 bits
+				if(from<=8)source=sourceIndexInk(source,target,from,false);
+				return INDEX_INK|target.cellColor(arithmeticRgb(~source&0xffffff,~destination&0xffffff,plain,from==16?5:8));}
+		}
+		if(mode!=50||target==null||target.pixelSize==1)return transferInk(source,destination,mode,target==null?32:target.pixelSize);
 		int background=portBackgroundInk(),backgroundValue=target.pixelValue(background);if(target.pixelValue(source)==backgroundValue)return destination&0xffffff;
 		int highlight=~grafVarsColor(6,0)&0xffffff,value=target.pixelValue(destination);
 		return value==backgroundValue?highlight:value==target.pixelValue(highlight)?(target.direct?rgbInk(background,target):background):destination&0xffffff;}
@@ -5634,38 +5689,58 @@ class QuickDraw68k {
 		if(mode==50){int sourceRgb=~source&0xffffff,background=~portBackgroundInk()&0xffffff;
 			if(sourceRgb==background)return destination&0xffffff;int destinationRgb=~destination&0xffffff,highlight=grafVarsColor(6,0);
 			if(destinationRgb==background)return ~highlight&0xffffff;if(destinationRgb==highlight)return ~background&0xffffff;return destination&0xffffff;}
-		if(mode>=32&&mode<=39){int sourceRgb=~source&0xffffff,destinationRgb=~destination&0xffffff,result=0;
-			if(mode==36)return sourceRgb==transparentBackgroundRgb()?destination&0xffffff:source&0xffffff;
-			for(int shift=16;shift>=0;shift-=8){int s=sourceRgb>>>shift&255,d=destinationRgb>>>shift&255;
-				result|=arithmeticComponent(s,d,mode,shift)<<shift;}return ~result&0xffffff;}
+		if(mode>=32&&mode<=39){int sourceRgb=~source&0xffffff,destinationRgb=~destination&0xffffff;
+			if(mode==36)return sameColor(sourceRgb,transparentBackgroundRgb(),pixelSize)?destination&0xffffff:source&0xffffff;
+			return ~arithmeticRgb(sourceRgb,destinationRgb,mode,pixelSize==16?5:8)&0xffffff;}
 		int normalized=mode>=8&&mode<=15?mode-8:mode;if((normalized&4)!=0)source=~source;
 		switch(normalized&3){case 1:return (source|destination)&0xffffff;case 2:return (source^destination)&0xffffff;
 			case 3:return (~source&destination)&0xffffff;default:return source&0xffffff;}}
-	private int arithmeticComponent(int source,int destination,int mode,int shift) throws M68kCpuException {switch(mode){
-		case 32:{int weight=operationColorComponent(shift,128)*257;return (source*weight+destination*(65535-weight)+32767)/65535;}
-		case 33:return Math.min(operationColorComponent(shift,255),source+destination);
-		case 34:return source+destination&255;
-		// the sub modes take the source FROM the destination (Inside Macintosh V: "subtracts the source from the destination"): a
-		// grey PaintRect in subPin darkens what is there - Netscape Communicator shades its status bar and toolbar bevels so,
-		// and source-minus-destination painted them black
-		case 35:return Math.max(operationColorComponent(shift,0),destination-source);
-		case 37:return Math.max(source,destination);
-		case 38:return destination-source&255;
-		case 39:return Math.min(source,destination);
-		default:return source;}}
-	/** The OpColor component for an arithmetic mode, {@code fallback} where a basic GrafPort has its fixed one (Inside Macintosh:
+	private static boolean sameColor(int a,int b,int pixelSize){int mask=pixelSize==16?0xf8f8f8:0xffffff;return (a&mask)==(b&mask);}
+	/** The index in {@code target}'s table of a source ink: matched as a table's colour, or as a 16- or 32-bit pixel. */
+	private int sourceIndex(int ink,Bitmap target,int from,boolean copy) throws M68kCpuException {
+		if((ink&INDEX_INK)!=0)return target.pixelValue(ink);int rgb=~ink&0xffffff;
+		return from<=8?target.nearestColor(rgb):copy?target.copiedColor(rgb,from):target.cellColor(rgb);}
+	/** That index's colour as an ink. */
+	private int sourceIndexInk(int ink,Bitmap target,int from,boolean copy) throws M68kCpuException {
+		int[] table=target.palette!=null?target.palette:target.matched();return ~table[sourceIndex(ink,target,from,copy)&table.length-1]&0xffffff;}
+	/**
+	 * An arithmetic mode on two 0xRRGGBB colours, with {@code bits} bits of each component ({@link ColorMatch#arithmetic}). The sub
+	 * modes take the source FROM the destination (Inside Macintosh V: "subtracts the source from the destination"): a grey
+	 * PaintRect in subPin darkens what is there - Netscape Communicator shades its status bar and toolbar bevels so, and
+	 * source-minus-destination painted them black.
+	 */
+	private int arithmeticRgb(int source,int destination,int mode,int bits) throws M68kCpuException {
+		int fallback=mode==32?0x8000:mode==33?0xffff:0,red=operationColorComponent(16,fallback),green=operationColorComponent(8,fallback),blue=operationColorComponent(0,fallback);
+		boolean half=mode==32&&ColorMatch.half(red,green,blue);int down=8-bits,result=0;
+		for(int shift=16;shift>=0;shift-=8){
+			int c=ColorMatch.arithmetic(mode,(source>>>shift&255)>>>down,(destination>>>shift&255)>>>down,shift==16?red:shift==8?green:blue,bits,half);
+			result|=(bits==5?c<<3|c>>>2:c)<<shift;}
+		return result;}
+	/** The 16-bit OpColor component for an arithmetic mode, {@code fallback} where a basic GrafPort has its fixed one (Inside Macintosh:
 	 *  Imaging, Arithmetic Transfer Modes: blend 50% grey, addPin white, subPin black): also a NewWindow window, whose port is a
 	 *  classic GrafPort on a Mac even though it is a CGrafPort inside here. ColorizeHC's "Blend" copies with HyperCard's card window
 	 *  as the port and no OpColor: its rgbOpColor, black, left the destination as it was and the faded title never showed. */
 	private int operationColorComponent(int shift,int fallback) throws M68kCpuException {if(currentPort==0||!isColorPort(currentPort))return fallback;
 		PortState state=ports.get(currentPort);if(state!=null&&state.classicWindow)return fallback;
-		return grafVarsColorComponent(0,shift,fallback);}
+		return grafVarsWord((16-shift)/8*2,fallback);}
 	private int grafVarsColor(int offset,int fallback) throws M68kCpuException {int red=grafVarsColorComponent(offset,16,fallback>>>16&255);
 		int green=grafVarsColorComponent(offset,8,fallback>>>8&255),blue=grafVarsColorComponent(offset,0,fallback&255);return red<<16|green<<8|blue;}
-	private int grafVarsColorComponent(int offset,int shift,int fallback) throws M68kCpuException {if(currentPort==0||!isColorPort(currentPort))return fallback;
+	private int grafVarsColorComponent(int offset,int shift,int fallback) throws M68kCpuException {return grafVarsWord(offset+(16-shift)/8*2,fallback<<8)>>>8;}
+	/** A word of the current port's GrafVars, {@code fallback} where it has none. */
+	private int grafVarsWord(int at,int fallback) throws M68kCpuException {if(currentPort==0||!isColorPort(currentPort))return fallback;
 		int variables=grafVarsOf(currentPort);if(variables==0)return fallback;int data=memory.readLong(variables);
-		return data==0?fallback:memory.readWord(data+offset+(16-shift)/8*2)>>>8;}
+		return data==0?fallback:memory.readWord(data+at);}
 
+	/**
+	 * The size of a save buffer a program works out from its own copy of a classic window's portBits (rowBytes times the height of
+	 * the bounds, the screen's): the rowBytes it finds is the record's inner $C000, taken as -16384 ({@link #classicWindowCopy}),
+	 * so the size comes out negative. THINK C's compare utility does this before its first drawing. Other sizes unchanged.
+	 */
+	int classicScreenBytes(int size) throws M68kCpuException {
+		if(size>=0||classicWindowPorts.isEmpty()||size%16384!=0)return size;
+		int[] frame=mainDeviceFrame();if(frame==null||frame[1]<=0||-size/16384!=frame[5]-frame[3]&&-size/16384!=frame[6]-frame[4])return size;
+		return -size/16384*frame[1];
+	}
 	/** Whether {@code bitmap} (rowBytes word $C000) is a program's own BitMap copied from a classic window rather than a colour
 	 *  port's portBits: its baseAddr is no Memory Manager handle and it is not the portBits of a port. */
 	private boolean classicWindowCopy(int bitmap) throws M68kCpuException {
@@ -5706,9 +5781,10 @@ class QuickDraw68k {
 			if(routed&&baseOverride==0&&!buildingScreenBitmap&&screenBitmaps.contains(pointer)&&describesScreen(pointer)){Bitmap screen=screenBitmap(pointer);if(screen!=null)return screen;}}
 		PixelMapState world=offscreenPixMapData.get(pointer);adoptDrawnBuffer(world);
 		// A copy of a window's portBits or PixMap the program made itself (on the stack) reaches the same pixels: a never-shown
-		// window's are the screen there as well. VISE's list definition copies thePort's portBits and CopyBits its check boxes
-		// through the copy into the invisible installer dialog; kept in the buffer, they showed between the rows of the list
-		// once the dialog came up.
+		// window's are the screen there as well, and what may be drawn on it is up to the current port's visRgn and clipRgn
+		// (isCurrentBitmapArgument). VISE's list definition copies thePort's portBits and CopyBits its check boxes through the
+		// copy into the invisible installer dialog: nothing is drawn, as the hidden dialog's visRgn is empty; kept in the
+		// buffer, they showed between the rows of the list once the dialog came up.
 		if(routed&&baseOverride==0&&world==null&&(rowWord&0x8000)!=0){PixelMapState owner=windowBufferAt(memory.readLong(pointer));
 			if(owner!=null){Bitmap screen=hiddenWindowScreenBitmap(memory.readLong(owner.pixMap),owner.windowPort,true);if(screen!=null)return screen;}}
 		if(routed&&baseOverride==0&&world!=null&&world.windowPort!=0){Bitmap screen=hiddenWindowScreenBitmap(pointer,world.windowPort,record!=world.windowPort+2&&record!=pointer);if(screen!=null)return screen;
@@ -5746,7 +5822,14 @@ class QuickDraw68k {
 	 *  background colour black = index 0 and paints with the pencil in patBic (background white = index 1); the magnified
 	 *  image then goes to the screen with the default colours, which colorize 1 to black and 0 to white (see colorized). */
 	private Bitmap readCurrentBitmap() throws M68kCpuException {Bitmap bitmap=readBitmap(bitmapPointer(currentPort));matchThroughCurrentDevice(bitmap);return bitmap;}
-	private boolean isCurrentBitmapArgument(int pointer) throws M68kCpuException {return pointer==bitmapPointer(currentPort)||(isColorPort(currentPort)&&pointer==currentPort+PORT_BITS);}
+	/** Whether CopyBits draws into the current port and so inside its visRgn and clipRgn: QuickDraw goes by the baseAddr, so a copy
+	 *  the program made of the port's portBits or PixMap is clipped as well (measured on System 7.5.3 and Mac OS 9.0). */
+	private boolean isCurrentBitmapArgument(int pointer) throws M68kCpuException {
+		int own=bitmapPointer(currentPort);if(pointer==own||isColorPort(currentPort)&&pointer==currentPort+PORT_BITS)return true;
+		if(own==0||pointer==0)return false;
+		if((memory.readWord(pointer+4)&0xc000)==0xc000){int handle=memory.readLong(pointer);return handle!=0&&memory.readLong(handle)==own;} // a copy of a colour port's portBits
+		int base=memory.readLong(pointer);return base!=0&&base==memory.readLong(own);
+	}
 	boolean colorPort(int port) throws M68kCpuException {return isColorPort(port);}
 	private boolean isColorPort(int port) throws M68kCpuException {return port!=0&&(memory.readWord(port+PORT_BITS+4)&0xc000)==0xc000;}
 	/** The grafVars Handle of a colour port: in the record at offset 8, except for classic-layout windows (see {@link #newWindowPort}). */
@@ -6035,6 +6118,8 @@ class QuickDraw68k {
 		int patternOriginH,patternOriginV;}
 	/** An ink carrying a colour-table index instead of an inverted RGB: bit 30 set, index in the low byte (see PortState.fgIndex). */
 	static final int INDEX_INK=0x40000000;
+	/** Given to an indexed Bitmap's setInkRgb: the pixel's value with every bit turned round. */
+	private static final int INVERT_INK=0x20000000;
 	private static class PixelMapState {
 		int pixMap;final int pixels,depth;int rowBytes,colorTable,pixelState;
 		/** Bounds of the pixel buffer in the port's local coordinates (a window's move with SetOrigin). */
@@ -6047,6 +6132,8 @@ class QuickDraw68k {
 		int windowPort;
 		/** The pixels are the caller's buffer (NewGWorldFromPtr): the pixels Handle only points at them and frees nothing. */
 		boolean externalPixels;
+		/** The Handle of the block a screen's pixels lie in (see {@link #freeScreenBlock}), 0 for all others. */
+		int screenBlock;
 		/** A baseAddr in the record that {@link #adoptDrawnBuffer} found not to be a buffer of the program's. */
 		int rejectedBuffer;
 		PixelMapState(int pixMap,int pixels,int colorTable,int depth,int rowBytes,Rect bounds){this.pixMap=pixMap;this.pixels=pixels;
@@ -6069,11 +6156,11 @@ class QuickDraw68k {
 	private static final class QdPoint {final int h,v;QdPoint(int h,int v){this.h=h;this.v=v;}}
 	/**
 	 * A window that was created invisible and never shown has, on a real Mac, a port whose bits are the screen and
-	 * whose visRgn is whatever OpenPort left there (the whole screen): drawing into it lands on the screen at the
-	 * window's position, over every visible window. Some game runtimes rely on this and blit their frames into
-	 * such a window after setting its visRgn to the dirty rectangle themselves. Hosted windows draw into private
-	 * buffers, so such a port is routed like the OpenPort screen port instead; once shown (or hidden after being
-	 * shown, when the real visRgn is empty) the window's own buffer is used again.
+	 * whose visRgn is empty (measured on System 7.5.3 and Mac OS 9.0): nothing drawn into it shows, unless the program
+	 * sets the visRgn itself - then it lands on the screen at the window's position, over every visible window. Some game
+	 * runtimes rely on this and blit their frames into such a window after setting its visRgn to the dirty rectangle.
+	 * Hosted windows draw into private buffers, so such a port is routed like the OpenPort screen port instead; once
+	 * shown (or hidden after being shown) the window's own buffer is used again.
 	 */
 	/** The window buffer whose pixels start at {@code base}, or null. */
 	private PixelMapState windowBufferAt(int base) throws M68kCpuException {
@@ -6473,8 +6560,8 @@ class QuickDraw68k {
 					if(my>=0&&my<mh&&mx0>=0&&mx0+s<=mw)raster.getSamples(mx0,my,s,1,0,row);
 					else for(int i=0;i<s;i++){int mx=mx0+i;row[i]=my>=0&&my<mh&&mx>=0&&mx<mw?raster.getSample(mx,my,0):0;}
 					for(int i=0;i<s;i++){int c=row[i];if(binary&&c!=0)c=255;if(c==0&&!acts)continue;
-						int d=~p.hi[o+i]&0xffffff,on=hiTransfer(true,d,mode,fg,bg);
-						p.hi[o+i]=~(c>=255?on:blendInk(hiTransfer(false,d,mode,fg,bg),on,c))&0xffffff;}}
+						int d=~p.hi[o+i]&0xffffff,on=hiTransfer(true,d,mode,fg,bg,bitmap);
+						p.hi[o+i]=~(c>=255?on:blendInk(hiTransfer(false,d,mode,fg,bg,bitmap),on,c))&0xffffff;}}
 			}
 		}
 		p.commit(t.rect[0],t.rect[1],t.rect[2],t.rect[3],null,mask!=null);
@@ -6483,10 +6570,11 @@ class QuickDraw68k {
 	/** An ink as plain RGB ink (a colour table index ink through the bitmap's colours). */
 	private static int rgbInk(int ink,Bitmap bitmap){return (ink&INDEX_INK)!=0?bitmap.indexInkToRgbInk(ink):ink&0xffffff;}
 	/** {@link #transferBit} onto a hi-res (direct RGB) pixel, with the port's colours worked out once. */
-	private int hiTransfer(boolean bit,int destination,int mode,int fg,int bg) throws M68kCpuException {
+	private int hiTransfer(boolean bit,int destination,int mode,int fg,int bg,Bitmap bitmap) throws M68kCpuException {
 		if(mode>=0&&mode<=15){boolean on=(mode&4)!=0?!bit:bit;
-			switch(mode&3){case 0:return on?fg:bg;case 1:return on?fg:destination;case 2:return on?~destination&0xffffff:destination;default:return on?bg:destination;}}
-		return transferInk(bit?fg:bg,destination,mode,32);
+			switch(mode&3){case 0:return on?fg:bg;case 1:return on?fg:destination;case 2:return on?invertedShown(destination,bitmap):destination;default:return on?bg:destination;}}
+		if(blackOnWhite(mode)&&(bitmap.pixelSize>1||bitmap.direct)){fg=0xffffff;bg=0;if(mode==100)return bit?fg:destination;}
+		return transferInk(bit?fg:bg,destination,mode,null);
 	}
 
 	/** Whether a copy wrote a destination pixel (local coordinates) with the source's colour unblended. */
@@ -6558,7 +6646,7 @@ class QuickDraw68k {
 						for(int i=0;i<s;i++){
 							int sx=whole?fx*s+i:(int)((sourceArea.left-source.bounds.left)*(long)s+(dx*s+i)*sw/dw);if(sx<0||sx>=fromStride)continue;
 							int sp=src[so+sx];if(tint!=null){int lum=(299*(sp>>>16&255)+587*(sp>>>8&255)+114*(sp&255))/1000;sp=SmoothScaler.mix(tint[0],tint[1],(255-lum)*256/255);}
-							to.hi[o+i]=copy?sp:~transferInk(~sp&0xffffff,~to.hi[o+i]&0xffffff,mode,32)&0xffffff;}}
+							to.hi[o+i]=copy?sp:~transferInk(~sp&0xffffff,~to.hi[o+i]&0xffffff,mode,null)&0xffffff;}}
 					drawn[(ty-rect[1])*aw+tx-rect[0]]=1;any=true;
 				}
 				to.commit(rect[0],rect[1],rect[2],rect[3],any?drawn:null,false);
@@ -6586,7 +6674,7 @@ class QuickDraw68k {
 			if(!direct){int bit=x*pixelSize;long address=unclippedAddress(h,v,bit);if(address<0)return 0;int value=memory.readByte((int)address)>>>(8-pixelSize-Math.floorMod(bit,8))&((1<<pixelSize)-1);
 				return ~(palette==null?(value==0?0xffffff:0):palette[value])&0xffffff;}
 			long address=unclippedAddress(h,v,x*pixelSize);if(address<0||address+(pixelSize>>>3)>memory.size())return 0;
-			if(pixelSize==16){int value=memory.readWord((int)address),red=value>>>10&31,green=value>>>5&31,blue=value&31;return ~(red*255/31<<16|green*255/31<<8|blue*255/31)&0xffffff;}
+			if(pixelSize==16){return ~ColorMatch.rgb555(memory.readWord((int)address))&0xffffff;}
 			return ~((memory.readByte((int)address+1)<<16)|(memory.readByte((int)address+2)<<8)|memory.readByte((int)address+3))&0xffffff;}
 		void setIndex(int h,int v,int value) throws M68kCpuException {if(!contains(h,v))return;disown(h,v);int bit=(h-bounds.left)*pixelSize,address=base+(v-bounds.top)*rowBytes+(bit>>>3),shift=8-pixelSize-(bit&7),mask=((1<<pixelSize)-1)<<shift;
 			memory.writeByte(address,memory.readByte(address)&~mask|(value&((1<<pixelSize)-1))<<shift);}
@@ -6613,8 +6701,7 @@ class QuickDraw68k {
 		int getInkRgb(int h,int v) throws M68kCpuException {if(!contains(h,v))return 0;int x=h-bounds.left,address=base+(v-bounds.top)*rowBytes;
 			if(!direct){int bit=x*pixelSize,value=memory.readByte(address+(bit>>>3))>>>(8-pixelSize-(bit&7))&((1<<pixelSize)-1);
 				return ~(palette==null?(value==0?0xffffff:0):palette[value])&0xffffff;}
-			if(pixelSize==16){int value=memory.readWord(address+x*2),red=value>>>10&31,green=value>>>5&31,blue=value&31;
-				return ~(red*255/31<<16|green*255/31<<8|blue*255/31)&0xffffff;}
+			if(pixelSize==16)return ~ColorMatch.rgb555(memory.readWord(address+x*2))&0xffffff;
 			return ~((memory.readByte(address+x*4+1)<<16)|(memory.readByte(address+x*4+2)<<8)|memory.readByte(address+x*4+3))&0xffffff;}
 		/** A whole 32-bit pixel (alpha byte included) on a 32-bit direct bitmap; other depths take the colour. */
 		/** Reads {@code count} pixels of row {@code v} from {@code h} of a direct bitmap as plain 0xRRGGBB (by address, unclipped). */
@@ -6623,25 +6710,26 @@ class QuickDraw68k {
 			if(address<0||address+(long)count*bytes>memory.size()){for(int i=0;i<count;i++)out[i]=~getInkRgbUnclipped(h+i,v)&0xffffff;return;}
 			byte[] row=readRowScratch=bytes(readRowScratch,count*bytes);memory.read((int)address,row,0,count*bytes);
 			if(pixelSize==32)for(int i=0,o=0;i<count;i++,o+=4)out[i]=(row[o+1]&0xff)<<16|(row[o+2]&0xff)<<8|row[o+3]&0xff;
-			else for(int i=0,o=0;i<count;i++,o+=2){int value=(row[o]&0xff)<<8|row[o+1]&0xff,red=value>>>10&31,green=value>>>5&31,blue=value&31;out[i]=red*255/31<<16|green*255/31<<8|blue*255/31;}
+			else for(int i=0,o=0;i<count;i++,o+=2)out[i]=ColorMatch.rgb555((row[o]&0xff)<<8|row[o+1]&0xff);
 		}
 		/** Writes plain 0xRRGGBB pixels to row {@code v} from {@code h} (clipped to the bounds): direct depths a row at a time. */
 		void setRgbRow(int v,int h,int[] rgb,int offset,int count) throws M68kCpuException {
 			if(base==0||rowBytes<=0||v<bounds.top||v>=bounds.bottom)return;
 			int l=Math.max(h,bounds.left),r=Math.min(h+count,bounds.right);if(l>=r)return;
 			offset+=l-h;count=r-l;
-			if(!direct||pixelSize!=32&&pixelSize!=16){for(int i=0;i<count;i++)setInkRgb(l+i,v,~rgb[offset+i]&0xffffff);return;}
+			if(!direct||pixelSize!=32&&pixelSize!=16){for(int i=0;i<count;i++)setInkRgb(l+i,v,direct?~rgb[offset+i]&0xffffff:INDEX_INK|copiedColor(rgb[offset+i]&0xffffff,32));return;}
 			disownSpan(v,l,r);
 			int bytes=pixelSize>>>3,address=base+(v-bounds.top)*rowBytes+(l-bounds.left)*bytes;
 			byte[] row=writeRowScratch=bytes(writeRowScratch,count*bytes);
-			if(pixelSize==32)for(int i=0,o=0;i<count;i++,o+=4){int c=rgb[offset+i];row[o]=(byte)0xff;row[o+1]=(byte)(c>>>16);row[o+2]=(byte)(c>>>8);row[o+3]=(byte)c;}
+			if(pixelSize==32)for(int i=0,o=0;i<count;i++,o+=4){int c=rgb[offset+i];row[o]=0;row[o+1]=(byte)(c>>>16);row[o+2]=(byte)(c>>>8);row[o+3]=(byte)c;}
 			else for(int i=0,o=0;i<count;i++,o+=2){int c=rgb[offset+i],value=(c>>>19&31)<<10|(c>>>11&31)<<5|(c>>>3&31);row[o]=(byte)(value>>>8);row[o+1]=(byte)value;}
 			memory.load(address,row,0,count*bytes);
 		}
 		void setArgb(int h,int v,int argb) throws M68kCpuException {
 			if(!direct||pixelSize!=32){setInkRgb(h,v,~argb&0xffffff);return;}
 			if(!contains(h,v))return;disown(h,v);int address=base+(v-bounds.top)*rowBytes+(h-bounds.left)*4;memory.writeLong(address,argb);}
-		void setInkRgb(int h,int v,int ink) throws M68kCpuException {if(!contains(h,v))return;disown(h,v);if((ink&INDEX_INK)!=0&&direct)ink=indexInkToRgbInk(ink);int rgb=~ink&0xffffff,x=h-bounds.left,address=base+(v-bounds.top)*rowBytes;
+		void setInkRgb(int h,int v,int ink) throws M68kCpuException {if(!contains(h,v))return;if(ink==INVERT_INK){if(direct)ink=~getInkRgb(h,v)&0xffffff;else{setIndex(h,v,~getIndex(h,v)&(1<<pixelSize)-1);return;}}
+			disown(h,v);if((ink&INDEX_INK)!=0&&direct)ink=indexInkToRgbInk(ink);int rgb=~ink&0xffffff,x=h-bounds.left,address=base+(v-bounds.top)*rowBytes;
 			if(!direct){int value=(ink&INDEX_INK)!=0?ink&((1<<pixelSize)-1):nearestColor(rgb),bit=x*pixelSize,byteAddress=address+(bit>>>3),shift=8-pixelSize-(bit&7),mask=((1<<pixelSize)-1)<<shift;
 				memory.writeByte(byteAddress,memory.readByte(byteAddress)&~mask|value<<shift);return;}
 			if(pixelSize==16){int value=(rgb>>>19&31)<<10|(rgb>>>11&31)<<5|(rgb>>>3&31);memory.writeWord(address+x*2,value);return;}
@@ -6684,34 +6772,43 @@ class QuickDraw68k {
 		/** Recent matches for the palette in use (see {@link #colorCacheFor}). */
 		private long[] colorCache;private int[] colorCachePalette;
 		int nearestColor(int rgb){int[] palette=matchPalette!=null?matchPalette:this.palette;
-			// A 1-bit destination without a colour table maps like the ROM's inverse table of {white, black}: the nearest by the
-			// unweighted component distance (Executor's MakeITable sums |dR|+|dG|+|dB|), i.e. black when R+G+B < 1.5*255 - not by
-			// luminance. Grizzly thresholds its magenta rock texture into 1-bit letter masks: magenta is nearer white and stayed
-			// white on a Mac, but is dark by luminance, and the masks came out solid.
-			if(palette==null)return (rgb>>>16&255)+(rgb>>>8&255)+(rgb&255)<383?1:0;
+			if(palette==null)palette=WHITE_BLACK;
 			if(colorCache==null||colorCachePalette!=palette){colorCache=colorCacheFor(palette);colorCachePalette=palette;}
 			long[] cache=colorCache;int slot=(rgb*0x9E3779B1)>>>(32-COLOR_CACHE_BITS);long entry=cache[slot];
 			if(entry!=0&&(int)(entry>>>8&0xffffff)==rgb)return (int)entry&0xff;
-			int best=searchColor(palette,rgb);
+			int best=matchFor(palette).index(rgb);
 			// colours matched by RGB stay off the entries the program animates (antialiased text edges took them and flickered); its
 			// animated pixels come from pixel values (sprites, CopyBits by index), not from RGB matching
 			if(palette.length==256){boolean[] animated=null;try{animated=animatedEntries();}catch(M68kCpuException e){}
 				if(animated!=null&&animated[best])best=searchSteadyColor(palette,rgb,animated);}
 			cache[slot]=1L<<40|(long)rgb<<8|best;return best;}
+		/** The colours an RGB is matched to: theGDevice's as of its seed, the table's, or white and black. */
+		int[] matched(){int[] palette=matchPalette!=null?matchPalette:this.palette;return palette!=null?palette:WHITE_BLACK;}
+		/** The index of a pixel of a 16- or 32-bit source ({@link ColorMatch#copied}). */
+		int copiedColor(int rgb,int depth){return steady(matchFor(matched()).copied(rgb,depth),rgb);}
+		/** The index of an arithmetic mode's result, or of such a pixel in the Boolean modes ({@link ColorMatch#cell}). */
+		int cellColor(int rgb){return steady(matchFor(matched()).cell(rgb),rgb);}
+		private int steady(int best,int rgb){int[] palette=matched();if(palette.length!=256)return best;
+			boolean[] animated=null;try{animated=animatedEntries();}catch(M68kCpuException e){}
+			return animated!=null&&animated[best]?searchSteadyColor(palette,rgb,animated):best;}
 	}
-	/** The nearest entry by squared RGB distance (the first one on an inexact tie). A colour the table holds more than once goes
-	 *  to its LAST entry - white to entry 0 when that is white, where the Color Manager keeps it. Factory 1.1 animates entries
-	 *  128-144 with SetEntries (belts: one of 128-135 black in turn; the lift: copies of #EEEEEE/#8D8D8D) and on a Mac its
-	 *  black frame, black arrows and #EEEEEE wall still get 255 and 245; the first copy made them flash with the belts. */
-	static int searchColor(int[] palette,int rgb){rgb&=0xffffff;if(rgb==0xffffff&&palette.length>1&&(palette[0]&0xffffff)==0xffffff)return 0;
-		int red=rgb>>>16&255,green=rgb>>>8&255,blue=rgb&255;int best=0;long distance=Long.MAX_VALUE;
-		for(int i=0;i<palette.length;i++){int color=palette[i],dr=red-(color>>>16&255),dg=green-(color>>>8&255),db=blue-(color&255);
-			long candidate=(long)dr*dr+(long)dg*dg+(long)db*db;if(candidate<distance||candidate==0){distance=candidate;best=i;}}return best;}
-	/** {@link #searchColor} among the entries not marked in {@code skip}. */
+	/** The entry Color QuickDraw matches {@code rgb} to ({@link ColorMatch#index}). */
+	static int searchColor(int[] palette,int rgb){ColorMatch match=recentMatch;
+		if(match==null||!match.isFor(palette))recentMatch=match=new ColorMatch(palette.clone());return match.index(rgb);}
+	private static volatile ColorMatch recentMatch;
+	/** The nearest entry by distance among those not marked in {@code skip}. */
 	static int searchSteadyColor(int[] palette,int rgb,boolean[] skip){int red=rgb>>>16&255,green=rgb>>>8&255,blue=rgb&255,best=-1;long distance=Long.MAX_VALUE;
 		for(int i=0;i<palette.length;i++){if(i<skip.length&&skip[i])continue;int color=palette[i],dr=red-(color>>>16&255),dg=green-(color>>>8&255),db=blue-(color&255);
 			long candidate=(long)dr*dr+(long)dg*dg+(long)db*db;if(candidate<distance||candidate==0){distance=candidate;best=i;}}return best<0?searchColor(palette,rgb):best;}
 	private static final int COLOR_CACHE_BITS=12;
+	private static final int[] WHITE_BLACK={0xffffff,0};
+	/** The matching of each palette array in use (made once: the seeded snapshots live as long as the table keeps its seed). */
+	private final java.util.WeakHashMap<int[],ColorMatch> colorMatches=new java.util.WeakHashMap<int[],ColorMatch>();
+	private int[] lastMatched;private ColorMatch lastMatch;
+	private ColorMatch matchFor(int[] palette){if(palette==lastMatched)return lastMatch;
+		if(lastMatch!=null&&lastMatch.isFor(palette)){lastMatched=palette;return lastMatch;} // the same colours in a new array
+		ColorMatch match=colorMatches.get(palette);if(match==null){match=new ColorMatch(palette.clone());colorMatches.put(palette,match);} // a copy: a value that held its own key would never leave the map
+		lastMatched=palette;lastMatch=match;return match;}
 	/** Direct-mapped rgb -> index caches per palette array (the seeded snapshots live as long as the table keeps its seed). */
 	private final java.util.WeakHashMap<int[],long[]> colorCaches=new java.util.WeakHashMap<int[],long[]>();
 	private long[] colorCacheFor(int[] palette){long[] cache=colorCaches.get(palette);if(cache==null){cache=new long[1<<COLOR_CACHE_BITS];colorCaches.put(palette,cache);}return cache;}

@@ -119,7 +119,7 @@ final class GltfAnimation {
 				float[] dest=switch(c.path){ case TRANSLATION->t[c.node]; case ROTATION->r[c.node]; case SCALE->s[c.node]; default->w[c.node]; };
 				if(dest==null||dest.length!=c.width)continue;
 				sample(c,time,dest);
-				if(c.path==ROTATION)normalize(dest);
+				if(c.path==ROTATION)Math3D.quatNormalizeIn(dest);
 				if(c.path!=WEIGHTS)moved[c.node]=true;
 			}
 		}
@@ -151,7 +151,7 @@ final class GltfAnimation {
 		float[] q=new float[4];
 		for(int i=0;i<n;i++){
 			for(int c=0;c<3;c++){ t2[i][c]=t[i][c]+(t2[i][c]-t[i][c])*k; s2[i][c]=s[i][c]+(s2[i][c]-s[i][c])*k; }
-			slerp(r[i],0,r2[i],0,k,q);
+			Math3D.quatSlerp(r[i],0,r2[i],0,k,q);
 			System.arraycopy(q,0,r2[i],0,4);
 			if(w[i]!=null&&w2[i]!=null&&w[i].length==w2[i].length)for(int c=0;c<w2[i].length;c++)w2[i][c]=w[i][c]+(w2[i][c]-w[i][c])*k;
 			moved2[i]|=moved[i];
@@ -169,14 +169,16 @@ final class GltfAnimation {
 			float[] local=j.matrix!=null&&!moved[i]?j.matrix:Math3D.trs(t[i],r[i],s[i]);
 			world[i]=j.parent>=0&&world[j.parent]!=null?Math3D.mul(world[j.parent],local):local;
 		}
-		float[][][] jointMatrices=new float[skins.size()][][];
+		// (each joint's matrix as its 12 numbers that count, a column's three after another, all in one array: this and the
+		// vertices' loop below were half of the browser player's work in a scene full of figures)
+		float[][] jointMatrices=new float[skins.size()][];
 		for(int k=0;k<skins.size();k++){
 			Skin sk=skins.get(k);
-			float[][] m=new float[sk.joints.length][];
-			for(int i=0;i<m.length;i++){
+			float[] m=new float[sk.joints.length*12];
+			for(int i=0;i<sk.joints.length;i++){
 				int jn=sk.joints[i];
 				float[] jw=jn>=0&&jn<n&&world[jn]!=null?world[jn]:Math3D.identity();
-				m[i]=Math3D.mul(jw,sk.inverseBind[i]);
+				put12(Math3D.mul(jw,sk.inverseBind[i]),m,i*12);
 			}
 			jointMatrices[k]=m;
 		}
@@ -185,13 +187,17 @@ final class GltfAnimation {
 			float[] weights=w[p.node];
 			float[] wm=world[p.node]!=null?world[p.node]:Math3D.identity();
 			float[] nm=Math3D.normalMatrix(wm);
-			float[][] jm=p.skin>=0&&p.skin<jointMatrices.length?jointMatrices[p.skin]:null;
-			float[] m=new float[16];
+			float[] J=p.skin>=0&&p.skin<jointMatrices.length&&p.joints!=null?jointMatrices[p.skin]:null;
+			float[] pos=p.pos,nrm=p.nrm,tan=p.tan,influence=p.jointWeights,at=new float[12],an=new float[12];
+			int[] joints=p.joints;
+			int per=p.influences,jointCount=J==null?0:J.length/12;
+			boolean normals=!p.faceNormals,tangents=tan!=null&&T!=null;
+			put12(wm,at,0); put12(nm,an,0);
 			for(int v=0;v<p.count;v++){
-				float px=p.pos[v*3],py=p.pos[v*3+1],pz=p.pos[v*3+2];
-				float nx=p.nrm[v*3],ny=p.nrm[v*3+1],nz=p.nrm[v*3+2];
+				float px=pos[v*3],py=pos[v*3+1],pz=pos[v*3+2];
+				float nx=nrm[v*3],ny=nrm[v*3+1],nz=nrm[v*3+2];
 				float tx=0,ty=0,tz=0;
-				if(p.tan!=null){ tx=p.tan[v*4]; ty=p.tan[v*4+1]; tz=p.tan[v*4+2]; }
+				if(tan!=null){ tx=tan[v*4]; ty=tan[v*4+1]; tz=tan[v*4+2]; }
 				if(weights!=null&&p.dPos!=null){
 					for(int k=0;k<weights.length&&k<p.dPos.length;k++){
 						float a=weights[k];
@@ -201,35 +207,46 @@ final class GltfAnimation {
 						if(p.tan!=null&&p.dTan[k]!=null){ tx+=a*p.dTan[k][v*3]; ty+=a*p.dTan[k][v*3+1]; tz+=a*p.dTan[k][v*3+2]; }
 					}
 				}
-				float[] a3,b3;
-				if(jm!=null&&p.joints!=null){
-					java.util.Arrays.fill(m,0);
+				// the matrix the vertex goes by (its joints' mixed, else the node's), a column's three numbers after another
+				float a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11;
+				boolean skinned=false;
+				a0=a1=a2=a3=a4=a5=a6=a7=a8=a9=a10=a11=0;
+				if(J!=null){
 					float total=0;
-					int per=p.influences;
-					for(int k=0;k<per;k++){
-						float wt=p.jointWeights[v*per+k];
-						int ji=p.joints[v*per+k];
-						if(wt==0||ji<0||ji>=jm.length)continue;
-						float[] j=jm[ji];
-						for(int e=0;e<16;e++)m[e]+=wt*j[e];
+					for(int k=v*per,end=k+per;k<end;k++){
+						float wt=influence[k];
+						int ji=joints[k];
+						if(wt==0||ji<0||ji>=jointCount)continue;
+						int j=ji*12;
+						a0+=wt*J[j]; a1+=wt*J[j+1]; a2+=wt*J[j+2]; a3+=wt*J[j+3]; a4+=wt*J[j+4]; a5+=wt*J[j+5];
+						a6+=wt*J[j+6]; a7+=wt*J[j+7]; a8+=wt*J[j+8]; a9+=wt*J[j+9]; a10+=wt*J[j+10]; a11+=wt*J[j+11];
 						total+=wt;
 					}
-					if(total==0)m=wm.clone();
-					else if(Math.abs(total-1)>1e-4f)for(int e=0;e<16;e++)m[e]/=total;
-					a3=m; b3=m;
-				}else{ a3=wm; b3=nm; }
-				int o=p.firstVertex+v;
-				P[o*3]=a3[0]*px+a3[4]*py+a3[8]*pz+a3[12];
-				P[o*3+1]=a3[1]*px+a3[5]*py+a3[9]*pz+a3[13];
-				P[o*3+2]=a3[2]*px+a3[6]*py+a3[10]*pz+a3[14];
-				if(!p.faceNormals){
-					float x=b3[0]*nx+b3[4]*ny+b3[8]*nz,y=b3[1]*nx+b3[5]*ny+b3[9]*nz,z=b3[2]*nx+b3[6]*ny+b3[10]*nz;
+					if(total!=0){
+						skinned=true;
+						if(Math.abs(total-1)>1e-4f){
+							a0/=total; a1/=total; a2/=total; a3/=total; a4/=total; a5/=total;
+							a6/=total; a7/=total; a8/=total; a9/=total; a10/=total; a11/=total;
+						}
+					}
+				}
+				if(!skinned){
+					a0=at[0]; a1=at[1]; a2=at[2]; a3=at[3]; a4=at[4]; a5=at[5]; a6=at[6]; a7=at[7]; a8=at[8]; a9=at[9]; a10=at[10]; a11=at[11];
+				}
+				int o=p.firstVertex+v,o3=o*3;
+				P[o3]=a0*px+a3*py+a6*pz+a9;
+				P[o3+1]=a1*px+a4*py+a7*pz+a10;
+				P[o3+2]=a2*px+a5*py+a8*pz+a11;
+				if(normals){
+					float x,y,z;
+					if(J!=null){ x=a0*nx+a3*ny+a6*nz; y=a1*nx+a4*ny+a7*nz; z=a2*nx+a5*ny+a8*nz; } // (a vertex with no joint of weight too: by the node's matrix itself)
+					else{ x=an[0]*nx+an[3]*ny+an[6]*nz; y=an[1]*nx+an[4]*ny+an[7]*nz; z=an[2]*nx+an[5]*ny+an[8]*nz; }
 					float l=(float)Math.sqrt(x*x+y*y+z*z);
 					if(l>0){ x/=l; y/=l; z/=l; } else { x=0; y=1; z=0; }
-					N[o*3]=x; N[o*3+1]=y; N[o*3+2]=z;
+					N[o3]=x; N[o3+1]=y; N[o3+2]=z;
 				}
-				if(p.tan!=null&&T!=null){
-					float x=a3[0]*tx+a3[4]*ty+a3[8]*tz,y=a3[1]*tx+a3[5]*ty+a3[9]*tz,z=a3[2]*tx+a3[6]*ty+a3[10]*tz;
+				if(tangents){
+					float x=a0*tx+a3*ty+a6*tz,y=a1*tx+a4*ty+a7*tz,z=a2*tx+a5*ty+a8*tz;
 					float l=(float)Math.sqrt(x*x+y*y+z*z);
 					if(l>0){ x/=l; y/=l; z/=l; }
 					T[o*4]=x; T[o*4+1]=y; T[o*4+2]=z;
@@ -238,6 +255,11 @@ final class GltfAnimation {
 			if(p.faceNormals)faceNormals(out,p);
 		}
 		out.moved();
+	}
+
+	/** A matrix's first three rows, a column's three numbers after another, into out from at */
+	private static void put12(float[] m,float[] out,int at){
+		for(int c=0;c<4;c++)for(int r=0;r<3;r++)out[at+c*3+r]=m[c*4+r];
 	}
 
 	/** A channel's value at a time (before the first key: the first; after the last: the last) */
@@ -264,26 +286,8 @@ final class GltfAnimation {
 			return;
 		}
 		int a=lo*w,b=hi*w;
-		if(c.path==ROTATION){ slerp(c.values,a,c.values,b,u,out); return; }
+		if(c.path==ROTATION){ Math3D.quatSlerp(c.values,a,c.values,b,u,out); return; }
 		for(int i=0;i<w;i++)out[i]=c.values[a+i]+(c.values[b+i]-c.values[a+i])*u;
-	}
-
-	private static void slerp(float[] qa,int a,float[] qb,int b,float u,float[] out){
-		float ax=qa[a],ay=qa[a+1],az=qa[a+2],aw=qa[a+3],bx=qb[b],by=qb[b+1],bz=qb[b+2],bw=qb[b+3];
-		float d=ax*bx+ay*by+az*bz+aw*bw;
-		if(d<0){ d=-d; bx=-bx; by=-by; bz=-bz; bw=-bw; }
-		float s0,s1;
-		if(d>0.9995f){ s0=1-u; s1=u; }
-		else{
-			double th=Math.acos(Math.min(1,d)),sn=Math.sin(th);
-			s0=(float)(Math.sin((1-u)*th)/sn); s1=(float)(Math.sin(u*th)/sn);
-		}
-		out[0]=s0*ax+s1*bx; out[1]=s0*ay+s1*by; out[2]=s0*az+s1*bz; out[3]=s0*aw+s1*bw;
-		normalize(out);
-	}
-	private static void normalize(float[] q){
-		float l=(float)Math.sqrt(q[0]*q[0]+q[1]*q[1]+q[2]*q[2]+q[3]*q[3]);
-		if(l>0)for(int i=0;i<4;i++)q[i]/=l; else { q[0]=q[1]=q[2]=0; q[3]=1; }
 	}
 
 	private static void faceNormals(Render3DScene.Mesh m,Piece p){

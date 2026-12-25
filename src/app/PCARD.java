@@ -240,6 +240,13 @@ class PCARDFrame extends JFrame {
     	if(pc.mainPane!=null && pc.mainPane.getParent()!=null) pc.mainPane.getParent().revalidate();
     }
 
+    /** Where the card window's view of the card starts in the card pane's parent (physical pixels: the pane's place plus the
+     *  scroll it was moved by), as the last layout left it (CardViewLayout); null before the first. The card window's rect is
+     *  read from it on the script thread: a layout running meanwhile (the window's own resize arriving) first puts the pane
+     *  at its unscrolled place and then moves it by the scroll, and the pane's place read in between, plus the scroll, gave
+     *  the rect moved by the scroll (NavigationTest: "scrolling does not move the window"). */
+    volatile Point laidOutView;
+
     /** The card window's scroll in card (logical) coordinates as it is shown: 0,0 unless the window is smaller than the card. */
     Point cardScroll(){
     	if(stack==null || stack.scroll==null || mainPane==null || mainPane.getParent()==null) return new Point(0,0);
@@ -264,15 +271,16 @@ class CardViewLayout extends BorderLayout {
 	@Override public void layoutContainer(java.awt.Container target){
 		super.layoutContainer(target);
 		javax.swing.JComponent pane = frame.mainPane;
-		if(pane==null || pane.getParent()!=target || frame.stack==null) return;
+		if(pane==null || pane.getParent()!=target || frame.stack==null){ frame.laidOutView = null; return; }
 		Point s = frame.cardScroll();
 		// shake card (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §5.2): the pane moves by the shake's offset now
 		double[] shake = frame.stack.curCard==null ? null : CameraShake.offset(frame.stack.curCard, true);
-		if(s.x==0 && s.y==0 && shake==null) return;
+		if(s.x==0 && s.y==0 && shake==null){ frame.laidOutView = pane.getLocation(); return; }
 		int sx = PCARD.toPhysical(s.x), sy = PCARD.toPhysical(s.y);
 		Rectangle r = pane.getBounds();
 		pane.setBounds(r.x-sx, r.y-sy, r.width+sx, r.height+sy);
 		if(shake!=null) pane.setLocation(pane.getX()+(int)Math.round(shake[0]*Host.get().scale()), pane.getY()+(int)Math.round(shake[1]*Host.get().scale()));
+		frame.laidOutView = new Point(pane.getX()+sx, pane.getY()+sy);
 	}
 }
 
@@ -293,6 +301,7 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 	static void exit() { exit(null); }
 	/** {@link #exit()} answering macOS's own quit request (logout, the Dock's Quit) when the quit stops. */
 	static void exit(java.awt.desktop.QuitResponse response) {
+		if(StackSpace.EXTRA){ StackSpaces.launcher.quit(); return; } //HyperZebra quits as a whole, from the main space
 		QuitSequence.start(response);
 	}
 
@@ -309,6 +318,12 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 				java.awt.KeyboardFocusManager focus = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager();
 				java.awt.Window active = focus.getActiveWindow();
 				if(active == null) active = focus.getFocusedWindow();
+				//a stack that runs beside the first one (StackSpaces), or a program it started
+				StackSpaces.Space space = OwnWindows.spaceOf(active);
+				if(space!=null && space!=StackSpace.here && commandKeyDown && space.commandQ(active)) {
+					response.cancelQuit();
+					return;
+				}
 				if(MacAppHost.forwardCommandQ(active)) {
 					response.cancelQuit();
 					return;
@@ -424,7 +439,7 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		if(active==null || pc==null || !GLauncher.enabled() || !pc.isVisible()) return false;
 		if(pc.stack==null || pc.stack.curCard==null) return false;
 		for(java.awt.Window w = active; w!=null; w = w.getOwner()) {
-			if(w==GLauncher.instance) return false;
+			if(w==GLauncher.window()) return false;
 		}
 		return true;
 	}
@@ -485,6 +500,41 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 	//訳は lang/<タグ>.po(International)。以前の版が保存した "Japanese"/"English" も読める。保存された言語の
 	//訳が無くなっていた場合や未設定の場合は、OSの言語(に一番近い訳のある言語)、それも無ければ英語にする。
 	//-Dhz.language=fr で設定を変えずにこの起動だけ選べる(訳の確認・スクリーンショット用)
+	static java.util.prefs.Preferences preferences(){ return prefs; }
+	/** A setting stored by another space (StackSpace), whose own statics have it already: the ones a stack reads are read again. EDT. */
+	static void preferenceChanged(String key){
+		switch(key){
+			case "zoom": {
+				int z = DisplayZoom.parse(ZOOM_OVERRIDE, DisplayZoom.parse(prefs.get("zoom", null), zoomChoice));
+				if(z!=zoomChoice){ zoomChoice = z; applyZoomLive(); }
+				break;
+			}
+			case "language": //an open stack's menus keep theirs until the next start, as in the main space
+				if(LANGUAGE_OVERRIDE!=null || pc==null || pc.stack!=null && pc.stack.curCard!=null) break;
+				try{
+					String chosen = International.chosenLanguage(prefs.get("language", null));
+					if(chosen.equals(pc.lang)) break;
+					pc.lang = language = chosen;
+					HZ.setIntl(new International(language));
+					resetMenuBarAfterClose();
+				}catch(Exception ignored){}
+				break;
+			case "talkJit": talkJit = prefs.getBoolean(key, true); break;
+			case "runWarnings": runWarnings = prefs.getBoolean(key, true); break;
+			case "autoPartTool": autoPartTool = prefs.getBoolean(key, true); break;
+			case "infoPartList": infoPartList = prefs.getBoolean(key, true); break;
+			case "selectPanelParts": HZ.selectPanelParts = prefs.getBoolean(key, false); break;
+			case "ppcJit": ppcJit = prefs.getBoolean(key, true); break;
+			case "smoothText68k": Fonts68k.smoothText = smoothText68k = prefs.getBoolean(key, false); break;
+			case "smoothZoom68k": { int z = prefs.getInt(key, SmoothZoom.OFF); if(SmoothZoom.valid(z)) smoothZoom68k = z; break; }
+			case "printDpi": PrintSettings.printDpi = PrintSettings.parsePrintDpi(prefs.get(key, null), PrintSettings.DEFAULT_PRINT_DPI); break;
+			case "confirmAccess": Sandbox.enabled = prefs.getBoolean(key, true); break;
+			case "enabled": GamepadHost.enabled = prefs.getBoolean(key, true); break;
+			case "mapping": GamepadHost.preferenceMappingStored(); break;
+			case "translate68k": case "translateTo68k": case "translateEngine68k": if(TranslationSettings.readAgain()) StackTranslation.settingsChanged(); break;
+			default: break;
+		}
+	}
 	static final String LANGUAGE_OVERRIDE = System.getProperty("hz.language");
 	static String language = International.chosenLanguage(LANGUAGE_OVERRIDE!=null ? LANGUAGE_OVERRIDE : prefs.get("language", null));
 	static void setLanguage(String lang){
@@ -556,7 +606,9 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		runOnEDT(new Runnable(){ public void run(){
 			if(pc==null || pc.stack==null || pc.stack.curCard==null || !pc.isVisible() || pc.toolbar==null || pc.toolbar.tb==null) return;
 			updateZoomFitsScreen(pc.stack.width, pc.stack.height);
-			if(pc.mainPane.getWidth()==toPhysical(pc.stack.width) && pc.mainPane.getHeight()==toPhysical(pc.stack.height)) return; //already shown at this scale
+			GIde.usualZoomChanged();
+			//(in the IDE the card's size says nothing about the classic window's, which is resized below too)
+			if(!GIde.active && pc.mainPane.getWidth()==toPhysical(pc.stack.width) && pc.mainPane.getHeight()==toPhysical(pc.stack.height)) return; //already shown at this scale
 			Rectangle old = GIde.scriptFrameBounds(pc);
 			pc.stack.setNewBounds();
 			Rectangle r = GIde.scriptFrameBounds(pc);
@@ -691,6 +743,12 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		autoPartTool = on;
 		prefs.putBoolean("autoPartTool", on);
 	}
+	/** Objects > Select Parts in Panels: a drag moves one part of a panel, not the whole panel (HZ.selectPanelParts). Off at first */
+	static { HZ.selectPanelParts = prefs.getBoolean("selectPanelParts", false); }
+	static void setSelectPanelParts(boolean on){
+		HZ.selectPanelParts = on;
+		prefs.putBoolean("selectPanelParts", on);
+	}
 	/** The part list on the left of the info window is shown (it can be folded away). */
 	static boolean infoPartList = prefs.getBoolean("infoPartList", true);
 	static void setInfoPartList(boolean on){
@@ -726,6 +784,18 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		MacAppHost.screenScale = screenScale68k;
 		prefs.put("screenSize68k", screenSize68k);
 		prefs.putInt("screenScale68k", screenScale68k);
+	}
+	/** A portable program's run: the colours and the screen size of the computer it was made on, without changing this one's settings (0, null: kept) */
+	static void vmScreenForThisRun(int depth, String size){
+		if(QuickDraw68k.parseScreenDepth(Integer.toString(depth), 0)!=0){
+			screenDepth68k = depth;
+			if(System.getProperty("hz68k.depth")==null) QuickDraw68k.screenDepth = depth;
+		}
+		if(size!=null){
+			screenSize68k = size;
+			if(System.getProperty("hz68k.screen")==null) MacAppHost.virtualScreen = MacAppHost.parseScreenSize(size);
+			MacAppHost.wholeDisplayPreferred = MacAppHost.WHOLE_DISPLAY.equals(size);
+		}
 	}
 	//ゲーム画面(ディスプレイより小さい、選んだ大きさの画面)を置く基本位置: false = ディスプレイの中央、true = 左上。
 	//起動中のアプリにもすぐ反映される(画面がその位置へ移る)。
@@ -892,16 +962,43 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		synchronized(deferredEDT){
 			if((part.queuedEdt & kind)==0){
 				part.queuedEdt |= kind;
-				deferredEDT.add(() -> {
-					//cleared once the text is in: OField.syncView reads the flag to know there is something to wait for
-					try{ latest.run(); }
-					finally{ synchronized(deferredEDT){ part.queuedEdt &= ~kind; } }
-				});
+				deferredEDT.add(soonTask(part, kind, latest));
 			}
+			else if((part.applyingEdt & kind)!=0) part.rerunEdt |= kind;
 			post = !soonPosted;
 			if(post){ soonPosted = true; soonInFlight.incrementAndGet(); }
 		}
-		if(post) SwingUtilities.invokeLater(() -> {
+		if(post) postSoonFlush();
+	}
+
+	/** One queued runOnEDTSoon update. The flag is cleared once the text is in: OField.syncView reads it to know there is
+	 *  something to wait for. A change while latest runs (it read the text already) queues it once more, behind the events
+	 *  waiting now (a script putting into a field over and over must not keep the EDT from the mouse): put "ab"&return&"cd"
+	 *  into a field and select line 5 of it (the select adds lines) showed and selected in the old text (probe E SelectBounds) */
+	private static Runnable soonTask(OObject part, int kind, Runnable latest){
+		return () -> {
+			synchronized(deferredEDT){ part.applyingEdt |= kind; part.rerunEdt &= ~kind; }
+			try{ latest.run(); }
+			finally{
+				boolean post = false;
+				synchronized(deferredEDT){
+					part.applyingEdt &= ~kind;
+					if((part.rerunEdt & kind)!=0){
+						part.rerunEdt &= ~kind;
+						deferredEDT.add(soonTask(part, kind, latest)); //queuedEdt stays: syncView still waits
+						post = !soonPosted;
+						if(post){ soonPosted = true; soonInFlight.incrementAndGet(); }
+					}
+					else part.queuedEdt &= ~kind;
+				}
+				if(post) postSoonFlush();
+			}
+		};
+	}
+
+	/** Posts one EDT task that applies the queued runOnEDTSoon updates */
+	private static void postSoonFlush(){
+		SwingUtilities.invokeLater(() -> {
 			try{
 				synchronized(deferredEDT){ soonPosted = false; }
 				VEffect.captureBeforeChange(); //a lock without a picture begun since: its picture first, as runOnEDT does
@@ -975,7 +1072,18 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		FileChooserIcons.install(chooser); // classic programs' and custom icons, which the host's own file view leaves blank
 		runOnEDT(new Runnable(){
 			public void run(){
-				result[0] = save ? chooser.showSaveDialog(parent) : chooser.showOpenDialog(parent);
+				//its dialog is made inside showOpenDialog: seen as the chooser goes into it, so that other stacks go on (OwnWindows)
+				java.awt.Dialog[] dialog = new java.awt.Dialog[1];
+				java.awt.event.HierarchyListener into = e -> {
+					java.awt.Window w = SwingUtilities.getWindowAncestor(chooser);
+					if(dialog[0]==null && w instanceof java.awt.Dialog){ dialog[0] = (java.awt.Dialog)w; OwnWindows.modalShowing(dialog[0]); }
+				};
+				chooser.addHierarchyListener(into);
+				try{ result[0] = save ? chooser.showSaveDialog(parent) : chooser.showOpenDialog(parent); }
+				finally{
+					chooser.removeHierarchyListener(into);
+					if(dialog[0]!=null) OwnWindows.modalHiding(dialog[0]);
+				}
 			}
 		});
 		if(result[0]==JFileChooser.APPROVE_OPTION && forScripts){
@@ -986,6 +1094,9 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		}
 		return result[0];
 	}
+
+	/** Shown while another stack's dialog is up (StackSpaces): not kept waiting by it. */
+	@SuppressWarnings("deprecation") @Override public void show(){ OwnWindows.showing(this); super.show(); }
 
 	Pidle pidle;
 	PaintIdle paidle;
@@ -1005,6 +1116,102 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
     public static void main(final String[] args) {
     	if(!"false".equals(System.getProperty("hz.launcher"))) LauncherStore.enabled = true;
     	GLauncher.readIconsAhead();
+    	createWindow();
+		final boolean portable = PortableProgram.active()!=null || System.getProperty("hz.portable")!=null;
+		if(args.length==0 && !portable) GLauncher.showEarly();
+		installQuitHandler();
+		startEngine();
+
+		//Homeスタックは起動時に表示しない(ランチャーがその役)が、共通スクリプト(start using)としては従来通り読み込む。
+		//「Home」メニューや go home は従来どおりHomeスタックへ移動する。
+		//配布用Support Files/home.hzbをユーザー領域へ展開し、sampleHomeAppからはリソースだけを抽出する。
+		if(!portable) HomeStack.ensure(); //ポータブル化したプログラムのHDにHomeは展開しない
+		if(!portable) HomeGuard.startUp();
+		if(!portable) startUsingHome();
+
+    	String path = null;
+    	if(portable) path = PortableProgram.startUp(); //失敗したらそこで理由を出して終了する
+    	else if(args.length>0) {
+    		path = args[0];
+    	}
+    	
+    	//インストール済みのQuickTimeがあれば、XCMDのムービー再生に使うサービスVMを裏で立ち上げておく（最初の再生を待たせないため）
+    	QuickTimeService.prewarm();
+
+    	//起動ウインドウ(ランチャー): 何も指定されなければ前面に、アプリやスタックが指定されたらその裏に
+    	//(指定対象からフォーカスを奪わない)。-Dhz.launcher=false(テスト)では作らない。
+    	DiskImages.purgeStaleInBackground(); // extracted disks a HyperZebra that did not quit normally left behind
+    	StackBundle.purgeStaleInBackground(); // working copies of stack files (.hzb ZIP) with nothing left to write back
+    	TempFiles.sweepLater(); // run folders of working files (<tmpdir>/HyperZebra) that a killed HyperZebra left behind
+    	KeptFiles.sweepLater(); // old Deleted Files and assistants' old copies of stacks: to the Trash
+    	//起動引数が68K Macアプリならそのアプリを先に起動する(スタックは開かない): ランチャーを作る間(約0.4秒)にVMが走り出す
+    	boolean launched68k = path!=null && OStack.launch68kApplication(path);
+    	StartupTrace.mark("before launcher");
+    	if(portable && !launched68k) PortableProgram.fail(PortableProgram.active(), International.t("The program could not be started.")+"\n"+path);
+    	GLauncher.install();
+    	if(!portable) GLauncher.showLauncher(path==null);
+    	//ゲームコントローラ: 割り当てたキー/マウスとして前面のスタックや68Kアプリに届く(-Dhz.gamepad=false で切る)
+    	GamepadHost.start();
+    	//AI assistants' hz mcp on the open stack, when the user allowed it (LiveLink; -Dhz.livelink=on|off)
+    	if(!portable) LiveLink.startUp();
+    	if(launched68k){
+    		path = null;
+    	}
+    	//コントロールパネル('cdev'ファイル)は、そのパネルのウインドウを開く(Finderで開いたときと同じ)
+    	if(path!=null && MacApp68k.isControlPanel(new File(path))){
+    		try { openControlPanel(new File(path)); } catch (IOException e) { pc.failureOpenFile(path); }
+    		path = null;
+    	}
+
+    	//スタックでない書類(アーカイブ、ディスクイメージ、フォント、拡張機能など)は、Finderから開いたときやドロップと同じ振り分けに回す。
+    	//WindowsやLinuxのファイルの関連付けでは書類が起動引数で届く: .sit.hqx がスタックとして開かれ、PICTの一覧が出ていた
+    	if(path!=null){
+    		File document = new File(path);
+    		boolean stack = path.toLowerCase(java.util.Locale.ROOT).endsWith(".xml") || OStack.looksLikeHyperCardStack(path) || OStack.stackFileType(path)
+    			|| StackBundle.isPacked(document) || ZipExpander.isZip(document) && !path.toLowerCase(java.util.Locale.ROOT).endsWith(".hzext");
+    		if(document.isFile() && !stack){
+    			openFromHost(java.util.Collections.singletonList(document));
+    			path = null;
+    		}
+    	}
+    	if(path!=null){
+    		if(new File(path).exists()) StackSpace.here.open(new File(path), false);
+    		else pc.failureOpenFile(path);
+    	}
+
+    	HyperZebra.installMacHandler();
+    	openedFilesReady(); //起動中にFinderから届いた書類を開く
+    	
+    	startIdle();
+    }
+
+    //idle処理
+    private static void startIdle() {
+    	pc.pidle = new Pidle();
+    	pc.pidle.start();
+    	
+    	pc.paidle = new PaintIdle();
+		pc.paidle.start();
+    }
+
+    /**
+     * The engine of an extra space (StackSpace: a stack that runs beside the first one), in classes loaded again for it:
+     * what {@link #main} starts, without what the process has once - the launcher, the quit and Finder handlers, Home's
+     * expansion, the clean-up of working files, the live link's port.
+     */
+    static void startExtraSpace() {
+    	IdeTheme.install();
+    	ScriptEditor.loadTextSize();
+    	createWindow();
+    	startEngine();
+    	startUsingHome();
+    	AppErrorLog.install();
+    	GamepadHost.start();
+    	startIdle();
+    }
+
+    /** The card window, empty and hidden. */
+    private static void createWindow() {
     	pc = new PCARD();
 		AppPaths.resourceTrashDirectory();
 
@@ -1043,9 +1250,6 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		} catch (Exception e) {
 			
 		}
-		final boolean portable = PortableProgram.active()!=null || System.getProperty("hz.portable")!=null;
-		if(args.length==0 && !portable) GLauncher.showEarly();
-
     	pc.addWindowListener(new WindowAdapter() {
 			public void windowClosing(WindowEvent e) {
 				//クローズボックスはスタックを閉じてランチャーに戻る(HyperZebraは終了しない。終了はメニューの「終了」)。
@@ -1058,8 +1262,10 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 				quitFromMenu();
 			}
 		});
-		installQuitHandler();
-    	
+    }
+
+    /** The message box, the menus and the script thread of a window just made. */
+    private static void startEngine() {
     	OStack ostack = new OStack(pc);
     	HZ.setStack(ostack);
 
@@ -1075,72 +1281,8 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 
 		TTalk.talk = new TTalk(); //TTalkが異常終了したときのためにGUI.javaにスレッド再起動処理あり
 		TTalk.talk.start();
-		
-		//Homeスタックは起動時に表示しない(ランチャーがその役)が、共通スクリプト(start using)としては従来通り読み込む。
-		//「Home」メニューや go home は従来どおりHomeスタックへ移動する。
-		//配布用Support Files/home.hzbをユーザー領域へ展開し、sampleHomeAppからはリソースだけを抽出する。
-		if(!portable) HomeStack.ensure(); //ポータブル化したプログラムのHDにHomeは展開しない
-		if(!portable) HomeGuard.startUp();
-		if(!portable) startUsingHome();
-    	
-    	String path = null;
-    	if(portable) path = PortableProgram.startUp(); //失敗したらそこで理由を出して終了する
-    	else if(args.length>0) {
-    		path = args[0];
-    	}
-    	
-    	//インストール済みのQuickTimeがあれば、XCMDのムービー再生に使うサービスVMを裏で立ち上げておく（最初の再生を待たせないため）
-    	QuickTimeService.prewarm();
-
-    	//起動ウインドウ(ランチャー): 何も指定されなければ前面に、アプリやスタックが指定されたらその裏に
-    	//(指定対象からフォーカスを奪わない)。-Dhz.launcher=false(テスト)では作らない。
-    	DiskImages.purgeStaleInBackground(); // extracted disks a HyperZebra that did not quit normally left behind
-    	StackBundle.purgeStaleInBackground(); // working copies of stack files (.hzb ZIP) with nothing left to write back
-    	TempFiles.sweepLater(); // run folders of working files (<tmpdir>/HyperZebra) that a killed HyperZebra left behind
-    	//起動引数が68K Macアプリならそのアプリを先に起動する(スタックは開かない): ランチャーを作る間(約0.4秒)にVMが走り出す
-    	boolean launched68k = path!=null && OStack.launch68kApplication(path);
-    	StartupTrace.mark("before launcher");
-    	if(portable && !launched68k) PortableProgram.fail(PortableProgram.active(), International.t("The program could not be started.")+"\n"+path);
-    	GLauncher.install();
-    	if(!portable) GLauncher.showLauncher(path==null);
-    	//ゲームコントローラ: 割り当てたキー/マウスとして前面のスタックや68Kアプリに届く(-Dhz.gamepad=false で切る)
-    	GamepadHost.start();
-    	if(launched68k){
-    		path = null;
-    	}
-    	//コントロールパネル('cdev'ファイル)は、そのパネルのウインドウを開く(Finderで開いたときと同じ)
-    	if(path!=null && MacApp68k.isControlPanel(new File(path))){
-    		try { openControlPanel(new File(path)); } catch (IOException e) { pc.failureOpenFile(path); }
-    		path = null;
-    	}
-
-    	//スタックでない書類(アーカイブ、ディスクイメージ、フォント、拡張機能など)は、Finderから開いたときやドロップと同じ振り分けに回す。
-    	//WindowsやLinuxのファイルの関連付けでは書類が起動引数で届く: .sit.hqx がスタックとして開かれ、PICTの一覧が出ていた
-    	if(path!=null){
-    		File document = new File(path);
-    		boolean stack = path.toLowerCase(java.util.Locale.ROOT).endsWith(".xml") || OStack.looksLikeHyperCardStack(path) || OStack.stackFileType(path)
-    			|| StackBundle.isPacked(document) || ZipExpander.isZip(document) && !path.toLowerCase(java.util.Locale.ROOT).endsWith(".hzext");
-    		if(document.isFile() && !stack){
-    			openFromHost(java.util.Collections.singletonList(document));
-    			path = null;
-    		}
-    	}
-    	if(path!=null){
-    		if(new File(path).exists()) ostack.openStackFile(path, false);
-    		else pc.failureOpenFile(path);
-    	}
-
-    	HyperZebra.installMacHandler();
-    	openedFilesReady(); //起動中にFinderから届いた書類を開く
-    	
-    	//idle処理
-    	pc.pidle = new Pidle();
-    	pc.pidle.start();
-    	
-    	pc.paidle = new PaintIdle();
-		pc.paidle.start();
     }
-    
+
 	//Homeスタック(HomeStack.folder())を共通スクリプトとして読み込む(表示はしない)。起動時と、スタックを閉じて空になったとき。
 	static void startUsingHome() {
 		String homepath = HomeStack.folder().getPath();
@@ -1239,9 +1381,13 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		//other stacks open in windows of their own: this one closes and the frontmost of them comes back into the card
 		//window (as close card window); the launcher comes back only with the last stack
 		if(TTalk.closeToOtherWindow(forced)) return;
+		closeNow(StackSaving.Purpose.CLOSE, forced);
+	}
+	/** The stack on show closes, whatever other windows there are; false when it was kept (it could not be saved). Script thread. */
+	static boolean closeNow(StackSaving.Purpose purpose, boolean forced) {
 		closingStack = true;
 		try{
-			if(!prepareStackClose(StackSaving.Purpose.CLOSE, forced)) return; //保存できず、ユーザーが閉じるのをやめた
+			if(!prepareStackClose(purpose, forced)) return false; //保存できず、ユーザーが閉じるのをやめた
 			OStack old = pc.stack;
 			HZ.setStack(new OStack(pc));
 			TTalk.dropMessagesFor(old);
@@ -1254,6 +1400,7 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 			TUtil.resetStackProperties();
 			resetMenuBarAfterClose();
 			pc.emptyWindow();
+			return true;
 		}finally{
 			closingStack = false;
 		}
@@ -1327,6 +1474,9 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 			} catch(Exception ignored) {
 			}
 		}
+		Tweens.leave(null); //(at their last values before the stack is written)
+		Walk2D.leave(null);
+		Dialogues.leave(null);
 		if(pc.tool!=null){
 			PaintTool.endCardTool();
 			pc.tool = null;
@@ -1335,11 +1485,13 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 		}
 		OStack old = pc.stack;
 		if(old!=null && old.curCard!=null) old.recordRecentCard(old.curCard);
+		//適用していない編集(タイムライン、カードのアニメーション、書きかけのシェーダ、画像、サウンド)も適用するか尋ねる
+		boolean settled = forced || old==null || UnappliedQuestion.settle(old, false);
 		//リソースエディタに未保存の変更があれば、スタックの保存の前に保存するか尋ねる
-		if(old!=null) ResSession.stackClosing(old);
+		if(old!=null && settled) ResSession.stackClosing(old);
 		//スクリプトエディタの未保存のスクリプトも保存するか尋ねる。キャンセルなら閉じるのをやめる
 		//ディスクに書けたことを確かめてから閉じる。書けなければ再試行・別の場所に保存・閉じるのをやめる、を選ぶ
-		if(old==null || (ScriptEditor.stackLeaving(old) && StackSaving.ensureSaved(old, purpose))) return true;
+		if(old==null || (settled && ScriptEditor.stackLeaving(old) && StackSaving.ensureSaved(old, purpose))) return true;
 		if(sentClose && old.curCard!=null){
 			try {
 				TTalk.doScriptforMenu("openStack");
@@ -1574,6 +1726,12 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 	/** {@code askStacks}: a HyperCard stack that can also run in the 68K VM asks how to open it ({@link GLauncher#openStack}); false imports it. */
 	static void openFiles(List<File> fileList, boolean askStacks) {
 		if(fileList==null || fileList.isEmpty()) return;
+		if(StackSpace.EXTRA){ //the programs, the installed files and the choice of a space are the main space's; a Godot project may be this stack's
+			List<File> there = new java.util.ArrayList<File>();
+			for(File f: fileList) if(GodotOpen.isProject(f)) GodotOpen.open(f); else there.add(f);
+			if(!there.isEmpty()) StackSpaces.launcher.openFiles(there, askStacks);
+			return;
+		}
 		List<File> others = new java.util.ArrayList<File>();
 		List<String> installedFonts = new java.util.ArrayList<String>(), installedExtensions = new java.util.ArrayList<String>();
 		List<File> installedSchemes = new java.util.ArrayList<File>();
@@ -1636,13 +1794,9 @@ public class PCARD extends PCARDFrame /*implements MRJOpenDocumentHandler*/  {
 			schemesInstalled(names);
 		}
 		if(!others.isEmpty()){
-			//スタックは "open stack … in a new window" として開く: 表示中のスタックは閉じずに自分のウインドウ(GStackWindow)に残り、
-			//複数のスタックを同時に開いておける(HyperCard 2.x の「新規ウインドウで開く」)。goToStack が保存を済ませる
-			if(pc.stack==null) HZ.setStack(new OStack(pc));
-			GIde.beforeUserOpen(); //a stack the user opens starts in browse, in the classic window
-			for(int i=0; i<others.size(); i++){
-				pc.stack.openStackFile(others.get(i).toString(), false, true);
-			}
+			//それぞれのスタックは、すでに開いているスタックと並んで同時に動く(StackSpaces)。ランチャーが無い(テスト)ときは
+			//"open stack … in a new window" として開く: 表示中のスタックは自分のウインドウ(GStackWindow)に絵として残る
+			for(File f: others) StackSpace.openByUser(f);
 		}
 	}
 
@@ -1736,6 +1890,7 @@ class PCARDWindowListener implements WindowListener
 	
 	@Override
 	public void windowActivated(WindowEvent arg0) {
+		StackSpaces.active(StackSpace.here);
 		GUI.cardActivated();
 		GameLoop.hostActive(true); //(pauseWhenInactive: the game goes on)
 		PaintTool.owner = owner;
@@ -1755,7 +1910,7 @@ class PCARDWindowListener implements WindowListener
 		//離したキーは別のウインドウへ行くので、押されていたキーとピークをここで終える
 		GUI.cardDeactivated();
 		if(GToolBar.keepsPalettes(arg0.getOppositeWindow())) return; //the message box (or a palette) came in front
-		GameLoop.hostActive(false); //(pauseWhenInactive: the game stands still while another window is in front)
+		GameLoop.hostActive(Pidle.behindAnotherStack(arg0.getOppositeWindow())); //(pauseWhenInactive: the game stands still while another window is in front; not another stack's)
 		if(owner!=null && owner.toolbar!=null){
 			owner.toolbar.deactivate();
 		}
@@ -1779,6 +1934,11 @@ class Pidle extends Thread {
 	static final long SLOW_IDLE_NANOS = 100_000_000L;
 	static final long FAST_IDLE_NANOS = 1_000_000_000L/60;
 
+	/** Several stacks run at once (StackSpaces): this one goes on while another one's window, or the launcher, is in front. */
+	static boolean behindAnotherStack(java.awt.Window active) {
+		return active!=null && StackSpaces.several() && (active==GLauncher.instance || !OwnWindows.ours(active));
+	}
+
 	/** HyperCard goes on sending idle while one of its windoids or an external's window is in front of the card window
 	 *  (Myst Preview's xWindowFrame backdrop took the focus and the intro never started); not while a script editor or
 	 *  another HyperZebra tool window is being used, nor while HyperZebra is in the background. */
@@ -1786,6 +1946,8 @@ class Pidle extends Thread {
 		PCARD pc = PCARD.pc;
 		if(pc==null) return false;
 		if(pc.isActive()) return true;
+		if(behindAnotherStack(java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow())) return true;
+		if(LiveRun.playing()) return true; //an AI assistant's play: the stack runs with HyperZebra in the background too (LIVE-LINK-SPEC-ja.md §5.3)
 		java.awt.Window w = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow();
 		if(w==null || w instanceof ScriptEditor || w instanceof ReplayWindow || w instanceof java.awt.Frame) return false;
 		//an external's window without an owner of its own: Swing gives it the hidden shared owner frame, not null

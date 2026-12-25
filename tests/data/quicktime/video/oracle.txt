@@ -1,0 +1,20 @@
+# SHA-256 of the RGB bytes of the frames the installed QuickTime drew at QuickTimeVideo.sampleTimes(movie, max) (QtVideoOracle), max, the movie (relative to tests/data (~/ = the home folder))
+# Dec 23 2026: video-descriptions, video-rle-8 and video-smc-8 have the darkest greys and primaries as 0x11, Apple's 'clut' 8 (they were drawn when the VM's table had 0x0b; nothing else changed)
+# Dec 23 2026: video-descriptions redrawn: QuickTime shows every sample, also those whose description is not their key frame's (white before, when NewGWorld gave a world the screen's GDevice)
+c984ee3cffb73bfe6b045d9af5c2cf26f72a8731188e5ac7f911d2ef570c9e6c 40 quicktime/container/source.mov
+c99f399ab6e3e701b2c062079611a5475a4b2d4d389b88526e9eb27c2309c41f 40 quicktime/container/flat-cmov.mov
+c99f399ab6e3e701b2c062079611a5475a4b2d4d389b88526e9eb27c2309c41f 40 quicktime/container/flat-moov-first.mov
+c99f399ab6e3e701b2c062079611a5475a4b2d4d389b88526e9eb27c2309c41f 40 quicktime/container/flat-noninterleaved.mov
+c99f399ab6e3e701b2c062079611a5475a4b2d4d389b88526e9eb27c2309c41f 40 quicktime/container/flat.mov
+274685a0cfda1a50ba7529baf643e5c570b82b37cf01dc4b46bb7b08adcaea8f 40 quicktime/container/video-descriptions.mov
+4f07fd40371be242c03e0af2b1f4ed4a6328c5214afc6cd56722bd2463b7fb0b 40 quicktime/video/video-cvid-24.mov
+b69d95c1a6a36b64a5c22ac8133a9eb791e8d2e867fec0b8695cb20dd2af75fe 40 quicktime/video/video-cvid-40.mov
+c984ee3cffb73bfe6b045d9af5c2cf26f72a8731188e5ac7f911d2ef570c9e6c 40 quicktime/video/video-rle-1.mov
+ccbeaf277ea110dffd5a7683e1458fefa4dc46be3f90a05858d56bf4132f8653 40 quicktime/video/video-rle-16.mov
+cf28483dbc80de569488d4933ac820154cd1189bfaf4d0f1711ddfef8d3be5c3 40 quicktime/video/video-rle-24.mov
+cf28483dbc80de569488d4933ac820154cd1189bfaf4d0f1711ddfef8d3be5c3 40 quicktime/video/video-rle-32.mov
+5f4e1c7e3d51ed261ee24ccab09f20d7af7be034eaeadfa7966ac24c267889ad 40 quicktime/video/video-rle-4.mov
+9d335a1ce7ddeaa0dc765d6cb4fd4e278c2b20058e71687a13bbd84ef1ae3aad 40 quicktime/video/video-rle-40.mov
+20d5f8d5d680f9a66ad249f0021be6a8f9aca20d4ad4149e8c95b9656675cef2 40 quicktime/video/video-rle-8.mov
+ec5efa1469c5d6bdd008028b87a0a966730421826cf4ee18dcdb4274dff728b9 40 quicktime/video/video-rpza-16.mov
+20d5f8d5d680f9a66ad249f0021be6a8f9aca20d4ad4149e8c95b9656675cef2 40 quicktime/video/video-smc-8.mov

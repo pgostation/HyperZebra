@@ -312,6 +312,24 @@ final class EngineAssetImport {
 		 *  §9.6.1): a node's path in the scene ("." its root, "Player/Pivot") → its 3D object; a model file → the stack's model of it */
 		final Map<String,Integer> idsByPath=new HashMap<>();
 		final Map<String,String> modelAssets=new HashMap<>();
+		/** Cameras that follow (FOLLOW-CAMERA-3D-SPEC-ja.md §8): a SpringArm3D's Camera3D, a Phantom Camera in its Simple or Third
+		 *  Person mode; what each follows is found once its scene is made. The Phantom Camera of the highest priority is the view */
+		private final List<Follow> follows=new ArrayList<>();
+		private ONode3D pcamView; private double pcamPriority=Double.NEGATIVE_INFINITY;
+		/** The cameras that follow, for the game's scripts (GodotProjectImport, §9.6.1): {camera3D id, where what it follows is
+		 *  in the tree (herePath), the arm's, the arm's parent's, the arm's turn "x,y,z" (radians), spring_length, collision_mask};
+		 *  null where there is none */
+		final List<String[]> followLinks=new ArrayList<>();
+		private static final class Follow {
+			ONode3D cam; String target,what;
+			/** a SpringArm3D: where it turns round (the world); a Phantom Camera: its follow_offset */
+			float[] pivot,offset;
+			/** the way from what it looks at to the camera (the arm's +Z, the world) */
+			double[] z;
+			double distance; boolean avoid,simple; float[] lag={0};
+			ONode3D outside; // (the arm is its scene's root: what it follows is the node that instances the scene)
+			String armHere,parentHere,turn; long mask;
+		}
 
 		GodotScene(Run run,Choice choice){
 			this.run=run; this.choice=choice;
@@ -408,6 +426,7 @@ final class EngineAssetImport {
 					if(m!=null)EngineImport2D.placeMaps(run,choice,choice.entry.path,List.of(m),false);
 				}
 			}
+			if(pcamView!=null)camera=pcamView;
 			if(camera!=null)Scene3DWorld.setProperty(run.into,"camera",camera.name);
 			int made=run.rep.nodes.size()-before;
 			if(!only3D||made>0)run.rep.taken.add(choice.entry.path+" → "+International.t("{0} nodes in the 3D space",made));
@@ -452,6 +471,10 @@ final class EngineAssetImport {
 				Map<String,String> typeOf=new HashMap<>();
 				Map<String,String> nameOf=new HashMap<>(),scriptOf=new HashMap<>();
 				Map<String,double[]> at2D=new HashMap<>(); // (each node's place on the 2D stage)
+				Map<String,ONode3D> own=new LinkedHashMap<>(); // (the nodes made of the scene's own nodes, in the order made)
+				Map<String,String> parentOf=new HashMap<>();
+				Map<String,GodotText.Section> armOf=new HashMap<>();
+				int followsBefore=follows.size();
 				for(GodotText.Section s:secs){
 					if(!s.tag.equals("node"))continue;
 					String name=s.attr("name");
@@ -466,6 +489,8 @@ final class EngineAssetImport {
 					String type=s.attr("type");
 					if(type==null)type="";
 					typeOf.put(me,type);
+					parentOf.put(me,parentPath);
+					if(type.equals("SpringArm3D"))armOf.put(me,s);
 					String parentType=parentPath==null?"":typeOf.getOrDefault(parentPath,"");
 					// (2D: a node is at its parent's place plus its position; a CanvasLayer starts again at its offset; the root of
 					// an instanced scene is where the instancing node is)
@@ -484,18 +509,29 @@ final class EngineAssetImport {
 					String asName=areaShape?nameOf.getOrDefault(parentPath,name):name;
 					if(areaShape&&sp==null)sp=scriptOf.get(parentPath);
 					if(type.equals("TileMapLayer")||type.equals("TileMap")){ tileLayers(s,type,name,res,me2D); if(up!=null)made.put(me,up); toMade.put(me,m); continue; }
-					ONode3D n=node(s,type,asName,m,up,res,parentType);
+					boolean pcam=sp!=null&&sp.endsWith("/phantom_camera_3d.gd")&&!type.equals("Camera3D");
+					ONode3D n=pcam?pcam(s,name,m,up,me,res):node(s,type,asName,m,up,res,parentType);
+					if(n!=null&&n.kind==ONode3D.CAMERA&&parentType.equals("SpringArm3D")){
+						String ap=parentOf.get(parentPath);
+						arm(n,armOf.get(parentPath),Math3D.mul(up==null?Math3D.identity():up.world(),toMade.getOrDefault(parentPath,Math3D.identity())),ap,parent,
+							hereOf(basePath,parentPath),ap==null?null:hereOf(basePath,ap));
+					}
 					if(n!=null){
+						own.put(me,n);
 						made.put(me,n);
 						idsByPath.put(herePath,n.id);
 						toMade.put(me,Math3D.identity());
 						run.rep.nodes.add(n);
-						if(sp!=null)n.setUserProp("engineScript3D",sp);
+						if(sp!=null&&!pcam)n.setUserProp("engineScript3D",sp);
 					}else{
 						if(up!=null)made.put(me,up);
 						toMade.put(me,m);
 					}
 				}
+				// (the scene's root is what the arm is on only in a scene of a thing: one instanced, or a body; a level's root is not)
+				boolean rootThing=!rootName.isEmpty()||parent!=null||typeOf.getOrDefault("","").contains("Body");
+				for(int i=followsBefore;i<follows.size();i++)follow(follows.get(i),own,rootThing,basePath);
+				follows.subList(followsBefore,follows.size()).clear();
 			}finally{ open.remove(scenePath); depth--; here2D=base2D; herePath=basePath; }
 		}
 
@@ -506,6 +542,149 @@ final class EngineAssetImport {
 			GodotText.Section subOf(Object v){ return v instanceof GodotText.Call c&&c.name.equals("SubResource")?sub.get(c.first()):null; }
 			String extOf(Object v){ return v instanceof GodotText.Call c&&c.name.equals("ExtResource")?ext.get(c.first()):null; }
 		}
+
+		// ------------------------------------------------------------------------ cameras that follow (FOLLOW-CAMERA-3D-SPEC-ja.md §8)
+
+		/**
+		 * A SpringArm3D's Camera3D: a camera3D that follows what the arm is on, followDistance its spring_length, followAvoid when
+		 * it meets anything (collision_mask), round and up as the arm is turned; no lag (the arm has none). Godot puts the camera
+		 * at the arm's end each frame, so where it was saved under the arm does not count. ({@code armWorld}: the arm's matrix)
+		 */
+		private void arm(ONode3D cam,GodotText.Section arm,float[] armWorld,String target,ONode3D outside,String armHere,String parentHere){
+			if(arm==null)return;
+			Follow f=new Follow();
+			f.cam=cam; f.what="SpringArm3D"; f.target=target; f.outside=target==null?outside:null;
+			f.armHere=armHere; f.parentHere=parentHere;
+			float[] local=transform(arm.props);
+			f.turn=GodotText.num(Math.round(Math.asin(Math.max(-1,Math.min(1,-local[9]/Math.max(1e-9,len(local[8],local[9],local[10])))))*1e6)/1e6)+","
+				+GodotText.num(Math.round(Math.atan2(local[8],local[10])*1e6)/1e6)+",0";
+			f.mask=(long)number(arm.props.get("collision_mask"),1);
+			f.pivot=new float[]{armWorld[12],armWorld[13],armWorld[14]};
+			f.z=unit(armWorld[8],armWorld[9],armWorld[10]);
+			f.distance=Math.max(0,number(arm.props.get("spring_length"),1));
+			f.avoid=(long)number(arm.props.get("collision_mask"),1)!=0;
+			follows.add(f);
+		}
+
+		/**
+		 * A Phantom Camera (the addon's PhantomCamera3D, a Node3D): a camera3D where it is; in its Simple and Third Person follow
+		 * modes one that follows its follow_target, its other modes said in the report. Its priority: the highest is the view.
+		 */
+		private ONode3D pcam(GodotText.Section s,String name,float[] m,ONode3D up,String me,Res res) throws xTalkException {
+			ONode3D n=made(ONode3D.CAMERA,name,m,up,null);
+			n.scale=new float[]{1,1,1};
+			GodotText.Section lens=res.subOf(s.props.get("camera_3d_resource"));
+			Map<String,Object> l=lens==null?Map.of():lens.props;
+			n.fieldOfView=(float)Math.max(1,Math.min(179,number(l.get("fov"),75)));
+			n.near=(float)Math.max(0.001,number(l.get("near"),0.05));
+			n.far=(float)number(l.get("far"),4000);
+			if(number(l.get("projection"),0)==1){ n.orthographic=true; n.orthoHeight=(float)number(l.get("size"),1); }
+			n.changed();
+			double priority=number(s.props.get("priority"),0);
+			if(priority>pcamPriority){ pcamPriority=priority; pcamView=n; }
+			int mode=(int)number(s.props.get("follow_mode"),0);
+			if(mode==0)return n;
+			String[] modes={"None","Glued","Simple","Group","Path","Framed","Third Person"};
+			if(mode!=2&&mode!=6){
+				run.rep.notes.add(International.t("{0}: {1}: Phantom Camera's {2} follow mode is not taken in: the camera stays where it was saved",
+					choice.entry.path,name,mode>0&&mode<modes.length?modes[mode]:String.valueOf(mode)));
+				return n;
+			}
+			float[] world=Math3D.mul(up==null?Math3D.identity():up.world(),m);
+			Follow f=new Follow();
+			f.cam=n; f.what="Phantom Camera ("+modes[mode]+")"; f.simple=mode==2;
+			f.target=s.props.get("follow_target") instanceof GodotText.Call c&&c.name.equals("NodePath")?nodePath(me,c.first()):null;
+			if(f.target==null){ run.rep.notes.add(International.t("{0}: {1}: what it follows is not in the scene: the camera stays where it was saved",choice.entry.path,name)); return n; }
+			double[] o=vec(s.props.get("follow_offset"),0,0,0);
+			f.offset=new float[]{(float)o[0],(float)o[1],(float)o[2]};
+			f.z=unit(world[8],world[9],world[10]);
+			f.distance=Math.max(0,number(s.props.get("spring_length"),1));
+			f.avoid=!f.simple&&(long)number(s.props.get("collision_mask"),1)!=0;
+			// (its damping, a smooth-damp over about that many seconds an axis: as followLag, what is left of the way after 1/60 s)
+			if(Boolean.TRUE.equals(s.props.get("follow_damping"))){
+				double[] d=vec(s.props.get("follow_damping_value"),0.1,0.1,0.1);
+				double h=(lagOf(d[0])+lagOf(d[2]))/2,v=lagOf(d[1]);
+				f.lag=Math.abs(h-v)<0.0005?new float[]{(float)h}:new float[]{(float)h,(float)v};
+			}
+			follows.add(f);
+			return n;
+		}
+		private static double lagOf(double seconds){ return Math.round(Math.max(0,Math.min(0.99,Math.exp(-2/Math.max(0.0001,seconds)/60)))*1000)/1000.0; }
+		private static double[] unit(double x,double y,double z){ double l=Math.sqrt(x*x+y*y+z*z); return l<1e-9?new double[]{0,0,1}:new double[]{x/l,y/l,z/l}; }
+
+		/** Where a node of the scene being made is in the tree (herePath, as idsByPath has it) */
+		private static String hereOf(String basePath,String me){
+			return me.isEmpty()?(basePath.isEmpty()?".":basePath):basePath.isEmpty()||basePath.equals(".")?me:basePath+"/"+me;
+		}
+
+		/** A node path (../Player) from the node at path {@code from} as a path in the scene ("" its root); null: outside it */
+		static String nodePath(String from,String p){
+			if(p==null||p.isEmpty()||p.startsWith("/"))return null;
+			List<String> at=new ArrayList<>(from.isEmpty()?List.of():List.of(from.split("/")));
+			for(String w:p.split("/")){
+				if(w.isEmpty()||w.equals("."))continue;
+				if(w.equals("..")){ if(at.isEmpty())return null; at.remove(at.size()-1); }
+				else at.add(w);
+			}
+			return String.join("/",at);
+		}
+
+		/**
+		 * A camera that follows, once its scene is made: what it follows (the node made of that path, or the first model under
+		 * it when it was folded away, as a CharacterBody3D is into its mesh), and the follow… properties that put the camera where
+		 * Godot does at the start: the point it looks at, how far, round and up.
+		 */
+		private void follow(Follow f,Map<String,ONode3D> own,boolean rootThing,String basePath){
+			ONode3D t=f.outside;
+			String tMe=null;
+			if(t==null&&f.target!=null){
+				t=own.get(f.target);
+				tMe=f.target;
+				if(t==null||t==f.cam||t.kind!=ONode3D.MODEL)for(Map.Entry<String,ONode3D> e:own.entrySet()){
+					if(e.getValue().kind!=ONode3D.MODEL)continue;
+					if(f.target.isEmpty()?rootThing:e.getKey().startsWith(f.target+"/")){ t=e.getValue(); tMe=e.getKey(); break; }
+				}
+				if(t!=null&&t.kind!=ONode3D.MODEL)t=null;
+			}
+			if(t==null||t.name==null||t.name.isEmpty()){
+				run.rep.notes.add(International.t("{0}: {1}: what it follows is not in the scene: the camera stays where it was saved",choice.entry.path,f.cam.name));
+				return;
+			}
+			float[] tw=t.world();
+			double[] at={tw[12],tw[13],tw[14]};
+			double[] o=f.pivot!=null?new double[]{f.pivot[0]-at[0],f.pivot[1]-at[1],f.pivot[2]-at[2]}:new double[]{f.offset[0],f.offset[1],f.offset[2]};
+			double[] z=f.z;
+			double d=f.distance;
+			if(f.simple){
+				// (Simple: the camera at what it follows plus follow_offset, turned as it was put: as far as the offset goes the way
+				// it looks, the rest of the offset where it looks)
+				d=Math.max(0,o[0]*z[0]+o[1]*z[1]+o[2]*z[2]);
+				o=new double[]{o[0]-d*z[0],o[1]-d*z[1],o[2]-d*z[2]};
+			}
+			double yaw=Math.toDegrees(Math.atan2(z[0],z[2])),pitch=Math.toDegrees(Math.asin(Math.max(-1,Math.min(1,z[1]))));
+			if(Math.abs(z[0])<1e-6&&Math.abs(z[2])<1e-6)yaw=0;
+			double y=Math.toRadians(yaw);
+			ONode3D c=f.cam;
+			c.followTarget=t.name;
+			c.followDistance=(float)d;
+			c.followPitch=(float)Math.round(pitch*10000)/10000f;
+			c.followYaw=(float)Math.round(yaw*10000)/10000f;
+			c.followOffset=new float[]{r4(o[0]*Math.cos(y)-o[2]*Math.sin(y)),r4(o[1]),r4(-o[0]*Math.sin(y)-o[2]*Math.cos(y))};
+			c.followLag=f.lag.clone();
+			c.followAvoid=f.avoid;
+			// (where it starts: in the world, as Godot puts it)
+			double[] look={at[0]+o[0],at[1]+o[1],at[2]+o[2]};
+			c.parentId=0;
+			c.position=new float[]{(float)(look[0]+d*z[0]),(float)(look[1]+d*z[1]),(float)(look[2]+d*z[2])};
+			c.rotation=Math3D.quatMul(Math3D.quatAxisAngle(0,1,0,(float)yaw),Math3D.quatAxisAngle(1,0,0,(float)-pitch));
+			c.scale=new float[]{1,1,1};
+			c.changed();
+			Follow3D.targetSet(c,"",c.followTarget);
+			followLinks.add(new String[]{String.valueOf(c.id),tMe==null?null:hereOf(basePath,tMe),f.armHere,f.parentHere,f.turn,
+				f.distance==Math.rint(f.distance)?String.valueOf((long)f.distance):GodotText.num(f.distance),String.valueOf(f.mask)});
+			run.rep.notes.add(International.t("{0}: {1} became camera3D \"{2}\" following \"{3}\"",choice.entry.path,f.what,c.name,t.name));
+		}
+		private static float r4(double v){ return (float)(Math.round(v*10000)/10000.0); }
 
 		/** What a node becomes, or null when it is folded into its children */
 		private ONode3D node(GodotText.Section s,String type,String name,float[] m,ONode3D up,Res res,String parentType) throws IOException, xTalkException {
@@ -621,6 +800,7 @@ final class EngineAssetImport {
 					skippedBodies++;
 					return null;
 				case "Node3D": case "Spatial": case "Area3D": case "Area": case "Marker3D": case "Position3D": case "Node": case "": return null;
+				case "SpringArm3D": return null; // (its Camera3D follows what it is on: arm())
 				default:
 					if(!only3D||type.endsWith("3D"))skippedTypes.add(type);
 					return null;

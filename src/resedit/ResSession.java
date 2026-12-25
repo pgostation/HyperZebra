@@ -158,6 +158,7 @@ class ResSession {
 
 	/** Closing the index closes every window of the session, asking about unsaved changes first. */
 	boolean confirmCloseAll(Window w){
+		if(!UnappliedQuestion.settle(unapplied(), this, w)) return false;
 		if(isDirty() && !askSave(w)) return false;
 		for(Window other : new ArrayList<Window>(windows)){
 			if(other!=w) other.dispose();
@@ -178,8 +179,8 @@ class ResSession {
 		return true;
 	}
 
-	/** Writes the working copy back to the stack; false (after telling why) when that failed. */
-	boolean save(){
+	/** The working copy written into the stack; false (after telling why) when that failed. */
+	boolean commit(){
 		try {
 			stack.rsrc.commit(work);
 		} catch(IOException e) {
@@ -187,6 +188,28 @@ class ResSession {
 			new GDialog(null, dialogText("The resources could not be saved.")+"\n"+e.getMessage(), null, "OK", null, null);
 			return false;
 		}
+		return true;
+	}
+
+	/** Pictures and sounds open in the session's windows with edits that are not in the working copy yet. Event thread. */
+	java.util.List<UnappliedEdits> unapplied(){
+		ArrayList<UnappliedEdits> list = new ArrayList<UnappliedEdits>();
+		for(Window w : windows) if(w instanceof UnappliedEdits && w.isDisplayable() && ((UnappliedEdits)w).unapplied()!=null) list.add((UnappliedEdits)w);
+		return list;
+	}
+
+	/** The same as {@link #isDirty}, and with what its editors have not put into the working copy yet. Any thread. */
+	boolean hasUnsaved(){
+		if(isDirty()) return true;
+		if(java.awt.GraphicsEnvironment.isHeadless()) return false;
+		boolean[] any = { false };
+		WindowUI.runOnEventThread(() -> any[0] = !unapplied().isEmpty());
+		return any[0];
+	}
+
+	/** Writes the working copy back to the stack; false (after telling why) when that failed. */
+	boolean save(){
+		if(!commit()) return false;
 		refreshWindows();
 		if(PCARD.pc!=null && PCARD.pc.stack==stack) OCard.reloadCurrentCard();
 		return true;

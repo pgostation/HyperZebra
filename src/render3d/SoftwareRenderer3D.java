@@ -5,10 +5,12 @@ import java.util.Arrays;
  * reference the GPU backends are compared with. It runs on Java 17 and in the web core.
  * <p>
  * Triangles are clipped against the near plane in clip space (WebGPU's: depth 0..1), culled by their screen winding unless
- * the material is double-sided, and filled with the top-left rule at pixel centres. Depth is tested before shading; every
+ * the material is double-sided, and filled with the top-left rule at pixel centres. Depth is tested before shading, and the
+ * opaque triangles' depth is drawn first, so a pixel is shaded once however many opaque triangles lie over it; every
  * attribute (world position, normal, tangent, UV) is interpolated perspective-correct and shaded per pixel by
  * {@link Shading3D}. Textures are sampled bilinear or nearest, without mipmaps. Antialiasing (any `antialias` above 1)
- * takes 4 samples a pixel as the GPU backends' 4x multisampling does: it draws at twice the size and averages each 2x2 block.
+ * takes 4 samples a pixel as the GPU backends' 4x multisampling does: each sample has its own coverage and depth, a triangle is
+ * shaded once per pixel (at the middle of the samples it covers), and each 2x2 block is averaged.
  */
 final class SoftwareRenderer3D implements Renderer3D {
 	/** Floats per clip-space vertex: clip x y z w, world x y z, normal x y z, uv u v, tangent x y z w, and for the shaders'
@@ -17,6 +19,37 @@ final class SoftwareRenderer3D implements Renderer3D {
 
 	private float[] depth=new float[0];
 	private int[] color=new int[0];
+	/** per sample, the number of the nearest plain triangle (the depth pass's); the triangles drawn so far in a pass; the depths
+	 *  of the samples of the pixel being filled */
+	private int[] nearest=new int[0];
+	private int drawn;
+	private final float[] sampleDepths=new float[4],tex=new float[4],tex2=new float[4];
+	/** the material whose triangles are being drawn, in which frame, and what raster looked up of it (its params are in env) */
+	private Render3DScene.Material matNow;
+	private Frame matFrame;
+	private boolean matBlended,matAdded;
+	private int matToon,matLighting;
+	private ShaderEval3D matEval;
+	/** where raster writes a shader's inputs in Env.in (ShaderGraph3D.INPUTS), per point without a lookup */
+	private static final int AT_ALPHA=ShaderGraph3D.INPUTS[ShaderGraph3D.IN_ALPHA].at,
+		AT_AMBIENT_LIGHT=ShaderGraph3D.INPUTS[ShaderGraph3D.IN_AMBIENT_LIGHT].at,
+		AT_BASE=ShaderGraph3D.INPUTS[ShaderGraph3D.IN_BASE].at,
+		AT_EMISSIVE=ShaderGraph3D.INPUTS[ShaderGraph3D.IN_EMISSIVE].at,
+		AT_LIGHT_COLOR=ShaderGraph3D.INPUTS[ShaderGraph3D.IN_LIGHT_COLOR].at,
+		AT_LIGHT_DIRECTION=ShaderGraph3D.INPUTS[ShaderGraph3D.IN_LIGHT_DIRECTION].at,
+		AT_LIGHT_SHADOW=ShaderGraph3D.INPUTS[ShaderGraph3D.IN_LIGHT_SHADOW].at,
+		AT_METALLIC=ShaderGraph3D.INPUTS[ShaderGraph3D.IN_METALLIC].at,
+		AT_NORMAL=ShaderGraph3D.INPUTS[ShaderGraph3D.IN_NORMAL].at,
+		AT_OBJECT_NORMAL=ShaderGraph3D.INPUTS[ShaderGraph3D.IN_OBJECT_NORMAL].at,
+		AT_OCCLUSION=ShaderGraph3D.INPUTS[ShaderGraph3D.IN_OCCLUSION].at,
+		AT_POSITION=ShaderGraph3D.INPUTS[ShaderGraph3D.IN_POSITION].at,
+		AT_ROUGHNESS=ShaderGraph3D.INPUTS[ShaderGraph3D.IN_ROUGHNESS].at,
+		AT_UV=ShaderGraph3D.INPUTS[ShaderGraph3D.IN_UV].at,AT_VIEW=ShaderGraph3D.INPUTS[ShaderGraph3D.IN_VIEW].at,
+		AT_VIEW_NORMAL=ShaderGraph3D.INPUTS[ShaderGraph3D.IN_VIEW_NORMAL].at,
+		AT_WORLD_NORMAL=ShaderGraph3D.INPUTS[ShaderGraph3D.IN_WORLD_NORMAL].at,
+		AT_WORLD_POSITION=ShaderGraph3D.INPUTS[ShaderGraph3D.IN_WORLD_POSITION].at;
+	/** The opaque triangles' depth pass first (raster): off only to compare (Render3DTest: the same pixels either way) */
+	static boolean depthPass=true;
 	private final float[] shaded=new float[3];
 	/** The node being drawn has a mirroring world matrix */
 	private boolean mirrored;
@@ -45,7 +78,7 @@ final class SoftwareRenderer3D implements Renderer3D {
 
 	@Override public String name(){ return "software"; }
 	@Override public boolean gpu(){ return false; }
-	@Override public void close(){ depth=new float[0]; color=new int[0]; }
+	@Override public void close(){ depth=new float[0]; color=new int[0]; nearest=new int[0]; }
 
 	@Override
 	public void render(Render3DScene scene,int width,int height,int[] out){
@@ -57,7 +90,7 @@ final class SoftwareRenderer3D implements Renderer3D {
 		if(out.length<width*height)throw new IllegalArgumentException("out is smaller than width x height");
 		int aa=scene.antialias>1?2:1;
 		int w=width*aa,h=height*aa;
-		if(depth.length<w*h){ depth=new float[w*h]; color=new int[w*h]; }
+		if(depth.length<w*h){ depth=new float[w*h]; color=new int[w*h]; nearest=new int[w*h]; }
 		Arrays.fill(depth,0,w*h,1f);
 		Arrays.fill(color,0,w*h,Shading3D.background(scene));
 
@@ -68,6 +101,7 @@ final class SoftwareRenderer3D implements Renderer3D {
 		float[] camForward=Math3D.rotate(scene.camera.rotation,new float[]{0,0,-1});
 		Shading3D.Lights lights=new Shading3D.Lights(scene);
 		Frame f=new Frame(w,h,eye,ortho,camForward,lights);
+		f.aa=aa; f.pw=width; f.ph=height;
 		f.camRight=Math3D.rotate(scene.camera.rotation,new float[]{1,0,0});
 		f.camUp=Math3D.rotate(scene.camera.rotation,new float[]{0,1,0});
 		f.scene=scene;
@@ -75,7 +109,17 @@ final class SoftwareRenderer3D implements Renderer3D {
 		for(int s=0;s<lights.shadowCount;s++)f.shadowMaps[s]=shadowMap(scene,lights,s);
 		f.lit=lights.shadowCount>0?new float[lights.count]:null;
 
-		// the opaque first; then each see-through node slot, the farthest first (Shading3D.blended)
+		// the opaque first (their depth, then drawn where each is the nearest); then each see-through node slot, the farthest
+		// first (Shading3D.blended)
+		if(depthPass){ // (antialiased too: on the JVM its 4 samples a pixel cost a little more than it saves, in the browser's Wasm
+			// shading costs relatively more and it saves a third of the frame - Hozuki Night's alley 0.42 s → 0.27 s)
+			f.depthPass=true; drawn=0;
+			Arrays.fill(nearest,0,w*h,0);
+			for(Render3DScene.Node node:scene.nodes)if(node.visible&&node.mesh!=null)drawNode(f,node,viewProj,-1);
+			f.depthPass=false; f.byId=true;
+			Arrays.fill(depth,0,w*h,1f);
+		}
+		drawn=0;
 		java.util.List<Object[]> seeThrough=new java.util.ArrayList<>();
 		for(Render3DScene.Node node:scene.nodes){
 			if(!node.visible||node.mesh==null)continue;
@@ -92,6 +136,7 @@ final class SoftwareRenderer3D implements Renderer3D {
 		for(Render3DScene.Particles ps:scene.particles)
 			if(ps.count>0&&ps.blend==Render3DScene.Particles.NORMAL)seeThrough.add(new Object[]{ps,-1,viewDepth(ps.centre,scene.camera)});
 		seeThrough.sort((x,y)->Float.compare((Float)y[2],(Float)x[2]));
+		f.byId=false;
 		for(Object[] d:seeThrough){
 			if(d[0] instanceof Render3DScene.Particles ps)Particles3D.draw(scene,ps,viewProj,w,h,depth,color,every);
 			else drawNode(f,(Render3DScene.Node)d[0],viewProj,(Integer)d[1]);
@@ -114,6 +159,10 @@ final class SoftwareRenderer3D implements Renderer3D {
 		float[] lit;
 		/** what is drawn: its look and clock (Shaders3D) */
 		Render3DScene scene;
+		/** samples a side per pixel (antialiasing 2), the pixels across and down */
+		int aa=1,pw,ph;
+		/** the opaque triangles' depth pass (raster), and the drawing pass after it (plain triangles coloured only where nearest) */
+		boolean depthPass,byId;
 		Frame(int w,int h,float[] eye,boolean ortho,float[] camForward,Shading3D.Lights lights){
 			this.w=w; this.h=h; this.eye=eye; this.ortho=ortho; this.camForward=camForward; this.lights=lights;
 		}
@@ -128,9 +177,14 @@ final class SoftwareRenderer3D implements Renderer3D {
 		keyLight=Shading3D.keyLight(f.lights,world[12],world[13],world[14]);
 		int n=mesh.vertexCount();
 		boolean needTangents=false;
-		for(int t=0;t<mesh.triangleCount();t++){
-			Render3DScene.Material m=node.material(mesh.triangleSlots[t]);
-			if(m.normalTexture!=null||Shaders3D.needsTangents(Shaders3D.of(f.scene,m))){ needTangents=true; break; }
+		boolean[] asked=new boolean[Math.max(mesh.slots.size(),node.overrides!=null?node.overrides.length:0)+1]; // (each slot's
+		// material once, not each triangle's; the last for any other slot: the default material)
+		for(int t=0;t<mesh.triangleCount()&&!needTangents;t++){
+			int slot=mesh.triangleSlots[t],k=slot>=0&&slot<asked.length-1?slot:asked.length-1;
+			if(asked[k])continue;
+			asked[k]=true;
+			Render3DScene.Material m=node.material(slot);
+			if(m.normalTexture!=null||Shaders3D.needsTangents(Shaders3D.of(f.scene,m)))needTangents=true;
 		}
 		float[] tan=needTangents?mesh.tangents():null;
 		float[] vs=new float[n*V];
@@ -167,7 +221,7 @@ final class SoftwareRenderer3D implements Renderer3D {
 			if(mat.flat)flatten(tri);
 			int shader=Shaders3D.of(f.scene,mat);
 			ShaderEval3D ev=eval(shader);
-			if(ev!=null&&ev.g.outputs.containsKey("offset"))offset(f,ev,shader,mat,tri,viewProj);
+			if(ev!=null&&ev.offset>=0)offset(f,ev,shader,mat,tri,viewProj);
 			clipAndDraw(f,tri,mat);
 		}
 	}
@@ -180,6 +234,7 @@ final class SoftwareRenderer3D implements Renderer3D {
 		ShaderEval3D.Env e=env;
 		params(f,mat,e);
 		e.mat=mat;
+		matNow=null; // (env holds this material's parameters now: raster looks its own up again)
 		for(int k=0;k<3;k++){
 			int o=k*V;
 			float nx=tri[o+7],ny=tri[o+8],nz=tri[o+9],nl=(float)Math.sqrt(nx*nx+ny*ny+nz*nz);
@@ -250,8 +305,17 @@ final class SoftwareRenderer3D implements Renderer3D {
 		if(count==4)raster(f,poly,0,2*V,3*V,mat);
 	}
 
-	/** Fills one triangle whose vertices start at offsets a, b, c of vs (clip space, near plane done) */
+	/**
+	 * Fills one triangle whose vertices start at offsets a, b, c of vs (clip space, near plane done).
+	 * <p>
+	 * In the depth pass ({@link Frame#depthPass}) it only writes the depth of a plain triangle (opaque, no cutout, no shader's
+	 * keep: whatever covers a sample is drawn) and its number where it is the nearest: the drawing pass then shades a plain
+	 * triangle only where it is that one, and the rest only keep the depth as before - the same pixels with each sample shaded
+	 * once. With antialiasing each sample has its own coverage and depth, and a triangle is shaded once per pixel at the middle
+	 * of the samples it covers (a GPU's multisampling), its colour going to those of them it is in front at.
+	 */
 	private void raster(Frame f,float[] vs,int a,int b,int c,Render3DScene.Material mat){
+		int id=++drawn; // (its number in the pass: the same in the depth pass and the drawing pass)
 		int w=f.w,h=f.h;
 		float wa=vs[a+3],wb=vs[b+3],wc=vs[c+3];
 		if(wa<=0||wb<=0||wc<=0)return; // only behind the eye after near clipping in a degenerate projection
@@ -274,31 +338,75 @@ final class SoftwareRenderer3D implements Renderer3D {
 		float invArea=1/area;
 		// top-left rule: pixels exactly on a top or left edge are this triangle's, on the other edges the neighbour's
 		float biasA=topLeft(xb,yb,xc,yc)?0:-1e-7f,biasB=topLeft(xc,yc,xa,ya)?0:-1e-7f,biasC=topLeft(xa,ya,xb,yb)?0:-1e-7f;
+		// its material and shader (ShaderGraph3D, worked out per point after the material's own values; Shading3DWgsl's fs the
+		// same), looked up once for the triangles of a material one after another
+		ShaderEval3D.Env en=env;
+		if(mat!=matNow||f!=matFrame){
+			matNow=mat; matFrame=f;
+			matBlended=Shading3D.blended(mat); matAdded=Shading3D.added(mat);
+			int shader=Shaders3D.of(f.scene,mat);
+			matToon=Shaders3D.toonOf(f.scene,mat); matLighting=Shaders3D.lighting(shader);
+			matEval=eval(shader);
+			if(matEval!=null){ params(f,mat,en); en.mat=mat; }
+		}
+		boolean blended=matBlended,added=matAdded;
+		int toon=matToon,lighting=matLighting;
+		ShaderEval3D ev=matEval,out=ev;
+		boolean keeps=ev!=null&&ev.keep>=0,setsNormal=ev!=null&&ev.normal>=0;
+		boolean plain=!blended&&!mat.cutout&&!keeps;
+		if(f.depthPass){
+			if(!plain)return;
+			for(int y=minY;y<=maxY;y++){
+				float py=y+0.5f;
+				for(int x=minX;x<=maxX;x++){
+					float px=x+0.5f;
+					float e0=((xc-xb)*(py-yb)-(yc-yb)*(px-xb)),e1=((xa-xc)*(py-yc)-(ya-yc)*(px-xc)),e2=((xb-xa)*(py-ya)-(yb-ya)*(px-xa));
+					if(e0<biasA||e1<biasB||e2<biasC)continue;
+					if(e0==0&&biasA<0||e1==0&&biasB<0||e2==0&&biasC<0)continue;
+					float l0=e0*invArea,l1=e1*invArea,l2=e2*invArea;
+					float z=l0*za+l1*zb+l2*zc;
+					int pi=y*w+x;
+					if(!(z<depth[pi])||z<0||z>1)continue;
+					depth[pi]=z; nearest[pi]=id;
+				}
+			}
+			return;
+		}
+		boolean byId=f.byId&&plain;
 		Render3DScene.Texture baseTex=mat.baseTexture,mrTex=mat.metallicRoughnessTexture,nTex=mat.triplanar?null:mat.normalTexture,occTex=mat.occlusionTexture,emTex=mat.emissiveTexture;
 		float bR=mat.baseColor[0],bG=mat.baseColor[1],bB=mat.baseColor[2],bA=mat.baseColor.length>3?mat.baseColor[3]:1;
-		float[] tex2=new float[4],tex=new float[4];
-		boolean blended=Shading3D.blended(mat),added=Shading3D.added(mat);
-		// its shader (ShaderGraph3D, worked out per point after the material's own values; Shading3DWgsl's fs the same)
-		int shader=Shaders3D.of(f.scene,mat),toon=Shaders3D.toonOf(f.scene,mat),lighting=Shaders3D.lighting(shader);
-		ShaderEval3D ev=eval(shader);
-		ShaderEval3D.Env en=env;
-		boolean keeps=false,setsNormal=false;
-		if(ev!=null){ params(f,mat,en); en.mat=mat; keeps=ev.g.outputs.containsKey("keep"); setsNormal=ev.g.outputs.containsKey("normal"); }
+		float[] tex2=this.tex2,tex=this.tex;
 		float[] style=lighting==ShaderGraph3D.TOON?toonStyle:null;
 		boolean unlitAll=mat.unlit||mat.sky||lighting==ShaderGraph3D.UNLIT||lighting==ShaderGraph3D.ADD;
 		Look3D look=f.scene.look;
-		for(int y=minY;y<=maxY;y++){
-			float py=y+0.5f;
-			for(int x=minX;x<=maxX;x++){
-				float px=x+0.5f;
-				float e0=((xc-xb)*(py-yb)-(yc-yb)*(px-xb)),e1=((xa-xc)*(py-yc)-(ya-yc)*(px-xc)),e2=((xb-xa)*(py-ya)-(yb-ya)*(px-xa));
-				if(e0<biasA||e1<biasB||e2<biasC)continue;
-				if(e0==0&&biasA<0||e1==0&&biasB<0||e2==0&&biasC<0)continue;
-				float l0=e0*invArea,l1=e1*invArea,l2=e2*invArea;
-				float z=l0*za+l1*zb+l2*zc;
-				int pi=y*w+x;
-				if(!(z<depth[pi])||z<0||z>1)continue;
-				// perspective-correct weights
+		int ss=f.aa,sh=ss-1,pw=f.pw,ph=f.ph; // (1 or 2 samples a side: k&sh and k>>sh a sample's column and row)
+		float[] zs=sampleDepths;
+		for(int Y=minY/ss;Y<=maxY/ss;Y++){
+			pixels:
+			for(int X=minX/ss;X<=maxX/ss;X++){
+				// its samples here: covered, in front (mask), to be coloured (need: a plain triangle's where it is the nearest)
+				int mask=0,need=0,covered=0;
+				float sumX=0,sumY=0,l0=0,l1=0,l2=0;
+				for(int k=0;k<ss*ss;k++){
+					int x=X*ss+(k&sh),y=Y*ss+(k>>sh);
+					if(x<minX||x>maxX||y<minY||y>maxY)continue;
+					float px=x+0.5f,py=y+0.5f;
+					float e0=((xc-xb)*(py-yb)-(yc-yb)*(px-xb)),e1=((xa-xc)*(py-yc)-(ya-yc)*(px-xc)),e2=((xb-xa)*(py-ya)-(yb-ya)*(px-xa));
+					if(e0<biasA||e1<biasB||e2<biasC)continue;
+					if(e0==0&&biasA<0||e1==0&&biasB<0||e2==0&&biasC<0)continue;
+					covered++; sumX+=px; sumY+=py;
+					l0=e0*invArea; l1=e1*invArea; l2=e2*invArea; // (one sample: shaded where it is)
+					float z=l0*za+l1*zb+l2*zc;
+					int pi=y*w+x;
+					if(!(z<depth[pi])||z<0||z>1)continue;
+					mask|=1<<k; zs[k]=z;
+					if(byId){ depth[pi]=z; if(nearest[pi]==id)need|=1<<k; }
+				}
+				if(mask==0||byId&&need==0)continue;
+				if(covered>1){ // (shaded once, at the middle of the samples it covers)
+					float px=sumX/covered,py=sumY/covered;
+					l0=((xc-xb)*(py-yb)-(yc-yb)*(px-xb))*invArea; l1=((xa-xc)*(py-yc)-(ya-yc)*(px-xc))*invArea; l2=((xb-xa)*(py-ya)-(yb-ya)*(px-xa))*invArea;
+				}
 				float q0=l0*iwa,q1=l1*iwb,q2=l2*iwc,qs=1/(q0+q1+q2);
 				q0*=qs; q1*=qs; q2*=qs;
 				float u=q0*vs[a+10]+q1*vs[b+10]+q2*vs[c+10]+mat.uvOffsetU,v=q0*vs[a+11]+q1*vs[b+11]+q2*vs[c+11]+mat.uvOffsetV;
@@ -310,7 +418,7 @@ final class SoftwareRenderer3D implements Renderer3D {
 					r*=Shading3D.SRGB_TO_LINEAR[(int)(tex[0]*255+0.5f)]; g*=Shading3D.SRGB_TO_LINEAR[(int)(tex[1]*255+0.5f)];
 					bl*=Shading3D.SRGB_TO_LINEAR[(int)(tex[2]*255+0.5f)]; al*=tex[3];
 				}
-				if(mat.cutout&&al<mat.cutoff)continue;
+				if(mat.cutout&&al<mat.cutoff)continue pixels;
 				float wx=q0*vs[a+4]+q1*vs[b+4]+q2*vs[c+4],wy=q0*vs[a+5]+q1*vs[b+5]+q2*vs[c+5],wz=q0*vs[a+6]+q1*vs[b+6]+q2*vs[c+6];
 				float vx,vy,vz,dist;
 				if(f.ortho){ vx=-f.camForward[0]; vy=-f.camForward[1]; vz=-f.camForward[2];
@@ -351,53 +459,52 @@ final class SoftwareRenderer3D implements Renderer3D {
 				float pigment=Float.NaN;
 				if(ev!=null){
 					float[] in=en.in;
-					in[0]=u; in[1]=v;
-					en.set(ShaderGraph3D.IN_POSITION,q0*vs[a+16]+q1*vs[b+16]+q2*vs[c+16],q0*vs[a+17]+q1*vs[b+17]+q2*vs[c+17],q0*vs[a+18]+q1*vs[b+18]+q2*vs[c+18]);
-					en.set(ShaderGraph3D.IN_WORLD_POSITION,wx,wy,wz);
+					in[AT_UV]=u; in[AT_UV+1]=v;
+					in[AT_POSITION]=q0*vs[a+16]+q1*vs[b+16]+q2*vs[c+16]; in[AT_POSITION+1]=q0*vs[a+17]+q1*vs[b+17]+q2*vs[c+17]; in[AT_POSITION+2]=q0*vs[a+18]+q1*vs[b+18]+q2*vs[c+18];
+					in[AT_WORLD_POSITION]=wx; in[AT_WORLD_POSITION+1]=wy; in[AT_WORLD_POSITION+2]=wz;
 					float ox=q0*vs[a+19]+q1*vs[b+19]+q2*vs[c+19],oy=q0*vs[a+20]+q1*vs[b+20]+q2*vs[c+20],oz=q0*vs[a+21]+q1*vs[b+21]+q2*vs[c+21];
 					float ol=(float)Math.sqrt(ox*ox+oy*oy+oz*oz);
 					if(ol>0){ ox/=ol; oy/=ol; oz/=ol; }
-					en.set(ShaderGraph3D.IN_OBJECT_NORMAL,ox,oy,oz);
-					en.set(ShaderGraph3D.IN_WORLD_NORMAL,nx,ny,nz);
-					en.set(ShaderGraph3D.IN_VIEW,vx,vy,vz);
-					en.set(ShaderGraph3D.IN_VIEW_NORMAL,nx*f.camRight[0]+ny*f.camRight[1]+nz*f.camRight[2],nx*f.camUp[0]+ny*f.camUp[1]+nz*f.camUp[2],
-						-(nx*f.camForward[0]+ny*f.camForward[1]+nz*f.camForward[2]));
-					en.set(ShaderGraph3D.IN_BASE,r,g,bl);
-					in[ShaderGraph3D.INPUTS[ShaderGraph3D.IN_ALPHA].at]=al;
-					in[ShaderGraph3D.INPUTS[ShaderGraph3D.IN_METALLIC].at]=metallic;
-					in[ShaderGraph3D.INPUTS[ShaderGraph3D.IN_ROUGHNESS].at]=rough;
-					en.set(ShaderGraph3D.IN_EMISSIVE,eR,eG,eB);
-					in[ShaderGraph3D.INPUTS[ShaderGraph3D.IN_OCCLUSION].at]=occ;
-					en.set(ShaderGraph3D.IN_NORMAL,mx,my,mz);
+					in[AT_OBJECT_NORMAL]=ox; in[AT_OBJECT_NORMAL+1]=oy; in[AT_OBJECT_NORMAL+2]=oz;
+					in[AT_WORLD_NORMAL]=nx; in[AT_WORLD_NORMAL+1]=ny; in[AT_WORLD_NORMAL+2]=nz;
+					in[AT_VIEW]=vx; in[AT_VIEW+1]=vy; in[AT_VIEW+2]=vz;
+					in[AT_VIEW_NORMAL]=nx*f.camRight[0]+ny*f.camRight[1]+nz*f.camRight[2]; in[AT_VIEW_NORMAL+1]=nx*f.camUp[0]+ny*f.camUp[1]+nz*f.camUp[2]; in[AT_VIEW_NORMAL+2]=-(nx*f.camForward[0]+ny*f.camForward[1]+nz*f.camForward[2]);
+					in[AT_BASE]=r; in[AT_BASE+1]=g; in[AT_BASE+2]=bl;
+					in[AT_ALPHA]=al;
+					in[AT_METALLIC]=metallic;
+					in[AT_ROUGHNESS]=rough;
+					in[AT_EMISSIVE]=eR; in[AT_EMISSIVE+1]=eG; in[AT_EMISSIVE+2]=eB;
+					in[AT_OCCLUSION]=occ;
+					in[AT_NORMAL]=mx; in[AT_NORMAL+1]=my; in[AT_NORMAL+2]=mz;
 					if(ev.readsLight){ // (the key light, by the normal before the graph's: §13.4)
 						float[] k=key;
 						Shading3D.keyLightAt(f.lights,f.shadowMaps,keyLight,wx,wy,wz,nx,ny,nz,k);
-						en.set(ShaderGraph3D.IN_LIGHT_DIRECTION,k[0],k[1],k[2]);
-						en.set(ShaderGraph3D.IN_LIGHT_COLOR,k[3],k[4],k[5]);
-						in[ShaderGraph3D.INPUTS[ShaderGraph3D.IN_LIGHT_SHADOW].at]=k[6];
-						en.set(ShaderGraph3D.IN_AMBIENT_LIGHT,k[7],k[8],k[9]);
+						in[AT_LIGHT_DIRECTION]=k[0]; in[AT_LIGHT_DIRECTION+1]=k[1]; in[AT_LIGHT_DIRECTION+2]=k[2];
+						in[AT_LIGHT_COLOR]=k[3]; in[AT_LIGHT_COLOR+1]=k[4]; in[AT_LIGHT_COLOR+2]=k[5];
+						in[AT_LIGHT_SHADOW]=k[6];
+						in[AT_AMBIENT_LIGHT]=k[7]; in[AT_AMBIENT_LIGHT+1]=k[8]; in[AT_AMBIENT_LIGHT+2]=k[9];
 					}
 					ev.run(en,false);
-					java.util.Map<String,Integer> o=ev.g.outputs;
-					if(keeps&&!(ev.out(en,"keep",0)>=0.5f))continue;
-					if(o.containsKey("baseColor")){ r=ev.out(en,"baseColor",0); g=ev.out(en,"baseColor",1); bl=ev.out(en,"baseColor",2); }
-					if(o.containsKey("alpha"))al=Math.max(0,Math.min(1,ev.out(en,"alpha",0)));
-					if(o.containsKey("metallic"))metallic=ev.out(en,"metallic",0);
-					if(o.containsKey("roughness"))rough=ev.out(en,"roughness",0);
-					if(o.containsKey("emissive")){ eR=ev.out(en,"emissive",0); eG=ev.out(en,"emissive",1); eB=ev.out(en,"emissive",2); }
-					if(o.containsKey("occlusion"))occ=ev.out(en,"occlusion",0);
+					float[] rg=en.regs;
+					if(keeps&&!(rg[out.keep]>=0.5f))continue pixels;
+					if(out.baseColor>=0){ r=rg[out.baseColor]; g=rg[out.baseColor+1]; bl=rg[out.baseColor+2]; }
+					if(out.alpha>=0)al=Math.max(0,Math.min(1,rg[out.alpha]));
+					if(out.metallic>=0)metallic=rg[out.metallic];
+					if(out.roughness>=0)rough=rg[out.roughness];
+					if(out.emissive>=0){ eR=rg[out.emissive]; eG=rg[out.emissive+1]; eB=rg[out.emissive+2]; }
+					if(out.occlusion>=0)occ=rg[out.occlusion];
 					if(setsNormal&&frame){
-						float sx0=ev.out(en,"normal",0),sy0=ev.out(en,"normal",1),sz0=ev.out(en,"normal",2);
+						float sx0=rg[out.normal],sy0=rg[out.normal+1],sz0=rg[out.normal+2];
 						float sx=tx*sx0+bx*sy0+gnx*sz0,sy=ty*sx0+by*sy0+gny*sz0,sz=tz*sx0+bz*sy0+gnz*sz0;
 						float sl=(float)Math.sqrt(sx*sx+sy*sy+sz*sz);
 						if(sl>0){ nx=sx/sl; ny=sy/sl; nz=sz/sl; }
 					}
 					if(style!=null){
-						style[0]=Math.max(1,Math.min(8,(float)Math.floor(ev.out(en,"toonBands",0)+0.5f)));
-						style[1]=ev.out(en,"toonSoftness",0); style[2]=ev.out(en,"toonHighlight",0); style[3]=ev.out(en,"toonRim",0);
-						style[4]=ev.out(en,"shadowColor",0); style[5]=ev.out(en,"shadowColor",1); style[6]=ev.out(en,"shadowColor",2);
+						style[0]=Math.max(1,Math.min(8,(float)Math.floor(rg[out.toonBands]+0.5f)));
+						style[1]=rg[out.toonSoftness]; style[2]=rg[out.toonHighlight]; style[3]=rg[out.toonRim];
+						style[4]=rg[out.shadowColor]; style[5]=rg[out.shadowColor+1]; style[6]=rg[out.shadowColor+2];
 					}
-					if(o.containsKey("pigment"))pigment=ev.out(en,"pigment",0);
+					if(out.pigment>=0)pigment=rg[out.pigment];
 				}
 				float[] lit=null;
 				if(f.lit!=null&&!mat.unlit){
@@ -415,12 +522,18 @@ final class SoftwareRenderer3D implements Renderer3D {
 						if(ndl>0)lit[li]=Shading3D.shadow(f.lights,f.shadowMaps,li,wx,wy,wz,ndl);
 					}
 				}
-				Shading3D.shade(f.lights,unlitAll,r,g,bl,metallic,rough,mat.specular,mat.shininess,occ,eR,eG,eB,wx,wy,wz,nx,ny,nz,vx,vy,vz,mat.sky?-1e30f:dist,lit,toon,style,pigment,shaded); // (the sky: no fog)
-				Shading3D.grade(look,shaded,(x+0.5f)/w,(y+0.5f)/h);
-				if(added){ color[pi]=Shading3D.blendAdd(shaded[0],shaded[1],shaded[2],al,color[pi]); continue; } // (depth kept)
-				if(blended){ color[pi]=Shading3D.blendOver(shaded[0],shaded[1],shaded[2],al,color[pi]); continue; }
-				depth[pi]=z;
-				color[pi]=Shading3D.toArgb(shaded[0],shaded[1],shaded[2]);
+				Shading3D.shade(f.lights,unlitAll,r,g,bl,metallic,rough,mat.specular,mat.shininess,occ,eR,eG,eB,wx,wy,wz,nx,ny,nz,vx,vy,vz,mat.sky?-1e30f:dist,lit,toon,style,pigment,added,shaded); // (the sky: no fog)
+				Shading3D.grade(look,shaded,(X+0.5f)/pw,(Y+0.5f)/ph);
+				int argb=added||blended?0:Shading3D.toArgb(shaded[0],shaded[1],shaded[2]);
+				for(int k=0;k<ss*ss;k++){
+					if((mask>>k&1)==0)continue;
+					int pi=(Y*ss+(k>>sh))*w+X*ss+(k&sh);
+					if(added){ color[pi]=Shading3D.blendAdd(shaded[0],shaded[1],shaded[2],al,color[pi]); continue; } // (depth kept)
+					if(blended){ color[pi]=Shading3D.blendOver(shaded[0],shaded[1],shaded[2],al,color[pi]); continue; }
+					if(byId){ if((need>>k&1)!=0)color[pi]=argb; continue; } // (its depth written above)
+					depth[pi]=zs[k];
+					color[pi]=argb;
+				}
 			}
 		}
 	}
@@ -517,8 +630,14 @@ final class SoftwareRenderer3D implements Renderer3D {
 		}
 		int x0=(int)Math.floor(fx),y0=(int)Math.floor(fy);
 		float ax=fx-x0,ay=fy-y0;
-		int x1=wrap(x0+1,tw,t.repeat),y1=wrap(y0+1,th,t.repeat);
-		x0=wrap(x0,tw,t.repeat); y0=wrap(y0,th,t.repeat);
+		int x1,y1;
+		if(t.repeat){ // (the next texel from the one wrapped: one division a side at most)
+			x0=wrap(x0,tw,true); y0=wrap(y0,th,true);
+			x1=x0+1==tw?0:x0+1; y1=y0+1==th?0:y0+1;
+		}else{
+			x1=wrap(x0+1,tw,false); y1=wrap(y0+1,th,false);
+			x0=wrap(x0,tw,false); y0=wrap(y0,th,false);
+		}
 		out[0]=out[1]=out[2]=out[3]=0;
 		unpack(t.argb[y0*tw+x0],out,(1-ax)*(1-ay),1);
 		unpack(t.argb[y0*tw+x1],out,ax*(1-ay),1);
@@ -527,7 +646,11 @@ final class SoftwareRenderer3D implements Renderer3D {
 	}
 
 	private static int wrap(int i,int n,boolean repeat){
-		if(repeat){ i%=n; return i<0?i+n:i; }
+		if(repeat){
+			if(i>=0&&i<n)return i;
+			if((n&n-1)==0)return i&n-1; // (a power of two, below 0 too)
+			i%=n; return i<0?i+n:i;
+		}
 		return i<0?0:i>=n?n-1:i;
 	}
 

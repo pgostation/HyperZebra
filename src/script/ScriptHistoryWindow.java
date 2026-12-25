@@ -137,7 +137,7 @@ final class ScriptHistoryWindow extends JDialog {
 		textTimer.setRepeats(false);
 
 		setSize(860, 560);
-		setLocationRelativeTo(editor);
+		setLocationRelativeTo(DialogPlace.over(editor));
 	}
 
 	/** The selected script again: its versions and the comparison (the selected row stays when it is still there) */

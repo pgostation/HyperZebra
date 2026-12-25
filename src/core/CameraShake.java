@@ -70,7 +70,11 @@ final class CameraShake {
 	private static void repaint(OCard cd, boolean wholeCard) {
 		if (cd == null || cd.stack == null || cd.stack.curCard != cd || !Host.get().hasCardWindow()) return;
 		if (wholeCard) UiHost.get().cardShaken(cd);
-		else SpriteLayer.repaintAll(cd);
+		else {
+			SpriteLayer.repaintAll(cd);
+			Scene3DPart w = Scene3DWorld.shown(cd); // (the card's 3D space shakes too: FOLLOW-CAMERA-3D-SPEC-ja.md §3.6)
+			if (w != null && !w.shownNodes().isEmpty()) w.repaint();
+		}
 	}
 
 	/** The offset now: x, y (pixels) and the turn (degrees); null when it does not shake (or the player turned shakes off) */

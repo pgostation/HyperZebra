@@ -19,6 +19,8 @@ var tiles := {}
 var terrains: Array = []
 ## a change to what it shows (the layers draw again)
 var revision := 0
+## it came with the export (a card not shown yet may have a layer of it); false: a script made it (create tileset2D)
+var exported := false
 
 const PROPERTIES := ["name", "id", "picture", "tilesize", "spacing", "margin", "tilecount", "columns", "terrains"]
 
@@ -26,6 +28,7 @@ const PROPERTIES := ["name", "id", "picture", "tilesize", "spacing", "margin", "
 ## One from the stack data's JSON object
 static func from_dict(d: Dictionary) -> HZTileset:
 	var t := HZTileset.new()
+	t.exported = true
 	t.id = int(d.get("id", 0))
 	t.name = str(d.get("name", ""))
 	t.picture = str(d.get("picture", ""))
@@ -98,6 +101,26 @@ func type(n: int) -> String:
 func any_hits() -> bool:
 	for m in tiles.values():
 		if m.has("solid") or m.has("platform") or m.has("type"):
+			return true
+	return false
+
+
+## What a tile costs to walk on (walk2D: 1 as usual, 3 as three times as far, 0 not at all); -1: it says nothing (OTileset.walkCost)
+func walk_cost(n: int) -> float:
+	var m = tiles.get(n)
+	var v: String = "" if m == null else str(m.get("walkcost", "")).strip_edges()
+	if not v.is_valid_float():
+		return -1.0
+	var c := v.to_float()
+	return -1.0 if not c >= 0 else (0.0 if c == 0 else maxf(0.01, minf(1000, c)))
+
+
+## Whether its layers count for walk2D: they stop sprites, or a tile has a walkCost
+func any_ground() -> bool:
+	if any_hits():
+		return true
+	for m in tiles.values():
+		if m.has("walkcost"):
 			return true
 	return false
 

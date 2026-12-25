@@ -1,0 +1,132 @@
+-- JSON both ways (TalkJson): ArrayToJSON, JSONToArray and the [minified|prettified] JSON of, with LiveCode's names and
+-- arguments. Run by test.sh, or with:
+--   hz test tests/hts/json.test.hts --stack tests/data/stacktext/Sample.hzb
+
+-- JSON text written with ' for " (HyperTalk strings have no escapes)
+function q s
+  return replaceText(s, "'", quote)
+end q
+
+on testArraysAndDictionaries
+  assertEqual ArrayToJSON([1, "two", true, ""]), q("[1,'two',true,'']")
+  -- a dictionary keeps its own order
+  assertEqual ArrayToJSON({name: "Taro", age: 20, tags: ["a", "b"]}), q("{'name':'Taro','age':20,'tags':['a','b']}")
+  assertEqual ArrayToJSON([[1, 2], {x: [3]}]), q("[[1,2],{'x':[3]}]")
+end testArraysAndDictionaries
+
+on testNumberedDictionaryIsAnArray
+  -- put … into a[2], a[1] makes a dictionary with the keys 2 and 1: LiveCode writes it as a JSON array, in number order
+  put "y" into tA[2]
+  put "x" into tA[1]
+  assertEqual ArrayToJSON(tA), q("['x','y']")
+  put "z" into tA[4]
+  assertEqual ArrayToJSON(tA), q("{'2':'y','1':'x','4':'z'}"), "a gap: an object"
+  put "w" into tB["01"]
+  assertEqual ArrayToJSON(tB), q("{'01':'w'}"), "a key with a leading zero is no number"
+end testNumberedDictionaryIsAnArray
+
+on testNumbersBooleansAndText
+  assertEqual ArrayToJSON(["007", "1.5e3", ".5", "-0", "1.", "+1", "TRUE", "false", "2.50"]), q("['007',1.5e3,'.5',-0,'1.','+1','TRUE',false,2.50]")
+  assertEqual ArrayToJSON(12), "12", "a number alone"
+  assertEqual ArrayToJSON("Taro"), q("'Taro'"), "text alone"
+end testNumbersBooleansAndText
+
+on testEscapes
+  put "a" & quote & "b\c" & return & "d" & tab & "e/f" into t
+  assertEqual ArrayToJSON([t]), q("['a\'b\\c\nd\te/f']")
+  assertEqual JSONToArray(ArrayToJSON(t)), t, "back again"
+  assertEqual ArrayToJSON(["日本語"]), q("['日本語']"), "other letters as they are"
+  assertEqual ArrayToJSON([numToChar(1)]), q("['\u0001']"), "a control character"
+end testEscapes
+
+on testForceRootType
+  assertEqual ArrayToJSON(["a", "b"], "object"), q("{'1':'a','2':'b'}")
+  assertEqual ArrayToJSON({x: 1, y: 2}, "array"), "[1,2]"
+  assertEqual ArrayToJSON({x: 1, y: 2}, "Object"), q("{'x':1,'y':2}")
+  assertEqual ArrayToJSON(empty), "{}"
+  assertEqual ArrayToJSON(empty, "array"), "[]"
+  assertEqual ArrayToJSON([]), "[]"
+  assertEqual ArrayToJSON({}), "{}"
+end testForceRootType
+
+on testPretty
+  put {a: 1, b: [2, 3], c: {}} into d
+  put ArrayToJSON(d, "", true) into p
+  assertEqual the number of lines of p, 8
+  assertEqual line 1 of p, "{"
+  assertEqual line 2 of p, q("  'a': 1,")
+  assertEqual line 3 of p, q("  'b': [")
+  assertEqual line 4 of p, "    2,"
+  assertEqual line 6 of p, "  ],"
+  assertEqual line 7 of p, q("  'c': {}")
+  assertEqual line 8 of p, "}"
+  assertEqual the prettified JSON of d, p
+  assertEqual ArrayToJSON(d, empty, false), q("{'a':1,'b':[2,3],'c':{}}")
+end testPretty
+
+on testTheJsonOf
+  put {json: 5, keys: [1]} into d
+  assertEqual the JSON of d, q("{'json':5,'keys':[1]}"), "the JSON of wins over a key named json"
+  assertEqual the minified JSON of d, the JSON of d
+  assertEqual d["json"], 5, "the key itself"
+  assertEqual the JSON of d["keys"], "[1]", "of an element"
+  put "Taro" into tName
+  assertEqual the json of tName, q("'Taro'"), "of text"
+  put "[" & the JSON of d & "]" into t
+  assertEqual t, q("[{'json':5,'keys':[1]}]"), "inside an expression"
+end testTheJsonOf
+
+on testJSONToArray
+  put JSONToArray(q("{'name':'Taro','age':20,'days':[{'n':'Mon'},{'n':'Tue'}],'ok':true,'none':null,'x':1.50}")) into d
+  assertEqual d["name"], "Taro"
+  assertEqual d["age"], 20
+  assertEqual d["days"][2]["n"], "Tue"
+  assertEqual the number of items of d["days"], 2
+  assertEqual d["ok"], "true"
+  assertEqual d["none"], ""
+  assertEqual d["x"], "1.50", "a number's digits as written"
+  assertEqual the number of elements of d, 6
+  assertEqual JSONToArray(""), ""
+  assertEqual JSONToArray("  "), ""
+  assertEqual JSONToArray("5"), 5
+  assertEqual JSONToArray(q("'hi'")), "hi"
+end testJSONToArray
+
+on testRoundTrip
+  put q("{'a':[1,2.50,{'b':'x\ny'}],'c':false,'d':'','e':{}}") into j
+  assertEqual ArrayToJSON(JSONToArray(j)), j
+  put JSONValue(j, "a") into a
+  assertEqual the JSON of a, q("[1,2.50,{'b':'x\ny'}]"), "a collection JSONValue gave"
+end testRoundTrip
+
+on badJson
+  get JSONToArray("{bad")
+end badJson
+
+on badRoot
+  get ArrayToJSON([1], "list")
+end badRoot
+
+on badPretty
+  get ArrayToJSON([1], "", "maybe")
+end badPretty
+
+on testErrors
+  assertError "badJson", "Invalid JSON"
+  assertError "badRoot", "object, array"
+  assertError "badPretty", "true or false"
+  try
+    get JSONToArray("[1,")
+  catch tError
+    put "caught" into tCaught
+  end try
+  assertEqual tCaught, "caught", "try catches bad JSON"
+end testErrors
+
+on testStackHandlerComesFirst
+  -- a stack's own ArrayToJSON (an older JSON library) is used instead of the built-in one
+  set the script of this card to "function ArrayToJSON v" & return & "return " & quote & "mine" & quote & return & "end ArrayToJSON"
+  assertEqual ArrayToJSON([1]), "mine"
+  set the script of this card to empty
+  assertEqual ArrayToJSON([1]), "[1]"
+end testStackHandlerComesFirst

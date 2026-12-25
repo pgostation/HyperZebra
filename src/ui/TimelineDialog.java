@@ -17,7 +17,7 @@ import javax.swing.table.DefaultTableCellRenderer;
  * Settings that older versions offered (a start delay, a repeat count, a card WAV, markers, the idle or
  * first-openCard starts) are not shown; an animation that has them keeps them when it is edited here.
  */
-final class TimelineDialog extends JDialog {
+final class TimelineDialog extends JDialog implements UnappliedEdits {
     private record Part(Timeline.Target target,String label) {
         @Override public String toString() { return label; }
     }
@@ -54,6 +54,9 @@ final class TimelineDialog extends JDialog {
     private final JButton pathSettings;
     private final Timer pulse = new Timer(35,e -> updatePreview());
     private Timeline.Clip original;
+    /** What is shown as it was loaded or last applied: anything else is not applied yet. */
+    private Shown loaded;
+    private boolean asking;
     private boolean loading;
     private boolean preview;
     private static TimelineDialog openDialog;
@@ -61,7 +64,10 @@ final class TimelineDialog extends JDialog {
     static void open(Component owner,OObject part) {
         OStack st = HZ.stack();
         if (st==null || st.curCard==null || st.cantModify || StackProtection.effectiveUserLevel()<4) return;
-        if (openDialog!=null) openDialog.dispose();
+        if (openDialog!=null) {
+            if (!openDialog.settle(true)) { openDialog.toFront(); return; }
+            openDialog.dispose();
+        }
         openDialog = new TimelineDialog(SwingUtilities.getWindowAncestor(owner),st.curCard,part);
         openDialog.setVisible(true);
     }
@@ -72,7 +78,10 @@ final class TimelineDialog extends JDialog {
         stack = card.stack;
         initialTarget = Timeline.Target.supports(selected) ? Timeline.Target.of(selected) : null;
         pathSettings=button("Path settings…","timelinePath",()->editPath(trackList.getSelectedValue()));
-        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override public void windowClosing(java.awt.event.WindowEvent e) { if (settle(true)) dispose(); }
+        });
 
         for (OCardBase layer : new OCardBase[]{card,card.bg}) {
             if (layer==null) continue;
@@ -99,9 +108,11 @@ final class TimelineDialog extends JDialog {
             if (loading || clips.getSelectedItem()==null) return;
             Timeline.Clip selectedClip = Timeline.find(card.timelines,(String)clips.getSelectedItem());
             clips.setToolTipText((String)clips.getSelectedItem());
-            if (selectedClip!=original) load(selectedClip);
+            if (selectedClip==original) return;
+            if (settle(true)) load(Timeline.find(card.timelines,selectedClip==null?"":selectedClip.name()));
+            else refreshClips(original);
         });
-        settings.add(row(new JLabel(t("Animation…")),clips,button("New animation","timelineNew",()->load(null)),
+        settings.add(row(new JLabel(t("Animation…")),clips,button("New animation","timelineNew",()->{ if (settle(true)) load(null); }),
             button("Delete","timelineDelete",this::delete)));
         trigger.addActionListener(e->updateStart());
         name.getDocument().addDocumentListener((SimpleDocumentListener)e->updateStart());
@@ -174,7 +185,7 @@ final class TimelineDialog extends JDialog {
         });
         bottom.add(row(time,button("Play","timelinePreview",()->showPreview(true,false)),
             button("Stop","timelineStopPreview",this::stopPreview),playbackStatus));
-        bottom.add(row(button("Apply","timelineApply",this::apply),button("Close","timelineClose",this::dispose)));
+        bottom.add(row(button("Apply","timelineApply",this::apply),button("Close","timelineClose",()->{ if (settle(true)) dispose(); })));
         root.add(bottom,BorderLayout.SOUTH);
         setContentPane(root);
 
@@ -241,7 +252,44 @@ final class TimelineDialog extends JDialog {
             keys.fireTableDataChanged();
         } finally { loading = false; }
         refreshClips(clip);
+        loaded=shown();
     }
+
+    // ------------------------------------------------------------------------------------------------- not applied yet
+
+    private record ShownTrack(Timeline.Target target,Timeline.Property property,Timeline.PathBinding path,List<Timeline.Key> keys) {}
+    private record Shown(String name,int duration,boolean loop,Object trigger,Object source,List<ShownTrack> tracks) {}
+    private Shown shown() {
+        List<ShownTrack> list=new ArrayList<>();
+        for (int i=0;i<tracks.size();i++) {
+            DraftTrack track=tracks.get(i);
+            list.add(new ShownTrack(track.part.target,track.property,track.path,List.copyOf(track.keys)));
+        }
+        Object start=trigger.getSelectedItem();
+        return new Shown(name.getText(),value(duration),loop.isSelected(),start,start==Timeline.Trigger.MOUSE_UP?source.getSelectedItem():null,list);
+    }
+    /** What is still being typed (a key's cell, the duration) is taken in first. */
+    private boolean edited() {
+        if (table.isEditing()) table.getCellEditor().stopCellEditing();
+        try { duration.commitEdit(); } catch (java.text.ParseException e) { /* not a number: the field keeps the one before */ }
+        return !shown().equals(loaded);
+    }
+    private String clipName() { return original!=null?original.name():name.getText().isBlank()?t("New animation"):name.getText().strip(); }
+    /** Before what is shown goes (closed, another animation chosen): Apply, Don't Apply or Cancel; false when it stays. */
+    private boolean settle(boolean cancellable) {
+        while (edited()) {
+            int answer=UnappliedQuestion.ask(getContentPane(),getTitle(),UnappliedQuestion.line(clipName()),true,cancellable);
+            if (answer==UnappliedQuestion.APPLY && apply()) return true;
+            if (answer==UnappliedQuestion.DONT_APPLY) return true;
+            if (cancellable) return false;
+        }
+        return true;
+    }
+    // closing the stack asks about it with the other edits (UnappliedEdits)
+    @Override public boolean belongsTo(OStack s) { return s==stack; }
+    @Override public String unapplied() { return edited()?UnappliedQuestion.line(clipName()):null; }
+    @Override public boolean applyEdits() { return apply(); }
+    @Override public void dropEdits() { load(original); }
 
     /** The three starts shown; an older idle or first-openCard start is shown as the card opening. */
     private static Timeline.Trigger start(Timeline.Trigger trigger) {
@@ -373,6 +421,8 @@ final class TimelineDialog extends JDialog {
             kept==null?List.of():kept.markers());
     }
     private boolean current() { return HZ.stack()==stack && stack.curCard==card; }
+    /** Apply also works once the card is left (asked about then), while it is in the stack. */
+    private boolean canSave() { return HZ.stack()==stack && !stack.cantModify && stack.cardIdList.contains(card.id); }
     private void showPreview(boolean play,boolean quiet) {
         if (!current() || !commitCell()) return;
         try {
@@ -387,7 +437,13 @@ final class TimelineDialog extends JDialog {
         }
     }
     private void updatePreview() {
-        if (!current()) { dispose(); return; }
+        if (!current()) {
+            if (asking) return; // (this timer goes on while the question is up)
+            asking=true;
+            if (canSave()) settle(false);
+            dispose();
+            return;
+        }
         if (!preview) return;
         long elapsed=stack.animations.previewTime(card);
         if(elapsed<0) {preview=false;return;}
@@ -412,19 +468,20 @@ final class TimelineDialog extends JDialog {
         super.dispose();
         if (openDialog==this) openDialog=null;
     }
-    private void apply() {
-        if (!current() || !commitCell()) return;
+    private boolean apply() {
+        if (!canSave() || !commitCell()) return false;
         try {
             Timeline.Clip clip = draft(false);
             List<Timeline.Clip> list = new ArrayList<>(card.timelines);
             Timeline.Clip duplicate = Timeline.find(list,clip.name());
-            if (duplicate!=null && !duplicate.equals(original)) { error(t("That animation name is already used.")); return; }
+            if (duplicate!=null && !duplicate.equals(original)) { error(t("That animation name is already used.")); return false; }
             if (original==null && list.size()<Timeline.MAX_CLIPS) list.add(clip);
             else if (original!=null && list.contains(original)) list.set(list.indexOf(original),clip);
-            else { error(t("Reload the animation before editing.")); return; }
+            else { error(t("Reload the animation before editing.")); return false; }
             save(list);
             load(clip);
-        } catch (IllegalArgumentException | java.text.ParseException e) { error(t(e.getMessage())); }
+            return true;
+        } catch (IllegalArgumentException | java.text.ParseException e) { error(t(e.getMessage())); return false; }
     }
     private void delete() {
         if (!current() || original==null) return;

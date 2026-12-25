@@ -176,7 +176,7 @@ final class StackProgress {
 		final java.util.List<Component> targets = new java.util.ArrayList<>();
 		PCARD pc = PCARD.pc;
 		if(pc!=null){ targets.add(pc); if(pc.mainPane!=null) targets.add(pc.mainPane); }
-		if(GLauncher.instance!=null) targets.add(GLauncher.instance);
+		if(GLauncher.window()!=null) targets.add(GLauncher.window());
 		final Cursor[] before = new Cursor[targets.size()];
 		final Cursor wait = Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR);
 		for(int i=0; i<targets.size(); i++){

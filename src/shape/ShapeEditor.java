@@ -43,7 +43,7 @@ final class ShapeEditor {
 		OCardBase owner=owner();
 		OShape scene=Scene3DPart.create(owner,nextId(owner));
 		scene.left=Math.max(0,(PCARD.pc.stack.width-scene.width)/2);scene.top=Math.max(0,(PCARD.pc.stack.height-scene.height)/2);
-		owner.shapeList.add(scene);owner.changed=true;OCard.reloadCurrentCard();
+		owner.addShapeOnTop(scene);owner.changed=true;OCard.reloadCurrentCard();
 		ShapeTool.refresh();
 		ShapeTool.select(scene);
 		AuthoringUndo.commit(before);
@@ -61,7 +61,7 @@ final class ShapeEditor {
 		if(owner==null)return null;
 		OShape shape=OShape.create(owner,nextId(owner),kind);
 		shape.setSize(width,height);shape.left=x;shape.top=y;
-		owner.shapeList.add(shape);owner.changed=true;OCard.reloadCurrentCard();
+		owner.addShapeOnTop(shape);owner.changed=true;OCard.reloadCurrentCard();
 		ShapeTool.refresh();
 		return shape;
 	}
@@ -152,8 +152,8 @@ final class ShapeEditor {
 			finally{reader.close();}
 			if(shape==null)return;
 			AuthoringUndo.Snapshot before=AuthoringUndo.capture();
-			shape.id=nextId(owner());shape.panelId=0;shape.left+=12;shape.top+=12;shape.layer=Integer.MAX_VALUE;
-			owner().shapeList.add(shape);owner().changed=true;OCard.reloadCurrentCard();ShapeTool.select(shape);
+			shape.id=nextId(owner());shape.panelId=0;shape.left+=12;shape.top+=12;
+			owner().addShapeOnTop(shape);owner().changed=true;OCard.reloadCurrentCard();ShapeTool.select(shape);
 			AuthoringUndo.commit(before);
 		}catch(java.awt.datatransfer.UnsupportedFlavorException e){/* Clipboard contains another kind of object. */}
 		catch(Exception e){JOptionPane.showMessageDialog(PCARD.pc,International.tc("shape","Could not paste shape: ")+e.getMessage());}

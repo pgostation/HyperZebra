@@ -93,11 +93,9 @@ final class ParticleWindow {
 	/** Opens the window on an emitter of the card (null: on the draft, to place a new one) */
 	static void open(OEmitter e){
 		if(window==null) build();
+		else if(window.isShowing()) applyTyped(); //(a number typed belongs to the emitter shown until now)
 		target = e;
-		if(e==null && draft==null){
-			draft = new OEmitter(null, 0);
-			try{ draft.applyPreset("fire"); }catch(xTalkException x){ }
-		}
+		if(e==null && draft==null) draft = draftNow();
 		preview = (e==null ? draft : e).copy(null, 0);
 		preview.x = 0; preview.y = 0; preview.attachTo = "";
 		fill();
@@ -106,6 +104,26 @@ final class ParticleWindow {
 		if(!timer.isRunning()){ last = System.nanoTime(); timer.start(); }
 	}
 	private static OEmitter edited(){ return target!=null ? target : draft; }
+
+	/** The emitter edited was deleted (or its card is no longer shown): the window goes back to the draft, so nothing is set on
+	 *  an emitter that is gone. True when it did. */
+	private static boolean followCard(){
+		if(target==null) return false;
+		OStack st = PCARD.pc==null ? null : PCARD.pc.stack;
+		OCard cd = st==null ? null : st.curCard;
+		if(cd==null || cd.emitters.contains(target) || cd.bg!=null && cd.bg.emitters.contains(target)) return false;
+		target = null;
+		if(draft==null) draft = draftNow();
+		preview = draft.copy(null, 0);
+		preview.x = 0; preview.y = 0; preview.attachTo = "";
+		fill();
+		return true;
+	}
+	private static OEmitter draftNow(){
+		OEmitter d = new OEmitter(null, 0);
+		try{ d.applyPreset("fire"); }catch(xTalkException x){ }
+		return d;
+	}
 
 	private static void build(){
 		window = new JDialog(PCARD.pc, International.t("Particles"), false);
@@ -138,9 +156,10 @@ final class ParticleWindow {
 						JSlider s = new JSlider((int)Math.round(r.min * r.scale), (int)Math.round(r.max * r.scale));
 						s.setPreferredSize(new Dimension(n==1 ? 180 : 80, s.getPreferredSize().height));
 						JTextField f = new JTextField(4);
-						s.addChangeListener(e -> { if(!filling){ fromSliders(k); } });
+						final int which = j;
+						s.addChangeListener(e -> { if(!filling){ fromSlider(k, which); } });
 						f.addActionListener(e -> fromFields(k));
-						f.addFocusListener(new java.awt.event.FocusAdapter(){ @Override public void focusLost(java.awt.event.FocusEvent e){ fromFields(k); } });
+						f.addFocusListener(new java.awt.event.FocusAdapter(){ @Override public void focusLost(java.awt.event.FocusEvent e){ if(typed(f)) fromFields(k); } });
 						parts[j * 2] = s; parts[j * 2 + 1] = f;
 						cell.add(s); cell.add(f);
 					}
@@ -175,7 +194,7 @@ final class ParticleWindow {
 				default -> {
 					JTextField f = new JTextField(16);
 					f.addActionListener(e -> set(r.prop, f.getText()));
-					f.addFocusListener(new java.awt.event.FocusAdapter(){ @Override public void focusLost(java.awt.event.FocusEvent e){ if(!f.getText().equals(edited().property(r.prop.toLowerCase(java.util.Locale.ROOT)))) set(r.prop, f.getText()); } });
+					f.addFocusListener(new java.awt.event.FocusAdapter(){ @Override public void focusLost(java.awt.event.FocusEvent e){ if(typed(f)) set(r.prop, f.getText()); } });
 					cell.add(f);
 					CONTROLS[i] = new JComponent[]{f};
 				}
@@ -211,6 +230,7 @@ final class ParticleWindow {
 		right.setBorder(BorderFactory.createEmptyBorder(6, 0, 6, 6));
 		timer = new Timer(16, e -> {
 			if(!window.isShowing()){ ((Timer) e.getSource()).stop(); return; }
+			followCard();
 			long now = System.nanoTime();
 			double dt = Math.min(0.05, (now - last) / 1e9);
 			last = now;
@@ -250,6 +270,20 @@ final class ParticleWindow {
 		};
 	}
 
+	/** What each field was filled with: what differs was typed */
+	private static final java.util.Map<JTextField, String> FILLED = new java.util.HashMap<>();
+	private static void show(JTextField f, String text){
+		if(!f.getText().equals(text)) f.setText(text);
+		FILLED.put(f, text);
+	}
+	private static boolean typed(JTextField f){ return !f.getText().equals(FILLED.get(f)); }
+	private static void applyTyped(){
+		for(int k=0; k<ROWS.length; k++) for(JComponent c : CONTROLS[k]) if(c instanceof JTextField f && typed(f)){
+			if(CONTROLS[k].length > 1) fromFields(k); else set(ROWS[k].prop, f.getText());
+			break;
+		}
+	}
+
 	/** The controls show the emitter edited */
 	private static void fill(){
 		OEmitter e = edited();
@@ -273,33 +307,29 @@ final class ParticleWindow {
 							double d;
 							try{ d = Double.parseDouble(one); }catch(NumberFormatException x){ d = 0; }
 							((JSlider) cs[j * 2]).setValue((int)Math.round(Math.max(r.min, Math.min(r.max, d)) * r.scale));
-							((JTextField) cs[j * 2 + 1]).setText(one);
+							show((JTextField) cs[j * 2 + 1], one);
 						}
 					}
 					case "color" -> { ((JButton) cs[0]).setIcon(swatch(e.colorStart)); ((JButton) cs[1]).setIcon(swatch(e.colorEnd)); }
 					case "choice" -> ((JComboBox<?>) cs[0]).setSelectedItem(v);
 					case "bool" -> ((JCheckBox) cs[0]).setSelected(v.equals("true"));
-					default -> ((JTextField) cs[0]).setText(v);
+					default -> show((JTextField) cs[0], v);
 				}
 			}
 			problem.setText(" ");
 		} finally { filling = false; }
 	}
 
-	private static void fromSliders(int k){
+	/** One slider of a row moved: its number, the other one of the row as it is written (it may be finer than its slider, or past its end) */
+	private static void fromSlider(int k, int which){
 		Row r = ROWS[k];
 		JComponent[] cs = CONTROLS[k];
+		JSlider s = (JSlider) cs[which * 2];
+		show((JTextField) cs[which * 2 + 1], OSprite.num(Math.round(s.getValue() / r.scale * 1000) / 1000.0));
 		StringBuilder b = new StringBuilder();
-		for(int j=0; j<cs.length / 2; j++){
-			double d = ((JSlider) cs[j * 2]).getValue() / r.scale;
-			String t = OSprite.num(Math.round(d * 1000) / 1000.0);
-			filling = true;
-			try{ ((JTextField) cs[j * 2 + 1]).setText(t); } finally { filling = false; }
-			if(j > 0) b.append(',');
-			b.append(t);
-		}
+		for(int j=0; j<cs.length / 2; j++){ if(j > 0) b.append(','); b.append(((JTextField) cs[j * 2 + 1]).getText().trim()); }
 		String v = edited().keepMiddle(r.prop, b.toString());
-		if(((JSlider) cs[0]).getValueIsAdjusting()) setPreviewOnly(r.prop, v); // (while dragging: the preview; the emitter at the end)
+		if(s.getValueIsAdjusting()) setPreviewOnly(r.prop, v); // (while dragging: the preview; the emitter at the end)
 		else set(r.prop, v);
 	}
 	private static void fromFields(int k){
@@ -325,19 +355,20 @@ final class ParticleWindow {
 	}
 	/** A setting changed: the emitter edited (one undo step when it is the card's), the preview, the controls */
 	private static void set(String prop, String value){
-		String p = prop.toLowerCase(java.util.Locale.ROOT);
+		if(followCard()) return;
+		String p = prop.toLowerCase(java.util.Locale.ROOT), refused = " ";
 		OEmitter e = edited();
 		AuthoringUndo.Snapshot before = target!=null ? AuthoringUndo.capture() : null;
-		try{
-			e.setProperty(p, value);
-			problem.setText(" ");
-		}catch(xTalkException x){ problem.setText(x.getMessage()); }
+		try{ e.setProperty(p, value); }
+		catch(xTalkException x){ refused = x.getMessage(); }
 		finally{ if(before!=null) AuthoringUndo.commit(before); }
 		OEmitter fresh = e.copy(null, 0);
 		fresh.x = 0; fresh.y = 0; fresh.attachTo = "";
 		preview = fresh;
-		if(p.equals("preset")) fill();
-		else if(!problem.getText().isBlank()) fill();
+		// every control shows the emitter: the slider beside a number typed, the others a preset or the setting changed
+		// (a value refused: what it was, and why it was refused stays told until the next change)
+		fill();
+		problem.setText(refused);
 		SpriteWindow.refresh();
 	}
 

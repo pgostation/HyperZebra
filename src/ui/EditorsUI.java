@@ -314,6 +314,7 @@ final class EditorsUI {
 	static void editorsAtStackClose(OStack self) {
 		ScriptFolder.stackClosed(self); //a linked scripts folder: what was saved there last comes in first
 		ScriptEditor.stackClosed(self); //the editor's tabs show this stack's objects: it goes with them
+		MessagePathTrace.stackClosed(self);
 	}
 
 	// from TalkBinary

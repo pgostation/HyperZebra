@@ -4,13 +4,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import javax.sound.midi.InvalidMidiDataException;
-import javax.sound.midi.Receiver;
 import javax.sound.midi.ShortMessage;
 
 /**
  * The QuickTime Music Architecture of the native Movie Toolbox: the Note Allocator ('nota') and the Tune Player ('tune')
- * as Java components, playing through the Java synthesizer (General MIDI). An external sees QuickTime 4.0.3 in HyperCard's
+ * as Java components, playing through the Java synthesizer (General MIDI; MidiSynth68k in the browser's player). An external sees QuickTime 4.0.3 in HyperCard's
  * Mac and opens them: UDI's UxPlayMIDI builds a tune header (one note request per part, the tones from
  * NAStuffToneDescription) and a note sequence, TuneSetHeader/TuneSetTimeScale/TuneQueue it, and its "idle" polls
  * TuneGetStatus until queueTime is 0; UxGetInst names instruments through NAStuffToneDescription (it skips names that are
@@ -18,7 +16,7 @@ import javax.sound.midi.ShortMessage;
  * "Error : Can't open component" (doBGM card 5, slg2pmd's Play).
  * With the real QuickTime extension installed its own components serve instead (these are registered only without it).
  * Event decoding is QTMusicConverter's (the same as for 'musi' movie tracks); selector numbers and record layouts are
- * QuickTimeMusic.h's. The tune plays on a thread of its own, so it goes on while the external has returned; it stops with
+ * QuickTimeMusic.h's. The tune plays on a thread of its own (the player's mixer polls it: one thread), so it goes on while the external has returned; it stops with
  * TuneStop, when the instance closes, and when the VM shuts down (stack closed, program quit).
  */
 class QuickTimeMusic68k {
@@ -59,23 +57,15 @@ class QuickTimeMusic68k {
 
 	// ------------------------------------------------------------------ the MIDI output (shared by every VM: one synthesizer)
 
+	/** Where the notes go: the desktop's Java synthesizer, the browser player's small one (Toolbox68kParts.midi). */
+	interface Output { void send(int status,int channel,int data1,int data2); }
 	/** Tests: every message goes here instead of the synthesizer. */
-	static volatile Receiver testReceiver;
+	static volatile Output testOutput;
 	/** Tests: NAPickInstrument's answer (an instrument number, or -1 for Cancel) instead of the dialog. */
 	static volatile Integer scriptedPick;
-	private static Receiver synth;private static boolean synthFailed;
-	private static synchronized Receiver output(){
-		Receiver test=testReceiver;if(test!=null)return test;
-		if(synth==null&&!synthFailed){
-			try{synth=MidiHost68k.synthesizerReceiver();}
-			catch(Exception|LinkageError e){synthFailed=true;if(Mac68kApi.TRACE)System.err.println("[qtma] no synthesizer: "+e);}
-		}
-		return synth;
-	}
 	static void send(int status,int channel,int data1,int data2){
-		Receiver r=output();if(r==null)return;
-		try{ShortMessage m=new ShortMessage();m.setMessage(status,channel&15,data1&0x7f,data2&0x7f);r.send(m,-1);}
-		catch(InvalidMidiDataException|RuntimeException e){if(Mac68kApi.TRACE)System.err.println("[qtma] send failed: "+e);}
+		Output test=testOutput;
+		if(test!=null)test.send(status,channel&15,data1&0x7f,data2&0x7f);else Toolbox68k.PARTS.midi(status,channel&15,data1&0x7f,data2&0x7f);
 	}
 
 	/** MIDI channels in use (reference counts): melodic parts share the 15 non-drum channels, drum kits channel 10. */
@@ -171,30 +161,35 @@ class QuickTimeMusic68k {
 		long nanosFor(Piece p,long units){double rate=p.rate==0?1:Math.abs(p.rate/65536.0);return (long)(units*1e9/Math.max(1,timeScale)/rate);}
 		synchronized void enqueue(Piece p){
 			queue.add(p);
-			if(thread==null&&!closed){thread=new Thread(this,"QuickTime music");thread.setDaemon(true);thread.start();}
+			if(SoundMixer68k.driven){if(!watched&&!closed){watched=true;SoundMixer68k.watch(this::watch);}} // the browser's player: no thread, the mixer's polls play it
+			else if(thread==null&&!closed){thread=new Thread(this,"QuickTime music");thread.setDaemon(true);Platform.get().start(thread);}
 			else notifyAll();
 		}
+		private boolean watched;
+		/** A poll of the player's mixer: what is due now; true: nothing is queued any more */
+		private synchronized boolean watch(){if(play()>=0)return false;watched=false;return true;}
 		@Override public void run(){
 			try{
-				synchronized(this){
-					while(!closed&&!queue.isEmpty()){
-						Piece p=queue.peek();long now=System.nanoTime();
-						if(p.startNanos==0){p.startNanos=now;p.next=0;}
-						long pos=position(p,now);
-						while(p.next<p.events.size()&&p.events.get(p.next).time<=pos)perform(p.events.get(p.next++));
-						if(pos>=p.end&&p.next>=p.events.size()){
-							for(NoteChannel nc:parts.values())synchronized(nc){nc.silence();}
-							if((p.flags&TUNE_LOOP_UNTIL)!=0&&queue.size()==1){p.startNanos=0;continue;} // loops while nothing else is queued
-							queue.poll();if(p.callBack!=0)finished.add(p);
-							continue;
-						}
-						long nextTime=p.next<p.events.size()?Math.min(p.end,p.events.get(p.next).time):p.end;
-						long waitMillis=Math.max(1,Math.min(250,nanosFor(p,nextTime-pos)/1_000_000));
-						wait(waitMillis);
-					}
-					thread=null;
-				}
+				synchronized(this){for(long wait;(wait=play())>=0;)Platform.get().waitOn(this,wait);thread=null;}
 			}catch(InterruptedException e){synchronized(this){thread=null;}}
+		}
+		/** Sends the events due now; how long until the next one (ms, at most 250), -1 when the queue is empty or the tune closed. */
+		private long play(){
+			while(!closed&&!queue.isEmpty()){
+				Piece p=queue.peek();long now=System.nanoTime();
+				if(p.startNanos==0){p.startNanos=now;p.next=0;}
+				long pos=position(p,now);
+				while(p.next<p.events.size()&&p.events.get(p.next).time<=pos)perform(p.events.get(p.next++));
+				if(pos>=p.end&&p.next>=p.events.size()){
+					for(NoteChannel nc:parts.values())synchronized(nc){nc.silence();}
+					if((p.flags&TUNE_LOOP_UNTIL)!=0&&queue.size()==1){p.startNanos=0;if(p.end<=p.start)return 250;continue;} // loops while nothing else is queued
+					queue.poll();if(p.callBack!=0)finished.add(p);
+					continue;
+				}
+				long nextTime=p.next<p.events.size()?Math.min(p.end,p.events.get(p.next).time):p.end;
+				return Math.max(1,Math.min(250,nanosFor(p,nextTime-pos)/1_000_000));
+			}
+			return -1;
 		}
 		private void perform(Timed t){
 			NoteChannel nc=parts.get(t.part);if(nc==null)nc=partChannel(t.part);
@@ -245,7 +240,7 @@ class QuickTimeMusic68k {
 	void shutDown(){
 		for(Tune t:new ArrayList<Tune>(tunes.values()))closeTune(t.instance);
 		for(NoteChannel nc:new ArrayList<NoteChannel>(channels.values()))synchronized(nc){nc.release();}
-		channels.clear();allocatorChannels.clear();
+		channels.clear();allocatorChannels.clear();MidiSynth68k.silence();
 	}
 	/** Whether a tune is still playing (an external that queued one and returned keeps its VM). */
 	boolean sounding(){for(Tune t:tunes.values())synchronized(t){if(!t.queue.isEmpty())return true;}return false;}
@@ -338,7 +333,7 @@ class QuickTimeMusic68k {
 		int current=memory.readLong(tone+72);if(current==0)current=memory.readLong(tone+68);
 		String message=prompt==0?"":tb.readPascal(prompt);
 		Integer chosen=scriptedPick;
-		if(chosen==null)chosen=java.awt.GraphicsEnvironment.isHeadless()?Integer.valueOf(current<1?1:current):askInstrument(message,current);
+		if(chosen==null)chosen=askInstrument(message,current<1?1:current);
 		if(chosen<0)return USER_CANCELED;
 		stuffTone(tone,chosen);return 0;
 	}
@@ -346,15 +341,9 @@ class QuickTimeMusic68k {
 		List<Integer> numbers=new ArrayList<Integer>();List<String> labels=new ArrayList<String>();
 		for(int i=1;i<=128;i++){numbers.add(i);labels.add(i+"  "+GM_NAMES[i-1]);}
 		for(int i=0;i<DRUM_KIT_PROGRAMS.length;i++){numbers.add(FIRST_DRUM_KIT+1+DRUM_KIT_PROGRAMS[i]);labels.add((FIRST_DRUM_KIT+1+DRUM_KIT_PROGRAMS[i])+"  "+DRUM_KIT_NAMES[i]);}
-		javax.swing.JComboBox<String> box=new javax.swing.JComboBox<String>(labels.toArray(new String[0]));
-		int at=numbers.indexOf(current);box.setSelectedIndex(at<0?0:at);box.setMaximumRowCount(20);
-		java.awt.Component parent=tb.app==null?(java.awt.Component)UiHost.get().cardWindowFrame():null; // an external's dialog over the card window
-		// the external's prompt is the title; the list holds instrument names only; the buttons are HyperZebra's own Cancel/OK
-		// (JOptionPane's OK_CANCEL_OPTION labels them with the JDK's texts, 取消 in Japanese), OK the default as on a Mac
-		String cancel=International.t("Cancel"),ok="OK";
-		int answer=javax.swing.JOptionPane.showOptionDialog(parent,box,message.isEmpty()?"QuickTime":message,javax.swing.JOptionPane.DEFAULT_OPTION,javax.swing.JOptionPane.PLAIN_MESSAGE,null,new Object[]{cancel,ok},ok);
-		if(Mac68kApi.TRACE)System.err.println("[qtma] NAPickInstrument: answer "+answer+", item "+box.getSelectedIndex());
-		return answer==1?numbers.get(Math.max(0,box.getSelectedIndex())):-1;
+		int at=numbers.indexOf(current),picked=Toolbox68k.PARTS.pickInstrument(tb,message.isEmpty()?"QuickTime":message,labels,Math.max(0,at));
+		if(Mac68kApi.TRACE)System.err.println("[qtma] NAPickInstrument: item "+picked);
+		return picked<0||picked>=numbers.size()?-1:numbers.get(picked);
 	}
 	void closeAllocator(int ci){
 		List<NoteChannel> list=allocatorChannels.remove(ci);

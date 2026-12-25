@@ -43,6 +43,15 @@ class International {
 	/** The context of menu items and tool names; dialogs and messages have none. */
 	static final String MENU = "menu";
 
+	/**
+	 * Menu words a language may have one word for with a command of the menu bar: French "Annuler" is Undo and Cancel, Portuguese
+	 * "Navegar" the tool Browse and the script editor's Navigate. A menu item's text means the command of the menu bar then;
+	 * these are titles and buttons elsewhere, which nothing looks up by their text ("Poly" is the tool bar's name of the menu's
+	 * Polygon: {@link #getToolEngText}).
+	 */
+	private static final java.util.Set<String> BESIDE_THE_MENUS = java.util.Set.of("Cancel", "Revert", "Duplicate", "Navigate", "Forward",
+		"Poly", "Stop", "Settings…");
+
 	private final String language;
 	private final Map<String,String> translations;  // key(context, English) -> translation
 	private final Map<String,String> reverse;       // key(context, translation) -> English
@@ -61,7 +70,9 @@ class International {
 			int sep = e.getKey().indexOf(Catalog.CONTEXT_SEPARATOR);
 			String context = sep<0 ? "" : e.getKey().substring(0, sep);
 			String english = sep<0 ? e.getKey() : e.getKey().substring(sep+1);
-			reverse.put(Catalog.key(context, e.getValue()), english);
+			String shown = Catalog.key(context, e.getValue());
+			if(context.equals(MENU) && BESIDE_THE_MENUS.contains(english)) reverse.putIfAbsent(shown, english);
+			else reverse.put(shown, english);
 		}
 	}
 
@@ -85,7 +96,8 @@ class International {
 	public String getText(String name){ return translate(MENU, name); }
 	public String getEngText(String name){ return english(MENU, name); }
 	public String getToolText(String name){ return getText(name); }
-	public String getToolEngText(String name){ return getEngText(name); }
+	/** The tool of that name: the free polygon is "Polygon" in the Tools menu and "Poly" in the tool bar. */
+	public String getToolEngText(String name){ String tool = getEngText(name); return "Polygon".equals(tool) ? "Poly" : tool; }
 	//ダイアログ・パネル・メッセージ(文脈なし)
 	public String getDialogText(String name){ return translate(null, name); }
 	public String getDialogEngText(String name){ return english(null, name); }
@@ -145,9 +157,16 @@ class International {
 	/** The language in use (a BCP 47 tag). */
 	static String language(){
 		String lang = UiHost.get().cardWindowLanguage();
+		String[] last = lastLanguage;
+		if(lang!=null && lang.equals(last[0])) return last[1];
 		String tag = normalize(lang);
-		return tag==null ? SOURCE_LANGUAGE : tag;
+		if(tag==null) tag = SOURCE_LANGUAGE;
+		lastLanguage = new String[]{lang, tag};
+		return tag;
 	}
+	/** The setting {@link #language()} was asked with last and its tag: every name and text a card draws asks, and taking a tag
+	 *  apart compiles half a dozen regexes (a tenth of the player's time in stacks that draw all the time) */
+	private static volatile String[] lastLanguage = {null, null};
 	/** Whether the language in use is {@code tag} or one of its regional forms ("pt" is true for "pt-BR"). */
 	static boolean uses(String tag){ return sameLanguage(language(), tag); }
 	/** Whether a language setting (a tag or an older name) is the language {@code tag}. */

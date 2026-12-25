@@ -14,6 +14,9 @@ final class Decor3D {
 	private static Recipe3D.Param c(String name,String... choices){ return Recipe3D.Param.choice(name,choices); }
 	private static void add(String id,String look,String material,Presets3D.Maker m,Recipe3D.Param... ps){ Presets3D.register(new Presets3D.Info(id,Presets3D.DECOR,look,material,m,ps)); }
 
+	/** the same at version 2: `now` makes the newest shape, `old` the one recipes saved as @1 keep */
+	private static void add2(String id,String look,String material,Presets3D.Maker now,Presets3D.Maker old,Recipe3D.Param... ps){ Presets3D.register(new Presets3D.Info(id,2,Presets3D.DECOR,look,material,r->r.version>=2?now.make(r):old.make(r),ps)); }
+
 	private static Presets3D.Made made(Kit3D k,String... looks){
 		Presets3D.Made m=new Presets3D.Made(k.mesh());
 		for(String l:looks)m.slotLooks.add(l);
@@ -36,38 +39,38 @@ final class Decor3D {
 		add("furniture/counter","A kitchen counter with a sink","paint/white",Decor3D::counter,n("width",0.6f,6,2),n("height",0.6f,1.2f,0.9f),n("depth",0.4f,1,0.6f),f("sink",true));
 		// ---- small things
 		add("prop/cup","A cup with a handle","ceramic",Decor3D::cup,n("radius",0.02f,0.2f,0.04f),n("height",0.03f,0.3f,0.09f));
-		add("prop/plate","A plate","ceramic",r->made(new Kit3D().cone(0,0,0,r.number("radius")*0.6f,r.number("radius"),0.02f,32)),n("radius",0.05f,0.5f,0.13f));
-		add("prop/bottle","A bottle","glass",Decor3D::bottle,n("height",0.08f,1,0.3f),n("radius",0.02f,0.2f,0.04f));
-		add("prop/book","A closed book","fabric/red",Decor3D::book,n("width",0.08f,0.5f,0.16f),n("height",0.1f,0.6f,0.24f),n("thickness",0.005f,0.2f,0.03f));
+		add2("prop/plate","A plate","ceramic",Nature3D::plate,r->made(new Kit3D().cone(0,0,0,r.number("radius")*0.6f,r.number("radius"),0.02f,32)),n("radius",0.05f,0.5f,0.13f));
+		add2("prop/bottle","A bottle","glass",Nature3D::bottle,Decor3D::bottle,n("height",0.08f,1,0.3f),n("radius",0.02f,0.2f,0.04f));
+		add2("prop/book","A closed book","fabric/red",Nature3D::book,Decor3D::book,n("width",0.08f,0.5f,0.16f),n("height",0.1f,0.6f,0.24f),n("thickness",0.005f,0.2f,0.03f));
 		add("prop/crate","A wooden crate","wood/planks",Decor3D::crate,n("size",0.1f,3,0.6f));
 		add("prop/barrel","A barrel with metal hoops","wood/planks",Decor3D::barrel,n("height",0.3f,3,0.9f),n("radius",0.1f,1.5f,0.3f));
 		add("prop/key","A key","metal/brass",Decor3D::key,n("length",0.03f,1,0.08f));
-		add("prop/coin","A coin","metal/gold",r->made(new Kit3D().cylinder(0,0,0,r.number("radius"),r.number("radius")*0.15f,32)),n("radius",0.005f,0.2f,0.012f));
+		add2("prop/coin","A coin","metal/gold",Nature3D::coin,r->made(new Kit3D().cylinder(0,0,0,r.number("radius"),r.number("radius")*0.15f,32)),n("radius",0.005f,0.2f,0.012f));
 		add("prop/chest","A treasure chest whose lid opens","wood/planks",Decor3D::chest,n("width",0.3f,2,0.7f),n("depth",0.2f,1.5f,0.45f),n("height",0.2f,1.5f,0.4f));
-		add("prop/sword","A sword","metal/silver",Decor3D::sword,n("length",0.3f,2,0.9f));
+		add2("prop/sword","A sword","metal/silver",Nature3D::sword,Decor3D::sword,n("length",0.3f,2,0.9f));
 		add("prop/shield","A shield","wood/planks",Decor3D::shield,c("shape","round","heater"),n("size",0.3f,1.5f,0.6f));
-		add("prop/staff","A staff with a gem at the top","wood/dark",Decor3D::staff,n("height",0.6f,3,1.6f));
+		add2("prop/staff","A staff with a gem at the top","wood/dark",Nature3D::staff,Decor3D::staff,n("height",0.6f,3,1.6f));
 		add("prop/flag","A flag on a pole","fabric/red",Decor3D::flag,n("height",1,15,3),n("width",0.3f,5,1.2f));
 		add("prop/sign","A signpost with a board","wood/light",Decor3D::sign,n("height",0.6f,4,1.6f),n("width",0.2f,3,0.8f));
-		add("prop/flowerpot","A pot with a plant","ceramic/terracotta",Decor3D::flowerpot,n("size",0.1f,1.5f,0.3f));
-		add("prop/candle","A candle that gives a small light","wax",Decor3D::candle,n("height",0.03f,0.5f,0.15f),k("brightness",0,5,0.6f));
+		add2("prop/flowerpot","A pot with a plant","ceramic/terracotta",Nature3D::flowerpot,Decor3D::flowerpot,n("size",0.1f,1.5f,0.3f));
+		add2("prop/candle","A candle that gives a small light","wax",Nature3D::candle,Decor3D::candle,n("height",0.03f,0.5f,0.15f),k("brightness",0,5,0.6f));
 		// ---- nature
-		add("nature/tree","A tree: broadleaf, conifer, palm or bare; each seed another tree","nature/bark",Decor3D::tree,c("kind","broadleaf","conifer","palm","bare"),n("height",1,40,6),k("crown",0.3f,2,1));
-		add("nature/bush","A bush","nature/leaves",r->made(new Kit3D().mesh(Kit3D.lump(r.seed,r.number("size")/2,0.35f,2,1,0.75f,1),new float[]{0,r.number("size")*0.33f,0},Math3D.quatIdentity(),new float[]{1,1,1})),n("size",0.2f,5,1.2f));
+		add2("nature/tree","A tree: broadleaf, conifer, palm or bare; each seed another tree","nature/bark",Nature3D::tree,Decor3D::tree,c("kind","broadleaf","conifer","palm","bare"),n("height",1,40,6),k("crown",0.3f,2,1));
+		add2("nature/bush","A bush","nature/leaves",Nature3D::bush,r->made(new Kit3D().mesh(Kit3D.lump(r.seed,r.number("size")/2,0.35f,2,1,0.75f,1),new float[]{0,r.number("size")*0.33f,0},Math3D.quatIdentity(),new float[]{1,1,1})),n("size",0.2f,5,1.2f));
 		add("nature/grass","A tuft of grass","nature/leaves",Decor3D::grass,n("height",0.05f,2,0.35f),i("blades",3,64,14));
-		add("nature/flower","A flower","nature/stem",Decor3D::flower,c("color","red","yellow","white"),n("height",0.05f,1.5f,0.4f),i("petals",3,12,5));
+		add2("nature/flower","A flower","nature/stem",Nature3D::flower,Decor3D::flower,c("color","red","yellow","white"),n("height",0.05f,1.5f,0.4f),i("petals",3,12,5));
 		add("nature/rock","A rock; each seed another","stone/rock",Decor3D::rock,n("size",0.1f,20,1),k("bumpy",0,1,0.35f),k("flat",0.2f,1,0.6f));
-		add("nature/stump","A tree stump","nature/bark",r->made(new Kit3D().cone(0,0,0,r.number("radius")*1.15f,r.number("radius"),r.number("height"),20)),n("radius",0.1f,2,0.3f),n("height",0.1f,2,0.4f));
-		add("nature/mushroom","A mushroom","wax",Decor3D::mushroom,n("height",0.03f,1,0.12f));
-		add("nature/cloud","A cloud to float in the sky","nature/cloud",Decor3D::cloud,n("size",1,200,12),i("puffs",2,20,6));
+		add2("nature/stump","A tree stump","nature/bark",Nature3D::stump,r->made(new Kit3D().cone(0,0,0,r.number("radius")*1.15f,r.number("radius"),r.number("height"),20)),n("radius",0.1f,2,0.3f),n("height",0.1f,2,0.4f));
+		add2("nature/mushroom","A mushroom","wax",Nature3D::mushroom,Decor3D::mushroom,n("height",0.03f,1,0.12f));
+		add2("nature/cloud","A cloud to float in the sky","nature/cloud",Nature3D::cloud,Decor3D::cloud,n("size",1,200,12),i("puffs",2,20,6));
 		// ---- the town
 		add("town/streetlight","A street light that lights","metal/iron",Decor3D::streetlight,n("height",2,12,5),k("brightness",0,500,60));
 		add("town/trafficlight","Traffic lights","paint/black",Decor3D::trafficlight,n("height",2,8,3.2f),c("lit","red","yellow","green"));
 		add("town/bench","A bench","wood/light",Decor3D::bench,n("width",0.6f,5,1.6f));
-		add("town/mailbox","A post box","paint/red",Decor3D::mailbox,n("height",0.6f,2,1.2f));
+		add2("town/mailbox","A post box","paint/red",Nature3D::mailbox,Decor3D::mailbox,n("height",0.6f,2,1.2f));
 		add("town/vending","A vending machine","paint/red",Decor3D::vending,n("height",1,2.5f,1.8f));
-		add("town/trashcan","A rubbish bin","paint/green",r->made(new Kit3D().cylinder(0,0,0,0.25f,0.8f,24).slot(1).cylinder(0,0.8f,0,0.27f,0.05f,24),"plastic/black"));
-		add("town/hydrant","A fire hydrant","paint/red",Decor3D::hydrant);
+		add2("town/trashcan","A rubbish bin","paint/green",Nature3D::trashcan,r->made(new Kit3D().cylinder(0,0,0,0.25f,0.8f,24).slot(1).cylinder(0,0.8f,0,0.27f,0.05f,24),"plastic/black"));
+		add2("town/hydrant","A fire hydrant","paint/red",Nature3D::hydrant,Decor3D::hydrant);
 		add("town/pole","A utility pole with its crossarm","stone/concrete",Decor3D::pole,n("height",4,20,9));
 	}
 

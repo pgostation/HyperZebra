@@ -4,6 +4,8 @@
 #   .\build.ps1
 # (実行ポリシーで止められたら: powershell -ExecutionPolicy Bypass -File .\build.ps1)
 
+param([switch]$RequireVideoHelper)
+
 $ErrorActionPreference = "Stop"
 
 $ProjectDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -28,16 +30,20 @@ $FfmSources = Join-Path $ProjectDir "build\ffm-sources.txt"
 Write-ArgFile $FfmSources (Get-ChildItem (Join-Path $FfmDir "*.java")).FullName
 $ffmOk = Invoke-Native $Javac @("--release", "22", "-encoding", "UTF-8", "-cp", $ClassesDir, "-d", $ClassesDir, "@$FfmSources") -Quiet -NoThrow
 if (-not $ffmOk) { Write-Host "FFM helpers (src/ffm/) skipped: javac does not support --release 22" }
+# The layers of src/ (src/layers.txt): a class may not use a class of a layer above its own. The references already against
+# the order are a work list (tools/layers/baseline.txt); a new one stops the build here.
+Push-Location $ProjectDir
+try { Invoke-Native $Java @("tools/layers/LayerCheck.java", $ClassesDir) } finally { Pop-Location }
 
 # The user interface languages (International): the lang\*.po catalogs go into the jar as lang/<tag>.po
 $LangDir = Join-Path $ClassesDir "lang"
 New-Item -ItemType Directory -Force -Path $LangDir | Out-Null
 Copy-Item (Join-Path $ProjectDir "lang\*.po") $LangDir
-# The official extensions' modules (Extensions.java): Box2D 3.1.0 as prebuilt WebAssembly, run by WasmVm
+# The official extensions' modules (Extensions.java): Box2D as WebAssembly (native/box2d/build-wasm.sh), run by WasmVm
 $ExtDir = Join-Path $ClassesDir "extensions"
 New-Item -ItemType Directory -Force -Path $ExtDir | Out-Null
 Copy-Item (Join-Path $ProjectDir "native\box2d\box2d.wasm") $ExtDir
-# The Godot runtime (src\godot\GodotRuntime.java): godot\addon\hyperzebra into the jar as godot/hyperzebra/, with
+# The Godot runtime (GodotRuntime, GODOT-INTEROP-SPEC-ja.md §8): godot\addon\hyperzebra into the jar as godot/hyperzebra/, with
 # index.txt, the list of its files (an exported Godot project gets a copy)
 $GodotDir = Join-Path $ClassesDir "godot"
 if (Test-Path $GodotDir) { Remove-Item -Recurse -Force $GodotDir }
@@ -53,5 +59,10 @@ $GodotFiles = Get-ChildItem -Recurse -File $GodotRuntime | Where-Object { $_.Nam
 $Manifest = Join-Path $ProjectDir "build\manifest.txt"
 [System.IO.File]::WriteAllText($Manifest, "Enable-Native-Access: ALL-UNNAMED`nAdd-Exports: java.desktop/com.sun.media.sound`n")
 Invoke-Native $Jar @("--create", "--file", $JarFile, "--main-class", "HyperZebra", "--manifest", $Manifest, "-C", $ClassesDir, ".")
+# The archive expanders (MacArchives.java): Peeler.jar and jLHA.jar, programs of their own loaded from build\expanders here
+# and from Expanders\ beside the program in a release (expanders\build.ps1)
+& (Join-Path $ProjectDir "expanders\build.ps1") (Join-Path $ProjectDir "build\expanders")
 
+$VideoBuild = Join-Path $ProjectDir 'native/video/build-windows.ps1'
+if (Test-Path $VideoBuild) { & $VideoBuild -Required:$RequireVideoHelper }
 Write-Host "Built $JarFile"

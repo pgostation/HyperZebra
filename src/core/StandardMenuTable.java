@@ -27,6 +27,12 @@ final class StandardMenuTable {
 		"\tI Game Controls…\n" +
 		"\tI Extensions…\n" +
 		"\tI Translation Settings…\n" +
+		"\tM IDE Size\n" +
+		"\t\tI Small  (90%)\n" +
+		"\t\tI Standard  (100%)\n" +
+		"\t\tI Large  (115%)\n" +
+		"\t\tI Extra Large  (130%)\n" +
+		"\t\tI Largest  (150%)\n" +
 		"\tS\n" +
 		"\tI Compact Stack\td\n" +
 		"\tI Protect Stack…\n" +
@@ -70,7 +76,7 @@ final class StandardMenuTable {
 		"\tI Play in the IDE\n" +
 		"M Tool\n" +
 		"\tI Show ToolBar\tk84\n" +
-		"\tI Edit Mode\n" +
+		"\tC Edit Mode\n" +
 		"\tS\n" +
 		"\tI Browse\n" +
 		"\tI Button\n" +
@@ -112,11 +118,14 @@ final class StandardMenuTable {
 		"\tI New Button\n" +
 		"\tI New Field\n" +
 		"\tI New Shape\n" +
+		"\tI New 3D Scene\n" +
+		"\tS\n" +
 		"\tI New Sprite\n" +
 		"\tI Sprites…\n" +
 		"\tI Make Sprite\n" +
 		"\tI Make Part\n" +
 		"\tI Actions…\n" +
+		"\tS\n" +
 		"\tI New Model 3D\n" +
 		"\tI New Camera 3D\n" +
 		"\tI New Light 3D\n" +
@@ -124,12 +133,16 @@ final class StandardMenuTable {
 		"\tI 3D Look…\n" +
 		"\tI 3D Shaders…\n" +
 		"\tI Edit 3D Space\n" +
-		"\tI New 3D Scene\n" +
+		"\tC View Through Card Camera\td\n" +
+		"\tS\n" +
 		"\tI New Panel\n" +
+		"\tI New Dialogue Window\n" +
+		"\tI Dialogue Flow…\n" +
 		"\tI New Background\n" +
 		"\tS\n" +
 		"\tI Behaviors…\n" +
 		"\tI Panel Templates…\n" +
+		"\tC Select Parts in Panels\n" +
 		"#bar paint\n" +
 		"M File\td\n" +
 		"\tI Import Paint…\n" +
@@ -168,7 +181,7 @@ final class StandardMenuTable {
 		"\tI Play in the IDE\n" +
 		"M Tool\n" +
 		"\tI Show ToolBar\tk84\n" +
-		"\tI Edit Mode\n" +
+		"\tC Edit Mode\n" +
 		"\tS\n" +
 		"\tI Browse\n" +
 		"\tI Button\n" +

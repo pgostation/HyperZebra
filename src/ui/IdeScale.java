@@ -30,14 +30,14 @@ final class IdeScale {
 
 	/** The sizes offered in the menu (percent). */
 	static final int[] CHOICES = {90, 100, 115, 130, 150};
-	/** The menu's name for CHOICES[i]. */
+	/** The menu's name for CHOICES[i], in English: GMenu translates the whole item with its percent (context "menu"). */
 	static String label(int i) {
 		switch(i){
-			case 0: return International.t("Small");
-			case 1: return International.t("Standard");
-			case 2: return International.t("Large");
-			case 3: return International.t("Extra Large");
-			default: return International.t("Largest");
+			case 0: return "Small";
+			case 1: return "Standard";
+			case 2: return "Large";
+			case 3: return "Extra Large";
+			default: return "Largest";
 		}
 	}
 
@@ -116,7 +116,7 @@ final class IdeScale {
 	private static void install() {
 		if(installed || java.awt.GraphicsEnvironment.isHeadless()) return;
 		installed = true;
-		Toolkit.getDefaultToolkit().addAWTEventListener(e -> {
+		OwnWindows.listen(e -> {
 			if(e.getID()!=ContainerEvent.COMPONENT_ADDED || ideRoot==null) return;
 			Component c = ((ContainerEvent)e).getChild();
 			Container parent = ((ContainerEvent)e).getContainer();

@@ -99,7 +99,7 @@ final class TalkWords {
 		"the", "cd", "card", "bg", "bkgnd", "background", "btn", "button", "fld", "field", "stack",
 		"window", "part", "menu", "menuitem", "program", "shape", "panel", "movie", "picture", "pict",
 		"scene3d", "model3d", "camera3d", "light3d", "emitter3d", "node3d", "material3d", "template3d",
-		"sprite", "template2d", "tilelayer2d", "tileset2d", "picturelayer2d", "emitter2d");
+		"sprite", "template2d", "tilelayer2d", "tileset2d", "picturelayer2d", "emitter2d", "soundchannel");
 
 	/** OpenXTalk's graphic is HyperZebra's shape: the word graphic outside quotes and comments */
 	private static boolean hasAliasWord(String lower){ return lower.indexOf("graphic")>=0 || lower.indexOf("image")>=0; }
@@ -271,7 +271,7 @@ final class TalkWords {
 							//the 2D words: sprite ("Walker" && i), tileLayer2D (n) are references too (sprite only where sprites are words:
 							//a HyperCard stack's sprite(x) stays its own function, TTalk.isSpriteWord)
 							funcstr=="template2d" || funcstr=="tilelayer2d" || funcstr=="tileset2d" || funcstr=="picturelayer2d" ||
-							funcstr=="emitter2d" || funcstr=="sprite" && TTalk.spritesOn() ||
+							funcstr=="emitter2d" || (funcstr=="sprite" || funcstr=="soundchannel") && TTalk.spritesOn() ||
 							//card id (x) は括弧の式、TwinkleSord の put 100*ID(name) はユーザー関数 ID の呼び出し
 							funcstr=="id" && stringList.size()>=2 && ID_QUALIFIED_WORDS.contains(stringList.get(stringList.size()-2)) ||
 							funcstr=="or" || funcstr=="and" || funcstr=="not" ||
@@ -715,6 +715,58 @@ final class TalkWords {
 		return false;
 	}
 
+	/**
+	 * item - 1 of x, item -1 to -2 of x, item - 1 + 3 of x: the chunk, also in a handler with a variable item. In item - 1 = 4,
+	 * item - length of "ab" and item - item 1 of x the variable is subtracted from: there no "of" ends a chunk's number, or it
+	 * is a function's or another chunk's (HC J-2.3, Dec 22 2026).
+	 */
+	private static boolean negativeChunkStart(ArrayList<String> words, ArrayList<TTalk.wordType> types, int i){
+		if(!CHUNK_WORDS.contains(words.get(i)) || i+2>=words.size() || words.get(i+1)!="-" || types.get(i+1)==TTalk.wordType.STRING) return false;
+		boolean to = false;
+		for(int d=0, m=i+2; m<words.size(); m++){
+			TTalk.wordType t = types.get(m);
+			if(t==TTalk.wordType.STRING) continue;
+			String w = words.get(m);
+			if(t==TTalk.wordType.LBRACKET || t==TTalk.wordType.LFUNC || t==TTalk.wordType.LCOLLECTION){ d++; continue; }
+			if(t==TTalk.wordType.RBRACKET || t==TTalk.wordType.RFUNC || t==TTalk.wordType.RCOLLECTION){ if(--d<0) return false; continue; }
+			if(d>0) continue;
+			if(w=="of" || w=="in") return m>i+2 && (types.get(m-1)==TTalk.wordType.STRING || !TTalk.funcSet.contains(words.get(m-1)) && !TTalk.propertySet.contains(words.get(m-1)));
+			if(w=="to"){
+				if(to) return false;
+				to = true;
+				continue;
+			}
+			if(w=="+" || w=="-" || w=="*" || w=="/" || w=="^" || w=="div" || w=="mod") continue;
+			if(t!=TTalk.wordType.X || w=="the" || w=="then" || w=="else" || w=="into" || w=="after" || w=="before" || TTalk.commandSet.contains(w) ||
+					CHUNK_WORDS.contains(w) || PREPOSITION_WORDS.contains(w) || isObjectKindWord(w)) return false;
+		}
+		return false;
+	}
+
+	/** The object word at i (card, field…) stands where a value does: a variable of that name is meant before a minus sign (put card
+	 *  - 1 into x, add card - 1 to x, char 1 to card - 1 of x), but the object after go, the name of, the number of and before
+	 *  of (card -1 of bg 2) (HC J-2.3, Dec 22 2026) */
+	static boolean objectWordAsValue(ArrayList<String> words, ArrayList<TTalk.wordType> types, int i, boolean isCmd){
+		String prev = i>0 && types.get(i-1)==TTalk.wordType.X ? words.get(i-1) : "";
+		if(CHUNK_WORDS.contains(prev)) return true;
+		if(prev=="to"){
+			String command = "";
+			for(int k=i-2; k>=0; k--){
+				if(types.get(k)!=TTalk.wordType.X) continue;
+				String w = words.get(k);
+				if(CHUNK_WORDS.contains(w)) return true;
+				if(w=="of" || w=="in" || w=="then" || w=="else") break;
+			}
+			for(int k=i-2; k>=0 && !(types.get(k)==TTalk.wordType.X && (words.get(k)=="then" || words.get(k)=="else")); k--) command = words.get(k);
+			if(command!="set" && command!="add" && command!="repeat") return false;
+		}
+		if(i+3<words.size() && types.get(i+3)!=TTalk.wordType.STRING && words.get(i+3)=="of") return false;
+		if(prev=="to" || prev=="add" || prev=="subtract" || prev=="by" || prev=="from" || prev=="switch" || prev=="case") return true;
+		if(prev=="of") return i>1 && types.get(i-2)==TTalk.wordType.X && words.get(i-2)!="number" && TTalk.funcSet.contains(words.get(i-2)); //abs of card - 1
+		if(i>0 && (types.get(i-1)==TTalk.wordType.LCOLLECTION || types.get(i-1)==TTalk.wordType.COLON)) return true; //[card - 1, {n: card - 1}]
+		return valuePosition(words, types, i-1, words.get(i), isCmd);
+	}
+
 	private static boolean valuePosition(ArrayList<String> words, ArrayList<TTalk.wordType> types, int p, String w, boolean isCmd){
 		if(p<0) return !isCmd; //式の先頭(文の先頭はコマンド)
 		TTalk.wordType t = types.get(p);
@@ -1052,11 +1104,15 @@ final class TalkWords {
 					else if(str=="it" || (i>0 && stringList.get(i-1)!="the")&&(varSet!=null&&varSet.contains(str))&&
 							!propertyOfObject(stringList, i) && !layerWordBeforePart(stringList, i) &&
 							//a handler with a variable cell (repeat with cell = 1 to 9) still reads cell 2 of t as the chunk
-							!((str=="cell" || str=="column") && tableChunkStart(stringList, typeList, i)) ||
+							!((str=="cell" || str=="column") && tableChunkStart(stringList, typeList, i)) &&
+							!negativeChunkStart(stringList, typeList, i) ||
 							//an expression that starts with a variable named like a chunk: "if item is "Quit HyperCard" then" in
-							//"on doMenu item" (HyperExtend's プラグインマネージャ)
+							//"on doMenu item" (HyperExtend's プラグインマネージャ); one named like a constant is the variable before anything,
+							//as inside an expression (put 5 into one, then if one = 5 / one + 1 > 5 / one[two] > 5)
 							i==0 && !isCmd && varSet!=null && varSet.contains(str) &&
-							(stringList.size()==1 || TTalk.operatorSet.contains(stringList.get(1)) || stringList.get(1)=="then"))
+							(stringList.size()==1 || TTalk.operatorSet.contains(stringList.get(1)) || stringList.get(1)=="then" || TTalk.constantSet.contains(str) ||
+							//before any other operator (item - 1 = 4, item begins with "a") and as an array (item[2] > 6)
+							typeList.get(1)==TTalk.wordType.OPERATOR && !negativeChunkStart(stringList, typeList, 0) || typeList.get(1)==TTalk.wordType.LCOLLECTION))
 					{
 						typeList.set(i, TTalk.wordType.VARIABLE);
 						continue;

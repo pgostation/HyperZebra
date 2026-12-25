@@ -1,0 +1,22 @@
+# SHA-256 of the 16-bit big-endian samples the installed QuickTime handed to the Sound Manager (QtAudioOracle), their frame count
+# (-1: the SHA-256 of the packet bytes of an 'ima4' track), the movie (relative to tests/data (~/ = the home folder))
+b7bdf565ac57826c3bad9b74890fe08d21b6d9cac262886221ea27a5cd7a9f37 35976 quicktime/audio/audio-MAC3-stereo.mov
+e102600f02894fb5c7a4caa64797aae82371293e7a587424b3667324616fd22e 35976 quicktime/audio/audio-MAC3.mov
+385a823e4201b723163efc7390a7f6998d44052e6adc95af0f72ea5cbedc14d6 35976 quicktime/audio/audio-MAC6.mov
+691d1465641b6adf530dff488c06157b2e66466956b85adf04c19a894c137852 44100 quicktime/audio/audio-alaw.mov
+c723c257e814389d12a604a118f9f69052fdd2ebcbc31aa1237e8a557c8080bd -1 quicktime/audio/audio-ima4-stereo.mov
+dcaea47dbfdf745c43f5ea39d3126e1f33a6a64031a890c684318e0299beb670 -1 quicktime/audio/audio-ima4.mov
+4163f1843adcb7d14ae89492ae214350a21bda9997aea4fa60a19dd0fe8fbf7a 22254 quicktime/audio/audio-raw8-11k.mov
+6e127462fc155685b3e3e675cbe092eeb717f213f94b5df29690ca59ba72d3a2 44100 quicktime/audio/audio-raw8-stereo.mov
+85d5f6d9cae1fb7f45fe8f5a622fa52dd48afce16627d35a49fa25a6de27a1d9 44100 quicktime/audio/audio-raw8.mov
+91f87c130104bf7c15bb13b3759dbde3f09929790459bfe9f7fae9bca56e1f52 44100 quicktime/audio/audio-sowt16-stereo.mov
+4a1d13b0fa48d9fbb3e8948a7a16d65f2be6e3c8467b5fc192b87da8353c2fe1 44100 quicktime/audio/audio-two-descriptions.mov
+91f87c130104bf7c15bb13b3759dbde3f09929790459bfe9f7fae9bca56e1f52 44100 quicktime/audio/audio-twos16-stereo.mov
+7683afc109fd5cb42ea931802f9e2c524943c86aa89e8b685dd1bc4856467954 88200 quicktime/audio/audio-twos16.mov
+85d5f6d9cae1fb7f45fe8f5a622fa52dd48afce16627d35a49fa25a6de27a1d9 44100 quicktime/audio/audio-twos8.mov
+5a121e1b7bbd81d44b2f2e7e2285d626fefd1bae55a9816f239a90760c084de7 44100 quicktime/audio/audio-ulaw.mov
+9632535a3f782e84656b6cd50c4a8b4d39b4c22cc0bd87b48787e4f3fa1fbed1 -1 quicktime/container/sound-ima4.mov
+77d2761cf02584e0dfb4ccf805e69e5df0634d5b34a4082963cbefafdfb0f328 111 quicktime/container/sound-raw.mov
+69632a9e3fd169de65c9c139a6763ca124fa4a66fb23f939bf27e67a8e0fc826 111 quicktime/container/sound-twos.mov
+f655780211243e61f3b83ba6a51f2e51293d63be13f5b16d0ac01f2d46fbc38e 111 quicktime/container/sound-ulaw.mov
+d105894fa157c5b199023390638393628198affe17e8683f7e2de4a1ddd045f3 15022 quicktime/container/source.mov

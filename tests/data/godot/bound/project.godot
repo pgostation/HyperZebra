@@ -1,0 +1,20 @@
+; Engine configuration file.
+; A test project for GodotInteropTest.byScripts (GODOT-INTEROP-SPEC-ja.md §9.6): its scene's nodes named by its script.
+
+config_version=5
+
+[application]
+
+config/name="Counter"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.4")
+
+[display]
+
+window/size/viewport_width=320
+window/size/viewport_height=180
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

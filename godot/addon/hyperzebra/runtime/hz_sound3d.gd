@@ -5,62 +5,62 @@ extends Node
 ## on, nothing past the node's soundRange, fading over its last fifth, its soundVolume on top), to the left or right as it
 ## is seen. One sound a node (a new one stops the one before); play stop at <node> stops it, play stop stops them all. The
 ## gains follow the node and the camera as they move; a node no longer shown stops. Each sound plays on a bus of its own
-## whose panner gives the two gains (exactly for a mono sound; a stereo one's sides mix a little).
+## whose panner gives the two gains (exactly for a mono sound; a stereo one's sides mix a little), and which goes on to the
+## bus of its sound channel (HZChannels).
 
 const NEAR := 1.0
 
-## {node, name, looping, player, bus, left, right}
+## {node, voice, bus, left, right}: the voice is HZChannels' (its channel's volume, muffle and reverb are on it too)
 var _playing: Array = []
 var _free_buses: Array = []
 var _bus_count := 0
+var hz: Node
 
 
-func play(n: HZNode3D, name: String, looping: bool, stream: AudioStream) -> void:
-	stop(n)
-	var bus := _bus()
-	var p := AudioStreamPlayer.new()
-	p.stream = stream
-	p.bus = bus
-	add_child(p)
-	var e := {"node": n, "name": name, "looping": looping, "player": p, "bus": bus, "left": -1.0, "right": -1.0}
-	p.finished.connect(func(): _finished(e))
+func _init(runtime: Node) -> void:
+	hz = runtime
+
+
+## Plays a sound from a node on a sound channel, coming in over fade seconds; the one it played goes out as long. On a
+## channel with a name the sound the node loops already goes on.
+func play(n: HZNode3D, named: String, looping: bool, stream: AudioStream, c: HZChannels.Channel, fade: float = HZChannels.NO_FADE) -> void:
+	if c.named() and looping:
+		for e in _playing:
+			var v: HZChannels.Voice = e.voice
+			if e.node == n and v.looping and v.what == named.to_lower() and v.channel == c and hz.channels.playing(v):
+				return
+	stop(n, fade)
+	var bus := _bus(c)
+	var v: HZChannels.Voice = hz.channels.play_3d(c, named, looping, stream, fade, bus)
+	v.ended = func() -> void: _free_buses.append(bus)
+	var e := {"node": n, "voice": v, "bus": bus, "left": -1.0, "right": -1.0}
 	_playing.append(e)
 	_tune(e)
-	p.play()
 
 
-func _finished(e: Dictionary) -> void:
-	if e.looping and _playing.has(e):
-		(e.player as AudioStreamPlayer).play()
-	else:
-		_drop(e)
-
-
-func stop(n: HZNode3D) -> void:
+func stop(n: HZNode3D, fade: float = HZChannels.NO_FADE) -> void:
 	for e in _playing.duplicate():
 		if e.node == n:
-			_drop(e)
+			_drop(e, fade)
 
 
-func stop_all() -> void:
+## play stop on a numbered channel: the sounds of the nodes, but those on a channel with a name
+func stop_numbered(fade: float = HZChannels.NO_FADE) -> void:
 	for e in _playing.duplicate():
-		_drop(e)
+		if not (e.voice as HZChannels.Voice).channel.named():
+			_drop(e, fade)
 
 
-func _drop(e: Dictionary) -> void:
+func _drop(e: Dictionary, fade: float = HZChannels.NO_FADE) -> void:
 	_playing.erase(e)
-	var p: AudioStreamPlayer = e.player
-	if is_instance_valid(p):
-		p.stop()
-		p.queue_free()
-	_free_buses.append(e.bus)
+	hz.channels.end(e.voice, fade)
 
 
 ## The sound a node plays now (its sound3D), "done" when none
 func sound_of(n: HZNode3D) -> String:
 	for e in _playing:
-		if e.node == n and (e.player as AudioStreamPlayer).playing:
-			return e.name
+		if e.node == n and hz.channels.playing(e.voice):
+			return (e.voice as HZChannels.Voice).name
 	return "done"
 
 
@@ -83,6 +83,9 @@ func poll(view: HZView3D) -> void:
 		if not is_instance_valid(n) or not n.is_inside_tree() or not n.is_shown() or not shown.has(n):
 			_drop(e)
 			continue
+		if not hz.channels.playing(e.voice):
+			_playing.erase(e)
+			continue
 		_tune(e, cam)
 
 
@@ -95,8 +98,7 @@ func _tune(e: Dictionary, cam: HZNode3D = null) -> void:
 	# (Godot's panner moves one side's sound to the other: a mono sound at volume v and pan p is v·(1-p) left and v·(1+p)
 	# right, so v is the gains' mean and p their difference over their sum)
 	var sum := g.x + g.y
-	var p: AudioStreamPlayer = e.player
-	p.volume_db = linear_to_db(sum / 2) if sum > 0 else -80.0
+	hz.channels.loudness(e.voice, sum / 2)
 	var pan := 0.0 if sum <= 0 else (g.y - g.x) / sum
 	var bi := AudioServer.get_bus_index(e.bus)
 	if bi >= 0:
@@ -122,15 +124,17 @@ static func gains(n: HZNode3D, cam: HZNode3D) -> Vector2:
 	return Vector2(minf(1, sqrt(2) * cos(a)) * loud, minf(1, sqrt(2) * sin(a)) * loud)
 
 
-## A bus with a panner for one sound (made once, used again)
-func _bus() -> String:
+## A bus with a panner for one sound (made once, used again), going to the channel's
+func _bus(c: HZChannels.Channel) -> String:
+	var to: StringName = hz.channels._bus_of(c)
 	if not _free_buses.is_empty():
-		return _free_buses.pop_back()
+		var free: String = _free_buses.pop_back()
+		AudioServer.set_bus_send(AudioServer.get_bus_index(free), to)
+		return free
 	_bus_count += 1
 	var nm := "HZ Sound3D %d" % _bus_count
-	var i := AudioServer.bus_count
-	AudioServer.add_bus(i)
+	var i := HZChannels.add_bus()
 	AudioServer.set_bus_name(i, nm)
-	AudioServer.set_bus_send(i, &"Master")
+	AudioServer.set_bus_send(i, to)
 	AudioServer.add_bus_effect(i, AudioEffectPanner.new(), 0)
 	return nm

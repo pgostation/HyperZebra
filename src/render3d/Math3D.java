@@ -116,6 +116,27 @@ final class Math3D {
 		return new float[]{(float)(q[0]/len),(float)(q[1]/len),(float)(q[2]/len),(float)(q[3]/len)};
 	}
 
+	/** Between two turns the short way, u 0 to 1 (a little past them too): the quaternions at a and b of the arrays, into out */
+	static void quatSlerp(float[] qa,int a,float[] qb,int b,float u,float[] out){
+		float ax=qa[a],ay=qa[a+1],az=qa[a+2],aw=qa[a+3],bx=qb[b],by=qb[b+1],bz=qb[b+2],bw=qb[b+3];
+		float d=ax*bx+ay*by+az*bz+aw*bw;
+		if(d<0){ d=-d; bx=-bx; by=-by; bz=-bz; bw=-bw; }
+		float s0,s1;
+		if(d>0.9995f){ s0=1-u; s1=u; }
+		else{
+			double th=Math.acos(Math.min(1,d)),sn=Math.sin(th);
+			s0=(float)(Math.sin((1-u)*th)/sn); s1=(float)(Math.sin(u*th)/sn);
+		}
+		out[0]=s0*ax+s1*bx; out[1]=s0*ay+s1*by; out[2]=s0*az+s1*bz; out[3]=s0*aw+s1*bw;
+		quatNormalizeIn(out);
+	}
+	static float[] quatSlerp(float[] a,float[] b,float u){ float[] q=new float[4]; quatSlerp(a,0,b,0,u,q); return q; }
+	/** The quaternion in the array itself made one of length 1 */
+	static void quatNormalizeIn(float[] q){
+		float l=(float)Math.sqrt(q[0]*q[0]+q[1]*q[1]+q[2]*q[2]+q[3]*q[3]);
+		if(l>0)for(int i=0;i<4;i++)q[i]/=l; else { q[0]=q[1]=q[2]=0; q[3]=1; }
+	}
+
 	/**
 	 * The `rotation` property's degrees x,y,z (§3): yaw about Y, then pitch about the turned X, then roll about the turned Z
 	 * (q = qY · qX · qZ).

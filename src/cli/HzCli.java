@@ -13,6 +13,8 @@ import java.util.List;
  *   hz unpack | pack | cat | check   (the text form of a stack for git: HzStackText)
  *   hz migrate                       (stacks of an earlier format brought to the current one: HzMigrate)
  *   hz godot check | export | import | compile   (stacks as Godot projects and back: HzGodot)
+ *   hz convert <HyperCard stack> [<out.hzb>]   (a HyperCard stack made into an .hzb stack: HzConvert)
+ *   hz dialogue <stack>   (what the dialogues say, as a table: HzDialogue)
  *   hz movie <stack> --out <file.mp4> --timeline <name> …   (an MP4 with the scripts running: ScriptedMovie)
  *   hz help | hz version
  *
@@ -30,8 +32,8 @@ public final class HzCli {
 	static boolean isCommand(String[] args) {
 		if (args.length == 0) return false;
 		switch (args[0]) {
-			case "run": case "test": case "mcp": case "unpack": case "pack": case "cat": case "check": case "ext": case "import": case "movie": case "migrate":
-			case "godot": case "help": case "version": case "--help": case "--version": return true;
+			case "run": case "test": case "mcp": case "unpack": case "pack": case "cat": case "check": case "ext": case "import": case "export": case "movie": case "migrate":
+			case "godot": case "convert": case "signal": case "dialogue": case "help": case "version": case "--help": case "--version": return true;
 			default: return false;
 		}
 	}
@@ -74,9 +76,13 @@ public final class HzCli {
 			case "unpack": case "pack": case "cat": case "check": return HzStackText.main(command, rest);
 			case "ext": return HzExt.main(rest);
 			case "import": return HzImport.main(rest);
+			case "export": return HzExport.main(rest);
 			case "movie": return ScriptedMovie.main(rest);
 			case "migrate": return HzMigrate.main(rest);
 			case "godot": return HzGodot.main(rest);
+			case "convert": return HzConvert.main(rest);
+			case "signal": return HzSignal.main(rest);
+			case "dialogue": return HzDialogue.main(rest);
 			default:
 				System.err.println("hz: unknown command \"" + command + "\" (hz help lists them)");
 				return USAGE;
@@ -132,15 +138,54 @@ public final class HzCli {
 		o.println("  --origin <text>     where the package came from (kept in the ledger)");
 		o.println("  --list              only list the package's files with their licences");
 		o.println();
+		o.println("hz convert <HyperCard stack> [<out.hzb>] [options]");
+		o.println("  Makes a HyperCard stack (with its resource fork beside it, or a MacBinary file) into an .hzb stack, as the");
+		o.println("  desktop does when it opens one; without out it goes beside the original (\"<name>.hzb\", \"<name> 2.hzb\"…).");
+		o.println("  --encoding <name>   the stack's text encoding (japanese, roman, korean…); default: guessed from its text");
+		o.println("  --password <text>   the password of a stack with Private Access");
+		o.println("  --json              the result as JSON");
+		o.println();
+		o.println("hz export web|apple|hypercard <stack> <out> [options]");
+		o.println("  The stack as the File menu's exports write it; the stack is only read, and nothing at out is written over.");
+		o.println("  web <folder>        a folder that plays it in a web browser once it is on a web server (an app for phones too)");
+		o.println("    --no-menubar  --no-menu-button  --no-pwa  --no-later (everything downloaded before it starts)");
+		o.println("  apple <folder>      an Xcode project of the app for visionOS, iPhone and iPad, built and signed in Xcode");
+		o.println("    --name <app name>  --bundle-id <net.example.stack>  --menubar  --no-hand-pad");
+		o.println("  hypercard <file>    a HyperCard 2.x stack (with its resource fork)");
+		o.println("    --encoding <name>  the text encoding (japanese, roman…); default: Roman when the text fits it, else Japanese");
+		o.println("  --compile           web and apple: the scripts compiled ahead of time into the player (slower to export)");
+		o.println("  --around <folder> --self <file>   where its other stacks and the files its scripts name are (default: beside it)");
+		o.println("  --json              the result as JSON (the last line)");
+		o.println();
+		o.println("hz dialogue <stack> [options]");
+		o.println("  What the stack's dialogues say (dialogue \"name\" … end dialogue in its scripts), as a table with tabs between the");
+		o.println("  columns: object, dialogue, number, kind (talk, choice), name, face, text, voice, when ([if …] [once]…), line.");
+		o.println("  For the recording of voices, for proof-reading; a spreadsheet opens it. The stack is only read.");
+		o.println("  --ruby              the texts with their readings (｜kanji《kana》)");
+		o.println("  --lang <tag>        one more column: the text in that language, from the stack's Languages (empty: it has none)");
+		o.println("  --flow              where each dialogue goes on instead: its choices, => and start dialogue, and what starts it");
+		o.println("  --json              the same as JSON");
+		o.println();
 		o.println("hz movie <stack> --out <file.mp4> --timeline <name> [options]");
 		o.println("  Films a timeline or a card animation to MP4 with the stack's scripts running (idle, stepFrame, physics, play,");
 		o.println("  markers) on a clock of its own: every frame is drawn at its time, however long it takes. Needs FFmpeg.");
 		o.println("  --scope stack|card|animation   a stack timeline (default), a card timeline, or a card animation");
 		o.println("  --card <id>         the (starting) card");
 		o.println("  --size <W>x<H>      even, up to 4K (default: the card's size)");
+		o.println("  --format mp4|gif|vr360|vr180   an animated GIF (--plays n: 0 loops for ever; --transparent) or VR video");
 		o.println("  --fps <n>  --from <ms>  --to <ms>  --background <rrggbb>  --no-sound  --replace  --lang <tag>");
 		o.println("  --loudness          the sound brought to -14 LUFS, no true peak over -1 dBTP (the values measured are printed)");
 		o.println("  --audio-bitrate <k> the AAC sound's kbps: 128, 192 (default), 256 or 320");
+		o.println();
+		o.println("hz signal [options]");
+		o.println("  The signaling server of calls and network play (rtcJoin; RTC-ja.md): those of a room find each other through it.");
+		o.println("  --port <n>          the port (default 8747)   --bind <address>   only there (default: every address)");
+		o.println("  --web <folder>      also serve a stack exported for the web: the page finds its server by itself");
+		o.println("  --tls               https and wss with a certificate made here; --keystore <file.p12> with your own (its password in");
+		o.println("                      HZ_KEYSTORE_PASSWORD): a page from https:// can only use a wss:// server");
+		o.println("  --room <name>       only this room            --max <n>          how many fit in a room (default 16)");
+		o.println("  --turn <turn:host:port> --turn-user <name>    a TURN relay to tell the players (password in HZ_TURN_PASSWORD)");
+		o.println("  --stun <stun:host:port>                       a further STUN server (this one answers STUN itself)");
 		o.println();
 		o.println("hz mcp [<stack>] [options]");
 		o.println("  An MCP server (Model Context Protocol, JSON-RPC on stdin/stdout) for AI assistants such as Claude: it reads a");
@@ -148,6 +193,8 @@ public final class HzCli {
 		o.println("  writes the changed scripts back. MCP-ja.md tells how to add it to Claude.");
 		o.println("  --timeout <s>       the time limit of each run (default 30)");
 		o.println("  --real-time, --lang as for hz run; --quiet keeps HyperZebra's own log off stderr");
+		o.println("  --attach            work on the stack open in the HyperZebra app (as attach_app; LIVE-LINK-SPEC-ja.md): the");
+		o.println("                      user turns on Script Editor > File > Allow AI Assistant Connections there");
 		o.println();
 		o.println("The text form of a stack for git (GIT-TEXT-FORMAT-SPEC-ja.md): scripts as .hts files, field texts as .txt, one");
 		o.println("folder per card and background, one file per button, field and shape; it merges line by line.");
@@ -161,18 +208,19 @@ public final class HzCli {
 		o.println("  The stack's text form as one text, with the other files' sizes and checksums. As git's textconv,");
 		o.println("  git diff shows the changes inside .hzb files: .gitattributes \"*.hzb diff=hzb\" and");
 		o.println("  git config diff.hzb.textconv \"hz cat\".");
-		o.println("hz check [--fix] <stack>");
+		o.println("hz check [--fix] [--json] <stack>");
 		o.println("  After a merge: conflicts left in files, ids used twice, cards of a missing background, files no");
 		o.println("  include names; then whether HyperZebra opens the stack. Exit 1 when there are problems.");
 		o.println("  --fix: a button, field or shape both sides added with one id (git's \"both added\" conflict) is kept");
 		o.println("  twice, the one merged in with a new id; scripts naming the old id are listed. Other conflicts stay.");
 		o.println("  (hz unpack turns on spread-out ids for the stack's new parts and cards, so this seldom happens.)");
+		o.println("  --json: one JSON object instead (ok, format, cards, backgrounds, problems, warnings, fixed).");
 		o.println();
-		o.println("hz migrate [--dry-run] <stack or folder>…");
+		o.println("hz migrate [--dry-run] [--json] <stack or folder>…");
 		o.println("  Stacks of an earlier format (such as the panels of before October 2026) brought to the current one in");
 		o.println("  place, also the stacks in the folders given. Each file is first copied as it was to HyperZebra's Stack");
 		o.println("  Backups folder. Stacks of this format are left as they are; stacks of a newer HyperZebra are never written.");
-		o.println("  --dry-run: only list what would be converted.");
+		o.println("  --dry-run: only list what would be converted. --json: one JSON object for all the stacks.");
 		o.println();
 		o.println("Stacks as Godot 4 projects and back (GODOT-INTEROP-SPEC-ja.md):");
 		HzGodot.help(o);

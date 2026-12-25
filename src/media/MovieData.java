@@ -56,10 +56,19 @@ class MovieData {
 		return d;
 	}
 
+	/** The movie whose atom is at offset of the file's data fork (a program with its movies inside: NewMovieFromDataFork) */
+	static synchronized MovieData cached(File file, long offset) {
+		String key = file.getAbsolutePath() + "#" + offset;
+		MovieData d = cache.get(key);
+		if (d == null) { d = decode(file, offset); cache.put(key, d); }
+		return d;
+	}
+
 	/** A movie file (or an MP3) by the own decoders only: what TQTMovie's conversion does without ffmpeg and MIDI */
-	static MovieData decode(File file) {
+	static MovieData decode(File file) { return decode(file, -1); }
+	private static MovieData decode(File file, long offset) {
 		MovieData d = new MovieData();
-		if (Mp3Decoder.looksLikeMp3(file)) {
+		if (offset < 0 && Mp3Decoder.looksLikeMp3(file)) {
 			try {
 				d.mp3 = Mp3Decoder.scan(file);
 				d.timeScale = DEFAULT_TIME_SCALE;
@@ -68,7 +77,7 @@ class MovieData {
 			} catch (IOException e) { /* not an MP3 after all */ }
 		}
 		QuickTimeFile movie;
-		try { movie = QuickTimeFile.open(file); }
+		try { movie = offset < 0 ? QuickTimeFile.open(file) : QuickTimeFile.openDataFork(file, offset); }
 		catch (IOException | RuntimeException e) { System.out.println("Movie: not read as a QuickTime movie: " + e.getMessage()); return d; }
 		if (movie.timeScale > 0) { d.timeScale = movie.timeScale; d.duration = (int) Math.min(Integer.MAX_VALUE, movie.duration); }
 		boolean video = false;
@@ -81,7 +90,7 @@ class MovieData {
 		for (QuickTimeFile.Track t : movie.tracks) if (t.media != null && "musi".equals(QuickTimeFile.typeName(t.media.handlerType))) music = true;
 		if (video && QuickTimeVideo.canDecode(movie)) d.video = new QuickTimeVideo(movie); // (the file stays open: frames are read as shown)
 		else movie.close();
-		if (music) {
+		if (music && offset < 0) {
 			try { d.musicSequence = QTMusicConverter.convert(file); }
 			catch (Exception e) { System.err.println("Movie: music not read: " + e.getMessage()); }
 		}

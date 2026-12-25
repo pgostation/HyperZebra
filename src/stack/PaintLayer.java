@@ -36,6 +36,16 @@ class PaintLayer {
 		return l;
 	}
 
+	/** Its settings (not its picture) as that one's: a change of them undone (PaintUndo.settingsChanged) */
+	void settingsOf(PaintLayer l){
+		name = l.name; visible = l.visible; opacity = l.opacity; blend = l.blend;
+		alphaLock = l.alphaLock; clipToBelow = l.clipToBelow;
+	}
+	boolean sameSettings(PaintLayer l){
+		return java.util.Objects.equals(name, l.name) && visible==l.visible && opacity==l.opacity && blend==l.blend
+			&& alphaLock==l.alphaLock && clipToBelow==l.clipToBelow;
+	}
+
 	long bytes(){
 		return image==null ? 0 : 4L*image.getWidth()*image.getHeight();
 	}

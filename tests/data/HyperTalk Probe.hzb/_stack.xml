@@ -1,0 +1,3775 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<stackfile>
+	<stack>
+		<stackID>-1</stackID>
+		<format>11</format>
+		<legacyTextEncoding>JAPANESE</legacyTextEncoding>
+		<backgroundCount>1</backgroundCount>
+		<firstBackgroundID>2001</firstBackgroundID>
+		<cardCount>2</cardCount>
+		<firstCardID>3001</firstCardID>
+		<listID>9514</listID>
+		<password>0</password>
+		<userLevel>5</userLevel>
+		<cantModify> <false /> </cantModify>
+		<cantDelete> <false /> </cantDelete>
+		<privateAccess> <false /> </privateAccess>
+		<cantAbort> <false /> </cantAbort>
+		<cantPeek> <false /> </cantPeek>
+		<createdByVersion>3.0a5</createdByVersion>
+		<lastCompactedVersion>3.0a5</lastCompactedVersion>
+		<modifyVersion>3.0.4</modifyVersion>
+		<openVersion>3.0a5</openVersion>
+		<fontTableID>1250</fontTableID>
+		<styleTableID>6006</styleTableID>
+		<cardSize>
+			<width>512</width>
+			<height>342</height>
+		</cardSize>
+		<resourceOrder>map</resourceOrder>
+		<patterns>
+			<pattern>PAT_1.png</pattern>
+			<pattern>PAT_2.png</pattern>
+			<pattern>PAT_3.png</pattern>
+			<pattern>PAT_4.png</pattern>
+			<pattern>PAT_5.png</pattern>
+			<pattern>PAT_6.png</pattern>
+			<pattern>PAT_7.png</pattern>
+			<pattern>PAT_8.png</pattern>
+			<pattern>PAT_9.png</pattern>
+			<pattern>PAT_10.png</pattern>
+			<pattern>PAT_11.png</pattern>
+			<pattern>PAT_12.png</pattern>
+			<pattern>PAT_13.png</pattern>
+			<pattern>PAT_14.png</pattern>
+			<pattern>PAT_15.png</pattern>
+			<pattern>PAT_16.png</pattern>
+			<pattern>PAT_17.png</pattern>
+			<pattern>PAT_18.png</pattern>
+			<pattern>PAT_19.png</pattern>
+			<pattern>PAT_20.png</pattern>
+			<pattern>PAT_21.png</pattern>
+			<pattern>PAT_22.png</pattern>
+			<pattern>PAT_23.png</pattern>
+			<pattern>PAT_24.png</pattern>
+			<pattern>PAT_25.png</pattern>
+			<pattern>PAT_26.png</pattern>
+			<pattern>PAT_27.png</pattern>
+			<pattern>PAT_28.png</pattern>
+			<pattern>PAT_29.png</pattern>
+			<pattern>PAT_30.png</pattern>
+			<pattern>PAT_31.png</pattern>
+			<pattern>PAT_32.png</pattern>
+			<pattern>PAT_33.png</pattern>
+			<pattern>PAT_34.png</pattern>
+			<pattern>PAT_35.png</pattern>
+			<pattern>PAT_36.png</pattern>
+			<pattern>PAT_37.png</pattern>
+			<pattern>PAT_38.png</pattern>
+			<pattern>PAT_39.png</pattern>
+			<pattern>PAT_40.png</pattern>
+			</patterns>
+		<script>-- HyperTalk Probe -- stack script
+--
+-- A test harness for flushing out subtle behaviour differences between
+-- HyperZebra and real HyperCard.  Every "T:" button on card "Probe" holds one
+-- group of probes.  "Run All" runs every group and writes a log into
+-- cd fld "Log".  One log line per probe:
+--
+--   label &lt;tab&gt; [actual] &lt;tab&gt; [expected]
+--
+-- The expected column only appears when the probe states what real HyperCard
+-- returns.  A leading "*" marks a probe whose actual value differs from it.
+-- Run the same stack in real HyperCard, paste its log into cd fld "Reference"
+-- on card "Reference", then click "Compare" to list every probe whose value
+-- differs between the two.
+
+on probe label, actual, expected
+  global gProbeLog, gProbeCount, gProbeFail
+  add 1 to gProbeCount
+  put label &amp; tab &amp; "[" &amp; escapeText(actual) &amp; "]" into theLine
+  if the paramCount &gt;= 3 then
+    put tab &amp; "[" &amp; escapeText(expected) &amp; "]" after theLine
+    -- the comparison loops must not be disturbed by a numberFormat a probe
+    -- group has set (the probe values themselves were formatted before we got here)
+    put the numberFormat into savedFormat
+    set the numberFormat to "0.######"
+    put sameText(actual, expected) into same
+    set the numberFormat to savedFormat
+    if same is false then
+      add 1 to gProbeFail
+      put "*" before theLine
+    end if
+  end if
+  put theLine &amp; return after gProbeLog
+end probe
+
+on logLine theText
+  global gProbeLog
+  put theText &amp; return after gProbeLog
+end logLine
+
+on flushLog
+  global gProbeLog
+  put gProbeLog into cd fld "Log" of cd "Probe"
+end flushLog
+
+on probeHeader
+  global gProbeLog, gProbeCount, gProbeFail
+  put empty into gProbeLog
+  put 0 into gProbeCount
+  put 0 into gProbeFail
+  logLine "HyperTalk Probe log"
+  logLine "version: " &amp; the version
+  logLine "long version: " &amp; the long version
+  logLine "run at: " &amp; the long date &amp;&amp; the long time
+  logLine "stack: " &amp; the name of this stack
+end probeHeader
+
+on probeFooter
+  global gProbeCount, gProbeFail
+  -- "+ 0" re-formats counts that were incremented while a group had a numberFormat set
+  logLine "== done:" &amp;&amp; gProbeCount + 0 &amp;&amp; "probes," &amp;&amp; gProbeFail + 0 &amp;&amp; "mismatches against the expected column"
+end probeFooter
+
+-- return, tab and lineFeed inside a value would break the one-line-per-probe
+-- log, so they are written as &lt;CR&gt;, &lt;TAB&gt; and &lt;LF&gt;.
+function escapeText t
+  if t contains return or t contains tab or t contains lineFeed then
+    put empty into r
+    repeat with i = 1 to the length of t
+      put char i of t into c
+      if c is return then put "&lt;CR&gt;" after r
+      else if c is tab then put "&lt;TAB&gt;" after r
+      else if c is lineFeed then put "&lt;LF&gt;" after r
+      else put c after r
+    end repeat
+    return r
+  end if
+  return t
+end escapeText
+
+-- HyperTalk's "=" compares numerically ("3" = "3.0") and ignores case, which
+-- would hide exactly the formatting differences this stack is looking for.
+function sameText a, b
+  if the length of a &lt;&gt; the length of b then return false
+  repeat with i = 1 to the length of a
+    if charToNum(char i of a) &lt;&gt; charToNum(char i of b) then return false
+  end repeat
+  return true
+end sameText
+
+-- helpers used by the probes ------------------------------------------------
+
+on probeDouble n
+  return n * 2
+end probeDouble
+
+function probeTriple n
+  return n * 3
+end probeTriple
+
+function probeFact n
+  if n &lt;= 1 then return 1
+  return n * probeFact(n - 1)
+end probeFact
+
+on probeLeak
+  put "leaked" into leak
+end probeLeak
+
+on probeReadGlobal
+  global gProbeGlobal
+  return gProbeGlobal
+end probeReadGlobal
+
+on probeParams
+  return the paramCount &amp; "|" &amp; the params &amp; "|" &amp; param(0) &amp; "|" &amp; param(2)
+end probeParams
+
+on probeTargetReport
+  return the target &amp; "|" &amp; the short name of the target
+end probeTargetReport
+
+on probeNumberFormatInner
+  return the numberFormat &amp; "|" &amp; 1 / 3
+end probeNumberFormatInner
+
+on probePass
+  global gProbePath
+  put "stack" after gProbePath
+end probePass
+
+on probeNoPass
+  global gProbePath
+  put "stack" after gProbePath
+end probeNoPass
+
+on probeFromStack
+  probeStackChild
+end probeFromStack
+
+on probeStackChild
+  global gProbePath
+  put "stack" after gProbePath
+end probeStackChild
+
+on probeMsgBox
+  answer "The message box tests are listed on card 2 (Reference)."
+end probeMsgBox</script>
+	</stack>
+	<font>
+		<id>0</id>
+		<name>Chicago</name>
+	</font>
+	<font>
+		<id>3</id>
+		<name>Geneva</name>
+	</font>
+	<font>
+		<id>22</id>
+		<name>Courier</name>
+	</font>
+	<font>
+		<id>16384</id>
+		<name>Osaka</name>
+	</font>
+	<nextStyleID>0</nextStyleID>
+	<background>
+		<id>2001</id>
+		<bitmap></bitmap>
+		<cantDelete> <false /> </cantDelete>
+		<showPict> <true /> </showPict>
+		<dontSearch> <false /> </dontSearch>
+		<name></name>
+		<script>on probePass
+  global gProbePath
+  put "background," after gProbePath
+  pass probePass
+end probePass
+
+on probeMsgFromBg
+  return "bg handler"
+end probeMsgFromBg
+
+on probeFromBg
+  probeBgChild
+end probeFromBg
+
+on probeBgChild
+  global gProbePath
+  put "background" after gProbePath
+end probeBgChild</script>
+	</background>
+	<card>
+		<id>3001</id>
+		<bitmap></bitmap>
+		<cantDelete> <false /> </cantDelete>
+		<showPict> <true /> </showPict>
+		<dontSearch> <false /> </dontSearch>
+		<background>2001</background>
+		<part>
+			<id>1</id>
+			<type>field</type>
+			<visible> <true /> </visible>
+			<dontWrap> <false /> </dontWrap>
+			<dontSearch> <false /> </dontSearch>
+			<sharedText> <false /> </sharedText>
+			<fixedLineHeight> <false /> </fixedLineHeight>
+			<autoTab> <false /> </autoTab>
+			<lockText> <false /> </lockText>
+			<rect>
+				<left>136</left>
+				<top>6</top>
+				<right>506</right>
+				<bottom>242</bottom>
+			</rect>
+			<style>scrolling</style>
+			<autoSelect> <false /> </autoSelect>
+			<showLines> <false /> </showLines>
+			<wideMargins> <false /> </wideMargins>
+			<multipleLines> <false /> </multipleLines>
+			<textAlign>left</textAlign>
+			<textFontID>3</textFontID>
+			<textSize>10</textSize>
+			<textStyle>plain</textStyle>
+			<textHeight>13</textHeight>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<name>Log</name>
+			<script></script>
+		</part>
+		<part>
+			<id>2</id>
+			<type>field</type>
+			<visible> <true /> </visible>
+			<dontWrap> <false /> </dontWrap>
+			<dontSearch> <false /> </dontSearch>
+			<sharedText> <false /> </sharedText>
+			<fixedLineHeight> <false /> </fixedLineHeight>
+			<autoTab> <false /> </autoTab>
+			<lockText> <false /> </lockText>
+			<rect>
+				<left>136</left>
+				<top>248</top>
+				<right>336</right>
+				<bottom>308</bottom>
+			</rect>
+			<style>rectangle</style>
+			<autoSelect> <false /> </autoSelect>
+			<showLines> <false /> </showLines>
+			<wideMargins> <false /> </wideMargins>
+			<multipleLines> <false /> </multipleLines>
+			<textAlign>left</textAlign>
+			<textFontID>3</textFontID>
+			<textSize>10</textSize>
+			<textStyle>plain</textStyle>
+			<textHeight>13</textHeight>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<name>Scratch</name>
+			<script></script>
+		</part>
+		<part>
+			<id>3</id>
+			<type>field</type>
+			<visible> <true /> </visible>
+			<dontWrap> <false /> </dontWrap>
+			<dontSearch> <false /> </dontSearch>
+			<sharedText> <false /> </sharedText>
+			<fixedLineHeight> <false /> </fixedLineHeight>
+			<autoTab> <false /> </autoTab>
+			<lockText> <true /> </lockText>
+			<rect>
+				<left>136</left>
+				<top>312</top>
+				<right>506</right>
+				<bottom>340</bottom>
+			</rect>
+			<style>transparent</style>
+			<autoSelect> <false /> </autoSelect>
+			<showLines> <false /> </showLines>
+			<wideMargins> <false /> </wideMargins>
+			<multipleLines> <false /> </multipleLines>
+			<textAlign>left</textAlign>
+			<textFontID>3</textFontID>
+			<textSize>9</textSize>
+			<textStyle>plain</textStyle>
+			<textHeight>12</textHeight>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<name>Hint</name>
+			<script></script>
+		</part>
+		<part>
+			<id>4</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>8</left>
+				<top>6</top>
+				<right>128</right>
+				<bottom>24</bottom>
+			</rect>
+			<style>roundrect</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>Run All</name>
+			<script>on mouseUp
+  put "Running..." into cd fld "Log"
+  probeHeader
+  repeat with i = 1 to the number of cd btns
+    if char 1 to 2 of the short name of cd btn i = "T:" then
+      send "runGroup" to cd btn i
+      flushLog
+    end if
+  end repeat
+  probeFooter
+  flushLog
+end mouseUp</script>
+		</part>
+		<part>
+			<id>5</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>8</left>
+				<top>25</top>
+				<right>128</right>
+				<bottom>43</bottom>
+			</rect>
+			<style>roundrect</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>Show Log</name>
+			<script>-- After a script error aborted a run, the probes logged so far are still in
+-- the global; this shows them.
+on mouseUp
+  global gProbeLog
+  put gProbeLog into cd fld "Log"
+end mouseUp</script>
+		</part>
+		<part>
+			<id>6</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>8</left>
+				<top>44</top>
+				<right>128</right>
+				<bottom>62</bottom>
+			</rect>
+			<style>roundrect</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>Clear</name>
+			<script>on mouseUp
+  put empty into cd fld "Log"
+  put empty into cd fld "Scratch"
+end mouseUp</script>
+		</part>
+		<part>
+			<id>7</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>8</left>
+				<top>63</top>
+				<right>128</right>
+				<bottom>81</bottom>
+			</rect>
+			<style>roundrect</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>Compare</name>
+			<script>-- Compares cd fld "Log" (this HyperCard) against cd fld "Reference" of
+-- cd "Reference" (a log pasted from the other HyperCard) probe by probe,
+-- matching on the label, and rewrites the Log field with the differences.
+on mouseUp
+  put cd fld "Log" into logText
+  put cd fld "Reference" of cd "Reference" into refText
+  if refText is empty then
+    answer "Paste a log from the other HyperCard into the Reference field on card 2 first."
+    exit mouseUp
+  end if
+  if logText is empty or line 1 of logText &lt;&gt; "HyperTalk Probe log" then
+    answer "Run the probes first, then compare."
+    exit mouseUp
+  end if
+  set the cursor to watch
+  put the number of lines in refText into refCount
+  put 1 into cursorLine
+  put 0 into diffs
+  put 0 into missing
+  put 0 into compared
+  put empty into out
+  repeat with i = 1 to the number of lines in logText
+    put line i of logText into L
+    put probeLabel(L) into lab
+    if lab is empty then next repeat
+    put findLabel(lab, refText, refCount, cursorLine) into j
+    if j = 0 then
+      add 1 to missing
+      put "? " &amp; lab &amp; tab &amp; "(not in reference)" &amp; return after out
+      next repeat
+    end if
+    put j + 1 into cursorLine
+    add 1 to compared
+    put probeValue(L) into mine
+    put probeValue(line j of refText) into theirs
+    if not sameText(mine, theirs) then
+      add 1 to diffs
+      put "! " &amp; lab &amp; tab &amp; "here:" &amp; mine &amp; tab &amp; "reference:" &amp; theirs &amp; return after out
+    end if
+  end repeat
+  put "== compare:" &amp;&amp; compared &amp;&amp; "probes compared," &amp;&amp; diffs &amp;&amp; "differ," &amp;&amp; missing &amp;&amp; "missing from the reference" &amp; return &amp; out into cd fld "Log"
+end mouseUp
+
+function probeLabel L
+  put offset(tab, L) into p
+  if p = 0 then return empty
+  if char 1 of L = "*" then delete char 1 of L
+  put offset(tab, L) into p
+  return char 1 to p - 1 of L
+end probeLabel
+
+function probeValue L
+  put offset(tab, L) into p
+  if p = 0 then return empty
+  put the length of L into n
+  put char p + 1 to n of L into rest
+  put offset(tab, rest) into q
+  if q = 0 then return rest
+  return char 1 to q - 1 of rest
+end probeValue
+
+function findLabel lab, refText, refCount, startLine
+  repeat with j = startLine to refCount
+    if probeLabel(line j of refText) = lab then return j
+  end repeat
+  repeat with j = 1 to startLine - 1
+    if probeLabel(line j of refText) = lab then return j
+  end repeat
+  return 0
+end findLabel</script>
+		</part>
+		<part>
+			<id>8</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>8</left>
+				<top>82</top>
+				<right>128</right>
+				<bottom>100</bottom>
+			</rect>
+			<style>roundrect</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>Save Log</name>
+			<script>-- Writes the log to "ProbeLog.txt" next to the stack, so a run in real
+-- HyperCard (e.g. inside the 68K VM) can be collected without copy/paste.
+on mouseUp
+  global gProbeLog
+  put gProbeLog into theLog
+  if theLog is empty then put cd fld "Log" into theLog
+  put the long name of this stack into p
+  delete char 1 to offset(quote, p) of p
+  delete last char of p
+  put logFileName(p) into f
+  open file f
+  write theLog to file f
+  close file f
+  put "saved:" &amp;&amp; f into cd fld "Hint"
+end mouseUp
+
+function logFileName p
+  repeat with i = the length of p down to 1
+    if char i of p is ":" or char i of p is "/" then
+      return char 1 to i of p &amp; "ProbeLog.txt"
+    end if
+  end repeat
+  return "ProbeLog.txt"
+end logFileName</script>
+		</part>
+		<part>
+			<id>9</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>8</left>
+				<top>107</top>
+				<right>128</right>
+				<bottom>125</bottom>
+			</rect>
+			<style>rectangle</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>T: Numbers</name>
+			<script>on mouseUp
+  put "Running..." into cd fld "Log"
+  probeHeader
+  runGroup
+  probeFooter
+  flushLog
+end mouseUp
+
+on runGroup
+  logLine "## Numbers"
+  probe "1/3", 1/3, "0.333333"
+  probe "2/3", 2/3, "0.666667"
+  probe "10/4", 10/4, "2.5"
+  probe "10/5", 10/5, "2"
+  probe "7 div 2", 7 div 2, "3"
+  probe "-7 div 2", -7 div 2, "-3"
+  probe "7 mod 2", 7 mod 2, "1"
+  probe "-7 mod 2", -7 mod 2, "-1"
+  probe "7 mod -2", 7 mod -2, "1"
+  probe "3.5 mod 2", 3.5 mod 2, "1.5"
+  probe "2^10", 2^10, "1024"
+  probe "2^0.5", 2^0.5, "1.414214"
+  probe "2^3^2", 2^3^2, "512"
+  probe "2^2^3", 2^2^3, "256"
+  probe "2*3^2", 2*3^2, "18"
+  probe "length of 3 + 2", length of 3 + 2, "3"
+  probe "length of (3 + 2)", length of (3 + 2), "1"
+  probe "-2^2", -2^2
+  probe "2+3*4", 2+3*4, "14"
+  probe "(2+3)*4", (2+3)*4, "20"
+  probe "10-2-3", 10-2-3, "5"
+  probe "100/10/2", 100/10/2, "5"
+  probe "2*3^2", 2*3^2, "18"
+  probe "0.1+0.2", 0.1+0.2, "0.3"
+  probe "0.1+0.2 = 0.3", 0.1+0.2 = 0.3
+  probe "1/3*3", 1/3*3
+  probe "1/3*3 = 1", 1/3*3 = 1
+  probe "2^53+1", 2^53+1, "9007199254740993"
+  probe "2^63", 2^63
+  probe "2^64", 2^64
+  probe "123456789*987654321", 123456789*987654321, "121932631112635269"
+  probe "1000000*1000000", 1000000*1000000, "1000000000000"
+  probe "10^15", 10^15, "1000000000000000"
+  probe "10^20", 10^20
+  probe "10^30", 10^30
+  probe "0.000001*1", 0.000001*1
+  probe "0.0000001*1", 0.0000001*1
+  probe "0.00001234*1", 0.00001234*1
+  probe "1234567.891*1", 1234567.891*1
+  probe "12345678.9*1", 12345678.9*1
+  probe "3.0 literal", 3.0
+  probe "3.0+0", 3.0+0, "3"
+  probe "1.50+0", 1.50+0, "1.5"
+  probe "007+0", 007+0, "7"
+  probe "007 literal", 007
+  probe ".5+1", .5+1, "1.5"
+  probe "-0+0", -0+0
+  probe "0-0.0", 0-0.0
+  probe "5*1", 5*1, "5"
+  probe "2.5*2", 2.5*2, "5"
+  probe "1/4", 1/4, "0.25"
+  probe "1/8", 1/8, "0.125"
+  probe "1/1024", 1/1024
+  probe "100/3", 100/3, "33.333333"
+  probe "-1/3", -1/3, "-0.333333"
+  probe "2/3*100", 2/3*100
+  probe "0.1*3", 0.1*3
+  probe "1.1*1.1", 1.1*1.1
+  probe "123456789012*1", 123456789012*1, "123456789012"
+  set the numberFormat to "0.00"
+  probe "nf 0.00: 1/3", 1/3, "0.33"
+  probe "nf 0.00: 5*1", 5*1
+  probe "nf 0.00: 5", 5
+  probe "nf 0.00: 2.5*2", 2.5*2
+  probe "nf 0.00: 2/3", 2/3, "0.67"
+  probe "nf 0.00: 1000000*1", 1000000*1
+  set the numberFormat to "0.#"
+  probe "nf 0.#: 1/3", 1/3, "0.3"
+  probe "nf 0.#: 5*1", 5*1, "5"
+  set the numberFormat to "00.000"
+  probe "nf 00.000: 1/3", 1/3
+  probe "nf 00.000: 5*1", 5*1
+  set the numberFormat to "0"
+  probe "nf 0: 1/3", 1/3
+  probe "nf 0: 2/3", 2/3
+  probe "nf 0: 2.5*1", 2.5*1
+  set the numberFormat to "0.######"
+  probe "the numberFormat", the numberFormat, "0.######"
+  probe "round(0.5)", round(0.5)
+  probe "round(1.5)", round(1.5), "2"
+  probe "round(2.5)", round(2.5)
+  probe "round(-0.5)", round(-0.5)
+  probe "round(-2.5)", round(-2.5)
+  probe "round(2.4)", round(2.4), "2"
+  probe "round(-2.6)", round(-2.6), "-3"
+  probe "round(2.567*100)/100", round(2.567*100)/100, "2.57"
+  probe "trunc(2.7)", trunc(2.7), "2"
+  probe "trunc(-2.7)", trunc(-2.7), "-2"
+  probe "abs(-3)", abs(-3), "3"
+  probe "abs(-3.5)", abs(-3.5), "3.5"
+  probe "sqrt(2)", sqrt(2), "1.414214"
+  probe "sqrt(16)", sqrt(16), "4"
+  probe "exp(1)", exp(1), "2.718282"
+  probe "exp1(1)", exp1(1)
+  probe "ln(1)", ln(1), "0"
+  probe "ln1(0)", ln1(0)
+  probe "log2(8)", log2(8), "3"
+  probe "exp2(3)", exp2(3), "8"
+  probe "sin(0)", sin(0), "0"
+  probe "cos(0)", cos(0), "1"
+  probe "tan(0)", tan(0), "0"
+  probe "atan(1)*4", atan(1)*4, "3.141593"
+  probe "sin(pi)", sin(pi)
+  probe "pi", pi
+  probe "pi*1", pi*1, "3.141593"
+  probe "the length of pi", the length of pi
+  probe "average(1,2,3,4)", average(1,2,3,4), "2.5"
+  probe "average(1)", average(1), "1"
+  probe "min(3,-2,7)", min(3,-2,7), "-2"
+  probe "max('3','10')", max("3","10"), "10"
+  probe "max(1.5,1.25)", max(1.5,1.25), "1.5"
+  probe "random(1)", random(1), "1"
+  probe "random(3) in range", random(3) &gt;= 1 and random(3) &lt;= 3, "true"
+  put random(3) into r1
+  probe "random(3) raw values", r1 &amp; "," &amp; random(3) &amp; "," &amp; random(3) &amp; "," &amp; random(3) &amp; "," &amp; random(3)
+  probe "random(3) &gt;= 1", r1 &gt;= 1, "true"
+  probe "random(3) &lt;= 3", r1 &lt;= 3, "true"
+  probe "random(3) &gt;= 1 and true", r1 &gt;= 1 and true, "true"
+  probe "five+1", five+1, "6"
+  probe "ten*zero", ten*zero, "0"
+  probe "one &amp; two", one &amp; two, "12"
+  probe "the length of 12.50", the length of 12.50
+  probe "12.50 = 12.5", 12.50 = 12.5, "true"
+  probe "chars in 1000000", the number of chars in 1000000, "7"
+  probe "1 = 1.0", 1 = 1.0, "true"
+  probe "1 is 1.0", 1 is 1.0, "true"
+  probe "'1' = '01'", "1" = "01", "true"
+  probe "'1' is '01'", "1" is "01", "true"
+  probe "3 &lt; 12", 3 &lt; 12, "true"
+  probe "'3' &lt; '12'", "3" &lt; "12", "true"
+  probe "'3' &lt; '1a'", "3" &lt; "1a", "false"
+  probe "'10' &gt; '9a'", "10" &gt; "9a", "false"
+  probe "' 3' = '3'", " 3" = "3"
+  probe "'3 ' = '3'", "3 " = "3"
+  probe "2 = '2.0'", 2 = "2.0", "true"
+  probe "0 = empty", 0 = empty, "false"
+  probe "0 = '0.0'", 0 = "0.0", "true"
+  probe "-0 = 0", -0 = 0, "true"
+  probe "1 &lt;&gt; 1.0", 1 &lt;&gt; 1.0, "false"
+  probe "1 &lt;= 1", 1 &lt;= 1, "true"
+  probe "2 &gt;= 3", 2 &gt;= 3, "false"
+  probe "1 &lt; 2 and 2 &lt; 3", 1 &lt; 2 and 2 &lt; 3, "true"
+  probe "10 mod 3 = 1", 10 mod 3 = 1, "true"
+  probe "5 div 2 * 2", 5 div 2 * 2, "4"
+  probe "5 + '3'", 5 + "3", "8"
+  probe "'5' * '3'", "5" * "3", "15"
+  probe "' 5' + 1", " 5" + 1
+  probe "'5 ' + 1", "5 " + 1
+  put 10 into n
+  add 2.5 to n
+  probe "add 2.5 to 10", n, "12.5"
+  subtract 0.5 from n
+  probe "subtract 0.5", n, "12"
+  multiply n by 3
+  probe "multiply by 3", n, "36"
+  divide n by 8
+  probe "divide 36 by 8", n, "4.5"
+  put "7" into s
+  add 1 to s
+  probe "add 1 to '7'", s, "8"
+  put 3.0 into s
+  probe "var holding 3.0", s
+  probe "var 3.0 = 3", s = 3, "true"
+  put 1/3 into s
+  probe "var holding 1/3", s, "0.333333"
+  probe "var 1/3 * 3", s * 3
+  probe "length of var 1/3", the length of s, "8"
+  put 2^53+1 into s
+  probe "var 2^53+1", s, "9007199254740993"
+  put 1/3 into s
+  set the numberFormat to "0.00"
+  probe "nf 0.00 applied to stored var", s
+  probe "nf 0.00 applied to var + 0", s + 0
+  set the numberFormat to "0.######"
+  probe "0.5 = .5", 0.5 = .5, "true"
+end runGroup</script>
+		</part>
+		<part>
+			<id>10</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>8</left>
+				<top>126</top>
+				<right>128</right>
+				<bottom>144</bottom>
+			</rect>
+			<style>rectangle</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>T: Strings</name>
+			<script>on mouseUp
+  put "Running..." into cd fld "Log"
+  probeHeader
+  runGroup
+  probeFooter
+  flushLog
+end mouseUp
+
+on runGroup
+  logLine "## Strings"
+  probe "'a' &amp; 'b'", "a" &amp; "b", "ab"
+  probe "'a' &amp;&amp; 'b'", "a" &amp;&amp; "b", "a b"
+  probe "'ab' &amp; 1 + 1", "ab" &amp; 1 + 1, "ab2"
+  probe "1 + 1 &amp; 1", 1 + 1 &amp; 1, "21"
+  probe "'a' &amp; 'b' = 'ab'", "a" &amp; "b" = "ab", "true"
+  probe "(1 &lt; 2) &amp; (2 &lt; 1)", (1 &lt; 2) &amp; (2 &lt; 1), "truefalse"
+  probe "1 &lt; 2 &lt; 3", 1 &lt; 2 &lt; 3
+  probe "empty &amp; 1", empty &amp; 1, "1"
+  probe "'abc' = 'ABC'", "abc" = "ABC", "true"
+  probe "'a' &lt; 'B'", "a" &lt; "B", "true"
+  probe "'A' &lt; 'b'", "A" &lt; "b", "true"
+  probe "'z' &lt; 'aa'", "z" &lt; "aa", "false"
+  probe "'' &lt; 'a'", "" &lt; "a", "true"
+  probe "'a' &lt; 'a '", "a" &lt; "a ", "true"
+  probe "'abc' contains 'B'", "abc" contains "B", "true"
+  probe "'abc' contains empty", "abc" contains empty, "false"
+  probe "empty is in 'abc'", empty is in "abc", "false"
+  probe "empty contains empty", empty contains empty
+  probe "'5' is in '15'", "5" is in "15", "true"
+  probe "5 is in 15", 5 is in 15, "true"
+  probe "'b' is not in 'abc'", "b" is not in "abc", "false"
+  probe "empty is empty", empty is empty, "true"
+  probe "'' is empty", "" is empty, "true"
+  probe "0 is empty", 0 is empty, "false"
+  probe "' ' is empty", " " is empty, "false"
+  probe "5 is not 6", 5 is not 6, "true"
+  probe "true and 'TRUE'", true and "TRUE", "true"
+  probe "'true' or false", "true" or false, "true"
+  probe "not 'false'", not "false", "true"
+  probe "true &amp; ''", true &amp; "", "true"
+  probe "length('')", length(""), "0"
+  probe "length(12345)", length(12345), "5"
+  probe "the length of 'abc'", the length of "abc", "3"
+  probe "the length of 'abc' &amp; 'd'", the length of "abc" &amp; "d", "3d"
+  probe "the number of chars in 'a b'", the number of chars in "a b", "3"
+  probe "offset('b','abc')", offset("b","abc"), "2"
+  probe "offset('z','abc')", offset("z","abc"), "0"
+  probe "offset('','abc')", offset("","abc")
+  probe "offset('B','abc')", offset("B","abc"), "2"
+  probe "offset('a','aaa')", offset("a","aaa"), "1"
+  probe "offset('bc','abcbc')", offset("bc","abcbc"), "2"
+  probe "offset('abc','ab')", offset("abc","ab"), "0"
+  probe "charToNum('A')", charToNum("A"), "65"
+  probe "charToNum('AB')", charToNum("AB"), "65"
+  probe "charToNum(return)", charToNum(return), "13"
+  probe "charToNum(empty)", charToNum(empty)
+  probe "charToNum(1)", charToNum(1), "49"
+  probe "numToChar(97)", numToChar(97), "a"
+  probe "numToChar(13) = return", numToChar(13) = return, "true"
+  probe "numToChar(65) &amp; numToChar(66)", numToChar(65) &amp; numToChar(66), "AB"
+  probe "quote", quote, numToChar(34)
+  probe "charToNum(quote)", charToNum(quote), "34"
+  probe "charToNum(tab)", charToNum(tab), "9"
+  probe "charToNum(space)", charToNum(space), "32"
+  probe "charToNum(lineFeed)", charToNum(lineFeed), "10"
+  probe "charToNum(formFeed)", charToNum(formFeed), "12"
+  probe "space = ' '", space = " ", "true"
+  probe "comma", comma, ","
+  probe "colon", colon, ":"
+  probe "comment inside string", "a -- b", "a -- b"
+  probe "unquoted literal", hello, "hello"
+  probe "unquoted literal case", HeLLo, "HeLLo"
+  probe "quoted vs unquoted", hello = "HELLO", "true"
+  put "abc" into x
+  probe "var = 'ABC'", x = "ABC", "true"
+  probe "var &amp; var", x &amp; x, "abcabc"
+  probe "'abc' is a number", "abc" is a number, "false"
+  probe "'12' is a number", "12" is a number, "true"
+  probe "'1e3' is a number", "1e3" is a number -- HyperCard J-2.3: false (no exponent notation)
+  probe "' 12 ' is a number", " 12 " is a number
+  probe "'12.' is a number", "12." is a number
+  probe "'.5' is a number", ".5" is a number, "true"
+  probe "'+3' is a number", "+3" is a number
+  probe "'-3' is a number", "-3" is a number, "true"
+  probe "'1,000' is a number", "1,000" is a number, "false"
+  probe "'' is a number", "" is a number, "false"
+  probe "'1,2' is a point", "1,2" is a point, "true"
+  probe "'1,2,3,4' is a rect", "1,2,3,4" is a rect, "true"
+  probe "'09' = '9'", "09" = "9", "true"
+  probe "'1.0' = '1'", "1.0" = "1", "true"
+  probe "'+1' = '1'", "+1" = "1"
+  probe "'1e2' = '100'", "1e2" = "100"
+  probe "'9' &lt; '10'", "9" &lt; "10", "true"
+  probe "'9x' &lt; '10x'", "9x" &lt; "10x", "false"
+  probe "empty = 0", empty = 0
+  probe "empty = ''", empty = "", "true"
+  probe "'3e' is a number", "3e" is a number
+  probe "'e3' is a number", "e3" is a number, "false"
+  probe "'0x10' is a number", "0x10" is a number, "false"
+  probe "'1.2.3' is a number", "1.2.3" is a number, "false"
+  probe "'--3' is a number", "--3" is a number
+  probe "12 is an integer", 12 is an integer, "true"
+  probe "12.0 is an integer", 12.0 is an integer
+  probe "'12.5' is an integer", "12.5" is an integer, "false"
+  probe "'1e3' is an integer", "1e3" is an integer
+  probe "'true' is a logical", "true" is a logical, "true"
+  probe "'yes' is a logical", "yes" is a logical, "false"
+  probe "'1,2' is a point", "1,2" is a point, "true"
+  probe "'a,b' is a point", "a,b" is a point, "false"
+  probe "'1,2,3,4' is a rect", "1,2,3,4" is a rect, "true"
+  probe "'1,2,3' is a rect", "1,2,3" is a rect, "false"
+  probe "'1/1/2000' is a date", "1/1/2000" is a date, "true"
+  probe "'hello' is a date", "hello" is a date, "false"
+  probe "the date is a date", the date is a date, "true"
+  probe "'12:30' is a date", "12:30" is a date
+  probe "value('2+3')", value("2+3"), "5"
+  probe "the value of '2*3'", the value of "2*3", "6"
+  probe "value('abc')", value("abc")
+  probe "value('1/3')", value("1/3"), "0.333333"
+  probe "value(x &amp; 'd')", value(x &amp; "d")
+  put "2+3" into expr
+  probe "value of var expression", value(expr), "5"
+  probe "the value of var", the value of expr, "5"
+  probe "empty is a empty", empty is a empty, "true"
+  probe "'abc' is a empty", "abc" is a empty, "false"
+  probe "empty is not a empty", empty is not a empty, "false"
+end runGroup</script>
+		</part>
+		<part>
+			<id>11</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>8</left>
+				<top>145</top>
+				<right>128</right>
+				<bottom>163</bottom>
+			</rect>
+			<style>rectangle</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>T: Chunks</name>
+			<script>on mouseUp
+  put "Running..." into cd fld "Log"
+  probeHeader
+  runGroup
+  probeFooter
+  flushLog
+end mouseUp
+
+on runGroup
+  logLine "## Chunks"
+  put "a,b,c" into x
+  probe "item 2 of 'a,b,c'", item 2 of x, "b"
+  probe "item 5 of 'a,b,c'", item 5 of x, ""
+  probe "item 1 to 2", item 1 to 2 of x, "a,b"
+  probe "item 2 to 10", item 2 to 10 of x, "b,c"
+  probe "item 3 to 2", item 3 to 2 of x, "c"
+  probe "word 2 to 1", word 2 to 1 of "Motorcycle helmet", "helmet"
+  probe "line 3 to 1", line 3 to 1 of ("one" &amp; return &amp; "two" &amp; return &amp; "three"), "three"
+  probe "first item", first item of x, "a"
+  probe "last item", last item of x, "c"
+  probe "middle item", middle item of x, "b"
+  probe "second item", second item of x, "b"
+  probe "third item", third item of x, "c"
+  probe "item 2 of 'a,,c'", item 2 of "a,,c", ""
+  probe "items in ''", the number of items in "", "0"
+  probe "items in ','", the number of items in ",", "1"
+  probe "items in 'a,'", the number of items in "a,", "1"
+  probe "items in ',a'", the number of items in ",a", "2"
+  probe "items in 'a'", the number of items in "a", "1"
+  probe "items in ' '", the number of items in " " -- HyperCard J-2.3: 0
+  probe "items in ',,'", the number of items in ",,", "2"
+  probe "word 2 of 'a  b   c'", word 2 of "a  b   c", "b"
+  probe "word 1 of '  hello world'", word 1 of "  hello world", "hello"
+  probe "words in ''", the number of words in "", "0"
+  probe "words in '  '", the number of words in "  ", "0"
+  probe "words in 'a-b c'", the number of words in "a-b c", "2"
+  probe "word 1 of 'a,b'", word 1 of "a,b", "a,b"
+  probe "word 1 to 2 of 'a b c'", word 1 to 2 of "a b c", "a b"
+  probe "word 1 to 2 of 'a  b c'", word 1 to 2 of "a  b c", "a  b"
+  probe "last word of 'a b c '", last word of "a b c ", "c"
+  probe "words tab-separated", the number of words in ("a" &amp; tab &amp; "b") -- HyperCard J-2.3: 1
+  probe "words return-separated", the number of words in ("a" &amp; return &amp; "b"), "2"
+  probe "word with quotes", word 2 of ("a " &amp; quote &amp; "b c" &amp; quote &amp; " d"), quote &amp; "b c" &amp; quote
+  probe "words with quotes", the number of words in ("a " &amp; quote &amp; "b c" &amp; quote &amp; " d"), "3"
+  probe "char 5 of 'abc'", char 5 of "abc", ""
+  probe "char 1 to 2 of 'abc'", char 1 to 2 of "abc", "ab"
+  probe "char 2 to 10 of 'abc'", char 2 to 10 of "abc", "bc"
+  probe "char 3 to 2 of 'abcd'", char 3 to 2 of "abcd", ""
+  probe "char 5 to 3 of Motorcycle", char 5 to 3 of "Motorcycle", ""
+  probe "char 1 of ''", char 1 of "", ""
+  probe "char 1 of 123", char 1 of 123, "1"
+  put empty into z
+  put "X" into word 5 of z
+  probe "put into word 5 of empty", z
+  put "a b" into z
+  put "X" into word 4 of z
+  probe "put into word 4 of 'a b'", z
+  put "abc" into z
+  put "X" into char 0 of z
+  probe "put into char 0 of 'abc'", z
+  put "abc" into z
+  delete char -1 of z
+  probe "delete char -1 of 'abc'", z
+  probe "last char of 'abc'", last char of "abc", "c"
+  probe "middle char of 'abc'", middle char of "abc", "b"
+  probe "middle char of 'abcd'", middle char of "abcd"
+  probe "chars in return", the number of chars in return, "1"
+  probe "char 2 of word 2 of 'ab cd'", char 2 of word 2 of "ab cd", "d"
+  probe "word 1 of item 2 of 'a b,c d'", word 1 of item 2 of "a b,c d", "c"
+  probe "item 2 of line 2", item 2 of line 2 of ("a,b" &amp; return &amp; "c,d"), "d"
+  put "a" &amp; return &amp; "b" into y
+  probe "line 2", line 2 of y, "b"
+  probe "line 3", line 3 of y, ""
+  probe "lines in 'a'&amp;return&amp;'b'", the number of lines in y, "2"
+  probe "lines in ''", the number of lines in "", "0"
+  probe "lines in 'a'", the number of lines in "a", "1"
+  probe "lines in 'a'&amp;return", the number of lines in ("a" &amp; return)
+  probe "lines in return", the number of lines in return
+  probe "lines in return&amp;return", the number of lines in (return &amp; return)
+  probe "lines in 'a'&amp;lineFeed&amp;'b'", the number of lines in ("a" &amp; lineFeed &amp; "b"), "1"
+  probe "line 1 to 2 of 'a'", line 1 to 2 of "a", "a"
+  probe "line 1 to 2 of y", line 1 to 2 of y, "a" &amp; return &amp; "b"
+  probe "chars in y", the number of chars in y, "3"
+  probe "length of last line", the length of last line of y, "1"
+  probe "last line of 'a'&amp;return", last line of ("a" &amp; return)
+  put "abc" into z
+  put "X" into char 2 of z
+  probe "put into char 2", z, "aXc"
+  put "abc" into z
+  put "XY" into char 2 of z
+  probe "put 2 chars into char 2", z, "aXYc"
+  put "abc" into z
+  put "" into char 2 of z
+  probe "put empty into char 2", z, "ac"
+  put "abc" into z
+  put "X" into char 1 to 2 of z
+  probe "put into char 1 to 2", z, "Xc"
+  put "abc" into z
+  put "Z" before z
+  probe "put before", z, "Zabc"
+  put "Z" after z
+  probe "put after", z, "ZabcZ"
+  put "abc" into z
+  put "Q" after char 1 of z
+  probe "put after char 1", z, "aQbc"
+  put "abc" into z
+  put "Q" before char 3 of z
+  probe "put before char 3", z, "abQc"
+  put "a b c" into z
+  put "Q" into word 2 of z
+  probe "put into word 2", z, "a Q c"
+  put "a,b,c" into z
+  put "Q" into item 2 of z
+  probe "put into item 2", z, "a,Q,c"
+  put "a,b,c" into z
+  put "Q" after item 2 of z
+  probe "put after item 2", z, "a,bQ,c"
+  put "a,b,c" into z
+  put "Q" before item 2 of z
+  probe "put before item 2", z, "a,Qb,c"
+  put "a,b" into z
+  put "z" into item 5 of z
+  probe "put into item 5 of 'a,b'", z, "a,b,,,z"
+  put "a" into z
+  put "z" into line 3 of z
+  probe "put into line 3 of 'a'", z, "a" &amp; return &amp; return &amp; "z"
+  put "" into z
+  put "z" into item 3 of z
+  probe "put into item 3 of empty", z, ",,z"
+  put "" into z
+  put "z" into line 2 of z
+  probe "put into line 2 of empty", z, return &amp; "z"
+  put "a b" into z
+  put "z" into word 4 of z
+  probe "put into word 4 of 'a b'", z
+  put "abc" into z
+  put "z" into char 5 of z
+  probe "put into char 5 of 'abc'", z
+  put "a" &amp; return &amp; "b" into z
+  put "X" after line 1 of z
+  probe "put after line 1", z, "aX" &amp; return &amp; "b"
+  put "a" &amp; return &amp; "b" into z
+  put "X" before line 2 of z
+  probe "put before line 2", z, "a" &amp; return &amp; "Xb"
+  put "a,b" into z
+  put "X" after last item of z
+  probe "put after last item", z, "a,bX"
+  put "a" &amp; return &amp; "b" into z
+  put "X" into line 2 of z
+  probe "put into line 2", z, "a" &amp; return &amp; "X"
+  put "a,b,c" into z
+  put "X" into item 1 to 2 of z
+  probe "put into item 1 to 2", z, "X,c"
+  put "abc" into z
+  delete char 1 of z
+  probe "delete char 1", z, "bc"
+  put "abc" into z
+  delete char 1 to 2 of z
+  probe "delete char 1 to 2", z, "c"
+  put "a b c" into z
+  delete word 2 of z
+  probe "delete word 2 of 'a b c'", z, "a c"
+  put "a b c" into z
+  delete last word of z
+  probe "delete last word of 'a b c'", z
+  put "a b c" into z
+  delete word 1 of z
+  probe "delete word 1 of 'a b c'", z
+  put "a,b,c" into z
+  delete item 2 of z
+  probe "delete item 2 of 'a,b,c'", z, "a,c"
+  put "a,b" into z
+  delete item 2 of z
+  probe "delete item 2 of 'a,b'", z, "a"
+  put "a,b" into z
+  delete item 1 of z
+  probe "delete item 1 of 'a,b'", z, "b"
+  put "a" into z
+  delete item 1 of z
+  probe "delete item 1 of 'a'", z, ""
+  put "a,b,c" into z
+  delete item 5 of z
+  probe "delete item 5 of 'a,b,c'", z, "a,b,c"
+  put "a" &amp; return &amp; "b" into z
+  delete line 1 of z
+  probe "delete line 1", z, "b"
+  put "a" &amp; return &amp; "b" into z
+  delete last line of z
+  probe "delete last line", z, "a" &amp; return -- HyperCard: the return before the last line stays
+  put "a" &amp; return &amp; "b" &amp; return into z
+  delete line 2 of z
+  probe "delete line 2 with trailing return", z
+  put "a" &amp; return &amp; "b" &amp; return &amp; "c" into z
+  delete line 2 of z
+  probe "delete middle line", z, "a" &amp; return &amp; "c"
+  put "a,b,c" into z
+  delete item 1 to 2 of z
+  probe "delete item 1 to 2", z, "c"
+  put "a b  c" into z
+  delete word 2 of z
+  probe "delete word 2 of 'a b  c'", z
+  put "abc" into z
+  delete char 5 of z
+  probe "delete char 5 of 'abc'", z, "abc"
+  put "abc" into z
+  delete char 2 to 10 of z
+  probe "delete char 2 to 10 of 'abc'", z, "a"
+  put "a,b,c" into z
+  put empty into item 2 of z
+  probe "put empty into item 2", z, "a,,c"
+  put "a" &amp; return &amp; "b" into z
+  put empty into line 1 of z
+  probe "put empty into line 1", z, return &amp; "b"
+  put "abc" into z
+  put z into char 2 of z
+  probe "put z into char 2 of z", z, "aabcc"
+  put "1,2,3" into z
+  put item 2 of z + 10 into item 2 of z
+  probe "arithmetic into item", z, "1,12,3"
+  put "1,2,3" into z
+  add 5 to item 3 of z
+  probe "add to item", z, "1,2,8"
+  put "1" &amp; return &amp; "2" into z
+  add 1 to line 2 of z
+  probe "add to line", z, "1" &amp; return &amp; "3"
+  put "5 6" into z
+  multiply word 2 of z by 2
+  probe "multiply word", z, "5 12"
+  put "abc def" into z
+  put char 2 to 3 of word 2 of z into w
+  probe "range of word", w, "ef"
+  put "a,b,c" into z
+  put "X" into char 1 of item 2 of z
+  probe "put into char of item", z, "a,X,c"
+  put "a" &amp; return &amp; "b c" &amp; return &amp; "d" into z
+  probe "word 1 of line 2", word 1 of line 2 of z, "b"
+  probe "number of words in line 2", the number of words in line 2 of z, "2"
+  probe "last item of last line", last item of last line of ("a,b" &amp; return &amp; "c,d"), "d"
+  probe "char 2.9 of 'abc'", char 2.9 of "abc"
+end runGroup</script>
+		</part>
+		<part>
+			<id>12</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>8</left>
+				<top>164</top>
+				<right>128</right>
+				<bottom>182</bottom>
+			</rect>
+			<style>rectangle</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>T: Sort</name>
+			<script>on mouseUp
+  put "Running..." into cd fld "Log"
+  probeHeader
+  runGroup
+  probeFooter
+  flushLog
+end mouseUp
+
+on runGroup
+  logLine "## Sort"
+  put "10" &amp; return &amp; "9" &amp; return &amp; "1" into x
+  sort lines of x
+  probe "sort lines text", x, "1" &amp; return &amp; "10" &amp; return &amp; "9"
+  put "10" &amp; return &amp; "9" &amp; return &amp; "1" into x
+  sort lines of x numeric
+  probe "sort lines numeric", x, "1" &amp; return &amp; "9" &amp; return &amp; "10"
+  put "b" &amp; return &amp; "a" &amp; return &amp; "C" into x
+  sort lines of x
+  probe "sort lines mixed case", x
+  put "b" &amp; return &amp; "a" &amp; return &amp; "C" into x
+  sort lines of x descending
+  probe "sort descending", x
+  put "b" &amp; return &amp; "B" &amp; return &amp; "a" &amp; return &amp; "A" into x
+  sort lines of x
+  probe "sort stable equal keys", x
+  put "b,a,c" into x
+  sort items of x
+  probe "sort items", x, "a,b,c"
+  put "b 2" &amp; return &amp; "a 3" &amp; return &amp; "c 1" into x
+  sort lines of x by last word of each
+  probe "sort by last word of each", x, "c 1" &amp; return &amp; "b 2" &amp; return &amp; "a 3"
+  put "b 2" &amp; return &amp; "a 10" &amp; return &amp; "c 1" into x
+  sort lines of x numeric by word 2 of each
+  probe "sort numeric by word 2", x, "c 1" &amp; return &amp; "b 2" &amp; return &amp; "a 10"
+  put "b 2" &amp; return &amp; "a 10" &amp; return &amp; "c 1" into x
+  sort lines of x by word 2 of each
+  probe "sort text by word 2", x, "c 1" &amp; return &amp; "a 10" &amp; return &amp; "b 2"
+  put "x,2" &amp; return &amp; "y,1" into x
+  sort lines of x by item 2 of each
+  probe "sort by item 2 of each", x, "y,1" &amp; return &amp; "x,2"
+  put "a" &amp; return &amp; "b" &amp; return into x
+  sort lines of x descending
+  probe "sort with trailing return", x
+  put "x2" &amp; return &amp; "x10" &amp; return &amp; "x1" into x
+  sort lines of x
+  probe "sort text with digits", x, "x1" &amp; return &amp; "x10" &amp; return &amp; "x2"
+  put "2" &amp; return &amp; "10" &amp; return &amp; "1" into x
+  sort lines of x
+  probe "sort numeric strings as text", x, "1" &amp; return &amp; "10" &amp; return &amp; "2"
+  put "1/2/2000" &amp; return &amp; "12/1/1999" into x
+  sort lines of x dateTime
+  probe "sort dateTime", x, "12/1/1999" &amp; return &amp; "1/2/2000"
+  put "b" &amp; return &amp; "a" into x
+  sort lines of x international
+  probe "sort international", x, "a" &amp; return &amp; "b"
+  put "b" &amp; return &amp; "" &amp; return &amp; "a" into x
+  sort lines of x
+  probe "sort with empty line", x
+  put "a" into x
+  sort lines of x
+  probe "sort single line", x, "a"
+  put "" into x
+  sort lines of x
+  probe "sort empty", x, ""
+  put "3" &amp; return &amp; "-1" &amp; return &amp; "2.5" into x
+  sort lines of x numeric
+  probe "sort numeric negatives", x, "-1" &amp; return &amp; "2.5" &amp; return &amp; "3"
+  put "3" &amp; return &amp; "abc" &amp; return &amp; "2" into x
+  sort lines of x numeric
+  probe "sort numeric with text", x
+  put "b b" &amp; return &amp; "a c" &amp; return &amp; "b a" into x
+  sort lines of x
+  probe "sort whole line", x, "a c" &amp; return &amp; "b a" &amp; return &amp; "b b"
+  -- sortType before direction: HyperCard J-2.3 rejects this order ("sort items of x descending numeric" is the documented one)
+  put "10,9,1" into x
+  sort items of x numeric descending
+  probe "sort items numeric descending", x, "10,9,1"
+end runGroup</script>
+		</part>
+		<part>
+			<id>13</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>8</left>
+				<top>183</top>
+				<right>128</right>
+				<bottom>201</bottom>
+			</rect>
+			<style>rectangle</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>T: Control</name>
+			<script>on mouseUp
+  put "Running..." into cd fld "Log"
+  probeHeader
+  runGroup
+  probeFooter
+  flushLog
+end mouseUp
+
+on runGroup
+  logLine "## Control"
+  put 0 into n
+  repeat with i = 1 to 3
+    add 1 to n
+  end repeat
+  probe "repeat with 1 to 3 count", n, "3"
+  probe "i after repeat with 1 to 3", i
+  put 0 into n
+  repeat with i = 1 to 0
+    add 1 to n
+  end repeat
+  probe "repeat with 1 to 0 count", n, "0"
+  probe "i after repeat with 1 to 0", i
+  put 0 into n
+  repeat with i = 3 down to 1
+    add 1 to n
+  end repeat
+  probe "repeat down to count", n, "3"
+  probe "i after repeat down to", i
+  put 0 into n
+  repeat with i = 1 to 3
+    add 1 to n
+    add 1 to i
+  end repeat
+  probe "repeat with loop var modified inside", n
+  put 10 into lim
+  put 0 into n
+  repeat with i = 1 to lim
+    put 1 into lim
+    add 1 to n
+  end repeat
+  probe "repeat limit evaluated once", n, "10"
+  put 0 into n
+  repeat 0 times
+    add 1 to n
+  end repeat
+  probe "repeat 0 times", n, "0"
+  put 0 into n
+  repeat 3 times
+    add 1 to n
+  end repeat
+  probe "repeat 3 times", n, "3"
+  put 0 into n
+  repeat for 2 times
+    add 1 to n
+  end repeat
+  probe "repeat for 2 times", n, "2"
+  put 0 into n
+  repeat 2
+    add 1 to n
+  end repeat
+  probe "repeat 2 (no times)", n, "2"
+  put 0 into n
+  repeat while n &lt; 5
+    add 1 to n
+  end repeat
+  probe "repeat while", n, "5"
+  put 0 into n
+  repeat until n &gt;= 5
+    add 1 to n
+  end repeat
+  probe "repeat until", n, "5"
+  put 0 into n
+  repeat forever
+    add 1 to n
+    if n = 7 then exit repeat
+  end repeat
+  probe "repeat forever exit", n, "7"
+  put 0 into n
+  repeat
+    add 1 to n
+    if n = 4 then exit repeat
+  end repeat
+  probe "bare repeat", n, "4"
+  put 0 into n
+  repeat with i = 1 to 5
+    if i mod 2 = 0 then next repeat
+    add 1 to n
+  end repeat
+  probe "next repeat", n, "3"
+  put 0 into n
+  repeat with i = 1 to 3
+    repeat with j = 1 to 3
+      if j = 2 then exit repeat
+      add 1 to n
+    end repeat
+  end repeat
+  probe "exit inner repeat only", n, "3"
+  put empty into s
+  repeat with i = 1 to 3
+    put i after s
+  end repeat
+  probe "loop var values", s, "123"
+  put empty into s
+  repeat with i = -1 to 1
+    put i &amp; ";" after s
+  end repeat
+  probe "loop over negatives", s, "-1;0;1;"
+  put "" into s
+  if 1 = 1 then put "a" after s
+  if 1 = 2 then put "b" after s
+  else put "c" after s
+  if 1 = 2 then
+    put "d" after s
+  else if 1 = 1 then
+    put "e" after s
+  else
+    put "f" after s
+  end if
+  if 1 = 1 then
+    put "g" after s
+  end if
+  if 1 = 2
+  then put "h" after s
+  else put "i" after s
+  if 1 = 1 then put "j" after s
+  else
+    put "k" after s
+  end if
+  if 1 = 2 then put "l" after s
+  else if 1 = 2 then put "m" after s
+  else put "n" after s
+  probe "if forms", s, "acegijn"
+  put "" into s
+  if false then
+    if true then put "x" after s
+    else put "y" after s
+  else
+    put "z" after s
+  end if
+  probe "nested if in skipped branch", s, "z"
+  put "" into s
+  if true then
+    if false then put "x" after s
+    else put "y" after s
+  else
+    put "z" after s
+  end if
+  probe "nested if in taken branch", s, "y"
+  put "a" &amp; ¬
+     "b" into s
+  probe "line continuation", s, "ab"
+  put 1 into v
+  do "put v + 1 into v"
+  probe "do modifies local", v, "2"
+  do "put 5 into w"
+  probe "do creates local", w, "5"
+  do "put 3 into v" &amp; return &amp; "add 4 to v"
+  probe "do with two lines", v, "7"
+  put "put 9 into v" into cmd
+  do cmd
+  probe "do variable", v, "9"
+  do "probeDouble 5"
+  probe "the result after do calling handler", the result
+  send "probeDouble 21" to this card
+  probe "the result after send", the result, "42"
+  probeDouble 4
+  probe "the result after handler call", the result, "8"
+  put the result into r
+  probe "the result read twice", r
+  probe "function result", probeTriple(3), "9"
+  probe "the result after function", the result
+  probe "factorial(5)", probeFact(5), "120"
+  probe "handler case insensitive", PROBETRIPLE(2), "6"
+  probe "function with expression arg", probeTriple(1 + 1), "6"
+  probe "function with string arg", probeTriple("2"), "6"
+  probe "nested function calls", probeTriple(probeTriple(1)), "9"
+  probeLeak
+  probe "local var not leaked", leak, "leak"
+  global gProbeGlobal
+  put "kept" into gProbeGlobal
+  probeReadGlobal
+  probe "global read in other handler", the result, "kept"
+  probeParams 1, "a b", x
+  probe "params 1,'a b',x", the result
+  probeParams 1, 2,
+  probe "params with trailing comma", the result
+  probeParams
+  probe "params none", the result
+  probeParams "x,y"
+  probe "params one with comma", the result
+  probeParams 1 + 1, 3 * 3
+  probe "params expressions", the result
+  send "probeParams 7,8" to this card
+  probe "params via send", the result
+  put 0 into n
+  repeat with i = 1 to 3
+    if i = 2 then
+      next repeat
+    end if
+    add 1 to n
+  end repeat
+  probe "next repeat in block if", n, "2"
+  put "" into s
+  repeat with i = 1 to 2
+    put i after s -- trailing comment
+    -- comment line
+  end repeat
+  probe "comments in loop", s, "12"
+  put 5 into x
+  if x &gt; 3 then put "big" into s
+  else put "small" into s
+  probe "if compare var", s, "big"
+  put true into t
+  if t then put "yes" into s
+  probe "if boolean var", s, "yes"
+  if "true" then put "str" into s
+  probe "if string true", s, "str"
+  probe "exit handler result", probeExitHandler(), "before"
+end runGroup
+
+function probeExitHandler
+  put "before" into r
+  return r
+  put "after" into r
+  return r
+end probeExitHandler</script>
+		</part>
+		<part>
+			<id>14</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>8</left>
+				<top>202</top>
+				<right>128</right>
+				<bottom>220</bottom>
+			</rect>
+			<style>rectangle</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>T: Objects</name>
+			<script>on mouseUp
+  put "Running..." into cd fld "Log"
+  probeHeader
+  runGroup
+  probeFooter
+  flushLog
+end mouseUp
+
+on runGroup
+  logLine "## Objects"
+  probe "number of cards", the number of cards, "2"
+  probe "number of bkgnds", the number of bkgnds, "1"
+  probe "number of cd flds", the number of cd flds, "3"
+  probe "number of cd btns", the number of cd btns, "26"
+  probe "number of bg flds", the number of bg flds, "0"
+  probe "number of bg btns", the number of bg btns, "0"
+  probe "number of cards of this bg", the number of cards of this bg, "2"
+  probe "number of this card", the number of this card, "1"
+  probe "number of cd Reference", the number of cd "Reference", "2"
+  probe "name of this card", the name of this card, "card " &amp; quote &amp; "Probe" &amp; quote
+  probe "short name of this card", the short name of this card, "Probe"
+  probe "abbr name of this card", the abbr name of this card
+  probe "long name of this card", the long name of this card
+  probe "id of this card = id of card 1", the id of this card = the id of card 1, "true"
+  probe "name of this stack", the name of this stack
+  probe "short name of this stack", the short name of this stack
+  probe "long name of this stack", the long name of this stack
+  probe "name of this bg", the name of this bg
+  probe "short name of this bg", the short name of this bg
+  probe "owner of this card", the owner of this card
+  probe "name of cd fld 1", the name of cd fld 1, "card field " &amp; quote &amp; "Log" &amp; quote
+  probe "short name of cd fld 1", the short name of cd fld 1, "Log"
+  probe "abbr name of cd fld 1", the abbr name of cd fld 1
+  probe "long name of cd fld 1", the long name of cd fld 1
+  probe "number of cd fld Log", the number of cd fld "Log", "1"
+  probe "number of cd fld Scratch", the number of cd fld "Scratch", "2"
+  probe "id of cd fld Log", the id of cd fld "Log"
+  probe "name of cd fld id", the name of cd fld id (the id of cd fld "Log"), "card field " &amp; quote &amp; "Log" &amp; quote
+  probe "name of cd btn 1", the name of cd btn 1, "card button " &amp; quote &amp; "Run All" &amp; quote
+  probe "short name of cd btn 1", the short name of cd btn 1, "Run All"
+  probe "name of card button 1", the name of card button 1, "card button " &amp; quote &amp; "Run All" &amp; quote
+  probe "name of cd button 1", the name of cd button 1, "card button " &amp; quote &amp; "Run All" &amp; quote
+  probe "name of card btn 1", the name of card btn 1, "card button " &amp; quote &amp; "Run All" &amp; quote
+  probe "name of cd field 1", the name of cd field 1, "card field " &amp; quote &amp; "Log" &amp; quote
+  probe "name of card field 1", the name of card field 1, "card field " &amp; quote &amp; "Log" &amp; quote
+  probe "id of me", the id of me = the id of cd btn "T: Objects", "true"
+  probe "short name of me", the short name of me, "T: Objects"
+  probe "name of me", the name of me, "card button " &amp; quote &amp; "T: Objects" &amp; quote
+  probe "number of me", the number of me = the number of cd btn "T: Objects", "true"
+  probe "there is a cd fld Log", there is a cd fld "Log", "true"
+  probe "there is a cd fld Nope", there is a cd fld "Nope", "false"
+  probe "there is a cd btn Nope", there is a cd btn "Nope", "false"
+  probe "there is a card Probe", there is a card "Probe", "true"
+  probe "there is a card 99", there is a card 99, "false"
+  probe "there is a bkgnd 1", there is a bkgnd 1, "true"
+  probe "there is a bkgnd 2", there is a bkgnd 2, "false"
+  probe "there is a cd fld id 99999", there is a cd fld id 99999, "false"
+  probe "there is a cd btn 99", there is a cd btn 99, "false"
+  probe "there is a cd fld log (case)", there is a cd fld "log", "true"
+  probe "there is a card probe (case)", there is a card "probe", "true"
+  probe "there is not a cd fld Nope", there is not a cd fld "Nope", "true"
+  probe "there is a cd fld 1 of cd 2", there is a cd fld 1 of cd 2, "true"
+  probe "there is a cd fld 9 of cd 2", there is a cd fld 9 of cd 2, "false"
+  probe "style of cd btn Run All", the style of cd btn "Run All", "roundRect"
+  probe "style of cd btn Check", the style of cd btn "Check", "checkBox"
+  probe "style of cd btn Radio", the style of cd btn "Radio", "radioButton"
+  probe "style of cd btn Icon Target", the style of cd btn "Icon Target", "rectangle"
+  probe "style of cd fld Log", the style of cd fld "Log", "scrolling"
+  probe "style of cd fld Scratch", the style of cd fld "Scratch", "rectangle"
+  probe "style of cd fld Hint", the style of cd fld "Hint", "transparent"
+  probe "showName Run All", the showName of cd btn "Run All", "true"
+  probe "autoHilite Check", the autoHilite of cd btn "Check", "true"
+  probe "autoHilite Icon Target", the autoHilite of cd btn "Icon Target", "false"
+  probe "hilite Check", the hilite of cd btn "Check", "false"
+  probe "hilite Radio", the hilite of cd btn "Radio", "true"
+  probe "icon of Icon Target", the icon of cd btn "Icon Target", "0"
+  probe "visible Icon Target", the visible of cd btn "Icon Target", "true"
+  probe "enabled Icon Target", the enabled of cd btn "Icon Target", "true"
+  probe "lockText Log", the lockText of cd fld "Log", "false"
+  probe "lockText Hint", the lockText of cd fld "Hint", "true"
+  probe "textFont Scratch", the textFont of cd fld "Scratch", "Geneva"
+  probe "textSize Scratch", the textSize of cd fld "Scratch", "10"
+  probe "textHeight Scratch", the textHeight of cd fld "Scratch"
+  probe "textStyle Scratch", the textStyle of cd fld "Scratch", "plain"
+  probe "textAlign Scratch", the textAlign of cd fld "Scratch", "left"
+  probe "textFont Run All", the textFont of cd btn "Run All"
+  probe "textSize Run All", the textSize of cd btn "Run All", "12"
+  probe "textStyle Run All", the textStyle of cd btn "Run All", "plain"
+  probe "textAlign Run All", the textAlign of cd btn "Run All", "center"
+  probe "textFont Hint", the textFont of cd fld "Hint", "Geneva"
+  probe "textSize Hint", the textSize of cd fld "Hint", "9"
+  probe "rect Scratch", the rect of cd fld "Scratch", "136,248,336,308"
+  probe "loc Scratch", the loc of cd fld "Scratch", "236,278"
+  probe "location Scratch", the location of cd fld "Scratch", "236,278"
+  probe "rectangle Scratch", the rectangle of cd fld "Scratch", "136,248,336,308"
+  probe "topLeft Scratch", the topLeft of cd fld "Scratch", "136,248"
+  probe "botRight Scratch", the botRight of cd fld "Scratch", "336,308"
+  probe "bottomRight Scratch", the bottomRight of cd fld "Scratch", "336,308"
+  probe "width Scratch", the width of cd fld "Scratch", "200"
+  probe "height Scratch", the height of cd fld "Scratch", "60"
+  probe "left,top,right,bottom Scratch", the left of cd fld "Scratch" &amp; "," &amp; the top of cd fld "Scratch" &amp; "," &amp; the right of cd fld "Scratch" &amp; "," &amp; the bottom of cd fld "Scratch", "136,248,336,308"
+  probe "item 3 of the rect", item 3 of the rect of cd fld "Scratch", "336"
+  probe "rect of this card", the rect of this card, "0,0,512,342"
+  probe "rect of card window", the rect of card window
+  probe "loc of card window", the loc of card window
+  probe "width of this card", the width of this card, "512"
+  probe "height of this card", the height of this card, "342"
+  probe "dontWrap Scratch", the dontWrap of cd fld "Scratch", "false"
+  probe "dontSearch Scratch", the dontSearch of cd fld "Scratch", "false"
+  probe "wideMargins Scratch", the wideMargins of cd fld "Scratch", "false"
+  probe "showLines Scratch", the showLines of cd fld "Scratch", "false"
+  probe "autoTab Scratch", the autoTab of cd fld "Scratch", "false"
+  probe "fixedLineHeight Scratch", the fixedLineHeight of cd fld "Scratch"
+  probe "multipleLines Scratch", the multipleLines of cd fld "Scratch", "false"
+  probe "autoSelect Scratch", the autoSelect of cd fld "Scratch", "false"
+  probe "scroll of Log", the scroll of cd fld "Log"
+  probe "script lines of Check", the number of lines in the script of cd btn "Check"
+  probe "script of Check", the script of cd btn "Check"
+  probe "script of Radio (empty)", the script of cd btn "Radio", ""
+  probe "script line 1 of Check", line 1 of the script of cd btn "Check", "on mouseUp"
+  probe "cantDelete this card", the cantDelete of this card, "false"
+  probe "dontSearch this card", the dontSearch of this card, "false"
+  probe "showPict this card", the showPict of this card, "true"
+  probe "marked this card", the marked of this card, "false"
+  probe "number of marked cards", the number of marked cards, "0"
+  probe "cantModify this stack", the cantModify of this stack, "false"
+  probe "cantAbort this stack", the cantAbort of this stack, "false"
+  probe "cantPeek this stack", the cantPeek of this stack, "false"
+  probe "cantDelete this stack", the cantDelete of this stack, "false"
+  probe "userLevel", the userLevel, "5"
+  probe "userModify", the userModify, "false"
+  probe "lockScreen", the lockScreen, "false"
+  probe "lockMessages", the lockMessages, "false"
+  probe "lockRecent", the lockRecent, "false"
+  probe "lockErrorDialogs", the lockErrorDialogs, "false"
+  probe "blindTyping", the blindTyping
+  probe "textArrows", the textArrows
+  probe "powerKeys", the powerKeys
+  probe "dragSpeed", the dragSpeed, "0"
+  probe "cursor", the cursor
+  probe "tool", the tool, "browse tool"
+  probe "sound", the sound, "done"
+  probe "mouseClick", the mouseClick, "false"
+  probe "optionKey", the optionKey, "up"
+  probe "shiftKey", the shiftKey, "up"
+  probe "commandKey", the commandKey, "up"
+  probe "mouseH is a number", the mouseH is a number, "true"
+  probe "mouseLoc is a point", the mouseLoc is a point, "true"
+  probe "clickLoc is a point", the clickLoc is a point, "true"
+  probe "screenRect", the screenRect
+  probe "screenRect is a rect", the screenRect is a rect, "true"
+  probe "version", the version
+  probe "long version", the long version
+  probe "version of HyperCard", the version of HyperCard
+  probe "version of this stack", the version of this stack
+  probe "environment", the environment
+  probe "systemVersion", the systemVersion
+  probe "diskSpace is a number", the diskSpace is a number, "true"
+  probe "heapSpace is a number", the heapSpace is a number, "true"
+  probe "stackSpace is a number", the stackSpace is a number, "true"
+  probe "freeSize is a number", the freeSize of this stack is a number, "true"
+  probe "size is a number", the size of this stack is a number, "true"
+  probe "seconds is a number", the seconds is a number, "true"
+  probe "ticks is an integer", the ticks is an integer, "true"
+  probe "seconds &gt; 3e9", the seconds &gt; 3000000000, "true"
+  probe "date", the date
+  probe "short date", the short date
+  probe "long date", the long date
+  probe "abbr date", the abbr date
+  probe "abbreviated date", the abbreviated date
+  probe "time", the time
+  probe "short time", the short time
+  probe "long time", the long time
+  probe "date is items", the number of items in the date
+  probe "long date is items", the number of items in the long date
+  probe "words in long date", the number of words in the long date
+  probe "chars in time", the number of chars in the time
+  probe "itemDelimiter", the itemDelimiter, ","
+  probe "numberFormat", the numberFormat, "0.######"
+  probe "language", the language
+  probe "scriptTextFont", the scriptTextFont
+  probe "scriptTextSize", the scriptTextSize
+  probe "stacksInUse", the stacksInUse
+  probe "stacks", the stacks
+  probe "windows", the windows
+  -- menus: unsupported in some HyperCards, so last
+  probe "number of menus", the number of menus
+  probe "name of menu 1", the name of menu 1
+  probe "name of menu 2", the name of menu 2
+  probe "number of menuItems of menu Edit", the number of menuItems of menu "Edit"
+  probe "name of menuItem 1 of menu Edit", the name of menuItem 1 of menu "Edit"
+  probe "name of card id", the name of card id (the id of this card), "card " &amp; quote &amp; "Probe" &amp; quote
+  -- HyperCard J-2.3: the scroll of a non-scrolling field is an error
+  probe "scroll of Scratch", the scroll of cd fld "Scratch"
+end runGroup</script>
+		</part>
+		<part>
+			<id>15</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>8</left>
+				<top>221</top>
+				<right>128</right>
+				<bottom>239</bottom>
+			</rect>
+			<style>rectangle</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>T: SetProps</name>
+			<script>on mouseUp
+  put "Running..." into cd fld "Log"
+  probeHeader
+  runGroup
+  probeFooter
+  flushLog
+end mouseUp
+
+on runGroup
+  logLine "## SetProps"
+  set the icon of cd btn "Icon Target" to 30001
+  probe "set icon existing id", the icon of cd btn "Icon Target", "30001"
+  set the icon of cd btn "Icon Target" to 12345
+  probe "set icon missing id (in handler)", the icon of cd btn "Icon Target", "30001"
+  set the icon of cd btn "Icon Target" to "ProbeIcon"
+  probe "set icon by name", the icon of cd btn "Icon Target", "30001"
+  set the icon of cd btn "Icon Target" to 0
+  probe "set icon 0", the icon of cd btn "Icon Target", "0"
+  set the icon of cd btn "Icon Target" to 1000
+  probe "set icon 1000 (HyperCard built-in)", the icon of cd btn "Icon Target"
+  set the icon of cd btn "Icon Target" to 0
+  set the hilite of cd btn "Check" to true
+  probe "set hilite true", the hilite of cd btn "Check", "true"
+  set the hilite of cd btn "Check" to false
+  probe "set hilite false", the hilite of cd btn "Check", "false"
+  set the hilite of cd btn "Icon Target" to true
+  probe "hilite of rectangle btn", the hilite of cd btn "Icon Target", "true"
+  set the hilite of cd btn "Icon Target" to false
+  set the hilite of cd btn "Radio" to false
+  probe "radio hilite false", the hilite of cd btn "Radio", "false"
+  set the hilite of cd btn "Radio" to true
+  hide cd btn "Icon Target"
+  probe "hide -&gt; visible", the visible of cd btn "Icon Target", "false"
+  show cd btn "Icon Target"
+  probe "show -&gt; visible", the visible of cd btn "Icon Target", "true"
+  set the visible of cd btn "Icon Target" to false
+  probe "set visible false", the visible of cd btn "Icon Target", "false"
+  set the visible of cd btn "Icon Target" to true
+  hide cd fld "Scratch"
+  probe "hide field", the visible of cd fld "Scratch", "false"
+  show cd fld "Scratch"
+  put the rect of cd btn "Icon Target" into savedRect
+  set the loc of cd btn "Icon Target" to 100,100
+  probe "set loc", the loc of cd btn "Icon Target", "100,100"
+  set the loc of cd btn "Icon Target" to "150,120"
+  probe "set loc string", the loc of cd btn "Icon Target", "150,120"
+  set the rect of cd btn "Icon Target" to 10,20,110,60
+  probe "set rect", the rect of cd btn "Icon Target", "10,20,110,60"
+  probe "loc after set rect", the loc of cd btn "Icon Target", "60,40"
+  probe "width after set rect", the width of cd btn "Icon Target", "100"
+  probe "height after set rect", the height of cd btn "Icon Target", "40"
+  set the width of cd btn "Icon Target" to 50
+  probe "rect after set width 50", the rect of cd btn "Icon Target"
+  set the height of cd btn "Icon Target" to 20
+  probe "rect after set height 20", the rect of cd btn "Icon Target"
+  set the topLeft of cd btn "Icon Target" to 0,0
+  probe "set topLeft", the topLeft of cd btn "Icon Target", "0,0"
+  probe "rect after set topLeft", the rect of cd btn "Icon Target", "0,0,50,20"
+  set the left of cd btn "Icon Target" to 30
+  probe "set left", the left of cd btn "Icon Target", "30"
+  probe "rect after set left", the rect of cd btn "Icon Target", "30,0,80,20"
+  set the bottom of cd btn "Icon Target" to 200
+  probe "set bottom", the bottom of cd btn "Icon Target", "200"
+  probe "rect after set bottom", the rect of cd btn "Icon Target", "30,180,80,200"
+  set the right of cd btn "Icon Target" to 100
+  probe "rect after set right", the rect of cd btn "Icon Target", "50,180,100,200"
+  set the botRight of cd btn "Icon Target" to 200,300
+  probe "rect after set botRight", the rect of cd btn "Icon Target", "150,280,200,300"
+  set the rect of cd btn "Icon Target" to savedRect
+  probe "rect restored", the rect of cd btn "Icon Target", savedRect
+  set the rect of cd btn "Icon Target" to 400,300,350,250
+  probe "set rect reversed corners", the rect of cd btn "Icon Target"
+  set the rect of cd btn "Icon Target" to savedRect
+  put the id of cd btn "Icon Target" into theId
+  set the name of cd btn "Icon Target" to "Renamed"
+  probe "set name", the short name of cd btn id theId, "Renamed"
+  probe "old name gone", there is a cd btn "Icon Target", "false"
+  set the name of cd btn id theId to "Icon Target"
+  probe "name restored", the short name of cd btn id theId, "Icon Target"
+  set the name of cd btn id theId to empty
+  probe "name set to empty", the name of cd btn id theId
+  probe "short name when unnamed", the short name of cd btn id theId
+  set the name of cd btn id theId to "Icon Target"
+  set the style of cd btn "Icon Target" to rectangle
+  probe "set style rectangle", the style of cd btn "Icon Target", "rectangle"
+  set the style of cd btn "Icon Target" to "checkBox"
+  probe "set style checkBox", the style of cd btn "Icon Target", "checkBox"
+  set the style of cd btn "Icon Target" to radioButton
+  probe "set style radioButton", the style of cd btn "Icon Target", "radioButton"
+  set the style of cd btn "Icon Target" to roundRect
+  probe "set style roundRect", the style of cd btn "Icon Target", "roundRect"
+  set the style of cd btn "Icon Target" to transparent
+  probe "set style transparent", the style of cd btn "Icon Target", "transparent"
+  set the style of cd btn "Icon Target" to opaque
+  probe "set style opaque", the style of cd btn "Icon Target", "opaque"
+  set the style of cd btn "Icon Target" to shadow
+  probe "set style shadow", the style of cd btn "Icon Target", "shadow"
+  set the style of cd btn "Icon Target" to standard
+  probe "set style standard", the style of cd btn "Icon Target", "standard"
+  set the style of cd btn "Icon Target" to default
+  probe "set style default", the style of cd btn "Icon Target", "default"
+  set the style of cd btn "Icon Target" to oval
+  probe "set style oval", the style of cd btn "Icon Target", "oval"
+  set the style of cd btn "Icon Target" to popup
+  probe "set style popup", the style of cd btn "Icon Target", "popup"
+  set the style of cd btn "Icon Target" to rectangle
+  set the style of cd fld "Scratch" to scrolling
+  probe "set field style scrolling", the style of cd fld "Scratch", "scrolling"
+  set the style of cd fld "Scratch" to opaque
+  probe "set field style opaque", the style of cd fld "Scratch", "opaque"
+  set the style of cd fld "Scratch" to rectangle
+  set the textAlign of cd fld "Scratch" to right
+  probe "set textAlign right", the textAlign of cd fld "Scratch", "right"
+  set the textAlign of cd fld "Scratch" to "center"
+  probe "set textAlign center", the textAlign of cd fld "Scratch", "center"
+  set the textAlign of cd fld "Scratch" to left
+  set the textStyle of cd fld "Scratch" to bold,italic
+  probe "set textStyle bold,italic", the textStyle of cd fld "Scratch"
+  set the textStyle of cd fld "Scratch" to "underline"
+  probe "set textStyle underline", the textStyle of cd fld "Scratch", "underline"
+  set the textStyle of cd fld "Scratch" to bold, italic, underline, outline, shadow, condense, extend
+  probe "set textStyle all", the textStyle of cd fld "Scratch"
+  set the textStyle of cd fld "Scratch" to plain
+  probe "set textStyle plain", the textStyle of cd fld "Scratch", "plain"
+  set the textFont of cd fld "Scratch" to "Courier"
+  probe "set textFont", the textFont of cd fld "Scratch", "Courier"
+  set the textFont of cd fld "Scratch" to "NoSuchFont"
+  probe "set textFont missing", the textFont of cd fld "Scratch"
+  set the textFont of cd fld "Scratch" to "Geneva"
+  set the textSize of cd fld "Scratch" to 14
+  probe "set textSize", the textSize of cd fld "Scratch", "14"
+  probe "textHeight after textSize 14", the textHeight of cd fld "Scratch"
+  set the textSize of cd fld "Scratch" to 10
+  probe "textHeight after textSize 10", the textHeight of cd fld "Scratch"
+  set the textHeight of cd fld "Scratch" to 20
+  probe "set textHeight 20", the textHeight of cd fld "Scratch", "20"
+  set the textHeight of cd fld "Scratch" to 13
+  set the lockText of cd fld "Scratch" to true
+  probe "set lockText", the lockText of cd fld "Scratch", "true"
+  set the lockText of cd fld "Scratch" to false
+  set the dontWrap of cd fld "Scratch" to true
+  probe "set dontWrap", the dontWrap of cd fld "Scratch", "true"
+  set the dontWrap of cd fld "Scratch" to false
+  set the showLines of cd fld "Scratch" to true
+  probe "set showLines", the showLines of cd fld "Scratch", "true"
+  set the showLines of cd fld "Scratch" to false
+  set the wideMargins of cd fld "Scratch" to true
+  probe "set wideMargins", the wideMargins of cd fld "Scratch", "true"
+  set the wideMargins of cd fld "Scratch" to false
+  set the showName of cd btn "Icon Target" to false
+  probe "set showName", the showName of cd btn "Icon Target", "false"
+  set the showName of cd btn "Icon Target" to true
+  set the autoHilite of cd btn "Icon Target" to true
+  probe "set autoHilite", the autoHilite of cd btn "Icon Target", "true"
+  set the autoHilite of cd btn "Icon Target" to false
+  set the enabled of cd btn "Icon Target" to false
+  probe "set enabled false", the enabled of cd btn "Icon Target", "false"
+  enable cd btn "Icon Target"
+  probe "enable", the enabled of cd btn "Icon Target", "true"
+  disable cd btn "Icon Target"
+  probe "disable", the enabled of cd btn "Icon Target", "false"
+  set the enabled of cd btn "Icon Target" to true
+  set the textFont of cd btn "Icon Target" to "Geneva"
+  probe "set btn textFont", the textFont of cd btn "Icon Target", "Geneva"
+  set the textFont of cd btn "Icon Target" to "Chicago"
+  set the textSize of cd btn "Icon Target" to 9
+  probe "set btn textSize", the textSize of cd btn "Icon Target", "9"
+  set the textSize of cd btn "Icon Target" to 12
+  set the textStyle of cd btn "Icon Target" to bold
+  probe "set btn textStyle", the textStyle of cd btn "Icon Target", "bold"
+  set the textStyle of cd btn "Icon Target" to plain
+  set the script of cd btn "Radio" to "on mouseUp" &amp; return &amp; "end mouseUp"
+  probe "set script", the script of cd btn "Radio", "on mouseUp" &amp; return &amp; "end mouseUp"
+  set the script of cd btn "Radio" to empty
+  probe "set script empty", the script of cd btn "Radio", ""
+  set the name of this card to "Renamed Card"
+  probe "set card name", the short name of this card, "Renamed Card"
+  set the name of this card to "Probe"
+  set the name of this bg to "Probe BG"
+  probe "set bg name", the short name of this bg, "Probe BG"
+  probe "name of bg after naming", the name of this bg, "bkgnd " &amp; quote &amp; "Probe BG" &amp; quote
+  set the name of this bg to empty
+  probe "bg name cleared", the name of this bg
+  set the marked of this card to true
+  probe "set marked", the marked of this card, "true"
+  probe "number of marked cards", the number of marked cards, "1"
+  probe "name of marked card 1", the short name of marked card 1, "Probe"
+  set the marked of this card to false
+  mark this card
+  probe "mark this card", the marked of this card, "true"
+  unmark this card
+  probe "unmark this card", the marked of this card, "false"
+  set the cantDelete of this card to true
+  probe "set cantDelete", the cantDelete of this card, "true"
+  set the cantDelete of this card to false
+  set the numberFormat to "0.00"
+  probe "numberFormat inside handler", the numberFormat, "0.00"
+  probeNumberFormatInner
+  probe "numberFormat seen by called handler", the result
+  set the numberFormat to "0.######"
+  set the lockScreen to true
+  probe "lockScreen true", the lockScreen, "true"
+  set the lockScreen to false
+  probe "lockScreen false", the lockScreen, "false"
+  lock screen
+  lock screen
+  unlock screen
+  probe "nested lock screen", the lockScreen
+  unlock screen
+  probe "unlocked twice", the lockScreen, "false"
+  set the lockMessages to true
+  probe "lockMessages true", the lockMessages, "true"
+  set the lockMessages to false
+  set the cursor to watch
+  set the cursor to 4
+  probe "cursor after set to 4", the cursor
+  set the userLevel to 3
+  probe "set userLevel 3", the userLevel, "3"
+  set the userLevel to 5
+  set the itemDelimiter to "."
+  probe "itemDelimiter '.'", item 2 of "a.b,c", "b,c"
+  probe "the itemDelimiter", the itemDelimiter, "."
+  probeItemDelimiterInner
+  probe "itemDelimiter seen by called handler", the result
+  set the itemDelimiter to ","
+  probe "itemDelimiter restored", item 2 of "a.b,c", "c"
+  set the dragSpeed to 100
+  probe "set dragSpeed", the dragSpeed, "100"
+  set the dragSpeed to 0
+  -- HyperCard J-2.3 errors on a missing icon *name* even inside a handler (a missing id is accepted)
+  set the icon of cd btn "Icon Target" to "ProbeIcon"
+  set the icon of cd btn "Icon Target" to "NoSuchIcon"
+  probe "set icon missing name (in handler)", the icon of cd btn "Icon Target"
+  -- HyperCard J-2.3: the cursor cannot be read ("that property cannot be retrieved")
+  set the cursor to watch
+  probe "cursor after set to watch", the cursor
+end runGroup
+
+on probeItemDelimiterInner
+  return the itemDelimiter &amp; "|" &amp; item 2 of "a.b,c"
+end probeItemDelimiterInner</script>
+		</part>
+		<part>
+			<id>16</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>8</left>
+				<top>240</top>
+				<right>128</right>
+				<bottom>258</bottom>
+			</rect>
+			<style>rectangle</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>T: Fields</name>
+			<script>on mouseUp
+  put "Running..." into cd fld "Log"
+  probeHeader
+  runGroup
+  probeFooter
+  flushLog
+end mouseUp
+
+on runGroup
+  logLine "## Fields"
+  put "a" &amp; return &amp; "b" into cd fld "Scratch"
+  probe "lines in field", the number of lines in cd fld "Scratch", "2"
+  probe "line 2 of field", line 2 of cd fld "Scratch", "b"
+  put "x" into line 5 of cd fld "Scratch"
+  probe "put into line 5 of field", cd fld "Scratch", "a" &amp; return &amp; "b" &amp; return &amp; return &amp; return &amp; "x"
+  probe "lines after", the number of lines in cd fld "Scratch", "5"
+  put empty into cd fld "Scratch"
+  probe "lines in empty field", the number of lines in cd fld "Scratch", "0"
+  probe "empty field is empty", cd fld "Scratch" is empty, "true"
+  probe "empty field = 0", cd fld "Scratch" = 0, "false"
+  put 5 into cd fld "Scratch"
+  probe "field + 1", cd fld "Scratch" + 1, "6"
+  probe "field is a number", cd fld "Scratch" is a number, "true"
+  put "abc" after cd fld "Scratch"
+  probe "put after field", cd fld "Scratch", "5abc"
+  put "Z" before cd fld "Scratch"
+  probe "put before field", cd fld "Scratch", "Z5abc"
+  put "Q" into char 2 of cd fld "Scratch"
+  probe "put into char of field", cd fld "Scratch", "ZQabc"
+  delete char 1 of cd fld "Scratch"
+  probe "delete char of field", cd fld "Scratch", "Qabc"
+  put "a,b" into cd fld "Scratch"
+  put "c" into item 3 of cd fld "Scratch"
+  probe "put into item of field", cd fld "Scratch", "a,b,c"
+  put "1" &amp; return &amp; "2" &amp; return &amp; "3" into cd fld "Scratch"
+  probe "value of field line", the value of line 2 of cd fld "Scratch", "2"
+  probe "field via number", cd fld 2, "1" &amp; return &amp; "2" &amp; return &amp; "3"
+  probe "field via id", cd fld id (the id of cd fld "Scratch") = cd fld "Scratch", "true"
+  probe "chars in field", the number of chars in cd fld "Scratch", "5"
+  probe "field of this card", cd fld "Scratch" of this card, "1" &amp; return &amp; "2" &amp; return &amp; "3"
+  probe "field of card 1", cd fld "Scratch" of card 1, "1" &amp; return &amp; "2" &amp; return &amp; "3"
+  probe "field of cd Probe", cd fld "Scratch" of cd "Probe", "1" &amp; return &amp; "2" &amp; return &amp; "3"
+  probe "field lowercase name", cd fld "scratch", "1" &amp; return &amp; "2" &amp; return &amp; "3"
+  probe "the value of cd fld", the value of cd fld "Scratch"
+  add 1 to line 3 of cd fld "Scratch"
+  probe "add to line of field", cd fld "Scratch", "1" &amp; return &amp; "2" &amp; return &amp; "4"
+  put "hello world" into cd fld "Scratch"
+  probe "word 2 of field", word 2 of cd fld "Scratch", "world"
+  probe "field contains", cd fld "Scratch" contains "WORLD", "true"
+  probe "field = text", cd fld "Scratch" = "Hello World", "true"
+  probe "field on other card is empty", cd fld "Reference" of cd "Reference" is empty
+  probe "field on other card by number", cd fld "Manual" of cd 2 is empty, "false"
+  probe "line 1 of other card field", line 1 of cd fld "Manual" of cd "Reference"
+  put "trailing" &amp; return into cd fld "Scratch"
+  probe "field keeps trailing return", the number of chars in cd fld "Scratch", "9"
+  probe "lines in field with trailing return", the number of lines in cd fld "Scratch"
+  put "a" &amp; return &amp; "b" &amp; return &amp; "c" into cd fld "Scratch"
+  put "X" into line 2 of cd fld "Scratch"
+  probe "put into line 2 of field", cd fld "Scratch", "a" &amp; return &amp; "X" &amp; return &amp; "c"
+  delete line 2 of cd fld "Scratch"
+  probe "delete line 2 of field", cd fld "Scratch", "a" &amp; return &amp; "c"
+  put "Y" after line 1 of cd fld "Scratch"
+  probe "put after line 1 of field", cd fld "Scratch", "aY" &amp; return &amp; "c"
+  put "Z" before line 2 of cd fld "Scratch"
+  probe "put before line 2 of field", cd fld "Scratch", "aY" &amp; return &amp; "Zc"
+  put "a,b" into cd fld "Scratch"
+  delete item 1 of cd fld "Scratch"
+  probe "delete item of field", cd fld "Scratch", "b"
+  put empty into cd fld "Scratch"
+  put "one" into line 1 of cd fld "Scratch"
+  probe "put into line 1 of empty field", cd fld "Scratch", "one"
+  put "two" into line 2 of cd fld "Scratch"
+  probe "put into line 2 of one-line field", cd fld "Scratch", "one" &amp; return &amp; "two"
+  put empty into cd fld "Scratch"
+  put "a" into cd fld "Scratch"
+  put "b" after cd fld "Scratch"
+  put "c" after cd fld "Scratch"
+  probe "put after field twice", cd fld "Scratch", "abc"
+  put 1 + 1 into cd fld "Scratch"
+  probe "put number into field", cd fld "Scratch", "2"
+  put 1/3 into cd fld "Scratch"
+  probe "put 1/3 into field", cd fld "Scratch", "0.333333"
+  put true into cd fld "Scratch"
+  probe "put true into field", cd fld "Scratch", "true"
+  probe "field as boolean", cd fld "Scratch" and true, "true"
+  put "3" into cd fld "Scratch"
+  probe "field * 2", cd fld "Scratch" * 2, "6"
+  probe "field &lt; 10", cd fld "Scratch" &lt; 10, "true"
+  probe "field &lt; '10'", cd fld "Scratch" &lt; "10", "true"
+  put empty into cd fld "Scratch"
+  probe "get field into it", probeGetIt(), "got"
+  -- chunk-level text styles (HyperCard 2.x); may error where unsupported, so they come last
+  put "x" into cd fld "Scratch"
+  set the textStyle of char 1 of cd fld "Scratch" to bold
+  probe "textStyle of char 1", the textStyle of char 1 of cd fld "Scratch", "bold"
+  probe "textStyle of field with styled char", the textStyle of cd fld "Scratch"
+  put "xy" into cd fld "Scratch"
+  probe "textStyle of char 2 after put", the textStyle of char 2 of cd fld "Scratch"
+  set the textStyle of char 1 to 2 of cd fld "Scratch" to plain
+  put "ab" into cd fld "Scratch"
+  set the textFont of char 1 of cd fld "Scratch" to "Courier"
+  probe "textFont of char 1", the textFont of char 1 of cd fld "Scratch", "Courier"
+  probe "textFont of char 2", the textFont of char 2 of cd fld "Scratch", "Geneva"
+  probe "textFont of field mixed", the textFont of cd fld "Scratch"
+  set the textFont of char 1 to 2 of cd fld "Scratch" to "Geneva"
+  set the textSize of char 1 of cd fld "Scratch" to 18
+  probe "textSize of char 1", the textSize of char 1 of cd fld "Scratch", "18"
+  probe "textSize of field mixed", the textSize of cd fld "Scratch"
+  set the textSize of char 1 to 2 of cd fld "Scratch" to 10
+  set the textStyle of line 1 of cd fld "Scratch" to italic
+  probe "textStyle of line 1", the textStyle of line 1 of cd fld "Scratch", "italic"
+  probe "textStyle of word 1", the textStyle of word 1 of cd fld "Scratch", "italic"
+  set the textStyle of cd fld "Scratch" to plain
+  probe "textStyle after field-level plain", the textStyle of char 1 of cd fld "Scratch", "plain"
+  probe "the selectedText", the selectedText
+  probe "the selectedLine", the selectedLine
+  probe "the selectedChunk", the selectedChunk
+  probe "the selectedField", the selectedField
+  probe "the selection", the selection
+  probe "the number of chars in the selection", the number of chars in the selection, "0"
+end runGroup
+
+function probeGetIt
+  put "got" into cd fld "Scratch"
+  get cd fld "Scratch"
+  put empty into cd fld "Scratch"
+  return it
+end probeGetIt</script>
+		</part>
+		<part>
+			<id>17</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>8</left>
+				<top>259</top>
+				<right>128</right>
+				<bottom>277</bottom>
+			</rect>
+			<style>rectangle</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>T: Dates</name>
+			<script>on mouseUp
+  put "Running..." into cd fld "Log"
+  probeHeader
+  runGroup
+  probeFooter
+  flushLog
+end mouseUp
+
+on runGroup
+  logLine "## Dates"
+  put "1/1/2000" into d
+  convert d to seconds
+  probe "convert 1/1/2000 to seconds", d, "3029529600"
+  convert d to dateItems
+  probe "seconds to dateItems", d, "2000,1,1,0,0,0,7"
+  convert d to short date
+  probe "dateItems to short date", d
+  convert d to long date
+  probe "short date to long date", d
+  convert d to abbr date
+  probe "long date to abbr date", d
+  convert d to seconds
+  probe "abbr date back to seconds", d, "3029529600"
+  put "2000,1,1,0,0,0,7" into d
+  convert d to seconds
+  probe "dateItems to seconds", d, "3029529600"
+  put "2000,1,1,0,0,0,1" into d
+  convert d to seconds
+  probe "dateItems wrong weekday to seconds", d, "3029529600"
+  put "2000,2,30,0,0,0,0" into d
+  convert d to dateItems
+  probe "dateItems normalize 2/30", d, "2000,3,1,0,0,0,4"
+  put "2000,1,1,25,0,0,0" into d
+  convert d to dateItems
+  probe "dateItems normalize hour 25", d, "2000,1,2,1,0,0,1"
+  put "2000,13,1,0,0,0,0" into d
+  convert d to dateItems
+  probe "dateItems normalize month 13", d, "2001,1,1,0,0,0,2"
+  put "2000,1,0,0,0,0,0" into d
+  convert d to dateItems
+  probe "dateItems normalize day 0", d, "1999,12,31,0,0,0,6"
+  put "2000,1,1,0,0,-1,0" into d
+  convert d to dateItems
+  probe "dateItems normalize second -1", d, "1999,12,31,23,59,59,6"
+  put 0 into d
+  convert d to dateItems
+  probe "seconds 0 to dateItems", d, "1904,1,1,0,0,0,6"
+  put 0 into d
+  convert d to long date
+  probe "seconds 0 to long date", d
+  put 86400 into d
+  convert d to short date
+  probe "seconds 86400 to short date", d
+  put 3029529600 into d
+  convert d to long time
+  probe "seconds to long time", d
+  put 3029529600 + 3600*13 + 60*2 + 3 into d
+  convert d to long time
+  probe "13:02:03 to long time", d
+  convert d to time
+  probe "long time to time", d
+  convert d to dateItems
+  probe "time back to dateItems", d
+  put 3029529600 + 3600*13 + 60*2 + 3 into d
+  convert d to short date and long time
+  probe "to short date and long time", d
+  convert d to seconds
+  probe "short date and long time back to seconds", d, "3029576523"
+  put 3029529600 + 3600*13 + 60*2 + 3 into d
+  convert d to long date and time
+  probe "to long date and time", d
+  put "1/1/2000" into d
+  convert d to long time
+  probe "date only to long time", d
+  put "12:00" into d
+  convert d to seconds
+  probe "time only to seconds is a number", d is a number, "true"
+  put "12:00" into d
+  convert d to dateItems
+  probe "time only to dateItems items", the number of items in d, "7"
+  probe "time only to dateItems hour", item 4 of d, "12"
+  put "1/1/2000 12:00" into d
+  convert d to seconds
+  probe "date time to seconds", d, "3029572800"
+  put "1/1/2000 12:00 PM" into d
+  convert d to seconds
+  probe "date 12:00 PM to seconds", d
+  put "1/1/2000 12:00 AM" into d
+  convert d to seconds
+  probe "date 12:00 AM to seconds", d
+  put "1/1/2000 1:00 PM" into d
+  convert d to seconds
+  probe "date 1:00 PM to seconds", d
+  put "2/29/2000" into d
+  convert d to dateItems
+  probe "leap day 2000", d, "2000,2,29,0,0,0,3"
+  put "2/29/1900" into d
+  convert d to dateItems
+  probe "2/29/1900 (not leap)", d
+  put "12/31/1999" into d
+  convert d to seconds
+  probe "12/31/1999 to seconds", d, "3029443200"
+  put "1/1/00" into d
+  convert d to dateItems
+  probe "two digit year 00", d
+  put "1/1/50" into d
+  convert d to dateItems
+  probe "two digit year 50", d
+  put "1/1/99" into d
+  convert d to dateItems
+  probe "two digit year 99", d
+  put "13/1/2000" into d
+  convert d to dateItems
+  probe "month 13 date string", d
+  put "hello" into d
+  convert d to seconds
+  probe "convert hello", d
+  probe "the result after bad convert", the result
+  put "January 1, 2000" into d
+  convert d to seconds
+  probe "convert January 1, 2000", d
+  put "Saturday, January 1, 2000" into d
+  convert d to seconds
+  probe "convert long date text", d
+  put "Sat, Jan 1, 2000" into d
+  convert d to seconds
+  probe "convert abbr date text", d
+  put the date into d
+  convert d to seconds
+  probe "the date converts to number", d is a number, "true"
+  put the seconds into s1
+  put the date into d
+  convert d to seconds
+  probe "the date &lt;= the seconds", d &lt;= s1, "true"
+  probe "the date within a day", s1 - d &lt; 86400 and s1 - d &gt;= 0, "true"
+  put the long date into d
+  convert d to seconds
+  probe "the long date converts", d is a number, "true"
+  put the time into d
+  convert d to seconds
+  probe "the time converts", d is a number, "true"
+  put the long time into d
+  convert d to dateItems
+  probe "the long time to dateItems items", the number of items in d, "7"
+  put the seconds into d
+  convert d to dateItems
+  probe "the seconds to dateItems year", item 1 of d &gt;= 2020, "true"
+  put "1/1/2000" into d
+  convert d to seconds
+  put d into d2
+  convert d2 to dateItems
+  convert d2 to seconds
+  probe "seconds round trip", d2, "3029529600"
+  put the date into d
+  put d into d2
+  convert d2 to seconds
+  convert d2 to short date
+  probe "the date round trip", d2 = d, "true"
+  put "1/1/2000" into d
+  convert d to seconds
+  add 86400 * 366 to d
+  convert d to short date
+  probe "1/1/2000 plus 366 days", d
+end runGroup</script>
+		</part>
+		<part>
+			<id>18</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>8</left>
+				<top>278</top>
+				<right>128</right>
+				<bottom>296</bottom>
+			</rect>
+			<style>rectangle</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>T: Messages</name>
+			<script>on mouseUp
+  put "Running..." into cd fld "Log"
+  probeHeader
+  runGroup
+  probeFooter
+  flushLog
+end mouseUp
+
+on runGroup
+  global gProbePath, gProbeClicked
+  logLine "## Messages"
+  probeTargetReport
+  probe "target via message path", the result
+  probe "short name of the target", the short name of the target, "T: Messages"
+  probe "the target", the target
+  probe "the target = me", the target = the name of me
+  send "probeTargetReport" to this card
+  probe "target via send to card", the result, "card " &amp; quote &amp; "Probe" &amp; quote &amp; "|Probe"
+  send "probeTargetReport" to cd btn "Check"
+  probe "target via send to button", the result, "card button " &amp; quote &amp; "Check" &amp; quote &amp; "|Check"
+  send "probeTargetReport" to this stack
+  probe "target via send to stack", the result
+  send "probeTargetReport" to this bg
+  probe "target via send to bg", the result
+  send "probeTargetReport" to cd "Reference"
+  probe "target via send to other card", the result, "card " &amp; quote &amp; "Reference" &amp; quote &amp; "|Reference"
+  send "probeWho" to cd btn "Check"
+  probe "me inside sent-to button", the result, "Check|card button " &amp; quote &amp; "Check" &amp; quote
+  send "probeCardTarget" to this card
+  probe "card handler sees target", the result, "card " &amp; quote &amp; "Probe" &amp; quote
+  probe "the name of me", the name of me, "card button " &amp; quote &amp; "T: Messages" &amp; quote
+  probe "me as container", me
+  put empty into gProbePath
+  probePass
+  probe "pass chain", gProbePath, "card,background,stack"
+  put empty into gProbePath
+  probeNoPass
+  probe "no pass stops at card", gProbePath, "card"
+  put empty into gProbePath
+  send "probePass" to this stack
+  probe "send to stack skips card", gProbePath, "stack"
+  put empty into gProbePath
+  send "probePass" to this bg
+  probe "send to bg", gProbePath, "background,stack"
+  put empty into gProbeClicked
+  send "mouseUp" to cd btn "Check"
+  probe "send mouseUp runs handler", gProbeClicked, "Check clicked"
+  probe "send mouseUp does not toggle checkbox", the hilite of cd btn "Check", "false"
+  put empty into gProbeClicked
+  send mouseUp to cd btn "Check"
+  probe "send unquoted message", gProbeClicked, "Check clicked"
+  put empty into gProbeClicked
+  send "mouseDown" to cd btn "Check"
+  probe "send unhandled message", gProbeClicked, ""
+  probe "the result after unhandled send", the result
+  send "probeDouble 4" to cd btn "Check"
+  probe "send to button falls through to stack", the result, "8"
+  send "probeDouble" &amp;&amp; 5 to this card
+  probe "send with &amp;&amp; parameter", the result, "10"
+  put 6 into n
+  send "probeDouble n" to this card
+  probe "send with variable name (not value)", the result
+  send "probeDouble" &amp;&amp; n to this card
+  probe "send with variable value", the result, "12"
+  probe "the long name of me", the long name of me
+  probe "the long id of me", the long id of me
+  probe "the abbr id of me", the abbr id of me
+  probe "the id of me", the id of me
+  probe "the short id of me", the short id of me
+  probe "the number of me", the number of me
+  probe "name of the target", the name of the target
+  probe "the target is me", the target is the name of me
+  send "probeMsgFromCard" to this card
+  probe "handler in card script", the result, "card handler"
+  send "probeMsgFromBg" to this card
+  probe "handler in bg script via card", the result, "bg handler"
+  put empty into gProbePath
+  probeFromStack
+  probe "message sent from a stack handler reaches card handler?", gProbePath
+  put empty into gProbePath
+  send "probeFromBg" to this bg
+  probe "message sent from a bg handler reaches card handler?", gProbePath
+  put empty into gProbeClicked
+  do "probeDouble 8"
+  probe "do calling handler", the result
+  probe "value calling function", value("probeTriple(4)"), "12"
+  probe "function via send result", probeSendResult(), "42"
+  probe "params: paramCount", probeCountParams(1, 2, 3), "3"
+  probe "params: paramCount empty", probeCountParams(), "0"
+  probe "params: paramCount empty string", probeCountParams(""), "1"
+  probe "params: the params of function", probeParamsOfFunction(1, "a b")
+  probe "param(1) of function", probeParam1("x"), "x"
+  probe "missing param is empty", probeParam1(), ""
+  probe "extra params ignored", probeParam1("a", "b"), "a"
+  probe "handler modifies param copy", probeModifyParam(), "original"
+  probe "recursion depth 50", probeDepth(50), "50"
+  probe "the result set then cleared by function", probeResultThenCall(), ""
+end runGroup
+
+function probeSendResult
+  send "probeDouble 21" to this card
+  return the result
+end probeSendResult
+
+function probeCountParams
+  return the paramCount
+end probeCountParams
+
+function probeParamsOfFunction
+  return the params
+end probeParamsOfFunction
+
+function probeParam1 a
+  return param(1)
+end probeParam1
+
+function probeModifyParam
+  put "original" into v
+  probeChange v
+  return v
+end probeModifyParam
+
+on probeChange x
+  put "changed" into x
+end probeChange
+
+function probeDepth n
+  if n = 0 then return 0
+  return probeDepth(n - 1) + 1
+end probeDepth
+
+function probeResultThenCall
+  probeDouble 1
+  put probeTriple(1) into unused
+  return the result
+end probeResultThenCall</script>
+		</part>
+		<part>
+			<id>19</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>8</left>
+				<top>297</top>
+				<right>128</right>
+				<bottom>315</bottom>
+			</rect>
+			<style>rectangle</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>T: Japanese</name>
+			<script>on mouseUp
+  put "Running..." into cd fld "Log"
+  probeHeader
+  runGroup
+  probeFooter
+  flushLog
+end mouseUp
+
+-- Two-byte text. Real (Japanese) HyperCard counts bytes; HyperZebra counts
+-- characters, so most of these are recorded without an expected value.
+on runGroup
+  logLine "## Japanese"
+  probe "length of 日本", the length of "日本"
+  probe "char 1 of 日本", char 1 of "日本"
+  probe "char 2 of 日本", char 2 of "日本"
+  probe "char 1 to 2 of 日本語", char 1 to 2 of "日本語"
+  probe "chars in あいう", the number of chars in "あいう"
+  probe "last char of あいう", last char of "あいう"
+  probe "'あ' &lt; 'い'", "あ" &lt; "い"
+  probe "'い' &lt; 'あ'", "い" &lt; "あ"
+  probe "offset(い, あいう)", offset("い", "あいう")
+  probe "'日本' contains '本'", "日本" contains "本"
+  probe "'日本' = '日本'", "日本" = "日本", "true"
+  probe "'あ' = 'ア'", "あ" = "ア", "false"
+  probe "'ア' = 'ｱ'", "ア" = "ｱ", "false"
+  probe "'Ａ' = 'A'", "Ａ" = "A"
+  probe "'ａ' = 'Ａ'", "ａ" = "Ａ"
+  probe "length of ａ", the length of "ａ"
+  probe "charToNum(あ)", charToNum("あ")
+  probe "charToNum(char 1 of あ)", charToNum(char 1 of "あ")
+  probe "words in '日本 語'", the number of words in "日本 語", "2"
+  probe "words in '日本　語' (ideographic space)", the number of words in "日本　語"
+  probe "items in 'あ,い'", the number of items in "あ,い", "2"
+  probe "item 2 of 'あ,い'", item 2 of "あ,い", "い"
+  probe "lines in 'あ'&amp;return&amp;'い'", the number of lines in ("あ" &amp; return &amp; "い"), "2"
+  probe "'あいう' &amp; 'え'", "あいう" &amp; "え", "あいうえ"
+  put "あいう" into z
+  put "X" into char 2 of z
+  probe "put into char 2 of あいう", z
+  put "あいう" into z
+  delete char 1 of z
+  probe "delete char 1 of あいう", z
+  put "あいう" into z
+  delete last char of z
+  probe "delete last char of あいう", z
+  put "あいう" into cd fld "Scratch"
+  probe "japanese field chars", the number of chars in cd fld "Scratch"
+  probe "japanese field char 2", char 2 of cd fld "Scratch"
+  probe "japanese field contains", cd fld "Scratch" contains "い", "true"
+  put empty into cd fld "Scratch"
+  put "い" &amp; return &amp; "あ" &amp; return &amp; "う" into z
+  sort lines of z
+  probe "sort japanese", z
+  put "ア" &amp; return &amp; "あ" &amp; return &amp; "ｱ" into z
+  sort lines of z
+  probe "sort kana kinds", z
+  put "b" &amp; return &amp; "あ" &amp; return &amp; "a" into z
+  sort lines of z
+  probe "sort mixed ascii japanese", z
+  put "全角１２３" into z
+  probe "fullwidth digits is a number", z is a number
+  probe "japanese in label 日本語", "ok", "ok"
+  probe "ideographic space is empty", "　" is empty
+  probe "words in ideographic space only", the number of words in "　"
+  probe "half-width kana ｱｲｳ length", the length of "ｱｲｳ"
+  probe "symbol ♥ length", the length of "♥"
+  probe "yen sign length", the length of "¥"
+  probe "backslash vs yen", "\" = "¥"
+  probe "charToNum(backslash)", charToNum("\")
+  probe "charToNum(¥)", charToNum("¥")
+  probe "numToChar(92)", numToChar(92)
+  probe "numToChar(128) length", the length of numToChar(128)
+  probe "charToNum(numToChar(129))", charToNum(numToChar(129))
+end runGroup</script>
+		</part>
+		<part>
+			<id>20</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>8</left>
+				<top>316</top>
+				<right>128</right>
+				<bottom>334</bottom>
+			</rect>
+			<style>rectangle</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>T: Risky</name>
+			<script>on mouseUp
+  put "Running..." into cd fld "Log"
+  probeHeader
+  runGroup
+  probeFooter
+  flushLog
+end mouseUp
+
+-- Probes that may raise a script error in one of the HyperCards. They live in
+-- their own group so an error here does not lose the other groups; after an
+-- error, click "Show Log" to see how far this group got.
+on runGroup
+  logLine "## Risky"
+  probe "item 0 of 'a,b'", item 0 of "a,b"
+  probe "char 0 of 'abc'", char 0 of "abc"
+  probe "word 0 of 'a b'", word 0 of "a b"
+  probe "line 0 of 'a'", line 0 of "a"
+  probe "sqrt(-1)", sqrt(-1)
+  probe "1/0", 1/0
+  probe "-1/0", -1/0
+  probe "0/0", 0/0
+  probe "10^400", 10^400
+  probe "exp(1000)", exp(1000)
+  probe "0^0", 0^0
+  probe "(-8)^(1/3)", (-8)^(1/3)
+  probe "ln(0)", ln(0)
+  probe "ln(-1)", ln(-1)
+  probe "1 mod 0", 1 mod 0
+  probe "1 div 0", 1 div 0
+  probe "random(0)", random(0)
+  probe "random(-3)", random(-3)
+  probe "random(2.5) in 1..2", random(2.5) is in "1,2"
+  set numberFormat to "0.0"
+  probe "numberFormat 0.0 of 0.25", 0.25 + 0
+  probe "numberFormat 0.0 of 0.35", 0.35 + 0
+  set numberFormat to "0.######"
+  put "Mon, Jan 1, 2000" into d
+  convert d to seconds
+  probe "weekday mismatch convert", d &amp; "|" &amp; the result
+  probe "annuity(0.1,10)", annuity(0.1,10), "6.144567"
+  probe "compound(0.1,10)", compound(0.1,10), "2.593742"
+  probe "sum(1,2,3)", sum(1,2,3), "6"
+  probe "numToChar(256)", numToChar(256)
+  probe "numToChar(0) length", the length of numToChar(0)
+  probe "charToNum(numToChar(200))", charToNum(numToChar(200)), "200"
+  probe "the length of numToChar(200)", the length of numToChar(200), "1"
+  probe "number of items in 'a,b' + 1", the number of items in "a,b" + 1
+  probe "number of words in 'a' &amp; 'b'", the number of words in "a" &amp; "b", "1b"
+  probe "'' + 0", "" + 0
+  probe "empty + 1", empty + 1
+  probe "'3 ' * 2", "3 " * 2
+  probe "the params in message box style", the params
+  probe "param(0)", param(0), "runGroup"
+  probe "do return", probeDoReturn()
+  probe "the windows", the windows
+  probe "the stacks", the stacks
+  probe "the stacksInUse", the stacksInUse
+  probe "the language", the language
+  probe "the number of windows", the number of windows
+  probe "the name of window 1", the name of window 1
+  probe "the id of window 1", the id of window 1
+  probe "the visible of window 1", the visible of window 1
+  probe "the rect of window Message", the rect of window "Message"
+  probe "the visible of msg", the visible of msg
+  probe "the loc of msg", the loc of msg
+  probe "the visible of tool window", the visible of tool window
+  probe "the visible of pattern window", the visible of pattern window
+  probe "the name of cd btn 99", the name of cd btn 99
+  probe "the name of cd fld 'Nope'", the name of cd fld "Nope"
+  probe "cd fld 'Nope'", cd fld "Nope"
+  probe "fld 'Scratch' (no cd prefix)", fld "Scratch"
+  probe "the name of card 99", the name of card 99
+  probe "the number of card 'Nope'", the number of card "Nope"
+  probe "char -1 of 'abc'", char -1 of "abc"
+  probe "item 2 of 5", item 2 of 5
+  probe "word 2 of empty", word 2 of empty, ""
+  probe "the value of empty", the value of empty
+  probe "value('')", value("")
+  probe "value(' ')", value(" ")
+  probe "value('1 + ')", value("1 + ")
+  probe "value('x')", value("x")
+  probe "value('the date') is a date", value("the date") is a date
+  probe "value of function", value("probeTriple(3)")
+  probe "value of unquoted", value(hello)
+  probe "'１２' + 1 (fullwidth digits)", "１２" + 1
+  send "probeTriple(2)" to this card
+  probe "send function call", the result
+  -- loops with fractional counts/bounds: an error here ends the group, so they come last
+  put 0 into n
+  repeat 2.7 times
+    add 1 to n
+  end repeat
+  probe "repeat 2.7 times", n
+  put empty into s
+  repeat with i = 1.5 to 3
+    put i &amp; ";" after s
+  end repeat
+  probe "repeat with fractional start", s
+  probe "not 1 = 2", not 1 = 2
+  -- the following probably error in HyperCard too (each aborts the group, so they come last)
+  probe "'10x' + 20", "10x" + 20
+  probe "true + 1", true + 1
+  probe "'tom' + 'cat'", "tom" + "cat"
+  put 5 into x
+  if x then put "y" into s
+  probe "if numeric value", s
+end runGroup
+
+function probeDoReturn
+  do "return 5"
+  return "after do:" &amp; the result
+end probeDoReturn</script>
+		</part>
+		<part>
+			<id>21</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>344</left>
+				<top>292</top>
+				<right>424</right>
+				<bottom>307</bottom>
+			</rect>
+			<style>rectangle</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>T: Syntax E</name>
+			<script>on mouseUp
+  put "Running..." into cd fld "Log"
+  probeHeader
+  runGroup
+  probeFooter
+  flushLog
+end mouseUp
+
+-- Exponent notation. HyperCard J-2.3 does not compile e-notation literals at
+-- all (the whole handler fails to load), so they live in their own group.
+on runGroup
+  logLine "## Syntax E"
+  probe "1e6+0", 1e6+0
+  probe "1e3 literal", 1e3
+  probe "1E3 literal", 1E3
+  probe "1.5e2+0", 1.5e2+0
+  probe "1e-7*1", 1e-7*1
+  probe "1e2 = 100", 1e2 = 100
+  probe "'1e2' + 1", "1e2" + 1
+  put 1e3 into s
+  probe "length of var holding 1e3", the length of s
+  probe "var 1e3 + 0", s + 0
+  probe "trunc(1e20)", trunc(1e20)
+  probe "round(1e20)", round(1e20)
+  probe "1e20 mod 7", 1e20 mod 7
+end runGroup</script>
+		</part>
+		<part>
+			<id>22</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>426</left>
+				<top>292</top>
+				<right>506</right>
+				<bottom>307</bottom>
+			</rect>
+			<style>rectangle</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>T: Syntax JP</name>
+			<script>on mouseUp
+  put "Running..." into cd fld "Log"
+  probeHeader
+  runGroup
+  probeFooter
+  flushLog
+end mouseUp
+
+-- An unquoted two-byte literal (HyperCard J-2.3 fails to compile the handler).
+on runGroup
+  logLine "## Syntax JP"
+  probe "unquoted japanese literal", こんにちは
+end runGroup</script>
+		</part>
+		<part>
+			<id>23</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>344</left>
+				<top>308</top>
+				<right>424</right>
+				<bottom>323</bottom>
+			</rect>
+			<style>rectangle</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>T: Syntax Chunks</name>
+			<script>on mouseUp
+  put "Running..." into cd fld "Log"
+  probeHeader
+  runGroup
+  probeFooter
+  flushLog
+end mouseUp
+
+-- Plural chunk ranges (chars/items N to M).
+on runGroup
+  logLine "## Syntax Chunks"
+  probe "chars 1 to 2 of 'abc'", chars 1 to 2 of "abc"
+  probe "items 1 to 2 of 'a,b,c'", items 1 to 2 of "a,b,c"
+end runGroup</script>
+		</part>
+		<part>
+			<id>24</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>426</left>
+				<top>308</top>
+				<right>506</right>
+				<bottom>323</bottom>
+			</rect>
+			<style>rectangle</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>T: Syntax Parts</name>
+			<script>on mouseUp
+  put "Running..." into cd fld "Log"
+  probeHeader
+  runGroup
+  probeFooter
+  flushLog
+end mouseUp
+
+-- "part" objects (HyperCard 2.2+).
+on runGroup
+  logLine "## Syntax Parts"
+  probe "the number of cd parts", the number of cd parts
+  probe "name of cd part 1", the name of cd part 1
+  probe "name of cd part 1 by short", the short name of cd part 1
+end runGroup</script>
+		</part>
+		<part>
+			<id>25</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>344</left>
+				<top>324</top>
+				<right>424</right>
+				<bottom>339</bottom>
+			</rect>
+			<style>rectangle</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>T: Syntax The</name>
+			<script>on mouseUp
+  put "Running..." into cd fld "Log"
+  probeHeader
+  runGroup
+  probeFooter
+  flushLog
+end mouseUp
+
+-- A user function called as "the f of x".
+on runGroup
+  logLine "## Syntax The"
+  probe "function via the", the probeTriple of 2
+end runGroup</script>
+		</part>
+		<part>
+			<id>26</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>426</left>
+				<top>324</top>
+				<right>506</right>
+				<bottom>339</bottom>
+			</rect>
+			<style>rectangle</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>T: Syntax Machine</name>
+			<script>on mouseUp
+  put "Running..." into cd fld "Log"
+  probeHeader
+  runGroup
+  probeFooter
+  flushLog
+end mouseUp
+
+-- the machine (HyperCard 2.3?)
+on runGroup
+  logLine "## Syntax Machine"
+  probe "the machine", the machine
+end runGroup</script>
+		</part>
+		<part>
+			<id>27</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>344</left>
+				<top>248</top>
+				<right>424</right>
+				<bottom>288</bottom>
+			</rect>
+			<style>rectangle</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <false /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>Icon Target</name>
+			<script>on mouseUp
+  answer "Type this into the message box:" &amp; return &amp; "set icon of cd btn " &amp; quote &amp; "Icon Target" &amp; quote &amp; " to 12345" with "OK"
+end mouseUp</script>
+		</part>
+		<part>
+			<id>28</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>430</left>
+				<top>248</top>
+				<right>506</right>
+				<bottom>266</bottom>
+			</rect>
+			<style>checkbox</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>Check</name>
+			<script>on mouseUp
+  global gProbeClicked
+  put "Check clicked" into gProbeClicked
+end mouseUp
+
+on probeWho
+  return the short name of me &amp; "|" &amp; the target
+end probeWho</script>
+		</part>
+		<part>
+			<id>29</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>430</left>
+				<top>270</top>
+				<right>506</right>
+				<bottom>288</bottom>
+			</rect>
+			<style>radio</style>
+			<showName> <true /> </showName>
+			<highlight> <true /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>Radio</name>
+			<script></script>
+		</part>
+		<content>
+			<layer>card</layer>
+			<id>3</id>
+			<text>Run All -&gt; select all text of Log, copy -&gt; run the same stack in real HyperCard -&gt; paste that log into Reference on card 2 -&gt; Compare. "*" = differs from the expected column, "!" = differs between the two logs.</text>
+		</content>
+		<name>Probe</name>
+		<script>on probePass
+  global gProbePath
+  put "card," after gProbePath
+  pass probePass
+end probePass
+
+on probeNoPass
+  global gProbePath
+  put "card" after gProbePath
+end probeNoPass
+
+on probeCardTarget
+  return the target
+end probeCardTarget
+
+on probeMsgFromCard
+  return "card handler"
+end probeMsgFromCard
+
+on probeStackChild
+  global gProbePath
+  put "card," after gProbePath
+  pass probeStackChild
+end probeStackChild
+
+on probeBgChild
+  global gProbePath
+  put "card," after gProbePath
+  pass probeBgChild
+end probeBgChild</script>
+	</card>
+	<card>
+		<id>3002</id>
+		<bitmap></bitmap>
+		<cantDelete> <false /> </cantDelete>
+		<showPict> <true /> </showPict>
+		<dontSearch> <false /> </dontSearch>
+		<background>2001</background>
+		<part>
+			<id>1</id>
+			<type>field</type>
+			<visible> <true /> </visible>
+			<dontWrap> <false /> </dontWrap>
+			<dontSearch> <false /> </dontSearch>
+			<sharedText> <false /> </sharedText>
+			<fixedLineHeight> <false /> </fixedLineHeight>
+			<autoTab> <false /> </autoTab>
+			<lockText> <false /> </lockText>
+			<rect>
+				<left>8</left>
+				<top>8</top>
+				<right>504</right>
+				<bottom>158</bottom>
+			</rect>
+			<style>scrolling</style>
+			<autoSelect> <false /> </autoSelect>
+			<showLines> <false /> </showLines>
+			<wideMargins> <false /> </wideMargins>
+			<multipleLines> <false /> </multipleLines>
+			<textAlign>left</textAlign>
+			<textFontID>3</textFontID>
+			<textSize>10</textSize>
+			<textStyle>plain</textStyle>
+			<textHeight>13</textHeight>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<name>Reference</name>
+			<script></script>
+		</part>
+		<part>
+			<id>2</id>
+			<type>field</type>
+			<visible> <true /> </visible>
+			<dontWrap> <false /> </dontWrap>
+			<dontSearch> <false /> </dontSearch>
+			<sharedText> <false /> </sharedText>
+			<fixedLineHeight> <false /> </fixedLineHeight>
+			<autoTab> <false /> </autoTab>
+			<lockText> <true /> </lockText>
+			<rect>
+				<left>8</left>
+				<top>166</top>
+				<right>504</right>
+				<bottom>312</bottom>
+			</rect>
+			<style>scrolling</style>
+			<autoSelect> <false /> </autoSelect>
+			<showLines> <false /> </showLines>
+			<wideMargins> <false /> </wideMargins>
+			<multipleLines> <false /> </multipleLines>
+			<textAlign>left</textAlign>
+			<textFontID>3</textFontID>
+			<textSize>10</textSize>
+			<textStyle>plain</textStyle>
+			<textHeight>13</textHeight>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<name>Manual</name>
+			<script></script>
+		</part>
+		<part>
+			<id>3</id>
+			<type>button</type>
+			<visible> <true /> </visible>
+			<enabled> <true /> </enabled>
+			<rect>
+				<left>8</left>
+				<top>318</top>
+				<right>128</right>
+				<bottom>336</bottom>
+			</rect>
+			<style>roundrect</style>
+			<showName> <true /> </showName>
+			<highlight> <false /> </highlight>
+			<family>0</family>
+			<autoHighlight> <true /> </autoHighlight>
+			<titleWidth>0</titleWidth>
+			<icon>0</icon>
+			<iconURI></iconURI>
+			<textAlign>center</textAlign>
+			<textFontID>0</textFontID>
+			<textSize>12</textSize>
+			<textStyle>plain</textStyle>
+			<color>
+				<red>0</red>
+				<green>0</green>
+				<blue>0</blue>
+				</color>
+			<bgColor>
+				<red>65280</red>
+				<green>65280</green>
+				<blue>65280</blue>
+				</bgColor>
+			<iconAspect><false/></iconAspect>
+			<scaleIcon> <false /> </scaleIcon>
+			<blendingMode> copy </blendingMode>
+			<blendingLevel>100</blendingLevel>
+			<name>Back to Probe</name>
+			<script>on mouseUp
+  go to cd "Probe"
+end mouseUp</script>
+		</part>
+		<content>
+			<layer>card</layer>
+			<id>2</id>
+			<text>MESSAGE BOX TESTS (type each line into the message box, one at a time)
+Expected = real HyperCard. Note what HyperZebra does instead.
+
+set icon of cd btn "Icon Target" to 12345
+  HC: error dialog (no such icon); the button keeps its icon.
+  From a handler the same line silently leaves the icon unchanged (see "set icon missing id" in T: SetProps).
+set icon of cd btn "Icon Target" to "NoSuchIcon"
+  HC: same error as above.
+set icon of cd btn "Icon Target" to 30001
+  HC: the ProbeIcon appears on the button (ICON 30001 is in this stack). Then: set icon of cd btn "Icon Target" to 0
+put x
+  HC: x  (an unset variable is its own name)
+put 1/3
+  HC: 0.333333
+put 2 into x   then   put x + 1
+  HC: does the second line see 2 or "x"? (message box variables)
+put the paramCount
+  HC: ?
+put the params
+  HC: ?
+put me
+  HC: ?
+put the target
+  HC: ?
+get 1/0
+  HC: ?
+go to card 99   then   put the result
+  HC: stays on this card; the result is "No such card."
+put 5 into cd fld "Nope"
+  HC: error "No such card field"
+hide cd btn "Nope"
+  HC: error "No such button"
+probeDouble 21   then   put the result
+  HC: 42 (message box lines are sent to the current card, so stack handlers run)
+send "probeWho" to cd btn "Check"   then   put the result
+  HC: Check|card button "Check"
+set the numberFormat to "0.00"   then   put 1/3
+  HC: ? (does numberFormat persist between message box lines?)
+set the itemDelimiter to "."   then   put item 2 of "a.b"
+  HC: ?
+repeat 3 times
+  HC: error (the message box takes one line)
+do "put 5 into zz"   then   put zz
+  HC: ?
+global gProbeLog   then   put the number of lines in gProbeLog
+  HC: ? (globals from the message box)
+put empty into cd fld "Scratch"   then   put "x" into line 3 of cd fld "Scratch"
+  HC: field shows two empty lines then x
+put "a" &amp; return &amp; "b"
+  HC: message box shows only the first line? (see what is displayed)
+answer "x" with "One" or "Two"   then   put it
+  HC: the name of the button clicked
+ask "name?"   then   put it
+  HC: what was typed
+exit to HyperCard
+  HC: nothing visible happens
+edit script of cd btn "Check"
+  HC: opens the script editor
+choose field tool   then   choose browse tool
+  HC: the tools change
+beep 2
+  HC: two beeps
+put the date &amp;&amp; the time
+  HC: date and time in the system format
+put the version
+  HC: 2.x</text>
+		</content>
+		<name>Reference</name>
+		<script></script>
+	</card>
+		<media>
+		<id>30001</id>
+		<type>ICON</type>
+		<name>ProbeIcon</name>
+		<file>ICON_30001.png</file>
+	</media>
+</stackfile>

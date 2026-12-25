@@ -1,6 +1,5 @@
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -100,13 +99,13 @@ class EditionManager68k {
 	}
 	private String requester(){return tb.files.fileManager.requester();}
 	/** The edition in a container file, read for the program (the permission gate decides); null when it is not one. */
-	private Edition load(File f) throws IOException {Sandbox68k.checkFile(f,Sandbox68k.Access.READ,requester());return parse(Files.readAllBytes(f.toPath()));}
+	private Edition load(File f) throws IOException {Sandbox68k.checkFile(f,Sandbox68k.Access.READ,requester());return parse(Files68k.read(f));}
 	/** The edition in a container file for a host dialog's preview: no program reads it. */
-	static Edition peek(File f){try{return f!=null&&f.isFile()&&f.length()<64L*1024*1024?parse(Files.readAllBytes(f.toPath())):null;}catch(IOException|RuntimeException e){return null;}}
+	static Edition peek(File f){try{return f!=null&&f.isFile()&&f.length()<64L*1024*1024?parse(Files68k.read(f)):null;}catch(IOException|RuntimeException e){return null;}}
 	/** Writes an edition into its container and sets the container's type, creator and modification date. */
 	private int store(File f,Edition e,int creator) throws IOException {
 		Sandbox68k.checkFile(f,Sandbox68k.Access.WRITE,requester());
-		Files.write(f.toPath(),build(e));
+		Files68k.write(f,build(e));
 		byte[] info=new byte[16];byte[] old=FinderInfo68k.read(f);if(old!=null)System.arraycopy(old,0,info,0,Math.min(16,old.length));
 		putLong(info,0,e.fileType());if(creator!=0)putLong(info,4,creator);
 		return tb.files.fileManager.setCatalogEntry(f,null,info,null,0,e.mdDate,null);
@@ -115,14 +114,14 @@ class EditionManager68k {
 	private int createContainer(File f,int creator) throws IOException {
 		int r=tb.files.fileManager.createFile(f);if(r!=NO_ERR)return r;
 		Edition e=new Edition();
-		Files.write(f.toPath(),build(e));
+		Files68k.write(f,build(e));
 		byte[] info=new byte[16];putLong(info,0,EDTU);putLong(info,4,creator);
 		return tb.files.fileManager.setCatalogEntry(f,null,info,null,0,0,null);
 	}
 	/** The date of the latest edition in a container: its header's, else the file's modification date. */
 	private int editionDate(File f){
 		if(f==null||!f.isFile())return 0;
-		try{if(Sandbox68k.allowFile(f,Sandbox68k.Access.READ,requester())){Edition e=parse(Files.readAllBytes(f.toPath()));if(e!=null&&e.mdDate!=0)return e.mdDate;if(e!=null&&e.formats.isEmpty())return 0;}}catch(IOException e){}
+		try{if(Sandbox68k.allowFile(f,Sandbox68k.Access.READ,requester())){Edition e=parse(Files68k.read(f));if(e!=null&&e.mdDate!=0)return e.mdDate;if(e!=null&&e.formats.isEmpty())return 0;}}catch(IOException e){}
 		return FileManager68k.macDate(f.lastModified());
 	}
 	private static boolean isEditionType(int type){return type==EDTP||type==EDTT||type==EDTS||type==EDTU;}
@@ -623,7 +622,7 @@ class EditionManager68k {
 		MacApp68k running=MacApp68k.runningFrom(program);
 		try{
 			if(running!=null&&running.toolbox!=null){running.toolbox.events.postOpenDocuments(Collections.singletonList(document));running.bringToFront();}
-			else MacApp68k.launch(program,Collections.singletonList(document));
+			else Toolbox68k.PARTS.launch(program,Collections.singletonList(document));
 		}catch(IOException x){return FNF_ERR;}
 		return NO_ERR;
 	}
@@ -634,7 +633,43 @@ class EditionManager68k {
 	 *  ("read", "writ", "goto", "cncl"), optionally followed by " manual" or " auto" for the new update mode. */
 	static volatile String scriptedOptions;
 
-	private boolean noDialog(){return tb.standardFile.panelUnavailable()||tb.app!=null&&tb.app.unattended;}
+	private boolean noDialog(){return !Toolbox68k.PARTS.editionDialogs(tb)||tb.app!=null&&tb.app.unattended;}
+
+	/** The section options' answer: cancelled, or the action (SectionOptionsReply.action) and the update mode chosen. */
+	static final class Options {
+		boolean canceled;int action=ACTION_OK,mode;
+		/** A scripted answer: "cancel", "ok", "read", "writ", "goto" or "cncl", then optionally "manual" / "auto". */
+		static Options parse(String script,int mode){
+			Options o=new Options();o.mode=mode;
+			for(String word:script.trim().toLowerCase(java.util.Locale.ROOT).split("\\s+")){
+				switch(word){
+					case "cancel":o.canceled=true;break;
+					case "read":o.action=ACTION_READ;break;
+					case "writ":o.action=ACTION_WRITE;break;
+					case "goto":o.action=ACTION_GOTO;break;
+					case "cncl":o.action=ACTION_CANCEL;break;
+					case "manual":o.mode=MODE_MANUAL;break;
+					case "auto":o.mode=MODE_AUTOMATIC;break;
+					default:break;
+				}
+			}
+			return o;
+		}
+	}
+	/** An edition with one of the formats asked for: its Finder type tells, an 'edtu' (or untyped) one is looked into. */
+	static boolean isOffered(File f,java.util.function.ToIntFunction<File> typeOf,int mask){
+		if(!f.isFile())return false;
+		int type=typeOf.applyAsInt(f);
+		if(type==EDTP)return (mask&MASK_PICT)!=0;
+		if(type==EDTT)return (mask&MASK_TEXT)!=0;
+		if(type==EDTS)return (mask&MASK_SND)!=0;
+		if(type!=EDTU&&type!=0)return false;
+		Edition e=peek(f);
+		if(e==null)return false;
+		if(type==EDTU)return true;
+		// an untyped file written here: offered when it holds a format asked for, or only formats of the program's own
+		return !e.formats.isEmpty()&&((e.formatsMask()&mask)!=0||e.formatsMask()==0);
+	}
 
 	/** NewPublisherDialog(VAR reply): where the edition goes - the program's default name and folder, its preview shown. */
 	private int newPublisherDialog(int reply) throws M68kCpuException {
@@ -650,7 +685,7 @@ class EditionManager68k {
 		if(chosen!=null)StandardFile68k.scriptedSave=null;
 		else if(noDialog())return USER_CANCELED_ERR;
 		else{final File start=folder;final String defaultName=name;
-			chosen=tb.host().ask(()->EditionDialogs.publish(tb.host().anyWindow(),start,defaultName,previewFormat,preview,tb.encoding));}
+			chosen=Toolbox68k.PARTS.editionPublish(tb,start,defaultName,previewFormat,preview);}
 		if(chosen==null)return USER_CANCELED_ERR;
 		Sandbox68k.chosenByUser(tb.name,chosen,true);
 		memory.writeByte(reply,0);memory.writeByte(reply+1,chosen.exists()?1:0);
@@ -669,7 +704,7 @@ class EditionManager68k {
 		if(chosen!=null)StandardFile68k.scriptedReply=null;
 		else if(noDialog())return USER_CANCELED_ERR;
 		else{final File start=folder,selected=def!=null&&def.isFile()?def:null;final int formats=mask;
-			chosen=tb.host().ask(()->EditionDialogs.subscribe(tb.host().anyWindow(),start,selected,formats,tb.files.fileManager::shownType,tb.encoding));}
+			chosen=Toolbox68k.PARTS.editionSubscribe(tb,start,selected,formats);}
 		if(chosen==null||!chosen.isFile())return USER_CANCELED_ERR;
 		Sandbox68k.chosenByUser(tb.name,chosen,false);
 		memory.writeByte(reply,0);
@@ -686,12 +721,12 @@ class EditionManager68k {
 		File f=containerOf(section,documentOf(section));
 		String where=f==null?"":tb.files.classicPath(f);
 		int date=f!=null&&f.isFile()?editionDate(f):0;
-		EditionDialogs.Options answer;
+		Options answer;
 		String scripted=scriptedOptions;
-		if(scripted!=null){scriptedOptions=null;answer=EditionDialogs.Options.parse(scripted,mode);}
+		if(scripted!=null){scriptedOptions=null;answer=Options.parse(scripted,mode);}
 		else if(noDialog())return USER_CANCELED_ERR;
 		else{final boolean pub=publisher;final int m=mode;final long when=date==0?0:Toolbox68k.hostMillis(date&0xffffffffL);
-			answer=tb.host().ask(()->EditionDialogs.options(tb.host().anyWindow(),pub,where,m,when,f!=null&&f.isFile()));}
+			answer=Toolbox68k.PARTS.editionOptions(tb,pub,where,m,when,f!=null&&f.isFile());}
 		if(answer==null||answer.canceled)return USER_CANCELED_ERR;
 		memory.writeByte(reply,0);
 		if(answer.mode!=mode){memory.writeWord(p+S_MODE,answer.mode);memory.writeByte(reply+1,1);}

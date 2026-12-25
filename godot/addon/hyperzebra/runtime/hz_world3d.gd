@@ -456,7 +456,7 @@ func remove_node(n: HZNode3D) -> void:
 		nodes.erase(g)
 	if n.get_parent() != null:
 		n.get_parent().remove_child(n)
-	n.queue_free()
+	HZ.free_node(n)
 	changed()
 
 
@@ -482,12 +482,12 @@ func delete_node(n: HZNode3D) -> void:
 func set_parent_node(n: HZNode3D, up: HZNode3D) -> String:
 	if up != null and (up.world() != self or _inside(up, n)):
 		return HZ._t("A node cannot be put inside itself or another scene's node", "ノードは自分の中や別のシーンのノードの中には入れられません")
-	var wt := n.global_transform if n.is_inside_tree() else n.transform
+	var wt := n.world_transform() if n.is_inside_tree() else n.transform
 	var target: Node = self if up == null else up
 	if n.get_parent() != target:
 		n.reparent(target, false)
 	n.hz_parent = 0 if up == null else up.hz_id
-	var local := wt if up == null else up.global_transform.affine_inverse() * wt
+	var local := wt if up == null else up.world_transform().affine_inverse() * wt
 	n.hz_position = local.origin
 	n.hz_scale = local.basis.get_scale()
 	n.hz_rotation = local.basis.orthonormalized().get_rotation_quaternion()

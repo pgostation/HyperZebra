@@ -21,8 +21,9 @@ import java.util.function.BooleanSupplier;
  * runs as a coroutine instead: it gets a Java thread of its own (a carrier) with its own chain of nested execute() frames,
  * and one baton says which carrier may run the emulator. A switch saves the running thread's machine state (both CPUs'
  * registers and nesting, the trap depth: {@link Context}), hands the baton over and parks; the resumed carrier puts its own
- * state back. Each PowerPC thread has its own PowerPC stack. -Dhz68k.threads=swap|coroutine overrides the choice
- * (default: coroutines for PowerPC programs, register swaps for 68K ones).
+ * state back. Each PowerPC thread has its own PowerPC stack. Where there is only one Java thread (the browser's player) the
+ * threads of a PowerPC program share its Java stack ({@link Loop}). -Dhz68k.threads=swap|coroutine|stack overrides the choice
+ * (default: for PowerPC programs coroutines, or one stack without Java threads; register swaps for 68K ones).
  * <p>
  * Multiprocessing Services tasks (PpcMultiprocessing) are coroutine threads too, started from Java ({@link #newTask}). The
  * machine is one processor running the application's task - the "blue" task: whichever Thread Manager thread runs it now
@@ -60,12 +61,19 @@ final class ThreadManager68k {
 		/** A program run inside the launcher's process (see {@link #newProgramTask}): an MP task whose event calls hand the processor back,
 		 *  with what a process of its own has: its serial number, its Apple event handlers and the high-level events sent to it. */
 		boolean program;int programSerial;java.util.Map<Long,int[]> programHandlers;java.util.ArrayDeque<EventManager68k.Event> programEvents;
+		/** Threads on one Java stack ({@link Loop}): its Java frames lie below the running loop; it was disposed there. What
+		 *  its Multiprocessing Services wait does when it is over, and what its end reports (the task's result). */
+		boolean pinned,abandoned;WaitEnd waitEnd;TaskEnd end;
 		ThreadRecord(int id){this.id=id;}
 	}
 	/** The machine state of one suspended coroutine thread. */
 	private static final class Context { M68kCpu.Context m68;PpcCpu.Context ppc;int trapDepth; }
 	/** What a Multiprocessing Services task runs on its carrier (the task's entry and its end: the termination message). */
 	interface TaskBody { void run(M68kCpu cpu) throws M68kException; }
+	/** The rest of a blocking call, once its wait is over: {@code ready} - what it waited for came, else its time passed. */
+	interface WaitEnd { void done(boolean ready) throws M68kException; }
+	/** The end of a Multiprocessing Services task whose entry returned {@code result}. */
+	interface TaskEnd { void returned(int result) throws M68kException; }
 	/** Multiprocessing Services' part in the scheduling (PpcMultiprocessing). */
 	interface MpHooks {
 		/** Fires the timers that are due (Java state only: queues, semaphores, event flags); returns the next timer's
@@ -121,7 +129,12 @@ final class ThreadManager68k {
 	ThreadManager68k(Toolbox68k tb){this.tb=tb;memory=tb.memory;}
 
 	private boolean coroutines(){
-		if(coroutines==null)coroutines="coroutine".equals(MODE)||!"swap".equals(MODE)&&ppcRuntime()!=null;
+		if(coroutines==null){
+			PpcRuntime ppc=ppcRuntime();boolean javaThreads=Platform.get().threads();int level=Ppc68k.mainLevel(ppc);
+			stacked=level>0&&("stack".equals(MODE)||"auto".equals(MODE)&&!javaThreads);
+			coroutines=stacked||"coroutine".equals(MODE)||!"swap".equals(MODE)&&ppc!=null&&javaThreads;
+			if(stacked)loops.add(new Loop(level,null));
+		}
 		return coroutines;
 	}
 	private PpcRuntime ppcRuntime(){return tb.app!=null?tb.app.ppc:null;}
@@ -163,6 +176,10 @@ final class ThreadManager68k {
 	boolean active(){return threads.size()>1;}
 
 	boolean dispatch(M68kCpu cpu) throws M68kException {
+		boolean was=direct;direct=false; // called by 68K code: the thread's Java frames are in between
+		try{return dispatchCall(cpu);}finally{direct=was;}
+	}
+	private boolean dispatchCall(M68kCpu cpu) throws M68kException {
 		int selector=cpu.d[0]&0xffff,argBytes=(selector>>>8)*2;int sp=cpu.a[7];main(cpu);
 		if(Mac68kApi.TRACE)System.err.println("[68K] ThreadDispatch "+name(selector)+" (current thread "+current.id+")");
 		int result=NO_ERR;
@@ -189,7 +206,8 @@ final class ThreadManager68k {
 			case 0x15:{int countPtr=memory.readLong(sp),stackSize=memory.readLong(sp+4);if(countPtr!=0)memory.writeWord(countPtr,premadeCount(stackSize,true));break;}
 			case 0x13:{int sizePtr=memory.readLong(sp);if(sizePtr!=0)memory.writeLong(sizePtr,DEFAULT_STACK);break;}
 			case 0x14:{int freePtr=memory.readLong(sp),id=memory.readLong(sp+4);ThreadRecord t=find(id);if(t==null){result=ERR_THREAD_NOT_FOUND;break;}
-				int spNow=t==current?cpu.a[7]:t.context!=null?t.context.m68.a[7]:t.a[7];int free=t.id==APPLICATION_THREAD?spNow-memory.readLong(0x130):spNow-t.stack;if(freePtr!=0)memory.writeLong(freePtr,Math.max(0,free));break;}
+				if(stacked&&t.id!=APPLICATION_THREAD){if(freePtr!=0)memory.writeLong(freePtr,t.ppcStack==0?t.stackSize:Math.max(0,Ppc68k.stackPointer(ppcRuntime(),t==current||t.context==null?null:t.context.ppc)-t.ppcStack));break;}
+				int spNow=t==current||stacked?cpu.a[7]:t.context!=null?t.context.m68.a[7]:t.a[7];int free=t.id==APPLICATION_THREAD?spNow-memory.readLong(0x130):spNow-t.stack;if(freePtr!=0)memory.writeLong(freePtr,Math.max(0,free));break;}
 			case 0x04:{boolean recycle=memory.readByte(sp)!=0;int threadResult=memory.readLong(sp+2),id=memory.readLong(sp+6);ThreadRecord t=find(id);
 				if(t==null||t.id==APPLICATION_THREAD){result=t==null?ERR_THREAD_NOT_FOUND:ERR_THREAD_PROTOCOL;break;}
 				cpu.a[7]+=argBytes;memory.writeWord(cpu.a[7],NO_ERR);
@@ -229,7 +247,7 @@ final class ThreadManager68k {
 		if(t.resultPtr!=0)memory.writeLong(t.resultPtr,threadResult);
 		if(t.terminator!=0){int[] d=cpu.d.clone(),a=cpu.a.clone();try{cpu.pushLong(t.id);cpu.pushLong(t.terminatorParam);cpu.callPascal(t.terminator,8);}finally{System.arraycopy(d,0,cpu.d,0,8);System.arraycopy(a,0,cpu.a,0,8);}}
 		t.terminator=0;t.switchIn=0;t.switchOut=0;t.entry=0;
-		if(coroutines()){finishCoroutine(cpu,t,recycle);return;}
+		if(coroutines()){if(stacked)finishStacked(cpu,t,recycle);else finishCoroutine(cpu,t,recycle);return;}
 		t.started=false;
 		if(recycle){t.premade=true;t.state=STOPPED;}else if(t!=current){threads.remove(t.id);if(t.stack!=0)memory.free(t.stack);t.stack=0;}
 		if(t==current){
@@ -271,8 +289,9 @@ final class ThreadManager68k {
 		return null;
 	}
 
-	/** Whether a register swap at {@code depth} can resume {@code t} (-1: coroutines, any thread). */
-	private static boolean reachable(ThreadRecord t,int depth){return depth<0||t.nesting==depth;}
+	/** Whether a register swap at {@code depth} can resume {@code t} (-1: coroutines, any thread - on one Java stack the ones
+	 *  whose Java frames are not under others, see {@link Loop}). */
+	private boolean reachable(ThreadRecord t,int depth){return depth<0?!t.pinned||direct&&t==loop().below:t.nesting==depth;}
 
 	/** YieldToThread: gives the CPU to another ready thread ({@code stop}: the current one stops rather than staying ready).
 	 *  False when nothing else could run (the caller continues). */
@@ -293,6 +312,10 @@ final class ThreadManager68k {
 	 *  yields - Macintosh Common Lisp 4 (SK8 1.2 PPC) swaps its catch chain and stacks with each stack group, and a thread
 	 *  resumed from the main thread's WaitNextEvent threw to the main thread's catch frame. */
 	void yieldAtEventLoop(M68kCpu cpu) throws M68kException {
+		boolean was=direct;direct=false;
+		try{giveTurns(cpu);}finally{direct=was;}
+	}
+	private void giveTurns(M68kCpu cpu) throws M68kException {
 		if(current!=null&&current.program)return; // a program run in the launcher's process has no event loop of its own: see yieldProgram
 		if(mpTasks>0||mp!=null&&mp.blueWorkPending()){
 			int map=tb.resources.currentRefNum(); // the Process Manager keeps a resource chain per process: the launcher's comes back after the tasks' turn
@@ -305,7 +328,7 @@ final class ThreadManager68k {
 
 	/** Saves the running thread's registers and installs {@code next}'s (its first frame when it has never run). */
 	private void switchTo(M68kCpu cpu,ThreadRecord next) throws M68kException {
-		if(coroutines()){switchCoroutine(cpu,next);return;}
+		if(coroutines()){if(stacked)switchStacked(cpu,next,true);else switchCoroutine(cpu,next);return;}
 		ThreadRecord from=current;
 		switchOut(cpu,from);
 		System.arraycopy(cpu.d,0,from.d,0,8);System.arraycopy(cpu.a,0,from.a,0,8);from.pc=cpu.pc;from.sr=cpu.sr;
@@ -473,6 +496,181 @@ final class ThreadManager68k {
 		if(t.ppcStack!=0)memory.free(t.ppcStack);t.ppcStack=0;
 	}
 
+	// ------------------------------------------------------------------ PowerPC threads on one Java stack
+
+	/**
+	 * A run loop threads of a PowerPC program share, where they cannot have Java threads of their own. A thread that gives the
+	 * processor up straight from the loop - its PowerPC code calls the Thread Manager or Multiprocessing Services
+	 * ({@link #direct}) - is nothing but its registers: the loop goes on with another thread's. One that does so deeper (at
+	 * WaitNextEvent, in a dialog's filter, in a callback) keeps its Java frames ({@link ThreadRecord#pinned}): the others run
+	 * in a loop of their own on top of them, which ends when that thread is to go on ({@link #runOnTop}). So of the threads
+	 * with Java frames only the one right {@link #below} the running loop can go on; the next ones after it has ended its own.
+	 */
+	private static final class Loop {
+		/** Its host call level (PpcCpu.nestingDepth), and the thread whose Java frames it runs on (null: the program's own loop). */
+		final int level;final ThreadRecord below;
+		/** It ends because {@link #below} goes on. */
+		boolean left;
+		Loop(int level,ThreadRecord below){this.level=level;this.below=below;}
+	}
+	private boolean stacked;
+	private final ArrayList<Loop> loops=new ArrayList<Loop>();
+	/** The call being handled comes straight from the running loop: the current thread is its registers alone. */
+	private boolean direct;
+	/** The running loop; the ones on top of a thread that was disposed there have nothing to go back to and count as the one below. */
+	private Loop loop(){int k=loops.size()-1;while(k>0&&loops.get(k).below.abandoned)k--;return loops.get(k);}
+	private boolean calledFromLoop(){return stacked&&Ppc68k.calledFromLoop(ppcRuntime(),loops.get(loops.size()-1).level);}
+
+	/** Whether a Thread Manager call the PowerPC code makes now can be a {@link #directCall}. */
+	boolean switchesDirectly(M68kCpu cpu){main(cpu);return coroutines()&&calledFromLoop();}
+	/** DisposeThread ({@code selector} 4: the thread, its result, whether to recycle it), YieldToThread (5: the suggested thread)
+	 *  and SetThreadState(EndCritical) (8, $12: the thread, its state, the suggested thread) straight from the running loop.
+	 *  When it returns the registers may be another thread's. */
+	int directCall(M68kCpu cpu,int selector,int id,int value,int other) throws M68kException {
+		main(cpu);
+		if(Mac68kApi.TRACE)System.err.println("[68K] "+name(selector)+" (current thread "+current.id+")");
+		if(current.mp)return ERR_THREAD_PROTOCOL;
+		boolean was=direct;direct=true;
+		try{
+			if(selector==0x05){yieldsItself=true;yieldTo(cpu,id,false);return NO_ERR;}
+			ThreadRecord t=find(id);if(t==null)return ERR_THREAD_NOT_FOUND;
+			if(selector==0x04){
+				if(t.id==APPLICATION_THREAD)return ERR_THREAD_PROTOCOL;
+				finish(cpu,t,value,(other&0xff)!=0);return NO_ERR;
+			}
+			int state=value&0xffff;
+			if(selector==0x12&&critical>0)critical--;
+			if(t!=current)t.state=state==RUNNING?READY:state;
+			else if(state==STOPPED){yieldsItself=true;yieldTo(cpu,other,true);}
+			return NO_ERR;
+		}finally{direct=was;}
+	}
+	/** The entry of a thread or a task returned to the running loop. */
+	void returned(M68kCpu cpu,int result) throws M68kException {
+		ThreadRecord t=main(cpu);boolean was=direct;direct=true;
+		try{
+			if(t.mp){if(t.end!=null)t.end.returned(result);exitTask(cpu);}
+			else finish(cpu,t,result,false);
+		}finally{direct=was;}
+	}
+
+	/** A switch to {@code next}; {@code switchers}: between threads of the Thread Manager, whose switcher routines run. */
+	private void switchStacked(M68kCpu cpu,ThreadRecord next,boolean switchers) throws M68kException {
+		ThreadRecord from=current;
+		if(switchers)switchOut(cpu,from);
+		setCurrent(next);next.state=RUNNING;
+		if(Mac68kApi.TRACE)System.err.println("[68K] "+(switchers?"thread":"MP")+" switch "+from.id+" -> "+next.id+(next.started?"":" (starts)")+(direct?"":" on top"));
+		if(!next.started)startStacked(cpu,next);
+		if(!direct){runOnTop(cpu,from,next,switchers);return;}
+		from.context=new Context();from.context.ppc=Ppc68k.threadRegisters(ppcRuntime(),false);
+		Loop l=loop();
+		if(l!=loops.get(loops.size()-1))throw goOn(l,next);
+		enter(l,next);
+		if(switchers&&next!=l.below&&next.switchIn!=0)callSwitcher(cpu,next.switchIn,next.id,next.switchInParam);
+		Ppc68k.switched(ppcRuntime());
+	}
+	/** Loop {@code l} goes on with {@code next}: with its registers, or by ending when its Java frames lie below. */
+	private void enter(Loop l,ThreadRecord next){
+		if(next==l.below){l.left=true;Ppc68k.resume(ppcRuntime(),null);}
+		else{Context c=next.context;next.context=null;Ppc68k.resume(ppcRuntime(),c.ppc);}
+	}
+	/** What goes on with {@code next} in loop {@code l} from anywhere above it: the host calls in between end. */
+	private M68kException goOn(Loop l,ThreadRecord next){return Ppc68k.unwind(l.level,()->enter(l,next));}
+
+	/** Runs {@code next} and the threads after it in a loop on top of {@code from}'s Java frames, until {@code from} goes on. */
+	private void runOnTop(M68kCpu cpu,ThreadRecord from,ThreadRecord next,boolean switchers) throws M68kException {
+		PpcRuntime rt=ppcRuntime();Context mine=capture(cpu);boolean was=direct;
+		Loop l=new Loop(Ppc68k.level(rt)+1,from);loops.add(l);from.pinned=true;direct=false;
+		boolean unwound=true;
+		try{
+			tb.api.setTrapDepth(0); // the threads run program code, outside any trap
+			enter(l,next);
+			if(switchers&&next.switchIn!=0)callSwitcher(cpu,next.switchIn,next.id,next.switchInParam);
+			Ppc68k.runThreads(rt,l.level-loops.get(0).level);
+			if(!l.left)throw new Toolbox68k.ExitToShell(); // the program's main routine returned, on this loop
+			unwound=false;
+		}finally{
+			loops.remove(l);direct=was;
+			tb.api.setTrapDepth(mine.trapDepth);
+			if(!from.abandoned){ // a failure passes through from's frames: they may handle it
+				from.pinned=false;install(cpu,mine);
+				if(unwound){if(current!=from&&current.context==null&&!current.pinned)drop(current);setCurrent(from);from.state=RUNNING;}
+			}
+		}
+		if(switchers&&from.switchIn!=0)callSwitcher(cpu,from.switchIn,from.id,from.switchInParam);
+	}
+	/** A thread whose registers are lost (it failed): it never runs again. */
+	private void drop(ThreadRecord t){if(t.id!=APPLICATION_THREAD&&threads.remove(t.id)!=null&&t.mp)mpTasks--;}
+
+	/** The first registers of {@code t}, with a PowerPC stack of its own. */
+	private void startStacked(M68kCpu cpu,ThreadRecord t) throws M68kException {
+		t.started=true;
+		if(t.ppcStack==0){t.ppcStackSize=Math.max(Math.max(PPC_STACK_MIN,t.stackSize),t.ppcStackSize);t.ppcStack=memory.allocate(t.ppcStackSize,16);if(t.ppcStack==0)throw new M68kCpuException(cpu.pc,"no memory for a PowerPC thread stack");}
+		t.context=new Context();t.context.ppc=Ppc68k.threadStart(ppcRuntime(),t.entry,t.param,(((t.ppcStack+t.ppcStackSize-64)&~15)-256-56)&~15,t.mp); // (where a coroutine's entry is called with: PpcCpu.callCode)
+	}
+
+	/** Ends {@code t}: another thread is dropped with its registers (its Java frames, if it has any below, are never gone back
+	 *  to); the running one's loop goes on with the next. */
+	private void finishStacked(M68kCpu cpu,ThreadRecord t,boolean recycle) throws M68kException {
+		if(t!=current){t.abandoned=t.pinned;release(t,recycle&&!t.pinned);return;}
+		t.state=STOPPED;
+		boolean was=direct;direct=true; // its own frames end: the thread right below can go on
+		try{
+			ThreadRecord next=pick(cpu,NO_THREAD);
+			if(next==null){ // nothing is ready: the application thread, or the one its frames are under
+				next=threads.get(APPLICATION_THREAD);
+				if(next==null||next==t||!reachable(next,-1))next=loop().below;
+				if(next==null||next==t)throw new M68kCpuException(cpu.pc,"the last thread ended");}
+			leave(cpu,t,next,recycle,true);
+		}finally{direct=was;}
+	}
+	/** The running thread {@code t} is gone: its loop goes on with {@code next}. Never returns. */
+	private void leave(M68kCpu cpu,ThreadRecord t,ThreadRecord next,boolean recycle,boolean switchers) throws M68kException {
+		Loop l=loop();
+		if(next==null)throw new M68kCpuException(cpu.pc,"the last thread ended");
+		setCurrent(next);next.state=RUNNING;
+		if(Mac68kApi.TRACE)System.err.println("[68K] thread "+t.id+" ended -> "+next.id+(next.started?"":" (starts)"));
+		// a thread that starts now gets the stack of the one that ended, as a coroutine's does: classic REALbasic's threads
+		// keep the stack limit of the thread before them when they are started by its end (似非: a StackOverflowException)
+		boolean starts=!next.started;
+		if(starts){release(t,recycle);startStacked(cpu,next);}
+		if(switchers&&next!=l.below&&next.switchIn!=0)callSwitcher(cpu,next.switchIn,next.id,next.switchInParam);
+		if(!starts)release(t,recycle);
+		throw goOn(l,next);
+	}
+
+	/**
+	 * A blocking Multiprocessing Services call: waits as {@link #waitFor}, then runs {@code end} (the rest of the call). On
+	 * one Java stack a task that waits straight from the loop leaves it to the others with its registers alone, and comes back
+	 * to {@link #finishWait}.
+	 */
+	void await(M68kCpu cpu,BooleanSupplier ready,long deadline,WaitEnd end) throws M68kException {
+		main(cpu);
+		if(!coroutines()||!calledFromLoop()){end.done(waitFor(cpu,ready,deadline));return;}
+		current.waitFor=ready;current.waitDeadline=deadline;current.waitEnd=end;
+		finishWait(cpu);
+	}
+	/** The running thread waits or ends its wait, straight from the loop ({@link #await}). */
+	void finishWait(M68kCpu cpu) throws M68kException {
+		ThreadRecord self=current;BooleanSupplier ready=self.waitFor;long deadline=self.waitDeadline;WaitEnd end=self.waitEnd;
+		boolean was=direct;direct=true;
+		try{
+			for(;;){
+				if(mp!=null){mp.fireTimers();if(!self.mp&&mp.blueWorkPending())mp.runBlueWork(cpu);}
+				boolean ok=ready.getAsBoolean();
+				if(ok||deadline!=FOREVER&&System.nanoTime()-deadline>=0){self.waitFor=null;self.waitEnd=null;self.state=RUNNING;end.done(ok);return;}
+				self.waitFor=ready;self.waitDeadline=deadline;self.waitEnd=end;self.state=WAITING; // (the blue work may have waited itself)
+				ThreadRecord next=pickTask(self);
+				if(next==null){idle(cpu,self,deadline);continue;}
+				self.context=new Context();self.context.ppc=Ppc68k.threadRegisters(ppcRuntime(),true);
+				Loop l=loop();setCurrent(next);next.state=RUNNING;
+				if(Mac68kApi.TRACE)System.err.println("[68K] MP switch "+self.id+" (waits) -> "+next.id+(next.started?"":" (starts)"));
+				if(!next.started)startStacked(cpu,next);
+				throw goOn(l,next);
+			}
+		}finally{direct=was;}
+	}
+
 	// ------------------------------------------------------------------ Multiprocessing Services tasks
 
 	/** The thread running now (the application's main thread is made on first use). */
@@ -500,7 +698,7 @@ final class ThreadManager68k {
 	 * tasks a turn; its own event calls end its turn ({@link #yieldProgram}).
 	 */
 	ThreadRecord newProgramTask(M68kCpu cpu,int ppcStackSize,int serial,TaskBody body){
-		ThreadRecord t=newTask(cpu,ppcStackSize,body,false);
+		ThreadRecord t=coroutines()&&!stacked?newTask(cpu,ppcStackSize,body,false):null; // (on one Java stack its event calls could not go back to the launcher's)
 		if(t!=null){t.program=true;t.programSerial=serial;t.programHandlers=new java.util.HashMap<Long,int[]>();t.programEvents=new java.util.ArrayDeque<EventManager68k.Event>();}
 		return t;
 	}
@@ -539,11 +737,12 @@ final class ThreadManager68k {
 	private ThreadRecord pickTask(ThreadRecord from){
 		if(mp!=null)mp.fireTimers();
 		List<ThreadRecord> all=new ArrayList<ThreadRecord>(threads.values());int at=Math.max(0,all.indexOf(from));
-		for(int i=1;i<=all.size();i++){ThreadRecord t=all.get((at+i)%all.size());if(t!=from&&(t.mp||t==blue)&&runnable(t))return t;}
+		for(int i=1;i<=all.size();i++){ThreadRecord t=all.get((at+i)%all.size());if(t!=from&&(t.mp||t==blue)&&reachable(t,-1)&&runnable(t))return t;}
 		return null;
 	}
 	/** An MP switch: no Thread Manager switcher procs run (they belong to switches between the blue task's own threads). */
 	private void switchTask(M68kCpu cpu,ThreadRecord next) throws M68kException {
+		if(stacked){switchStacked(cpu,next,false);return;}
 		ThreadRecord from=current;
 		setCurrent(next);next.state=RUNNING;
 		if(Mac68kApi.TRACE)System.err.println("[68K] MP switch "+from.id+" -> "+next.id+(next.started?"":" (starts)")+" at depth "+cpu.nestingDepth());
@@ -558,6 +757,10 @@ final class ThreadManager68k {
 	 * when the task is terminated while it waits.
 	 */
 	boolean waitFor(M68kCpu cpu,BooleanSupplier ready,long deadline) throws M68kException {
+		boolean was=direct;direct=false;
+		try{return waitInPlace(cpu,ready,deadline);}finally{direct=was;}
+	}
+	private boolean waitInPlace(M68kCpu cpu,BooleanSupplier ready,long deadline) throws M68kException {
 		ThreadRecord self=main(cpu);
 		for(;;){
 			if(mp!=null){mp.fireTimers();if(!self.mp&&mp.blueWorkPending())mp.runBlueWork(cpu);}
@@ -598,11 +801,13 @@ final class ThreadManager68k {
 
 	/** MPYield: an MP task hands the processor to the next runnable task (or the blue task); the blue task gives the tasks a turn. */
 	void yieldTask(M68kCpu cpu) throws M68kException {
-		ThreadRecord self=main(cpu);
-		if(!self.mp){runTasks(cpu);return;}
-		if(!coroutines())return;
-		ThreadRecord next=pickTask(self);if(next==null)return;
-		self.state=READY;switchTask(cpu,next);
+		ThreadRecord self=main(cpu);boolean was=direct;direct=coroutines()&&calledFromLoop();
+		try{
+			if(!self.mp){runTasks(cpu);return;}
+			if(!coroutines())return;
+			ThreadRecord next=pickTask(self);if(next==null)return;
+			self.state=READY;switchTask(cpu,next);
+		}finally{direct=was;}
 	}
 	/** The blue task lets the runnable MP tasks run until they have all waited or yielded back to it; work they queued for
 	 *  it (MPRemoteCall) runs, and they get another turn (a few rounds at most). */
@@ -614,7 +819,7 @@ final class ThreadManager68k {
 			ThreadRecord next=pickTask(self);
 			if(next==null)return;
 			self.state=READY;switchTask(cpu,next);
-			if(mp==null||!mp.blueWorkPending())return;
+			if(direct||mp==null||!mp.blueWorkPending())return; // (direct: the registers are the task's now)
 			mp.runBlueWork(cpu);
 		}
 	}
@@ -625,6 +830,14 @@ final class ThreadManager68k {
 		ThreadRecord t=main(cpu);
 		if(!t.mp)throw new IllegalStateException("MPExit of the application's task");
 		t.state=STOPPED;
+		if(stacked){
+			boolean was=direct;direct=true;
+			try{
+				ThreadRecord next=pickTask(t);
+				if(next==null)next=reachable(blue,-1)?blue:loop().below;
+				leave(cpu,t,next,false,false);
+			}finally{direct=was;}
+		}
 		ThreadRecord next=pickTask(t);if(next==null)next=blue;
 		setCurrent(next);next.state=RUNNING;
 		if(!next.started)startCarrier(cpu,next);
@@ -635,6 +848,7 @@ final class ThreadManager68k {
 	void terminateTask(M68kCpu cpu,ThreadRecord t) throws M68kException {
 		if(t==main(cpu)){exitTask(cpu);return;}
 		if(!t.mp)throw new IllegalStateException("MPTerminateTask of the application's task");
+		if(stacked)t.abandoned=t.pinned;
 		if(t.carrier){t.pending=KILLED;t.killReturn=current;park(cpu,current,t);}
 		release(t,false);
 	}

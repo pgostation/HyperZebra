@@ -87,22 +87,8 @@ final class EditionDialogs {
 
 	private static FileFilter editionFilter(ToIntFunction<File> type,int mask){
 		return new FileFilter(){
-			@Override public boolean accept(File f){return f.isDirectory()||isOffered(f,type,mask);}
+			@Override public boolean accept(File f){return f.isDirectory()||EditionManager68k.isOffered(f,type,mask);}
 			@Override public String getDescription(){return International.t("Editions");}};
-	}
-	/** An edition with one of the formats asked for: its Finder type tells, an 'edtu' (or untyped) one is looked into. */
-	private static boolean isOffered(File f,ToIntFunction<File> typeOf,int mask){
-		if(!f.isFile())return false;
-		int type=typeOf.applyAsInt(f);
-		if(type==EditionManager68k.EDTP)return (mask&EditionManager68k.MASK_PICT)!=0;
-		if(type==EditionManager68k.EDTT)return (mask&EditionManager68k.MASK_TEXT)!=0;
-		if(type==EditionManager68k.EDTS)return (mask&EditionManager68k.MASK_SND)!=0;
-		if(type!=EditionManager68k.EDTU&&type!=0)return false;
-		EditionManager68k.Edition e=EditionManager68k.peek(f);
-		if(e==null)return false;
-		if(type==EditionManager68k.EDTU)return true;
-		// an untyped file written here: offered when it holds a format asked for, or only formats of the program's own
-		return !e.formats.isEmpty()&&((e.formatsMask()&mask)!=0||e.formatsMask()==0);
 	}
 
 	/** The publisher's panel: where the new edition goes; null when cancelled. */
@@ -136,42 +122,21 @@ final class EditionDialogs {
 		return chooser.showDialog(owner,International.t("Subscribe"))==JFileChooser.APPROVE_OPTION?chooser.getSelectedFile():null;
 	}
 
-	/** The section options' answer: cancelled, or the action (SectionOptionsReply.action) and the update mode chosen. */
-	static final class Options {
-		boolean canceled;int action=EditionManager68k.ACTION_OK,mode;
-		/** A scripted answer: "cancel", "ok", "read", "writ", "goto" or "cncl", then optionally "manual" / "auto". */
-		static Options parse(String script,int mode){
-			Options o=new Options();o.mode=mode;
-			for(String word:script.trim().toLowerCase(java.util.Locale.ROOT).split("\\s+")){
-				switch(word){
-					case "cancel":o.canceled=true;break;
-					case "read":o.action=EditionManager68k.ACTION_READ;break;
-					case "writ":o.action=EditionManager68k.ACTION_WRITE;break;
-					case "goto":o.action=EditionManager68k.ACTION_GOTO;break;
-					case "cncl":o.action=EditionManager68k.ACTION_CANCEL;break;
-					case "manual":o.mode=EditionManager68k.MODE_MANUAL;break;
-					case "auto":o.mode=EditionManager68k.MODE_AUTOMATIC;break;
-					default:break;
-				}
-			}
-			return o;
-		}
-	}
-
 	/**
 	 * Publisher Options / Subscriber Options: the edition the section names, when Send/Get happens (on save or automatically,
 	 * or by hand) with the button for doing it now, the latest edition's date, and Cancel Publisher/Subscriber (asked first)
 	 * and, for a subscriber, Open Publisher. {@code editionTime} is host milliseconds, 0 when unknown.
 	 */
-	static Options options(Window owner,boolean publisher,String where,int mode,long editionTime,boolean editionThere){
-		Options answer=new Options();answer.canceled=true;answer.mode=mode;
+	static EditionManager68k.Options options(Window owner,boolean publisher,String where,int mode,long editionTime,boolean editionThere){
+		EditionManager68k.Options answer=new EditionManager68k.Options();answer.canceled=true;answer.mode=mode;
 		JDialog dialog=optionsDialog(owner,publisher,where,mode,editionTime,editionThere,answer);
 		dialog.setVisible(true);
 		return answer;
 	}
 	/** The options dialog, packed and not shown yet; its buttons fill in {@code answer} and close it. */
-	static JDialog optionsDialog(Window owner,boolean publisher,String where,int mode,long editionTime,boolean editionThere,Options answer){
+	static JDialog optionsDialog(Window owner,boolean publisher,String where,int mode,long editionTime,boolean editionThere,EditionManager68k.Options answer){
 		JDialog dialog=new JDialog(owner,(publisher?International.t("Publisher Options"):International.t("Subscriber Options")),java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+		dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
 		JPanel content=new JPanel(new GridBagLayout());content.setBorder(BorderFactory.createEmptyBorder(12,14,10,14));
 		GridBagConstraints c=new GridBagConstraints();c.anchor=GridBagConstraints.WEST;c.insets=new Insets(3,0,3,8);
 		c.gridx=0;c.gridy=0;content.add(new JLabel((publisher?International.t("Publisher to:"):International.t("Subscriber to:"))),c);

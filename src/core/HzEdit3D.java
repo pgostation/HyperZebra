@@ -20,8 +20,15 @@ final class HzEdit3D {
 	}
 	/** The editor while editing (tests) */
 	static Scene3DEditor editor() { return active() ? ed : null; }
+	/**
+	 * The card's space is edited from the editor's own camera (orbiting, F, the wheel): CardRenderer leaves out the card's
+	 * own drawing of it, from the card's camera, which showed under the editor's picture (its sky see-through): everything twice
+	 */
+	static boolean ownView(OCard cd) { Scene3DEditor e = ed; return e != null && cd != null && cd == card && !e.throughCamera; }
 
 	static void toggle() { if (active()) stop(); else start(null); }
+	/** Objects ▸ View Through Card Camera: back to what the card shows after orbiting, F or the wheel (or away from it) */
+	static void toggleCameraView() { if (active()) ed.setCameraView(!ed.throughCamera); }
 
 	private static OCardBase owner() {
 		OStack st = HZ.stack();
@@ -57,8 +64,11 @@ final class HzEdit3D {
 	static void newNode(int kind) {
 		OCardBase owner = owner();
 		if (owner == null) return;
-		ONode3D n = Scene3DWorld.newNode(owner, kind); // (the player keeps no authoring undo)
-		start(n);
+		// (a camera: from where the editor looks now, its own camera; already editing this space: it goes on, its view kept)
+		Render3DScene.Camera from = active() && !ed.throughCamera ? ed.camera() : null;
+		ONode3D n = Scene3DWorld.newNode(owner, kind, from); // (the player keeps no authoring undo)
+		if (active() && ed.part == Scene3DWorld.of(owner, false)) ed.choose(n);
+		else start(n);
 	}
 
 	// ================================================================== the pointer and keys (PlayerLoop)

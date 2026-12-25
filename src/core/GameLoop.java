@@ -22,6 +22,15 @@ import java.util.List;
 final class GameLoop {
 	private GameLoop(){}
 
+	/** The time on the game clock the last step stands for (when it was due, not when it ran): Follow3D keeps to it */
+	private static volatile long stepAt=Long.MIN_VALUE;
+	/** The time the card's last game step stands for, or Long.MIN_VALUE when its game steps do not run */
+	static synchronized long stepTime(OCard cd){ return cd!=null&&cd==card&&due>=0?stepAt:Long.MIN_VALUE; }
+	/** The time of the step running now (when it was due; the steps of a catch-up one after another), Long.MIN_VALUE between steps */
+	private static volatile long stepNow=Long.MIN_VALUE;
+	/** Now for the states' times (States): the step's time in a step, so that they grow by its dt; else the game clock */
+	static long stateNow(){ long s=stepNow; return s!=Long.MIN_VALUE?s:GameClock.now(); }
+
 	/** The card the counts and the pause belong to (another card shown: they start again) */
 	private static OCard card;
 	/** When the next tick is due (nanos on the game clock), -1: not running */
@@ -43,11 +52,15 @@ final class GameLoop {
 		boolean left;
 		synchronized(GameLoop.class){
 			left=cd!=card;
-			if(left){ card=cd; due=-1; frames=0; seconds=0; paused=false; GameInput.reset(); if(GameStats.on)GameStats.reset(); }
+			if(left){ card=cd; due=-1; stepAt=Long.MIN_VALUE; frames=0; seconds=0; paused=false; GameInput.reset(); if(GameStats.on)GameStats.reset(); }
 		}
 		SpriteLayer.follow(cd); // (what was spawned on a card left goes: SPRITE-GAMELOOP-SPEC-ja.md §4.1)
 		if(left)Emitters.visit(cd); // (its emitters start again: TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §4.3)
 		if(left)Reveals.visit(cd); // (the reveals of the card left end shown: §6.4)
+		if(left)Tweens.visit(cd); // (the tweens of the card left end at their last value: TWEEN-SPEC-ja.md §5)
+		if(left)Dialogues.visit(); // (a dialogue goes on on the new card or ends: DIALOGUE-SPEC-ja.md §5)
+		if(left)Follow3D.visit(cd); // (the cameras that follow start again where they should be: FOLLOW-CAMERA-3D-SPEC-ja.md §4.1)
+		States.follow(); // (the states of what is no longer shown stop counting: STATE-MACHINE-SPEC-ja.md §4.2)
 		GameStats.follow(st); // (the stack's showStats: SAVE-INSPECT-SPEC-ja.md §4.3)
 		GameClock.follow();
 		long soonest=Scene3DStepper.poll();
@@ -57,6 +70,12 @@ final class GameLoop {
 		if(cool>=0)soonest=soonest<0?cool:Math.min(soonest,cool);
 		long reveal=Reveals.poll(); // (the typewriter's characters, sounds and revealDone: §6.4)
 		if(reveal>=0)soonest=soonest<0?reveal:Math.min(soonest,reveal);
+		long tween=Tweens.poll(mine>=0); // (the tweens of a card this loop does not tick: TWEEN-SPEC-ja.md §7.2)
+		if(tween>=0)soonest=soonest<0?tween:Math.min(soonest,tween);
+		long timeout=States.poll(mine>=0); // (the stateTimeouts of a card this loop does not step: STATE-MACHINE-SPEC-ja.md §15)
+		if(timeout>=0)soonest=soonest<0?timeout:Math.min(soonest,timeout);
+		long dialogue=Dialogues.poll(); // (a line all out, a wait over, ok: DIALOGUE-SPEC-ja.md §8)
+		if(dialogue>=0)soonest=soonest<0?dialogue:Math.min(soonest,dialogue);
 		return soonest;
 	}
 
@@ -71,7 +90,7 @@ final class GameLoop {
 		if(!(rate>0)){ due=-1; return -1; }
 		List<OObject> targets=targets(cd,nodes?world:null);
 		boolean box2d=cd.stack!=null&&cd.stack.animations.physics().running(cd);
-		if(targets.isEmpty()&&!box2d&&!camera&&!(sprites&&(SpriteLayer.moving(cd)||!SpriteLayer.hitGroups(cd).isBlank()))){ due=-1; return -1; } // (nothing to send, nothing moves by itself, no touches to tell)
+		if(targets.isEmpty()&&!box2d&&!camera&&Tweens.none()&&!(sprites&&(SpriteLayer.moving(cd)||!SpriteLayer.hitGroups(cd).isBlank()))){ due=-1; return -1; } // (nothing to send, nothing moves by itself, no touches to tell)
 		long now=GameClock.now();
 		long period=Math.max(1_000_000L,Math.round(1e9/rate));
 		if(due<0){ due=now+period; return period; }
@@ -84,7 +103,8 @@ final class GameLoop {
 				// (kept when the pending messages go - a handler that ends in an error, an abort or exit to HyperCard: the
 				// loop waits for this tick before it queues another, so one thrown away ended every stepFrame for good -
 				// the music video's lyrics hidden in the browser for the rest of a run)
-				TTalk.runOnScriptThread(()->tick(on,targets,n,dt),true);
+				long at=due+(long)(n-1)*period; // (the time the last of these steps stands for)
+				TTalk.runOnScriptThread(()->{ stepAt=at; tick(on,targets,n,dt); },true);
 			}
 			due+=(long)n*period;
 			if(now-due>=0)due=now+period; // further behind than the catch-up: start again from now
@@ -134,6 +154,8 @@ final class GameLoop {
 				GameStats.mark(GameStats.INPUT);
 				frames++;
 				seconds+=dt;
+				if(oneStep){ stepNow=GameClock.now(); States.stepped(dt); } // (the paused game's clock stands: the states count the step themselves)
+				else stepNow=stepAt-(long)(n-1-i)*Math.round(1e9*dt);
 				for(OObject t:targets){
 					if(TTalk.stop||st.curCard!=on)return; // (Command-period, or a step went to another card)
 					if(t instanceof ONode3D node&&!node.isShown())continue;
@@ -144,6 +166,13 @@ final class GameLoop {
 					catch(xTalkException e){ return; } // (the error was shown; the pending messages go, as after any error)
 					finally{ TTalk.stepTarget(null); }
 				}
+				if(TTalk.stop||st.curCard!=on)return;
+				if(!States.timeouts())return; // the states whose stateTimeout came, after the stepFrames (STATE-MACHINE-SPEC-ja.md §15)
+				if(TTalk.stop||st.curCard!=on)return; // (an enterState went to another card)
+				Tweens.step(on,oneStep?dt:0); // the tweens, before what hits, follows and draws (TWEEN-SPEC-ja.md §7.2)
+				if(TTalk.stop||st.curCard!=on)return; // (a tweenDone went to another card)
+				Walk2D.step(on,oneStep?dt:0); // the sprites that walk by themselves (PATHFINDING-2D-SPEC-ja.md §7.2)
+				if(TTalk.stop||st.curCard!=on)return; // (a walkEnd2D went to another card)
 				GameStats.mark(GameStats.STEP);
 				SpriteLayer.step(on,dt); // ④ the sprites' velocities and animations (§5.2)
 				GameStats.mark(GameStats.SPRITES);
@@ -151,6 +180,7 @@ final class GameLoop {
 				GameStats.mark(GameStats.PHYSICS);
 				Emitters.step(on,dt); // (the particles, after the sprites moved: TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §4.3)
 				SpriteLayer.followCamera(on,dt); // (the layer's view after the sprite it follows: spriteFollow, §11; lag, deadzone, look-ahead: TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §5.1)
+				Follow3D.afterStep(on); // (the 3D cameras that follow, after what the step moved: FOLLOW-CAMERA-3D-SPEC-ja.md §4.1)
 				CameraShake.step(on); // (a shaking card drawn again: §5.2)
 				PictureLayers.step(on,dt); // (picture layers that flow by their scrollSpeed: §5.3)
 				// ⑥ the touches of the hitGroups' sprites: spriteHit / spriteHitEnd to both, the other's long id with it
@@ -184,7 +214,7 @@ final class GameLoop {
 				GameStats.mark(GameStats.OFFSCREEN);
 				GameStats.stepEnds();
 			}
-		}finally{ inTick=false; GameInput.end(); }
+		}finally{ inTick=false; stepNow=Long.MIN_VALUE; GameInput.end(); }
 	}
 
 	/** One step of the paused game (the Game Monitor's "Step"): on the script thread, the screen unlocked after it */
@@ -217,9 +247,11 @@ final class GameLoop {
 	/** The card window is not the front one (the desktop's window deactivated, the page lost the keyboard) */
 	private static volatile boolean hostInactive;
 	static void hostActive(boolean active){ hostInactive=!active; }
+	/** An AI assistant's play runs the stack now (the live link, LiveRun.play): it goes on with the window in the back */
+	static volatile boolean assistantPlays;
 	/** The game stands still because the window is in the back and the stack's pauseWhenInactive says so (§5.3) */
 	static boolean inactive(){
-		if(!hostInactive)return false;
+		if(!hostInactive||assistantPlays)return false;
 		OStack st=HZ.stack();
 		return st!=null&&st.pauseWhenInactive;
 	}
@@ -231,7 +263,7 @@ final class GameLoop {
 		OCard cd=st==null?null:st.curCard;
 		if(cd==null)return;
 		synchronized(GameLoop.class){
-			if(cd!=card){ card=cd; due=-1; frames=0; seconds=0; GameInput.reset(); }
+			if(cd!=card){ card=cd; due=-1; stepAt=Long.MIN_VALUE; frames=0; seconds=0; GameInput.reset(); }
 			if(paused==p)return;
 			paused=p;
 			if(p)due=-1;

@@ -1,0 +1,143 @@
+# The steps of the state-machine checks (STATE-MACHINE-SPEC-ja.md §9): the same stack played by HyperZebra
+# (tests/StatesExportCheck.java), by Godot (tests/data/godot/tween.gd, the words of tests/data/tween/steps.txt) and, up to the
+# errors, by OpenXTalk (tests/StatesExportCheck.java says what). The order of exitState and enterState (gLog), the states
+# and their times have to be the same.
+card Plain
+case stOrder
+show gLog
+show the state of card button "Lamp"
+show the previousState of card button "Lamp"
+show the states of card button "Lamp"
+case stQueue
+show gLog
+show the state of card button "Lamp"
+show the previousState of card button "Lamp"
+case stLocked
+show gLog
+show the state of card button "Lamp"
+show the previousState of card button "Lamp"
+show the state of this stack
+case stNames
+show the states of this card
+do set the state of this card to "RUN"
+show the state of this card
+show gLog
+do set the states of this card to "sit,stand"
+show the states of this card
+case stWait
+do set the state of card button "Lamp" to "on"
+ticks 30
+near 0.12 the stateTime of card button "Lamp"
+do set the stateSpeed of card button "Lamp" to 0.5
+ticks 60
+near 0.15 the stateTime of card button "Lamp"
+show the stateSpeed of card button "Lamp"
+card Game
+# (the state the stack was saved with)
+show the state of sprite "Bug"
+show the states of sprite "Bug"
+case stTime
+ticks 180
+near 0.0001 gTimes
+show gLog
+show the state of sprite "Bug"
+show the stateSpeed of sprite "Bug"
+case stStack
+ticks 40
+near 0.0001 gTimes
+show gLog
+show the state of this stack
+show the state of this card
+# the stateTimeouts: on the game card in its steps (after the stepFrames; a 0 one set then waits for the next step)
+case stTimed
+ticks 90
+show gTimes
+show gLog
+show the state of sprite "Bug"
+show the stateTimeout of sprite "Bug"
+card Plain
+# (by the game clock: only what has come by the end of the ticks is shown)
+case stTimeout
+ticks 60
+show gHeld
+show gLog
+show the state of card button "Lamp"
+show the previousState of card button "Lamp"
+show the stateTimeout of card button "Lamp"
+case stTimeAway
+ticks 30
+show gHeld
+show the state of card button "Lamp"
+# the errors (their texts the same); OpenXTalk plays the steps up to here
+card Plain
+case clean
+case stNames
+do set the state of this card to "fly"
+show gErr
+do set the state of this card to "a" & return & "b"
+show gErr
+do set the previousState of this card to "walk"
+show gErr
+do set the stateSpeed of card button "Lamp" to -1
+show gErr
+do set the stateSpeed of card button "Lamp" to "fast"
+show gErr
+do set the stateTime of card button "Lamp" to "soon"
+show gErr
+do set the stateTimeout of card button "Lamp" to "soon"
+show gErr
+do set the stateTimeout of card button "Lamp" to "soon,on"
+show gErr
+do set the stateTimeout of card button "Lamp" to "-1,on"
+show gErr
+do set the stateTimeout of this card to "1,fly"
+show gErr
+do set the stateTimeout of this card to "1,a" & return & "b"
+show gErr
+show the stateTimeout of this card
+case clean
+card Game
+case stNode
+ticks 70
+near 0.0001 gTimes
+show gLog
+show the state of model3D "Cube"
+case stSpawn
+show gLog
+show the state of gBat
+show the states of gBat
+show the previousState of gBat
+show the stateSpeed of gBat
+do set the state of gBat to "chase"
+show the state of gBat
+show the previousState of gBat
+case stAway
+do set the state of card button "Lamp" of card "Plain" to "on"
+do set the state of this card to "here"
+ticks 10
+card Plain
+do put the stateTime of card "Game" into gHeld
+ticks 30
+show (the stateTime of card "Game") = gHeld
+show the state of card "Game"
+card Game
+show (the stateTime of this card) - gHeld < 0.2
+case stPause
+do set the state of this card to "wait"
+do pause game
+do put the stateTime of this card into gHeld
+ticks 30
+show (the stateTime of this card) = gHeld
+do resume game
+# (a 3D node's timeout at stateSpeed 2)
+case stTimedNode
+ticks 30
+show gTimes
+show gLog
+show the state of model3D "Cube"
+case stLoop
+# (the error's errorDialog comes once the handlers have ended)
+ticks 1
+show gCount
+show gErr
+show the state of this card

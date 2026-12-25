@@ -24,6 +24,16 @@ class Ppc68k {
 	PpcRuntime doForCallsFrom68k(MacApp68k app) throws M68kCpuException { throw new M68kCpuException(0, "no PowerPC here"); }
 	PpcRuntime doForExternal(Toolbox68k toolbox, M68kCpu cpu, String name, File file) throws M68kCpuException { throw new M68kCpuException(0, "no PowerPC here"); }
 	PpcCpu.Context doStartContext(PpcCpu.Context template, int stackPointer) { return null; }
+	int doMainLevel(PpcRuntime rt) { return 0; }
+	int doLevel(PpcRuntime rt) { return 0; }
+	boolean doCalledFromLoop(PpcRuntime rt, int level) { return false; }
+	PpcCpu.Context doThreadStart(PpcRuntime rt, int entry, int param, int sp, boolean task) throws M68kException { return null; }
+	PpcCpu.Context doThreadRegisters(PpcRuntime rt, boolean waits) throws M68kCpuException { return null; }
+	void doResume(PpcRuntime rt, PpcCpu.Context c) {}
+	void doSwitched(PpcRuntime rt) {}
+	void doRunThreads(PpcRuntime rt, int base) throws M68kException {}
+	M68kException doUnwind(int level, Runnable apply) { return null; }
+	int doStackPointer(PpcRuntime rt, PpcCpu.Context c) { return 0; }
 
 	/** PpcRuntime.TRACE (-Dhzppc.trace) */
 	static boolean trace() { return IMPL.doTrace(); }
@@ -82,6 +92,21 @@ class Ppc68k {
 	static void registerLibraryFile(PpcRuntime rt, File f) { IMPL.doRegisterLibraryFile(rt, f); }
 	static int invokeLibrary(PpcRuntime rt, String name, int[] args) throws M68kException { return IMPL.doInvokeLibrary(rt, name, args); }
 	static String pString(PpcRuntime rt, int address) throws M68kCpuException { return IMPL.doPString(rt, address); }
+	/** Threads on one Java stack (ThreadManager68k.Loop): see PpcRuntime's methods of the same names */
+	static int mainLevel(PpcRuntime rt) { return rt == null ? 0 : IMPL.doMainLevel(rt); }
+	static int level(PpcRuntime rt) { return IMPL.doLevel(rt); }
+	static boolean calledFromLoop(PpcRuntime rt, int level) { return IMPL.doCalledFromLoop(rt, level); }
+	static PpcCpu.Context threadStart(PpcRuntime rt, int entry, int param, int sp, boolean task) throws M68kException { return IMPL.doThreadStart(rt, entry, param, sp, task); }
+	static PpcCpu.Context threadRegisters(PpcRuntime rt, boolean waits) throws M68kCpuException { return IMPL.doThreadRegisters(rt, waits); }
+	/** The registers of {@code c} in the running loop; null: the loop ends (leaveThreadLoop) */
+	static void resume(PpcRuntime rt, PpcCpu.Context c) { IMPL.doResume(rt, c); }
+	/** A native called by the loop has put another thread's registers in: the last thing before it returns */
+	static void switched(PpcRuntime rt) { IMPL.doSwitched(rt); }
+	static void runThreads(PpcRuntime rt, int base) throws M68kException { IMPL.doRunThreads(rt, base); }
+	/** What ends every host call above the loop at {@code level} and goes on there with {@code apply} */
+	static M68kException unwind(int level, Runnable apply) { return IMPL.doUnwind(level, apply); }
+	/** r1 of {@code c} (null: of the code running now) */
+	static int stackPointer(PpcRuntime rt, PpcCpu.Context c) { return IMPL.doStackPointer(rt, c); }
 	/** The PowerPC instructions run so far (rt.cpu.instructions), 0 without a runtime */
 	static long instructions(PpcRuntime rt) { return rt == null ? 0 : IMPL.doInstructions(rt); }
 	/** DrawSprocket's display sizes (PpcGameSprockets.MODE_SIZES) */

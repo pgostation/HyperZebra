@@ -137,6 +137,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 	final CursorDevices68k cursorDevices;
 	/** Collection Manager, ColorSync, Translation Manager, AVL trees, DebugLib, Power Manager bits, absent services. */
 	final MiscManagers68k managers;
+	final ScsiBus68k scsi;
 	final TextEdit68k textEdit;
 	final DialogManager68k dialogs;
 	/** The Communications Toolbox (_CommToolboxDispatch). */
@@ -152,11 +153,11 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 	/** The classic Sound Driver (.Sound, refNum -4) behind StartSound/StopSound/SoundDone. */
 	final SoundDriver68k soundDriver;
 	final ListManager68k listManager;
-	final MacTCP68k macTcp;
+	final MacTcpCore macTcp;
 	final AppleTalk68k appleTalk;
 	/** Open Transport, made when a program first uses it (the 68K glue's library manager stand-in is installed at launch). */
-	private OpenTransport openTransport;
-	synchronized OpenTransport openTransport(){if(openTransport==null)openTransport=PARTS.openTransport(this);return openTransport;}
+	private OpenTransportCore openTransport;
+	synchronized OpenTransportCore openTransport(){if(openTransport==null)openTransport=PARTS.openTransport(this);return openTransport;}
 	final DeviceManager68k devices;
 	final DeskAccessories68k desk;
 	final QuickTime68k quickTime;
@@ -322,6 +323,13 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 			return "Japanese".equals(languageOverride)?StackTextEncoding.JAPANESE:StackTextEncoding.ROMAN;
 		StackTextEncoding configured=applicationEncoding();
 		if(System.getProperty("hz68k.language")!=null||configured==StackTextEncoding.JAPANESE||resources==null)return configured;
+		return programLanguage(resources);
+	}
+	/** The language the program itself was made for, whatever System it runs on: Japanese text in its dialogs, or the other clues
+	 *  of {@link #japaneseProgram}; else Roman. A web browser takes a page that does not name its charset to be in it (MacWeb on
+	 *  KanjiTalk still reads every page as ISO-8859-1): the web gateway's charset for the browser (WebGateway68k). */
+	static StackTextEncoding programLanguage(ResourceFile68k resources){
+		if(resources==null)return StackTextEncoding.ROMAN;
 		for(ResourceFile68k.Resource dialog:resources.ofType(ResourceFile68k.fourcc("DITL"))){
 			byte[] data=dialog.data();
 			if(data.length<2)continue;
@@ -333,7 +341,14 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 				at+=14+length+(length&1);
 			}
 		}
-		return japaneseProgram(resources)?StackTextEncoding.JAPANESE:configured;
+		return japaneseProgram(resources)?StackTextEncoding.JAPANESE:StackTextEncoding.ROMAN;
+	}
+	private StackTextEncoding programLanguage;
+	/** This program's own language ({@link #programLanguage(ResourceFile68k)}); an external's VM: the stack's. */
+	StackTextEncoding programLanguage(){
+		if(app==null)return encoding;
+		if(programLanguage==null)programLanguage=programLanguage(app.resources);
+		return programLanguage;
 	}
 
 	/** Clues besides dialog text, for programs whose dialogs are English or absent (REALbasic keeps its texts in code, an AppleScript
@@ -465,7 +480,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 		events=new EventManager68k(this);
 		windows=new WindowManager68k(this);
 		menus=new MenuManager68k(this);
-		controls=new ControlManager68k(this);appearance=PARTS.appearance(this);cursorDevices=PARTS.cursorDevices(this);managers=new MiscManagers68k(this);
+		controls=new ControlManager68k(this);appearance=PARTS.appearance(this);cursorDevices=PARTS.cursorDevices(this);managers=new MiscManagers68k(this);scsi=new ScsiBus68k(this);
 		textEdit=new TextEdit68k(this);
 		dialogs=new DialogManager68k(this);ctb=PARTS.ctb(this);
 		devices=new DeviceManager68k(this);
@@ -1019,6 +1034,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 		int button=host().isMouseDown()?0:0x80; // MBState ($172): bit 7 set = button up
 		if(force||button!=lastWrittenButton){lastWrittenButton=button;memory.writeByte(0x172,button);memory.writeLong(0x16e,tickCount());} // MBTicks
 		java.awt.Point p=host().mouseLocation();int packed=(p.y<<16)|(p.x&0xffff);
+		if(cursorDevices!=null)cursorDevices.moved(p.x,p.y,button==0);
 		if(!force&&packed==lastWrittenMouse)return;
 		lastWrittenMouse=packed;memory.writeLong(0x828,packed);memory.writeLong(0x82c,packed);memory.writeLong(0x830,packed);
 	}
@@ -1037,6 +1053,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 		if(raw==lastWrittenMouse)return; // the tick's own call through a program's JCrsrTask hook: nothing to warp
 		host().warpMouse((short)raw,raw>>16);if(adb!=null)adb.pointerWarped((short)raw,raw>>16);
 		lastWrittenMouse=raw;memory.writeLong(0x828,raw);memory.writeLong(0x830,raw);memory.writeByte(0x8ce,0); // CrsrNew
+		if(cursorDevices!=null)cursorDevices.moved((short)raw,raw>>16,lastWrittenButton==0);
 	}
 	/** Local time zone offset, re-read from the zone rules at most once a second: updateTicks asks every 4096 instructions
 	 *  and TimeZone.getOffset searches the transition table each time (it showed up as the busiest frame of a running game). */
@@ -1343,7 +1360,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 				case 0x9f3:return launch(cpu);                   // Chain
 				case 0x9f5:return getAppParms(cpu);
 				case 0x9f8:return methodDispatch(cpu,instructionPc);
-				case 0x815:return scsiDispatch(cpu);
+				case 0x815:return scsi.dispatch(cpu);
 				case 0x82d:return editionDispatch(cpu);
 				case 0x9f4:if(app==null)throw new M68kCpuException(instructionPc,"ExitToShell called by an external");files.ejectAddedDrives(cpu);if(Mac68kApi.TRACE)System.err.println("[68K] ExitToShell from $"+Integer.toHexString(instructionPc)+"\n"+cpu.dumpState(instructionPc)+describeSegments());if(Boolean.getBoolean("hz68k.tmpexitdump")&&app.ppc!=null)System.err.println("TMPEXIT "+Ppc68k.describeLastPc(app.ppc));throw new ExitToShell();
 			case 0x9ff:return debugger(cpu,false);
@@ -1460,7 +1477,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 			case 0x90:return sysEnvirons(cpu);
 			case 0x3b:return delay(cpu);
 			case 0x8b:if(dialogs.commToolboxDispatch(cpu)||ctb!=null&&ctb.dispatch(cpu))return true; // _CommToolboxDispatch: the DITL utilities, then the Communications Toolbox
-				System.err.println("[68K "+name+"] CommToolboxDispatch selector $"+Integer.toHexString(memory.readWord(cpu.a[0])&0xffff)+" ignored");cpu.d[0]=-1;return true;
+				System.err.println("[68K "+name+"] CommToolboxDispatch selector $"+Integer.toHexString(memory.readWord(cpu.a[0])&0xffff)+" ignored");cpu.d[0]=CommToolbox68k.absent(memory.readWord(cpu.a[0]));return true;
 			case 0xdd:{ // _PPC (PPC Toolbox; the call is D0: PPCInit 0, PPCOpen 1, ...; A0 = PPCParamBlock): no program linking here.
 				// PPCInit succeeds so browsers that only initialize it can continue. PPCInit's glue (moveq #0,d0) leaves A0 as it was:
 				// Microsoft OLE 2's PPCInit failed on a stray csCode. IPCListPorts lists this machine's programs (Rinaldi's PPCList:
@@ -1495,7 +1512,10 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 			case 0x1a:if(currentZone==applZone)writeApplZoneRecord();cpu.a[0]=currentZone;return true; // GetZone
 			case 0x1b:currentZone=cpu.a[0];memory.writeLong(0x118,currentZone);return true; // SetZone (TheZone)
 			case 0x19:return initZone(cpu);
-			case 0x1d:cpu.d[0]=privateZones.containsKey(currentZone)?privateZoneFree(currentZone):reportedFree(api.guestAvailable(memory.largestFreeBlock()));return true; // MaxMem (A0 = grow)
+			case 0x1d:cpu.d[0]=privateZones.containsKey(currentZone)?privateZoneFree(currentZone):reportedFree(api.guestAvailable(memory.largestFreeBlock()));
+				// A0 = how much the zone can still grow: nothing, the answer has it all. Left alone it held whatever the program had there,
+				// and a program that adds the two (salatime) then asked for more memory than there is
+				cpu.a[0]=0;return true;
 			case 0x1c:cpu.d[0]=privateZones.containsKey(currentZone)?privateZoneFree(currentZone):reportedFree(api.guestAvailable(memory.availableBytes()));return true;   // FreeMem
 			case 0x26:case 0x48:cpu.a[0]=zoneOf(cpu.a[0]);cpu.d[0]=NO_ERR;memory.writeWord(0x220,NO_ERR);return true; // HandleZone / PtrZone: D0 = MemErr (MPW Shell 3.1 checks it before every DisposHandle and drops into DebugStr "bad handle" when nonzero)
 			case 0x4b:growZoneProc=cpu.a[0];cpu.d[0]=NO_ERR;return true; // SetGrowZone
@@ -1555,28 +1575,6 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 	}
 
 	// ------------------------------------------------------------------ segment loader
-
-	/**
-	 * _SCSIDispatch ($A815), the original SCSI Manager: a bus with no devices on it. The selector word is on the stack
-	 * (SCSIReset pushes 0); each routine pops its own arguments and returns an OSErr (SCSIStat: the bus status, 0).
-	 * Loony Labyrinth probes the bus for its CD; a missing trap stopped it.
-	 */
-	private boolean scsiDispatch(M68kCpu cpu) throws M68kException {
-		int selector=memory.readWord(cpu.a[7]);cpu.a[7]+=2;
-		int args,result;final int SC_COMM_ERR=2,SC_SEQUENCE_ERR=8;
-		switch(selector){
-			case 0:args=0;result=0;break;                  // SCSIReset
-			case 1:args=0;result=0;break;                  // SCSIGet: the bus is ours
-			case 2:case 11:args=2;result=SC_COMM_ERR;break; // SCSISelect/SCSISelAtn(targetID): nobody answers
-			case 3:args=6;result=SC_SEQUENCE_ERR;break;    // SCSICmd(buffer, count)
-			case 4:args=12;result=SC_SEQUENCE_ERR;break;   // SCSIComplete(VAR stat, VAR message, wait)
-			case 5:case 6:case 8:case 9:case 12:args=4;result=SC_SEQUENCE_ERR;break; // SCSIRead/Write/RBlind/WBlind(tib), SCSIMsgIn(VAR message)
-			case 10:args=0;result=0;break;                 // SCSIStat: bus free
-			case 13:args=2;result=SC_SEQUENCE_ERR;break;   // SCSIMsgOut(message)
-			default:throw new M68kMacApiException(cpu.pc,0xa815,"SCSIDispatch selector "+selector);
-		}
-		cpu.a[7]+=args;memory.writeWord(cpu.a[7],result);return true;
-	}
 
 	/** _Pack11 ($A82D), the Edition Manager: Publish & Subscribe (EditionManager68k). Gestalt 'edtn' says it is present (MacApp 3 requires it). */
 	private boolean editionDispatch(M68kCpu cpu) throws M68kException {
@@ -1893,7 +1891,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 
 	private boolean getAppParms(M68kCpu cpu) throws M68kCpuException {
 		int paramPtr=memory.readLong(cpu.a[7]),refNumPtr=memory.readLong(cpu.a[7]+4),namePtr=memory.readLong(cpu.a[7]+8);cpu.a[7]+=12;
-		if(namePtr!=0)writePascal(namePtr,name,255);
+		if(namePtr!=0){if(encoding.encodeReplacing(name).length>31)memory.load(namePtr,memory.readBytes(0x910,32));else writePascal(namePtr,name,255);} // a long host name: as CurApName has it
 		if(refNumPtr!=0)memory.writeWord(refNumPtr,resources.applicationRefNum());
 		if(paramPtr!=0)memory.writeLong(paramPtr,app!=null?app.appParms:0);
 		return true;
@@ -1967,6 +1965,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 		}
 		// one trap table and one address space on a Mac: a _LoadSeg patch the launcher wrote in its own code runs at the launched
 		// program's first LoadSeg (LaunchHookBridge68k; Aladdin's trial engine hands its purchase record over that way)
+		if(app!=null&&!continues&&PARTS.launchNext(target,documents))throw new ExitToShell(); // the player: in this one's place
 		int loadSegHook=continues&&app!=null?cpu.patchedTrap(0xa9f0):0;
 		if(loadSegHook!=0&&loadSegHook!=app.loadSegPatchAtStart)MacApp68k.LOAD_SEG_HOOK.set(loadSegHook);
 		try{MacApp68k launched;try{launched=PARTS.launch(target,documents);}finally{MacApp68k.LOAD_SEG_HOOK.remove();}if(launched==null){cpu.d[0]=-43;return true;}cpu.d[0]=NO_ERR;
@@ -1975,6 +1974,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 			// acceptAppDiedEvents ($0100) in the launcher's SIZE: it hears 'aevt'/'obit' when this program quits
 			if(continues&&app!=null&&(app.sizeFlags()&0x0100)!=0){final MacApp68k launcher=app;final int serial=launched.serialNumber;final Runnable before=launched.onExit;
 				launched.onExit=new Runnable(){@Override public void run(){if(before!=null)before.run();Toolbox68k t=launcher.toolbox;if(!launcher.finished&&t!=null)t.events.postApplicationDied(PSN_HIGH,serial,0);}};}
+			if(PARTS.runsPrograms()&&launched.finished&&launched.onExit!=null)launched.onExit.run(); // the player ran it inside this call: it has ended already
 		}catch(IOException e){cpu.d[0]=-43;return true;}
 		// Without launchContinue the launching program is terminated (IM VI, Process Manager): the classic _Launch never
 		// returns. Some small launcher applications otherwise run off into garbage when control comes back.
@@ -2113,7 +2113,8 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 	 *  heap as bkLim - heapData at startup and quits below 768 KB), and the header must not be part of the heap or the
 	 *  first allocated block overwrites it. */
 	private void writeApplZoneRecord() throws M68kCpuException {
-		int zone=applZone,limit=memory.heapStart()>zone?memory.heapEnd():zone+52;
+		int zone=applZone,limit=memory.heapStart()>zone?memory.zoneLimit():zone+52;
+		if(memory.heapChain&&memory.readLong(zone)==limit){memory.writeLong(zone+16,growZoneProc);return;} // the program keeps the rest itself
 		// The heap is presented as ONE free block in the 24-bit Memory Manager layout (tag byte 0 = free, 24-bit size), so
 		// programs that walk the zone from heapData to bkLim themselves terminate: MacWrite 2.2 sums the free blocks at
 		// startup (ADDA the size, loop until bkLim) and spun forever on the zero header word that used to be there.
@@ -2121,7 +2122,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 		// MPW Shell and MCL get the 32-bit Memory Manager's zone (heapType 1, 12-byte headers - M68kMemory.blockHeaders): free block = tag 0, size at +4.
 		// An MCL program's bkLim covers the whole heap: the Lisp takes a Handle above bkLim for a bad one (MacApp68k.mclHeap).
 		boolean zone32=app!=null&&(app.mpwShell||app.mclHeap);
-		int heapData=zone+52,blockSize=(app!=null&&app.mclHeap?limit-heapData:Math.min(limit-heapData,0xfffff8))&~7;limit=heapData+blockSize;
+		int heapData=zone+52,blockSize=(app!=null&&app.mclHeap?limit-heapData:Math.min(limit-heapData,0xfffff8))&~(memory.heapChain?1:7);limit=heapData+blockSize;
 		memory.writeLong(zone,limit);                       // bkLim
 		if(zone32){memory.writeLong(heapData,0);memory.writeLong(heapData+4,blockSize);memory.writeLong(heapData+8,0);}
 		else if(blockSize>=8){memory.writeLong(heapData,blockSize);memory.writeLong(heapData+4,0);} // the free block's header (the 12 spare bytes before the heap)
@@ -2140,6 +2141,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 		memory.writeLong(zone+40,0);                        // purgeProc
 		memory.writeLong(zone+44,0);                        // sparePtr
 		memory.writeLong(zone+48,0);                        // allocPtr
+		if(memory.heapChain)memory.startHeapChain();
 	}
 	/**
 	 * Free space of the private zones made with InitZone: blocks made while one is the current zone are counted against it (block
@@ -2263,6 +2265,10 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 		}
 		if(selector==SPEECH_MANAGER&&app==null&&gestaltProcs.get(selector)==null&&gestaltValue(selector)==null&&extensions!=null)extensions.loadForExternal(SPEECH_MANAGER); // its INIT defines 'ttsc'
 		Integer proc=gestaltProcs.get(selector);
+		// A Handle where the function's first instruction was: the Pictoid WDEF Demo installs one block with a 16-byte function and its
+		// globals behind it, then takes the start of the block for the globals and writes its pictures there. Its window
+		// definition asks this selector for the globals: it gets that address (the code there would run into its stack)
+		if(proc!=null&&api.isHandle(memory.readLong(proc))){cpu.a[0]=proc;cpu.d[0]=NO_ERR;return true;}
 		// The trap itself only returns the response in A0 (result in D0); storing it through A1 is the job of the Pascal glue
 		// (MOVE.L A0,(A1)). Programs that call _Gestalt inline may have anything in A1, so the trap must never write there.
 		if(proc!=null){ // pascal OSErr proc(selector, VAR response)
@@ -2383,9 +2389,9 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 			// (CreateThumbnail, MovieMediaType, PictInfos ...) take a defined 'qtrs' as "QuickTime is installed"
 			// A PowerPC QuickTime defines it itself: its PowerPlug INIT installs QuickTimeLib only while bit 0 (gestaltPPCQuickTimeLibPresent) is clear
 			case 0x71747273:return guestPowerPcQuickTime?null:seesPowerPC()?1:app==null&&quickTime!=null&&quickTime.version()!=0?0:null;
-			case 0x6d746370:return 0x0203;                     // mtcp: MacTCP 2.0.x
-			case 0x6f74616e:return OpenTransport.ENABLED?0x0001|0x0002|0x0010|0x0020:null; // otan: Open Transport present and loaded, TCP/IP present and loaded (no AppleTalk or IPX through OT)
-			case 0x6f747672:return OpenTransport.ENABLED?(app!=null&&app.powerPC?0x02608000:0x01308000):null; // otvr: 2.6 for PowerPC programs (Mac OS 9), 1.3 for 68K ones (the last for 68K Macs)
+			case 0x6d746370:return macTcp!=null?0x0203:null;     // mtcp: MacTCP 2.0.x
+			case 0x6f74616e:return OpenTransportCore.ENABLED&&PARTS.openTransportInstalled()?0x0001|0x0002|0x0010|0x0020:null; // otan: Open Transport present and loaded, TCP/IP present and loaded (no AppleTalk or IPX through OT)
+			case 0x6f747672:return OpenTransportCore.ENABLED&&PARTS.openTransportInstalled()?(app!=null&&app.powerPC?0x02608000:0x01308000):null; // otvr: 2.6 for PowerPC programs (Mac OS 9), 1.3 for 68K ones (the last for 68K Macs)
 			case 0x61746c6b:return appleTalk!=null&&appleTalk.isEnabled()?58:0;   // atlk: AppleTalk 58 (Phase 2), 0 = switched off
 			case 0x61746b76:return appleTalk!=null&&appleTalk.isEnabled()?0x58008000:0; // atkv: 58.0 final
 			case 0x6469746c:return 1;                          // ditl: AppendDITL/CountDITL/ShortenDITL present (DialogManager68k.commToolboxDispatch); MandelNet said "requires System 7" without it
@@ -2420,7 +2426,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 			case 0x7363726e:return 0;                          // scr
 			case 0x766d2020:return 0;                          // vm  : off
 			case 0x61646220:return 0;
-			case 0x64726167:return 1;                          // drag: Drag Manager present
+			case 0x64726167:return powerPcProgramAsks()?5:1;    // drag: Drag Manager present; a PowerPC program's DragLib too (gestaltPPCDragLibPresent, bit 2: DragThing 1.0.2 quits without it)
 			// teat: gestaltTEHasGetHiliteRgn (TextEdit68k has TEGetHiliteRgn). SimpleText drags text only when both 'drag' and this
 			// bit are set; undefined, a press in the selection started a new selection instead of a drag
 			case 0x74656174:return 1;
@@ -2431,15 +2437,15 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 			// xlat: Translation Manager (PowerPC, GetPath API). Not for the System 7.5 Finder: with Easy Open present it calls the
 			// extension's private Finder selectors ($03 $0D $0F-$13 $2F $30 $32-$34) that this Translation Manager has not got
 			case 0x786c6174:return isFinder()?null:0x0d;
-			case 0x63746276:return 2;                          // ctbv: Communications Toolbox 2 (CommToolbox68k)
+			case 0x63746276:return ctb==null?null:2;           // ctbv: Communications Toolbox 2 (CommToolbox68k; an external's VM in the browser has none)
 			// the CTB managers themselves (CommToolbox68k implements all four): GetManager/Informant said "Terminal = False" although
 			// 'ctbv' is 2. crm : gestaltCRMPresent; conn: present, CMSearch fix, CMGetErrorString, multiple async I/O (CMPBRead...);
 			// fxfr: present; term: present, TMGetErrorString
-			case 0x63726d20:return 1;                          // crm
-			case 0x636f6e6e:return 0x0001|0x0002|0x0004|0x0008; // conn
-			case 0x66786672:return 1;                          // fxfr
-			case 0x7465726d:return 0x0001|0x0002;              // term
-			// hdwr: gestaltHardwareAttr of the Mac IIvx this VM is: VIA1, VIA2, SCC, SCSI (a bus with no devices: scsiDispatch),
+			case 0x63726d20:return ctb==null?null:1;           // crm
+			case 0x636f6e6e:return ctb==null?null:0x0001|0x0002|0x0004|0x0008; // conn
+			case 0x66786672:return ctb==null?null:1;           // fxfr
+			case 0x7465726d:return ctb==null?null:0x0001|0x0002; // term
+			// hdwr: gestaltHardwareAttr of the Mac IIvx this VM is: VIA1, VIA2, SCC, SCSI (the bus: ScsiBus68k),
 			// the universal ROM; defined on every Mac since System 6.0.4. via1/via2/sccr/sccw: where those chips are (MacIo68k)
 			case 0x68647772:return 0x0001|0x0002|0x0010|0x0080|0x01000000;
 			case 0x76696131:return io==null?null:io.base;      // via1
@@ -2476,7 +2482,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 			case 0x6c6f6769:return 3;                          // logi: 68030 logical RAM etc.
 			case 0x6c6f6f70:return 0;
 			case 0x64657620:return 0;
-			case 0x69636d70:return quickTime==null||quickTime.version()==0?null:app==null?imageCompression.version():1; // icmp: Image Compression Manager comes with QuickTime (an external's: CodecManagerVersion of QuickTime 4.0.3; CompressPictFile wants >= 15)
+			case 0x69636d70:return quickTime==null||quickTime.version()==0?null:ImageCompression68k.EXTERNAL_ICM_VERSION; // icmp: Image Compression Manager comes with QuickTime (CodecManagerVersion of QuickTime 4.0.3; CompressPictFile wants >= 15, and MooVer 1.3 tests bit 4: with a 1 here it said "You do not have QuickTime Std. Compression Component" and quit)
 			case 0x616d6963:return 0;
 			default:return null;
 		}
@@ -2882,6 +2888,10 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 				int w=windows.createSystemWindow(windows.readRect(bounds),title==0?"":readPascal(title),visible,procId,behind,goAway,refCon,proc,data);
 				if(Mac68kApi.TRACE)System.err.println("[68K] system window $"+Integer.toHexString(w)+" procID "+procId+" handler $"+Integer.toHexString(proc)+" data $"+Integer.toHexString(data));
 				memory.writeLong(cpu.a[7],w);return true;}
+			// undocumented (layer: WindowPtr; Boolean) : WindowPtr - the process layer after this one, the first for nil. DragStrip 2.0
+			// walks them, takes a layer's refCon for its process record (the PSN at +$24) and hides or shows the layer of one
+			// program; it stops at nil and leaves the programs as they are. The programs here have no layers.
+			case 0x2b:cpu.a[7]+=6;memory.writeLong(cpu.a[7],0);return true;
 			case 0x5b:{int w=memory.readLong(cpu.a[7]);cpu.a[7]+=4; // DisposeSystemWindow(WindowPtr) : OSErr - the other half of NewSystemWindow ($5A)
 				boolean ok=windows.isSystemWindow(w);if(ok)windows.disposeWindow(w);memory.writeWord(cpu.a[7],ok?NO_ERR:PARAM_ERR);return true;}
 			default:if(Mac68kApi.TRACE)System.err.println("[68K] OSDispatch "+selector+" args "+java.util.HexFormat.of().formatHex(memory.readBytes(cpu.a[7],48)));
@@ -3117,7 +3127,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 		while(true){
 			long remaining=target-System.nanoTime();if(remaining<=0)break;
 			if(cpu.abortRequested())throw new M68kAbortException(cpu.pc);
-			runDeferred();runTimers();
+			runDeferred();runTimers();updateTicks();runPeriodic(); // VBL tasks keep running, as under the real trap's wait for Ticks
 			long due=nextDueNanos()-System.nanoTime();if(due<=0)continue; // a MIDI wake-up is due
 			try{Platform.get().sleep(Math.max(1L,Math.min(Math.min(remaining,due)/1_000_000L,10L)));}catch(InterruptedException e){Thread.currentThread().interrupt();break;}
 		}
@@ -3215,15 +3225,20 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 	 *  for the task just installed and spin when it is missing. */
 	private static final int VBL_QUEUE=0x160;
 	private boolean vInstall(M68kCpu cpu) throws M68kCpuException {int record=cpu.a[0];
-		if(record!=0&&!vblTasks.contains(record)){vblTasks.add(record);
+		if(record!=0&&!vblTasks.contains(record)){if(vblTasks.isEmpty())lastVblTick=tickCount(); // the count starts now, not at the last task's tick
+			vblTasks.add(record);
 			memory.writeLong(record,0);memory.writeWord(record+4,1); // qLink, qType = vType
 			int tail=memory.readLong(VBL_QUEUE+6);if(tail!=0)memory.writeLong(tail,record);else memory.writeLong(VBL_QUEUE+2,record);memory.writeLong(VBL_QUEUE+6,record);}
 		cpu.d[0]=NO_ERR;return true;}
 	private boolean vRemove(M68kCpu cpu) throws M68kCpuException {int record=cpu.a[0];
-		if(!vblTasks.contains(record)){cpu.d[0]=-2;return true;} // vTypErr: not in the queue
+		if(!vblTasks.contains(record)){cpu.d[0]=-1;return true;} // qErr: not in the queue
 		unlinkVbl(record);
 		cpu.d[0]=NO_ERR;return true;}
-	/** DTInstall: the deferred task (dtAddr at 8, dtParm at 12 - passed in A1) runs once, at the next scheduler poll. */
+	/**
+	 * DTInstall: the deferred task (dtAddr at 8, dtParm at 12 - passed in A1) runs once, at the next scheduler poll. Inside
+	 * Macintosh promises A1 only, but A0 still holds the record when the Deferred Task Manager calls it, and Bolo relies on it
+	 * (its task starts with MOVEA.L 20(A0),A5, its globals kept in dtReserved): with whatever A0 held, it ran on a wild A5.
+	 */
 	private final List<Integer> deferredTasks=new ArrayList<Integer>();
 	private boolean dtInstall(M68kCpu cpu){int record=cpu.a[0];if(record!=0&&!deferredTasks.contains(record))deferredTasks.add(record);cpu.d[0]=NO_ERR;return true;}
 	/** Whether a deferred task (DTInstall) is waiting to run. */
@@ -3233,8 +3248,8 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 	private void runDeferredTasks() throws M68kException {
 		while(!deferredTasks.isEmpty()){
 			int record=deferredTasks.remove(0);int proc=memory.readLong(record+8);if(proc==0)continue;
-			int savedA1=cpu.a[1];cpu.a[1]=memory.readLong(record+12);
-			try{callRoutine(proc);}finally{cpu.a[1]=savedA1;}
+			int savedA0=cpu.a[0],savedA1=cpu.a[1];cpu.a[0]=record;cpu.a[1]=memory.readLong(record+12);
+			try{callRoutine(proc);}finally{cpu.a[0]=savedA0;cpu.a[1]=savedA1;}
 		}
 	}
 	/**
@@ -3343,7 +3358,9 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 	private static final int MPW_PARTITION=24*1024*1024;
 	/** An external's VM: HyperCard's partition (it has a SIZE resource): DevStack's MaxApplZone keeps the free kilobytes in a
 	 *  16-bit INTEGER and said "-2226K" with the whole VM (~240 MB). */
-	private int reportedFree(int bytes){if(app==null)return stack!=null?Math.min(bytes,SIZED_FREE_MEMORY):bytes;if(app.service)return bytes;return Math.min(bytes,app.hasSizeResource()?SIZED_FREE_MEMORY:SIZELESS_FREE_MEMORY);}
+	/** A program whose SIZE resource asks for more than that is told up to what it asks for: the Unreal engine's games (Deus Ex
+	 *  demo, SIZE 159 MB) compare FreeMem with what they need and said "Not enough memory for Deus Ex to run" at 32 MB. */
+	private int reportedFree(int bytes){if(app==null)return stack!=null?Math.min(bytes,SIZED_FREE_MEMORY):bytes;if(app.service)return bytes;return Math.min(bytes,app.hasSizeResource()?Math.max(SIZED_FREE_MEMORY,app.preferredHeapSize()):SIZELESS_FREE_MEMORY);}
 
 	/**
 	 * The Slot Manager ($A06E, D0 = selector, A0 = SpBlock) for the one screen: the on-board video in slot 0 (GetVideoDefault's
@@ -3654,7 +3671,7 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 	/** Fixed/Fract results pin at the largest magnitude instead of wrapping (Toolbox Utilities semantics). */
 	private static int saturate(long value){return value>Integer.MAX_VALUE?Integer.MAX_VALUE:value<Integer.MIN_VALUE?Integer.MIN_VALUE:(int)value;}
 	private boolean fixATan2(M68kCpu cpu) throws M68kCpuException {int y=memory.readLong(cpu.a[7]),x=memory.readLong(cpu.a[7]+4);cpu.a[7]+=8;memory.writeLong(cpu.a[7],(int)Math.round(Math.atan2(y,x)*65536.0));return true;}
-	private boolean slopeFromAngle(M68kCpu cpu) throws M68kCpuException {int angle=(short)memory.readWord(cpu.a[7]);cpu.a[7]+=2;double r=Math.toRadians(angle);double v=Math.abs(Math.cos(r))<1e-9?0:-Math.sin(r)/Math.cos(r);memory.writeLong(cpu.a[7],(int)Math.round(v*65536.0));return true;}
+	private boolean slopeFromAngle(M68kCpu cpu) throws M68kCpuException {int angle=(short)memory.readWord(cpu.a[7]);cpu.a[7]+=2;memory.writeLong(cpu.a[7],QdShapes.slopeFromAngle(angle));return true;}
 	private boolean angleFromSlope(M68kCpu cpu) throws M68kCpuException {int slope=memory.readLong(cpu.a[7]);cpu.a[7]+=4;double a=Math.toDegrees(Math.atan(-slope/65536.0));int angle=(int)Math.round(a);if(angle<=0)angle+=180;memory.writeWord(cpu.a[7],angle);return true;} // 1..180 (IM I-476): a slope of 0 is 180
 	/** DeltaPoint(ptA, ptB) = ptA - ptB (IM I-475: ptB is subtracted from ptA); ptB is the last pushed, at the top of the stack. */
 	private boolean deltaPoint(M68kCpu cpu) throws M68kCpuException {int b=memory.readLong(cpu.a[7]),a=memory.readLong(cpu.a[7]+4);cpu.a[7]+=8;int v=(short)(a>>16)-(short)(b>>16),h=(short)a-(short)b;memory.writeLong(cpu.a[7],(v&0xffff)<<16|(h&0xffff));return true;}
@@ -4402,18 +4419,18 @@ final class Toolbox68k implements M68kCpu.RomHandler,M68kCpu.Scheduler {
 		double x=Sane68k.readExtended(memory,dst),r;
 		switch(op){
 			case 0x00:r=Math.log(x);break;      // Ln
-			case 0x02:r=Math.log(x)/Math.log(2);break; // Log2
+			case 0x02:r=SaneMath.log2(x);break;   // Log2
 			case 0x04:r=Math.log1p(x);break;    // Ln1
-			case 0x06:r=Math.log1p(x)/Math.log(2);break; // Log21
+			case 0x06:r=SaneMath.log21(x);break;  // Log21
 			case 0x08:r=Math.exp(x);break;      // Exp
 			case 0x0a:r=Math.pow(2,x);break;    // Exp2
 			case 0x0c:r=Math.expm1(x);break;    // Exp1
-			case 0x0e:r=Math.pow(2,x)-1;break;  // Exp21
+			case 0x0e:r=SaneMath.exp21(x);break;  // Exp21
 			// Binary operations: the destination x is pushed last (on top), the other operand(s) below it (SANE.a: PEA y; PEA x; FXPWRY).
 			case 0x10:{int src=memory.readLong(cpu.a[7]);cpu.a[7]+=4;int i=(short)memory.readWord(src);r=Math.pow(x,i);Sane68k.writeExtended(memory,dst,r);return true;} // XpwrI: x := x^i (i is a 16-bit integer)
 			case 0x12:{int src=memory.readLong(cpu.a[7]);cpu.a[7]+=4;double y=Sane68k.readExtended(memory,src);r=Math.pow(x,y);Sane68k.writeExtended(memory,dst,r);return true;} // XpwrY: x := x^y
-			case 0x14:{int n=memory.readLong(cpu.a[7]),rate=memory.readLong(cpu.a[7]+4);cpu.a[7]+=8;double nn=Sane68k.readExtended(memory,n),rr=Sane68k.readExtended(memory,rate);r=Math.pow(1+rr,nn);Sane68k.writeExtended(memory,dst,r);return true;} // Compound(r, n): (1+r)^n
-			case 0x16:{int n=memory.readLong(cpu.a[7]),rate=memory.readLong(cpu.a[7]+4);cpu.a[7]+=8;double nn=Sane68k.readExtended(memory,n),rr=Sane68k.readExtended(memory,rate);r=rr==0?nn:(1-Math.pow(1+rr,-nn))/rr;Sane68k.writeExtended(memory,dst,r);return true;} // Annuity(r, n): (1-(1+r)^-n)/r
+			case 0x14:{int n=memory.readLong(cpu.a[7]),rate=memory.readLong(cpu.a[7]+4);cpu.a[7]+=8;double nn=Sane68k.readExtended(memory,n),rr=Sane68k.readExtended(memory,rate);r=SaneMath.compound(rr,nn);Sane68k.writeExtended(memory,dst,r);return true;} // Compound(r, n): (1+r)^n
+			case 0x16:{int n=memory.readLong(cpu.a[7]),rate=memory.readLong(cpu.a[7]+4);cpu.a[7]+=8;double nn=Sane68k.readExtended(memory,n),rr=Sane68k.readExtended(memory,rate);r=SaneMath.annuity(rr,nn);Sane68k.writeExtended(memory,dst,r);return true;} // Annuity(r, n): (1-(1+r)^-n)/r
 			case 0x18:r=Math.sin(x);break;      // FSINX  (opcode order from SANE.a: sin $18, cos $1A, tan $1C, atan $1E)
 			case 0x1a:r=Math.cos(x);break;      // FCOSX
 			case 0x1c:r=Math.tan(x);break;      // FTANX

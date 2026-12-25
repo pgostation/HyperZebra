@@ -114,6 +114,11 @@ final class TalkWarnings {
 		warn(RESULT, "There is no sound {0}, so nothing plays (the result is “{1}”)", sound, result);
 	}
 
+	/** A line of a dialogue whose [voice …] names no sound (a line of talk is no statement of a handler's frame: its place is given) */
+	static void voiceFailed(OObject code, int line, String sound){
+		warnAt(code, line, RESULT, "There is no sound {0}, so the line has no voice", sound);
+	}
+
 	//---------------------------------------------------------------- keeping and telling
 
 	/** A warning at the line running now (the top handler's: ScriptDebugger's frame, as the debugger shows it) */
@@ -126,6 +131,10 @@ final class TalkWarnings {
 			object = frame.code;
 			line = frame.line;
 		}
+		warnAt(object, line, kind, template, args);
+	}
+	private static void warnAt(OObject object, int line, String kind, String template, Object... args){
+		if(!enabled) return;
 		Warning w = new Warning(object, line, kind, template, args);
 		boolean first = true;
 		if(object!=null){

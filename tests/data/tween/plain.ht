@@ -1,0 +1,150 @@
+on putBack
+  set the rect of card button "B" to 40,60,120,84
+  set the rect of card shape "Box" to 200,120,240,160
+  set the fill of card shape "Box" to "255,0,0"
+  set the stroke of card shape "Box" to "0,0,0"
+  set the opacity of card shape "Box" to 100
+  set the textSize of card field "F" to 12
+  set the rect of card field "F" to 20,200,180,240
+  set the loc of bkgnd button "Shared" to 60,20
+end putBack
+
+on tweenDone n, p
+  global gLog, gSaw
+  if gSaw is "values" and n is "a" then put the loc of card button "B" & "/" & the width of card shape "Box" into gSaw
+  if n is "first" then tween the top of card button "B" to 100 in 6 ticks as "second"
+  pass tweenDone
+end tweenDone
+
+on toPlace
+  tween the loc of card button "B" to 300,200 in 0.5 seconds as "go"
+end toPlace
+
+on byPlace
+  tween the loc of card button "B" by 40,-30 in 250 milliseconds with easing "linear"
+end byPlace
+
+on together
+  global gSaw
+  put "values" into gSaw
+  tween the loc of card button "B" to 200,100 in 0.3 seconds as "a"
+  tween the width of card shape "Box" to 91 in 0.3 seconds as "b"
+  tween the fill of card shape "Box" to "#00FF00" in 0.3 seconds as "c"
+  tween "d" from 0 to 5 in 0.3 seconds
+  tween the height of card shape "Box" to 80 in 0.1 seconds as "e"
+end together
+
+on manyParts
+  tween the rect of card shape "Box" to 10,20,110,90 in 0.2 seconds as "rect"
+  tween the opacity of card shape "Box" to 20 in 0.2 seconds with easing "overshoot" as "opacity"
+  tween the stroke of card shape "Box" to "0,128,255" in 0.2 seconds as "stroke"
+  tween the textSize of card field "F" by 24 in 0.2 seconds as "size"
+  tween the left of card field "F" to 60 in 0.2 seconds as "left"
+  tween the top of card field "F" to 150 in 0.2 seconds as "top"
+end manyParts
+
+on thereAndBack
+  tween the loc of card button "B" to 200,100 in 0.1 seconds looping 3 times back and forth as "swing"
+end thereAndBack
+
+on twice
+  tween the loc of card button "B" to 200,100 in 0.1 seconds looping 2 times as "twice"
+end twice
+
+on forever
+  tween the left of card button "B" to 200 in 0.2 seconds with easing "linear" looping back and forth as "forever"
+end forever
+
+on later
+  tween the loc of card button "B" from 10,10 to 100,50 in 0.2 seconds with easing "bounce" after 0.3 seconds as "later"
+end later
+
+on laterNow
+  tween the loc of card button "B" to 100,50 in 0.2 seconds after 0.3 seconds as "laterNow"
+end laterNow
+
+on axes
+  tween the left of card button "B" to 150 in 0.2 seconds as "left"
+  tween the top of card button "B" to 90 in 0.2 seconds as "top"
+  tween the left of card button "B" to 20 in 0.2 seconds as "left2"
+end axes
+
+on atOnce
+  global gLog
+  tween the loc of card button "B" to 222,111 in 0 seconds as "zero"
+  put "after;" after gLog
+end atOnce
+
+on score
+  tween "score" from 0 to 12.5 in 0.25 seconds with easing "easeOut"
+end score
+
+on scoreBy
+  tween "up" from 10 to 20 in 0.2 seconds
+  tween "more" from 1,2 by 3,-4 in 0.1 seconds back and forth
+end scoreBy
+
+on colourValue
+  tween "c" from "red" to "0,0,255" in 0.2 seconds
+end colourValue
+
+on waitForIt
+  global gSaw
+  tween the loc of card button "B" to 260,160 in 0.2 seconds as "wait"
+  wait until not the tweening of card button "B"
+  put the loc of card button "B" & "/" & the number of lines in the tweens into gSaw
+end waitForIt
+
+on spinForIt
+  global gSaw, gLog
+  tween the loc of card button "B" to 70,170 in 0.1 seconds as "spin"
+  put 0 into k
+  repeat while the tweening of card button "B"
+    add 1 to k
+  end repeat
+  put the loc of card button "B" & "/" & gLog into gSaw
+end spinForIt
+
+on ownProperty
+  set the power of card button "B" to 3
+  set the glowColor of card button "B" to "#FF0000"
+  tween the power of card button "B" to 10.5 in 0.1 seconds as "power"
+  tween the glowColor of card button "B" to "0,0,255" in 0.1 seconds as "glow"
+end ownProperty
+
+on chain
+  tween the left of card button "B" to 200 in 0.1 seconds as "first"
+end chain
+
+on underWay
+  tween the loc of card button "B" to 300,200 in 1 second as "under"
+  tween the loc of bkgnd button "Shared" to 160,40 in 0.6 seconds as "shared"
+  tween the width of card shape "Box" to 100 in 1 second looping as "endless"
+  tween "lost" from 0 to 1 in 1 second
+end underWay
+
+on longOne
+  tween the loc of card button "B" to 300,200 in 2 seconds as "long"
+  tween "longValue" from 0 to 100 in 2 seconds
+end longOne
+
+on pauseIt
+  pause game
+end pauseIt
+
+on resumeIt
+  resume game
+end resumeIt
+
+on sizes
+  tween the width of card button "B" to 121 in 0.3 seconds as "width"
+  tween the height of card button "B" to 51 in 0.3 seconds with easing "linear" as "height"
+  tween the width of card field "F" to 33 in 0.3 seconds with easing "easeOut" as "narrow"
+end sizes
+
+on widthAndLeft
+  tween the width of card button "B" to 121 in 0.3 seconds as "width"
+  tween the left of card button "B" to 100 in 0.3 seconds as "left"
+  tween the height of card shape "Box" to 10 in 0.2 seconds as "height"
+  tween the top of card shape "Box" to 33 in 0.2 seconds as "top"
+end widthAndLeft

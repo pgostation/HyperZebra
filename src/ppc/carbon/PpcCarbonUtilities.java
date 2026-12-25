@@ -123,6 +123,8 @@ final class PpcCarbonUtilities {
 	private void exact1(PpcLibraries l,String name,BD1 f){
 		l.register(null,name,(r,c)->{BigDecimal x=ldx(0);if(x==null){retLD(c,rt.farg(0));return;}BigDecimal v=f.f(x);if(v.signum()==0)retLD(c,Math.copySign(0.0,rt.farg(0)));else retLD(c,v);});
 	}
+	/** The rounding direction the program chose (fesetround: the FPSCR's lowest two bits). */
+	private RoundingMode direction(){switch(rt.cpu.fpscr&3){case 1:return RoundingMode.DOWN;case 2:return RoundingMode.CEILING;case 3:return RoundingMode.FLOOR;default:return RoundingMode.HALF_EVEN;}}
 	private static boolean negative(double h){return (bits(h)&0x8000000000000000L)!=0;}
 
 	private void defineLongDouble(PpcLibraries l){
@@ -137,8 +139,8 @@ final class PpcCarbonUtilities {
 		l.register(null,"copysignl",(r,c)->{double h=rt.farg(0),t=rt.farg(1);if(negative(h)!=negative(rt.farg(2)))retLD(c,-h,-t);else retLD(c,h,t);});
 		exact1(l,"floorl",x->x.setScale(0,RoundingMode.FLOOR));exact1(l,"ceill",x->x.setScale(0,RoundingMode.CEILING));
 		exact1(l,"truncl",x->x.setScale(0,RoundingMode.DOWN));exact1(l,"roundl",x->x.setScale(0,RoundingMode.HALF_UP)); // halfway cases away from zero
-		exact1(l,"rintl",x->x.setScale(0,RoundingMode.HALF_EVEN));exact1(l,"nearbyintl",x->x.setScale(0,RoundingMode.HALF_EVEN));
-		l.register(null,"rinttoll",(r,c)->{BigDecimal x=ldx(0);ret(x==null?toLong(rt.farg(0)):toLong(x.setScale(0,RoundingMode.HALF_EVEN)));});
+		exact1(l,"rintl",x->x.setScale(0,direction()));exact1(l,"nearbyintl",x->x.setScale(0,direction()));
+		l.register(null,"rinttoll",(r,c)->{BigDecimal x=ldx(0);ret(x==null?toLong(rt.farg(0)):toLong(x.setScale(0,direction())));});
 		l.register(null,"roundtoll",(r,c)->{BigDecimal x=ldx(0);ret(x==null?toLong(rt.farg(0)):toLong(x.setScale(0,RoundingMode.HALF_UP)));});
 		l.register(null,"fmaxl",(r,c)->{int o=ldOrder();if(o==3)retLD(c,Double.isNaN(rt.farg(0))?rt.farg(2):rt.farg(0),Double.isNaN(rt.farg(0))?rt.farg(3):rt.farg(1));else if(o==1)retLD(c,rt.farg(2),rt.farg(3));else retLD(c,rt.farg(0),rt.farg(1));});
 		l.register(null,"fminl",(r,c)->{int o=ldOrder();if(o==3)retLD(c,Double.isNaN(rt.farg(0))?rt.farg(2):rt.farg(0),Double.isNaN(rt.farg(0))?rt.farg(3):rt.farg(1));else if(o==0)retLD(c,rt.farg(2),rt.farg(3));else retLD(c,rt.farg(0),rt.farg(1));});
@@ -177,9 +179,8 @@ final class PpcCarbonUtilities {
 		l.register(null,"__isnormalf",(r,c)->{float x=(float)rt.farg(0);retB(Float.isFinite(x)&&Math.abs(x)>=Float.MIN_NORMAL);});
 		l.register(null,"__signbit",(r,c)->retB(negative(rt.farg(0))));
 		// SANE's financial functions (double_t is double on PowerPC)
-		l.register(null,"compound",(r,c)->{double rate=rt.farg(0),n=rt.farg(1);rt.retD(rate<-1?Double.NaN:Math.pow(1+rate,n));});
-		l.register(null,"annuity",(r,c)->{double rate=rt.farg(0),n=rt.farg(1);
-			rt.retD(rate<-1||Double.isNaN(rate)||Double.isNaN(n)?Double.NaN:rate==0?n:(1-Math.pow(1+rate,-n))/rate);}); // present value of 1 per period
+		l.register(null,"compound",(r,c)->rt.retD(SaneMath.compound(rt.farg(0),rt.farg(1))));
+		l.register(null,"annuity",(r,c)->rt.retD(SaneMath.annuity(rt.farg(0),rt.farg(1)))); // present value of 1 per period
 		// num2decl(const decform *f, long double x, decimal *d): x takes slots 1-4
 		l.register(null,"num2decl",(r,c)->PpcMathLib.num2dec(r,arg(0),ld(0),arg(5)));
 		l.register(null,"dec2numl",(r,c)->retLD(c,PpcMathLib.dec2num(r,arg(0))));

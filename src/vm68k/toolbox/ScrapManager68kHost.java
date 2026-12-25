@@ -15,7 +15,7 @@ import java.util.List;
  * The desktop's Scrap Manager (Toolbox68kDesktopParts). For applications and externals of open stacks the scrap is mirrored
  * to the host clipboard in both directions: TEXT travels as a string and PICT as an image (a program's picture is played into
  * an offscreen buffer on the way out; a host image comes in as a 32-bit DirectBitsRect picture), so Copy in a 68K program can
- * be pasted into any host application and the other way round. Applications also get the scrap file.
+ * be pasted into any host application and the other way round.
  */
 final class ScrapManager68kHost extends ScrapManager68k {
 	/** The host clipboard is looked at this often at most while a program polls InfoScrap/GetScrap; images, which
@@ -120,36 +120,6 @@ final class ScrapManager68kHost extends ScrapManager68k {
 		QuickDraw68k quickDraw=macApi.quickDraw();if(quickDraw==null)return null;
 		try{return quickDraw.renderPicture(picture);}
 		catch(Exception e){if(Mac68kApi.TRACE)System.err.println("[68K] scrap PICT not rendered for the host clipboard: "+e.getMessage());return null;}
-	}
-
-	/** The scrap file ("Clipboard File", ScrapName) in the System Folder of the startup disk, for applications only. */
-	private java.io.File scrapFile(){
-		Toolbox68k tb=macApi.application();if(tb==null||tb.app==null||tb.files==null)return null;
-		java.io.File folder=tb.files.systemFolder;return folder!=null&&folder.isDirectory()?new java.io.File(folder,"Clipboard File"):null;
-	}
-	private long writtenModified=-1,writtenLength=-1;
-	/**
-	 * UnloadScrap writes the scrap to the scrap file (type 'CLIP', creator 'MACS'), as the ROM does: SuperPaint 1.0 looks
-	 * the file up right after UnloadScrap (GetFInfo, then SetFInfo CLIP/MACS) and put up "had a problem reading or writing
-	 * the file Clipboard File" at every start-up when it was not there.
-	 */
-	@Override void writeScrapFile(){
-		java.io.File file=scrapFile();if(file==null)return;
-		try{java.nio.file.Files.write(file.toPath(),pack());
-			FinderInfo68k.write(file,new byte[]{'C','L','I','P','M','A','C','S',0,0,0,0,0,0,0,0});
-			writtenModified=file.lastModified();writtenLength=file.length();
-		}catch(Exception e){if(Mac68kApi.TRACE)System.err.println("[68K] scrap file not written: "+e);}
-	}
-	/** LoadScrap reads the scrap file back when the program changed it on disk after UnloadScrap (a program may write it itself). */
-	@Override void readScrapFile(){
-		java.io.File file=scrapFile();if(file==null||!file.isFile()||writtenModified<0)return;
-		if(file.lastModified()==writtenModified&&file.length()==writtenLength)return;
-		try{byte[] data=java.nio.file.Files.readAllBytes(file.toPath());List<Flavor> read=new ArrayList<Flavor>();
-			for(int offset=0;offset+8<=data.length;){int type=getLong(data,offset),length=getLong(data,offset+4);
-				if(length<0||offset+8+length>data.length)return; // not a scrap: the scrap in memory stays
-				read.add(new Flavor(type,Arrays.copyOfRange(data,offset+8,offset+8+length)));offset+=8+length+(length&1);}
-			flavors.clear();flavors.addAll(read);scrapCount=(short)(scrapCount+1);writtenModified=file.lastModified();writtenLength=file.length();
-		}catch(Exception e){if(Mac68kApi.TRACE)System.err.println("[68K] scrap file not read: "+e);}
 	}
 
 	/** What the scrap put on the host clipboard: its TEXT as a string and its PICT as an image. */

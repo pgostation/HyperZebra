@@ -153,6 +153,29 @@ var far := 1000.0
 var view_rect := PackedInt32Array()
 var layer := 0
 var from_file := false
+## following (FOLLOW-CAMERA-3D-SPEC-ja.md, HZFollow3D): what it follows (several: one a line), how far (and at most, to show
+## several), how high and round, the point it looks at from what it follows, how it turns behind it, its lags, how far ahead it
+## looks, the deadzone, the bounds of the point it looks at, walls, the player's turn and how fast
+var follow_target := ""
+var follow_distance := 5.0
+var follow_distance_max := NAN
+var follow_pitch := 20.0
+var follow_yaw := 0.0
+var follow_offset := PackedFloat64Array([0, 1, 0])
+var follow_behind := 0
+var follow_lag := PackedFloat64Array([0.9])
+var follow_turn_lag := 0.96
+var follow_look_ahead := 0.0
+var follow_deadzone := 0.0
+var follow_bounds: Variant = null
+var follow_avoid := false
+var follow_control := false
+var follow_turn_speed := PackedFloat64Array([150, 100])
+## what the picture alone is moved by: x,y,z, degrees x,y,z, field of view (not kept with the stack)
+var view_offset := PackedFloat64Array([0, 0, 0, 0, 0, 0, 0])
+## a model: whether a camera that follows comes in before it (0 auto, 1 true, 2 false); a character turned toward its walk
+var blocks_camera := 0
+var turn_to_walk := false
 # a light's
 var point_light := false
 var spot_light := false
@@ -194,7 +217,7 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_LOCAL_TRANSFORM_CHANGED and Engine.is_editor_hint() and not _placing:
 		# (moved in Godot's editor: its exact values follow)
-		var t := transform
+		var t := _hold().affine_inverse() * transform
 		hz_position = t.origin
 		hz_scale = t.basis.get_scale()
 		hz_rotation = t.basis.orthonormalized().get_rotation_quaternion()
@@ -254,7 +277,7 @@ func drawn_light_color() -> int:
 	return light_color if k == null else int(k[0]) & 0xFFFFFF
 
 
-func _place() -> void:
+func _place(drawn := false) -> void:
 	if not is_inside_tree() and not _read:
 		return
 	_placing = true
@@ -262,9 +285,94 @@ func _place() -> void:
 	var p = tl.get("POSITION3D")
 	var sc = tl.get("SCALE3D")
 	var b := Basis(q.normalized() if q.length_squared() > 0 else Quaternion.IDENTITY)
-	transform = Transform3D(b * Basis.from_scale(hz_scale if sc == null else Vector3(sc[0], sc[1], sc[2]) / 100),
+	transform = _hold(drawn) * Transform3D(b * Basis.from_scale(hz_scale if sc == null else Vector3(sc[0], sc[1], sc[2]) / 100),
 		hz_position if p == null else Vector3(p[0], p[1], p[2]))
 	_placing = false
+
+
+# ---------------------------------------------------------------------------------------------- held at a bone (attach3D)
+
+## whether any node has been held at a bone (the others need not look for one)
+static var _any_held := false
+## the frame it was last placed at its bone as drawn
+var _held_frame := -1
+
+
+## Where the bone it is held at is, in the figure it is in (Scene3DFigures.bone: the figure's pose now); none: the figure's own
+## place. drawn: by the figure's skeleton as it is drawn this frame, so a held thing stays in the hand also while one clip
+## blends into another
+func _hold(drawn := false) -> Transform3D:
+	if attach_bone.is_empty():
+		return Transform3D.IDENTITY
+	_any_held = true
+	var up := parent_node()
+	return Transform3D.IDENTITY if up == null else up.bone_place(attach_bone, drawn)
+
+
+## Where a bone of this figure holds things, in the model's space (as it is when it has no such bone)
+func bone_place(bone: String, drawn := false) -> Transform3D:
+	read()
+	var f := figure()
+	if f == null:
+		return Transform3D.IDENTITY
+	var fig: HZFigures3D.Figure = f.rig
+	var b := int(fig.rig.index.get(bone, -1))
+	if b < 0:
+		return Transform3D.IDENTITY
+	var sk := _visual.get_node_or_null("Skeleton3D") as Skeleton3D if drawn and _visual != null else null
+	if sk != null and b < sk.get_bone_count():
+		return sk.get_bone_global_pose(b) * (fig.sockets.get(bone, Transform3D.IDENTITY) as Transform3D)
+	var c := clip_index(animation) if not animation.is_empty() else -1
+	return fig.bone_at(b, fig.clips[c] if c >= 0 else null, clip_time(), _hand_turns(fig, c >= 0))
+
+
+## Placed at its bone as the figure is drawn now (HZView3D, each frame after the figures' poses)
+func follow_bone() -> void:
+	_place(true)
+	_held_frame = Engine.get_process_frames()
+
+
+## Its place as it is now, before a script reads it: it, and the nodes it is in, at the bones they are held at
+func _settle() -> void:
+	if not _any_held:
+		return
+	var n: Node = self
+	while n is HZNode3D:
+		var up := n.get_parent()
+		if not n.attach_bone.is_empty() and (n._held_frame != Engine.get_process_frames() or up is HZNode3D and up.dirty):
+			n._place()
+		n = up
+
+
+## Held at a figure's bone (ONode3D.attachTo): put in the figure, at the bone's grip, not turned; "" or the error's text
+func attach_to(fig: HZNode3D, bone: String) -> String:
+	if HZWorld3D._inside(fig, self):
+		return HZ._t("A node cannot be attached to itself or to what is in it", "ノードは自分自身や自分の中のものには付けられません")
+	var w := world()
+	var e: String = w.set_parent_node(self, fig) if w != null else ""
+	if e != "":
+		return e
+	attach_bone = bone
+	hz_position = Vector3.ZERO
+	hz_rotation = Quaternion.IDENTITY
+	_place()
+	changed()
+	fig.changed()
+	return ""
+
+
+## Let go (attach3D … to none): it stays where it is, in the space
+func let_go() -> String:
+	var p := world_position()
+	var q := world_rotation()
+	attach_bone = ""
+	var w := world()
+	var e: String = w.set_parent_node(self, null) if w != null else ""
+	if e != "":
+		return e
+	set_world_position(p)
+	set_world_rotation(q)
+	return ""
 
 
 # ---------------------------------------------------------------------------------------------- read from the stack
@@ -290,6 +398,8 @@ func read() -> void:
 		primitive = prim if HZShapes3D.is_primitive(prim) else "box 0.5,0.5,0.5"
 		walkable = str(a.get("walkable", "")) == "true"
 		obstacle = str(a.get("obstacle", "")) == "true"
+		blocks_camera = maxi(0, HZFollow3D.BLOCKS_NAMES.find(str(a.get("blocksCamera", "auto"))))
+		turn_to_walk = str(a.get("turnToWalk", "")) == "true"
 		walk_speed = _f(a, "walkSpeed", 1.4)
 		if not (walk_speed > 0):
 			walk_speed = 1.4
@@ -408,6 +518,7 @@ func read() -> void:
 			view_rect = PackedInt32Array([int(vr[0]), int(vr[1]), int(vr[2]), int(vr[3])])
 		layer = int(_f(a, "layer", 0))
 		from_file = str(a.get("fromFile", "")) == "true"
+		_read_follow(a)
 	elif kind == LIGHT:
 		var lt := str(a.get("lightType", ""))
 		point_light = lt == "point" or lt == "spot"
@@ -419,6 +530,76 @@ func read() -> void:
 		light_range = _f(a, "range", 0)
 		shadows = str(a.get("shadows", "")) == "true"
 		from_file = str(a.get("fromFile", "")) == "true"
+
+
+## A camera's follow… attributes (ONode3D.readXML: a value this version cannot take is as a new camera has it)
+func _read_follow(a: Dictionary) -> void:
+	var ft := str(a.get("followTarget", ""))
+	follow_target = ft.strip_edges() if not ft.contains("\n") and not ft.contains("\r") else ""
+	var i := 2
+	while not follow_target.is_empty():
+		var more := str(a.get("followTarget" + str(i), "")).strip_edges()
+		if more.is_empty():
+			break
+		follow_target += "\n" + more
+		i += 1
+	follow_distance = maxf(0, _f(a, "followDistance", 5))
+	var m := _f(a, "followDistanceMax", NAN)
+	follow_distance_max = maxf(m, follow_distance) if m >= 0 else NAN
+	follow_pitch = clampf(_f(a, "followPitch", 20), -90, 90)
+	follow_yaw = _f(a, "followYaw", 0)
+	var o = numbers(str(a.get("followOffset", "")))
+	if o != null and o.size() == 3:
+		follow_offset = o
+	follow_behind = maxi(0, HZFollow3D.BEHIND_NAMES.find(str(a.get("followBehind", "none"))))
+	var lg = numbers(str(a.get("followLag", "")))
+	if lg != null and lg.size() >= 1 and lg.size() <= 2:
+		var ok := true
+		for x in lg:
+			ok = ok and x >= 0 and x <= 0.99
+		if ok:
+			follow_lag = lg
+	follow_turn_lag = clampf(_f(a, "followTurnLag", 0.96), 0, 0.99)
+	follow_look_ahead = maxf(0, _f(a, "followLookAhead", 0))
+	follow_deadzone = maxf(0, _f(a, "followDeadzone", 0))
+	var b = bounds_of(str(a.get("followBounds", "")))
+	follow_bounds = null if b == null or b.is_empty() else b
+	follow_avoid = str(a.get("followAvoid", "")) == "true"
+	follow_control = str(a.get("followControl", "")) == "true"
+	var ts = numbers(str(a.get("followTurnSpeed", "")))
+	if ts != null and (ts.size() == 1 or ts.size() == 2):
+		follow_turn_speed = ts if ts.size() == 2 else PackedFloat64Array([ts[0], ts[0]])
+
+
+## followBounds from its text: six items, each a number or empty (NAN: open that way); empty: none (an empty array); null: not that
+static func bounds_of(text: String) -> Variant:
+	var t := text.strip_edges()
+	if t.is_empty():
+		return PackedFloat64Array()
+	var items := t.split(",", true)
+	if items.size() != 6:
+		return null
+	var b := PackedFloat64Array()
+	var any := false
+	for x in items:
+		var w := x.strip_edges()
+		if w.is_empty():
+			b.append(NAN)
+			continue
+		if not w.is_valid_float() or not is_finite(w.to_float()):
+			return null
+		b.append(w.to_float())
+		any = true
+	return b if any else PackedFloat64Array()
+
+
+static func bounds_text(b: Variant) -> String:
+	if b == null:
+		return ""
+	var out := PackedStringArray()
+	for x in b:
+		out.append("" if is_nan(x) else num(x))
+	return ",".join(out)
 
 
 static func _snake(k: String) -> String:
@@ -651,14 +832,19 @@ func is_shown() -> bool:
 
 
 func world_position() -> Vector3:
+	_settle()
 	return global_transform.origin if is_inside_tree() else hz_position
 
 
 func world_rotation() -> Quaternion:
 	var q := drawn_rotation()
+	var n: HZNode3D = self
 	var p := parent_node()
 	while p != null:
+		if not n.attach_bone.is_empty():
+			q = n._hold(n._held_frame == Engine.get_process_frames() and not p.dirty).basis.get_rotation_quaternion() * q
 		q = p.drawn_rotation() * q
+		n = p
 		p = p.parent_node()
 	return q
 
@@ -787,6 +973,8 @@ func property(p: String) -> Variant:
 		return particles().property(p)
 	if kind == MODEL:
 		HZWalk3D.catch_up(self)  # (a walker read where its walk has taken it)
+	if kind == CAMERA:
+		HZFollow3D.catch_up(self)  # (a camera that follows: where it is now)
 	match p:
 		"nodetype":
 			return KIND_NAMES[kind]
@@ -835,6 +1023,10 @@ func property(p: String) -> Variant:
 				return str(walkable)
 			"obstacle":
 				return str(obstacle)
+			"blockscamera":
+				return HZFollow3D.BLOCKS_NAMES[blocks_camera]
+			"turntowalk":
+				return str(turn_to_walk)
 			"walking":
 				return str(HZWalk3D.walking(self))
 			"walkspeed":
@@ -1056,6 +1248,40 @@ func property(p: String) -> Variant:
 				return "" if view_rect.is_empty() else "%d,%d,%d,%d" % [view_rect[0], view_rect[1], view_rect[2], view_rect[3]]
 			"layer":
 				return str(layer)
+			"view":
+				return vnums(hz_position) + "," + vnums(euler_from_quat(hz_rotation)) + "," + num(field_of_view)
+			"viewoffset":
+				return nums(Array(view_offset))
+			"followtarget":
+				return follow_target
+			"following":
+				return str(HZFollow3D.following(self))
+			"followdistance":
+				return num(follow_distance) if is_nan(follow_distance_max) else num(follow_distance) + "," + num(follow_distance_max)
+			"followpitch":
+				return num(follow_pitch)
+			"followyaw":
+				return num(follow_yaw)
+			"followoffset":
+				return nums(Array(follow_offset))
+			"followbehind":
+				return HZFollow3D.BEHIND_NAMES[follow_behind]
+			"followlag":
+				return nums(Array(follow_lag))
+			"followturnlag":
+				return num(follow_turn_lag)
+			"followlookahead":
+				return num(follow_look_ahead)
+			"followdeadzone":
+				return num(follow_deadzone)
+			"followbounds":
+				return bounds_text(follow_bounds)
+			"followavoid":
+				return str(follow_avoid)
+			"followcontrol":
+				return str(follow_control)
+			"followturnspeed":
+				return nums(Array(follow_turn_speed))
 	if kind == LIGHT:
 		match p:
 			"lighttype":
@@ -1129,8 +1355,24 @@ func set_property(p: String, value: String) -> Variant:
 		var w := world()
 		if w != null:
 			w.stop_walk(self)
+	if p in ["position", "loc3d", "rotation", "quaternion", "transform", "worldposition", "worldrotation", "view"] and kind == CAMERA:
+		HZFollow3D.placed(self) # (a script that places a camera that follows sets it aside where it is: §5)
 	if kind == MODEL:
 		match p:
+			"blockscamera":
+				var k := HZFollow3D.BLOCKS_NAMES.find(v.to_lower())
+				if k < 0:
+					return HZ._t("blocksCamera is auto, true or false", "blocksCamera は auto・true・false です")
+				blocks_camera = k
+				changed()
+				return ""
+			"turntowalk":
+				var b = truth(v)
+				if b == null:
+					return _need_bool(p)
+				turn_to_walk = b
+				changed()
+				return ""
 			"walkable", "obstacle":
 				var b = truth(v)
 				if b == null:
@@ -1270,9 +1512,9 @@ func set_property(p: String, value: String) -> Variant:
 				return HZ._t("No such node in this scene: %s" % v, "このシーンにそのノードはありません: %s" % v)
 			return w.set_parent_node(self, up)
 		"attachbone":
-			# (kept and read back as HyperZebra has it; the node does not follow the bone in Godot yet)
 			if v.is_empty():
 				attach_bone = ""
+				_place()
 				changed()
 				return ""
 			var up := parent_node()
@@ -1280,6 +1522,7 @@ func set_property(p: String, value: String) -> Variant:
 			if f == null or not (f.rig as HZFigures3D.Figure).rig.index.has(v):
 				return HZ._t("No such bone in the model3D it is in: %s" % v, "入っている model3D にその骨はありません: %s" % v)
 			attach_bone = v
+			_place()
 			changed()
 			up.changed()
 			return ""
@@ -1796,6 +2039,152 @@ func _set_camera(p: String, v: String) -> Variant:
 				return _need_number(p)
 			layer = int(f)
 			return ""
+		"view":
+			# x,y,z, the rotation's degrees and the field of view at once (FOLLOW-CAMERA-3D-SPEC-ja.md §3.5)
+			var n = numbers(v)
+			if n == null or n.size() != 7:
+				return _need(p, 7)
+			if n[6] <= 0 or n[6] >= 180:
+				return HZ._t("fieldOfView must be between 0 and 180", "fieldOfView は 0 と 180 の間にしてください")
+			hz_position = Vector3(n[0], n[1], n[2])
+			hz_rotation = quat_from_euler(n[3], n[4], n[5])
+			field_of_view = n[6]
+			return ""
+		"viewoffset":
+			# what the picture alone is moved by (not kept: the stack is not changed by it)
+			var n = PackedFloat64Array([0, 0, 0, 0, 0, 0, 0]) if v.is_empty() else numbers(v)
+			if n == null or n.size() != 7:
+				return _need(p, 7)
+			view_offset = n
+			return ""
+	var f = _set_follow(p, v)
+	if f != null:
+		return f
+	return null
+
+
+## Sets one of a camera's follow… properties (ONode3D.followProperty): "" or the error; null when p is not one
+func _set_follow(p: String, v: String) -> Variant:
+	match p:
+		"followtarget":
+			var t := v
+			if t.length() > 1 and t.begins_with("\"") and t.ends_with("\"") and t.find("\"", 1) == t.length() - 1:
+				t = t.substr(1, t.length() - 2).strip_edges()
+			var all := PackedStringArray()
+			for line in t.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+				var one := line.strip_edges()
+				if one.length() > 1 and one.begins_with("\"") and one.ends_with("\"") and one.find("\"", 1) == one.length() - 1:
+					one = one.substr(1, one.length() - 2).strip_edges()
+				if one.is_empty():
+					continue
+				if one.contains(",") and HZFollow3D.point(one) == null and not one.contains("\""):
+					return HZ._t("followTarget is 3D objects or points x,y,z, one a line", "followTarget は 3D オブジェクトか点 x,y,z で、1 行に 1 つです")
+				var w := world()
+				if w != null and w.node_named(one) == self:
+					return HZ._t("A camera3D cannot follow itself", "camera3D は自分を追えません")
+				all.append(one)
+			var was := follow_target
+			follow_target = "\n".join(all)
+			HZFollow3D.target_set(self, was, follow_target)
+			if not follow_target.is_empty() and HZ.tweens != null:
+				HZ.tweens.was_set(self, "transform") # (a tween that places it would set it aside again: the later one has it)
+			return ""
+		"following":
+			var b = truth(v)
+			if b == null:
+				return _need_bool(p)
+			if b and not follow_target.is_empty() and HZ.tweens != null:
+				HZ.tweens.was_set(self, "transform")
+			HZFollow3D.set_following(self, b)
+			return ""
+		"followdistance":
+			var f = numbers(v)
+			if f == null or f.size() < 1 or f.size() > 2:
+				return HZ._t("followDistance is a distance, or the nearest and the furthest (m)", "followDistance は距離、または一番近いところと遠いところ (m) です")
+			for x in f:
+				if not (x >= 0):
+					return HZ._t("%s cannot be below 0" % "followDistance", "%s は 0 より小さくできません" % "followDistance")
+			follow_distance = minf(f[0], f[1]) if f.size() == 2 else f[0]
+			follow_distance_max = maxf(f[0], f[1]) if f.size() == 2 else NAN
+			return ""
+		"followpitch":
+			var f = one_number(v)
+			if f == null:
+				return _need_number(p)
+			if f < -90 or f > 90:
+				return HZ._t("followPitch is -90 to 90", "followPitch は -90 から 90 です")
+			follow_pitch = f
+			return ""
+		"followyaw":
+			var f = one_number(v)
+			if f == null:
+				return _need_number(p)
+			follow_yaw = f
+			HZFollow3D.control_set(self)
+			return ""
+		"followoffset":
+			var f = numbers(v)
+			if f == null or f.size() != 3:
+				return _need(p, 3)
+			follow_offset = f
+			return ""
+		"followbehind":
+			var k := HZFollow3D.BEHIND_NAMES.find(v.to_lower())
+			if k < 0:
+				return HZ._t("followBehind is none, moving or front", "followBehind は none・moving・front です")
+			follow_behind = k
+			return ""
+		"followlag":
+			var f = numbers(v)
+			if f == null or f.size() < 1 or f.size() > 2:
+				return HZ._t("%s needs %s numbers" % [p, "1-2"], "%s には数が %s 個必要です" % [p, "1-2"])
+			for x in f:
+				if not (x >= 0 and x <= 0.99):
+					return HZ._t("followLag is 0 to 0.99", "followLag は 0 から 0.99 です")
+			follow_lag = f
+			return ""
+		"followturnlag":
+			var f = one_number(v)
+			if f == null:
+				return _need_number(p)
+			if not (f >= 0 and f <= 0.99):
+				return HZ._t("followTurnLag is 0 to 0.99", "followTurnLag は 0 から 0.99 です")
+			follow_turn_lag = f
+			return ""
+		"followlookahead", "followdeadzone":
+			var f = one_number(v)
+			if f == null:
+				return _need_number(p)
+			var nm := "followLookAhead" if p == "followlookahead" else "followDeadzone"
+			if f < 0:
+				return HZ._t("%s cannot be below 0" % nm, "%s は 0 より小さくできません" % nm)
+			if p == "followlookahead":
+				follow_look_ahead = f
+			else:
+				follow_deadzone = f
+			return ""
+		"followbounds":
+			var b = bounds_of(v)
+			if b == null:
+				return HZ._t("followBounds is x1,y1,z1,x2,y2,z2 (an item left empty: no edge that way)", "followBounds は x1,y1,z1,x2,y2,z2 です(空の項目: その向きには端なし)")
+			follow_bounds = null if b.is_empty() else b
+			return ""
+		"followavoid", "followcontrol":
+			var b = truth(v)
+			if b == null:
+				return _need_bool(p)
+			if p == "followavoid":
+				follow_avoid = b
+			else:
+				follow_control = b
+				HZFollow3D.control_set(self)
+			return ""
+		"followturnspeed":
+			var f = numbers(v)
+			if f == null or f.size() < 1 or f.size() > 2:
+				return HZ._t("%s needs %s numbers" % [p, "1-2"], "%s には数が %s 個必要です" % [p, "1-2"])
+			follow_turn_speed = f if f.size() == 2 else PackedFloat64Array([f[0], f[0]])
+			return ""
 	return null
 
 
@@ -1885,7 +2274,7 @@ static func _check_pieces(text: String) -> String:
 
 func set_world_position(wp: Vector3) -> void:
 	var up := parent_node()
-	hz_position = wp if up == null else up.global_transform.affine_inverse() * wp
+	hz_position = wp if up == null else up.world_transform().affine_inverse() * wp
 	changed()
 
 
@@ -1897,8 +2286,62 @@ func set_world_rotation(q: Quaternion) -> void:
 
 ## Turns the node toward a point (lookAt)
 func look_at_point(target: Vector3) -> void:
+	HZFollow3D.placed(self)
 	hz_rotation = quat_look_at(hz_position, target)
 	changed()
+
+
+## Where following has put it: a world place and turn (ONode3D.followPlace; the stack is not changed by it)
+func follow_place(at: Vector3, turn: Quaternion) -> void:
+	var up := parent_node()
+	hz_position = at if up == null else up.world_transform().affine_inverse() * at
+	hz_rotation = (turn if up == null else up.world_rotation().inverse() * turn).normalized()
+
+
+## The box round its mesh in its own space (Render3DScene.Mesh.bounds), or null with no mesh
+func mesh_box() -> Variant:
+	var f := mesh_faces()
+	if f.is_empty():
+		return null
+	var b := AABB(f[0], Vector3.ZERO)
+	for v in f:
+		b = b.expand(v)
+	return b
+
+
+## The longest side of its mesh's box in the space
+func longest_side() -> float:
+	var b = mesh_box()
+	if b == null:
+		return 0.0
+	var w := world_transform()
+	var box := b as AABB
+	var lo := Vector3(INF, INF, INF)
+	var hi := Vector3(-INF, -INF, -INF)
+	for c in 8:
+		var q := w * Vector3(box.position.x if (c & 1) == 0 else box.end.x, box.position.y if (c & 2) == 0 else box.end.y,
+			box.position.z if (c & 4) == 0 else box.end.z)
+		lo = lo.min(q)
+		hi = hi.max(q)
+	return maxf(hi.x - lo.x, maxf(hi.y - lo.y, hi.z - lo.z))
+
+
+## Whether any of its materials is drawn solid (a model all see-through is no wall for a camera that follows)
+func solid() -> bool:
+	var look: HZShading3D.Look = HZ.view3d.look if HZ.view3d != null else HZShading3D.Look.new()
+	var mats := drawn_materials()
+	if mats.is_empty():
+		return true
+	for m in mats:
+		if not HZShading3D.blended(look, m):
+			return true
+	return false
+
+
+## Its drawn meshes' layers again (a camera that follows too near it hides it: HZFollow3D)
+func put_layers() -> void:
+	if _visual != null and is_instance_valid(_visual):
+		_set_shadow(_visual)
 
 
 # ---------------------------------------------------------------------------------------------- a script's mesh (ScriptMesh)
@@ -2644,6 +3087,7 @@ func cast_ray(origin: Vector3, dir: Vector3, max_d: float) -> Dictionary:
 
 ## Its place, turn and size in the space (its parents' with its own)
 func world_transform() -> Transform3D:
+	_settle()
 	if is_inside_tree():
 		return global_transform
 	return own_world_transform()
@@ -2655,7 +3099,7 @@ func own_world_transform() -> Transform3D:
 	var b := Basis(hz_rotation.normalized() if hz_rotation.length_squared() > 0 else Quaternion.IDENTITY)
 	var t := Transform3D(b * Basis.from_scale(hz_scale), hz_position)
 	var up := parent_node()
-	return t if up == null else up.own_world_transform() * t
+	return t if up == null else up.own_world_transform() * _hold() * t
 
 
 ## Makes its mesh again when what it shows changed, and puts its slots' materials on it (look: the stack's)
@@ -2904,7 +3348,8 @@ func _put_slot_mats(n: Node) -> void:
 func _set_shadow(n: Node) -> void:
 	if n is GeometryInstance3D:
 		(n as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		(n as GeometryInstance3D).layers = HZView3D.LAYER_CASTER if casts_shadow else HZView3D.LAYER_PLAIN
+		(n as GeometryInstance3D).layers = HZView3D.LAYER_HIDDEN if HZFollow3D.hidden(self) \
+			else HZView3D.LAYER_CASTER if casts_shadow else HZView3D.LAYER_PLAIN
 	for k in n.get_children():
 		_set_shadow(k)
 
@@ -3041,31 +3486,45 @@ func apply_expression() -> void:
 var _hands_put := {}
 
 
-## A figure's hand poses on its finger bones after its clip (Scene3DFigures.adjust): its handPose's, and at rest (no clip)
-## relaxed hands, not stiff ones. Bones turned before and not now get the clip's turn again (or none at rest).
+## The finger bones its hand poses turn (bone: Quaternion; Scene3DFigures.adjust): its handPose's, a hand that holds something
+## closed on it, and at rest (no clip) relaxed hands, not stiff ones
+func _hand_turns(fig: HZFigures3D.Figure, clip: bool) -> Dictionary:
+	var put := {}
+	if fig.hand_poses.is_empty():
+		return put
+	var hands := HZFigures3D.hand_pose(fig, hand_pose)
+	if hands.has("bad"):
+		hands = {}
+	for c in get_children():
+		if c is HZNode3D and not c.attach_bone.is_empty():
+			for side: String in ["left", "right"]:
+				if c.attach_bone.begins_with(side) and c.attach_bone.contains("Hand") and not hands.has(side):
+					hands[side] = "grip"
+	if not clip:
+		for side in ["left", "right"]:
+			if not hands.has(side):
+				hands[side] = "relaxed"
+	for side in hands:
+		var pose := HZFigures3D.Pose.new(fig.rig)
+		var c: Array = HZFigures3D.curl_of(hands[side])
+		HZFigures3D.curl(pose, side, 1, [c[0], c[1], c[2], c[3]], c[4])
+		for b in pose.turn.size():
+			if pose.turn[b] != null:
+				put[b] = HZFigures3D.turn_of(pose.turn[b])
+	return put
+
+
+## A figure's hand poses on its finger bones after its clip. Bones turned before and not now get the clip's turn again (or
+## none at rest).
 func _put_hands(fig: HZFigures3D.Figure) -> void:
 	if fig.hand_poses.is_empty():
 		return
 	var sk := _visual.get_node_or_null("Skeleton3D") as Skeleton3D
 	if sk == null:
 		return
-	var hands := HZFigures3D.hand_pose(fig, hand_pose)
-	if hands.has("bad"):
-		hands = {}
 	var p := _player()
 	var clip := not animation.is_empty() and p != null and p.has_animation(animation)
-	if not clip:
-		for side in ["left", "right"]:
-			if not hands.has(side):
-				hands[side] = "relaxed"
-	var put := {}
-	for side in hands:
-		var pose := HZFigures3D.Pose.new(fig.rig)
-		var c: Array = HZFigures3D.curl_of(hands[side])
-		HZFigures3D.curl(pose, side, 1, [c[0], c[1], c[2], c[3]], c[4])
-		for b in pose.turn.size():
-			if pose.turn[b] != null and b < sk.get_bone_count():
-				put[b] = HZFigures3D.turn_of(pose.turn[b])
+	var put := _hand_turns(fig, clip)
 	var back := false
 	for b in _hands_put:
 		if not put.has(b) and b < sk.get_bone_count():
@@ -3168,17 +3627,30 @@ func clip_time() -> float:
 	return clampf(t, 0, d)
 
 
-## play animation [clip] of model3D … [looping]: from its start (its end when the speed is below 0); "" or the error's text
+## How fast a figure's clip carries it, in metres a second (Presets3D.Made.paces); 0: it is no walk or run of a figure
+func pace_of(clip: String) -> float:
+	var f := figure()
+	return 0.0 if f == null else float((f.rig as HZFigures3D.Figure).paces.get(clip.strip_edges().to_lower(), 0.0))
+
+
+## play animation [clip] of model3D … [looping]: from its start (its end when the speed is below 0); "" or the error's text.
+## A figure's walk at a speed: "walk speed 1.4" (m/s) plays it as fast as its steps carry it that far
 func play_animation(clip: String, looping: bool) -> String:
 	read()
 	if animation_names().is_empty():
 		return HZ._t("This model has no animations", "このモデルにはアニメーションがありません")
 	var c := 0 if clip.strip_edges().is_empty() else clip_index(clip)
 	if c < 0:
-		var sp := RegEx.create_from_string("(?i)^(.*?)\\s+speed\\s+(-?[0-9.]+)\\s*$")
-		if sp.search(clip) != null:
+		var sp := RegEx.create_from_string("(?i)^(.*?)\\s+speed\\s+(-?[0-9.]+)\\s*$").search(clip)
+		if sp == null:
+			return HZ._t("No such animation: %s" % clip, "そのアニメーションはありません: %s" % clip)
+		var pace := pace_of(sp.get_string(1))
+		if pace <= 0:
 			return HZ._t("Only a figure's walk or run has a speed: %s" % clip, "速さを付けられるのは人形の歩き・走りだけです: %s" % clip)
-		return HZ._t("No such animation: %s" % clip, "そのアニメーションはありません: %s" % clip)
+		if not sp.get_string(2).is_valid_float():
+			return HZ._t("A speed is a number: %s" % clip, "速さは数値です: %s" % clip)
+		c = clip_index(sp.get_string(1))
+		animation_speed = sp.get_string(2).to_float() / pace
 	_blend = animation_blend > 0
 	animation = animation_names()[c]
 	animation_looping = looping
@@ -3253,6 +3725,8 @@ func walk_started() -> void:
 	var sp := 1.0
 	if walk_stride > 0 and d > 0:
 		sp = walk_speed * d / walk_stride
+	elif pace_of(animation_names()[c]) > 0:
+		sp = walk_speed / pace_of(animation_names()[c])
 	var nm: String = animation_names()[c]
 	var same := _playing and animation == nm
 	if same and animation_speed == sp:

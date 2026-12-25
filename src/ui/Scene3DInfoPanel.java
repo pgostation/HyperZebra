@@ -122,7 +122,7 @@ final class Scene3DInfoPanel extends JPanel {
 		JToggleButton through=new JToggleButton(International.t("Camera View"));
 		through.setToolTipText(International.t("See the scene as its camera does (the card's view)"));
 		through.addActionListener(e->{ view.ed.throughCamera=through.isSelected(); view.repaint(); });
-		view.ed.onThroughCamera=()->through.setSelected(false);
+		view.ed.onThroughCamera=()->through.setSelected(view.ed.throughCamera);
 		tools.add(through);
 				JPanel middle=new JPanel(new BorderLayout());
 		middle.add(tools,BorderLayout.NORTH);
@@ -413,6 +413,20 @@ final class Scene3DInfoPanel extends JPanel {
 		private final List<JComponent[]> fieldsOf=new ArrayList<>();
 		/** A form inside this one (a material slot's rows), wrapped with it */
 		Form nested;
+		/**
+		 * The inspector's widths: the form's room, the label column's most (a longer label wraps: one long label far down took
+		 * 155 px from every row, and position boxes had 22 px, 0.96 showing as "0."), what is left for the values
+		 */
+		private final int room=GIde.inspectorWidth(),labelCap=room/3,valueRoom=room-labelCap-IdeScale.px(24);
+		/** The inspector: the rows after the section heading being filled, folded and opened with it; whether it is open */
+		private List<java.awt.Component> section;
+		private boolean sectionOpen=true;
+		private int headings;
+		/** Puts a row's piece in the form (in the inspector, in the section being filled too) */
+		void add(java.awt.Component c,GridBagConstraints g){
+			panel.add(c,g);
+			if(section!=null){ section.add(c); if(!sectionOpen)c.setVisible(false); }
+		}
 		/** Puts the fields of a row wider than {@code width} onto more lines, a long field or label cut to fit */
 		void wrap(int width){
 			if(compact||width<=0)return;
@@ -467,60 +481,221 @@ final class Scene3DInfoPanel extends JPanel {
 		void row(String label,JComponent... fields){
 			GridBagConstraints c=new GridBagConstraints();
 			c.gridx=0; c.gridy=row; c.anchor=GridBagConstraints.LINE_END; c.insets=new Insets(3,4,3,8);
-			JLabel name=label!=null?new JLabel(label):null;
-			if(name!=null)panel.add(name,c);
-			JPanel p=new JPanel(new FlowLayout(FlowLayout.LEFT,4,0));
 			for(JComponent j:fields)if(label!=null&&j.getAccessibleContext().getAccessibleName()==null)j.getAccessibleContext().setAccessibleName(label);
 			if(compact&&fields.length==3&&fields[0] instanceof JSpinner&&fields[1] instanceof JSpinner&&fields[2] instanceof JSpinner){
-				// x, y, z in the inspector: three equal boxes as wide as the room there is
-				JPanel grid=new JPanel(new java.awt.GridLayout(1,3,3,0));
+				// x, y, z in the inspector: the name on a line of its own and the three boxes as wide as the pane under it
+				if(label!=null){
+					GridBagConstraints lc=new GridBagConstraints();
+					lc.gridx=0; lc.gridy=row++; lc.gridwidth=2; lc.anchor=GridBagConstraints.LINE_START; lc.insets=new Insets(4,8,0,4);
+					add(new JLabel(label),lc);
+				}
+				JPanel grid=new JPanel(new java.awt.GridLayout(1,3,IdeScale.px(4),0));
 				for(JComponent j:fields)grid.add(j);
-				p.setLayout(new BorderLayout());
-				p.setBorder(BorderFactory.createEmptyBorder(0,4,0,4));
-				p.add(grid,BorderLayout.CENTER);
-				fields=new JComponent[0];
+				GridBagConstraints gc=new GridBagConstraints();
+				gc.gridx=0; gc.gridy=row++; gc.gridwidth=2; gc.weightx=1; gc.fill=GridBagConstraints.HORIZONTAL; gc.insets=new Insets(2,8,4,4);
+				add(grid,gc);
+				return;
 			}
-			for(JComponent j:fields)p.add(j);
+			if(compact&&label==null&&fields.length==1&&fields[0] instanceof AbstractButton b&&!(b instanceof javax.swing.JToggleButton)
+					&&b.getPreferredSize().width>valueRoom&&b.getPreferredSize().width<=room-IdeScale.px(12)){
+				// a button with no name whose words are wider than the values' room: across the label column too (its "…" went
+				// to a line of its own)
+				GridBagConstraints bc=new GridBagConstraints();
+				bc.gridx=0; bc.gridy=row++; bc.gridwidth=2; bc.anchor=GridBagConstraints.LINE_END; bc.insets=new Insets(3,4,3,4);
+				add(b,bc);
+				return;
+			}
+			JLabel name=label!=null?label(label):null;
+			if(name!=null)add(name,c);
+			JPanel p=compact?new Values(valueRoom):new JPanel(new FlowLayout(FlowLayout.LEFT,4,0));
+			if(compact)fit(p,fields);
+			else for(JComponent j:fields)p.add(j);
 			if(!compact){ labels.add(name); holders.add(p); fieldsOf.add(fields.clone()); }
-			// the inspector is narrow: a row wider than its room puts its fields one under another
-			int room=GIde.inspectorWidth()-(name!=null?name.getPreferredSize().width:0)-24;
-			if(compact&&fields.length>1&&p.getPreferredSize().width>room){
-				p.setLayout(new javax.swing.BoxLayout(p,javax.swing.BoxLayout.Y_AXIS));
-				for(JComponent j:fields)j.setAlignmentX(LEFT_ALIGNMENT);
-			}
 			c=new GridBagConstraints(); c.gridx=1; c.gridy=row; c.anchor=GridBagConstraints.LINE_START; c.weightx=1; c.fill=GridBagConstraints.HORIZONTAL;
-			panel.add(p,c);
+			add(p,c);
 			row++;
 		}
-		void heading(String text){
+		/** A row's name; in the inspector one wider than the label column wraps */
+		private JLabel label(String text){
 			JLabel l=new JLabel(text);
-			l.setFont(l.getFont().deriveFont(java.awt.Font.BOLD));
+			if(compact&&l.getPreferredSize().width>labelCap){
+				l=new JLabel("<html><div style='text-align:right;width:"+labelCap+"px'>"+escape(text)+"</div></html>",SwingConstants.RIGHT);
+				l.setToolTipText(text);
+				// (its lines at the column's width: words the HTML view cannot break kept it as wide as before)
+				if(l.getClientProperty(javax.swing.plaf.basic.BasicHTML.propertyKey) instanceof javax.swing.text.View v&&l.getPreferredSize().width>labelCap+IdeScale.px(4)){
+					// (a word with nowhere to break, a katakana one: broken where the column ends, it was cut off there)
+					java.awt.FontMetrics fm=l.getFontMetrics(l.getFont());
+					StringBuilder lines=new StringBuilder(),line=new StringBuilder();
+					for(int ch:text.codePoints().toArray()){
+						String one=new String(Character.toChars(ch));
+						if(line.length()>0&&fm.stringWidth(line+one)>labelCap){ lines.append(escape(line.toString())).append("<br>"); line.setLength(0); }
+						line.append(one);
+					}
+					l.setText("<html><div style='text-align:right'>"+lines+escape(line.toString())+"</div></html>");
+				}
+			}
+			return l;
+		}
+		/**
+		 * The inspector: a row's fields in the room the values have. A pop-up, a text, a label wider than it is as wide as it;
+		 * a check box's or button's words wrap; fields that do not fit side by side go one under another, each as wide as it
+		 * wants (they stretched across: a spinner the pane's width under a colour button)
+		 */
+		private void fit(JPanel p,JComponent[] fields){
+			// a text, or a pop-up too wide, alone: as wide as the column (its words measured with the fonts it will have)
+			if(fields.length==1&&(fields[0] instanceof JTextField||fields[0] instanceof JComboBox&&fields[0].getPreferredSize().width>valueRoom)){
+				p.setLayout(new BorderLayout());
+				p.setBorder(BorderFactory.createEmptyBorder(0,4,0,4));
+				if(fields[0] instanceof JTextField t)t.setColumns(1);
+				fields[0].setMinimumSize(new Dimension(IdeScale.px(30),fields[0].getPreferredSize().height));
+				p.add(fields[0],BorderLayout.CENTER);
+				return;
+			}
+			for(JComponent j:fields)narrowTo(j,valueRoom);
+			int total=0;
+			for(JComponent j:fields)total+=j.getPreferredSize().width+4;
+			if(fields.length<2||total<=valueRoom){ for(JComponent j:fields)p.add(j); return; }
+			p.setLayout(new javax.swing.BoxLayout(p,javax.swing.BoxLayout.Y_AXIS));
+			JPanel line=null; int used=0;
+			for(JComponent j:fields){
+				int w=j.getPreferredSize().width+4;
+				if(line==null||used+w>valueRoom){
+					line=new JPanel(new FlowLayout(FlowLayout.LEFT,4,1));
+					line.setAlignmentX(LEFT_ALIGNMENT);
+					p.add(line); used=0;
+				}
+				line.add(j); used+=w;
+			}
+		}
+		private void narrowTo(JComponent j,int w){
+			Dimension d=j.getPreferredSize();
+			if(d.width<=w)return;
+			if(j instanceof AbstractButton b&&b.getText()!=null&&!b.getText().isEmpty()&&!b.getText().startsWith("<html>")){
+				String words=b.getText();
+				int text=Math.max(IdeScale.px(40),w-(d.width-b.getFontMetrics(b.getFont()).stringWidth(words))-IdeScale.px(4));
+				if(b.getActionCommand()==null||b.getActionCommand().equals(words))b.setActionCommand(words);
+				b.setText("<html><div style='width:"+text+"px'>"+escape(words)+"</div></html>");
+				if(b.getToolTipText()==null)b.setToolTipText(words);
+			}else if(j instanceof JComboBox||j instanceof JTextField||j instanceof JLabel){
+				if(j instanceof JLabel l&&l.getToolTipText()==null)l.setToolTipText(l.getText());
+				j.setPreferredSize(new Dimension(w,d.height));
+				j.setMinimumSize(new Dimension(Math.min(w,IdeScale.px(40)),d.height));
+			}
+		}
+		void heading(String text){ heading(text,true); }
+		/**
+		 * A section's heading. In the inspector the sections after the first fold (a box's form was 1200 px high, a car's 1400,
+		 * physics and joints always there): a click on the heading folds or opens it, remembered for the session by its name;
+		 * {@code openFirst}: open until then (Physics: while the model has physics)
+		 */
+		void heading(String text,boolean openFirst){
 			GridBagConstraints c=new GridBagConstraints();
 			c.gridx=0; c.gridy=row++; c.gridwidth=2; c.anchor=GridBagConstraints.LINE_START; c.insets=new Insets(10,4,2,4);
-			panel.add(l,c);
+			if(!compact||headings++==0){
+				JLabel l=new JLabel(text);
+				l.setFont(l.getFont().deriveFont(java.awt.Font.BOLD));
+				section=null; sectionOpen=true;
+				panel.add(l,c);
+				return;
+			}
+			fold(text,openFirst,c);
+		}
+		/** A section that folds in the inspector even as the form's first (a material slot's texture rows); a heading elsewhere */
+		void fold(String text,boolean openFirst){
+			if(!compact){ heading(text); return; }
+			headings++;
+			GridBagConstraints c=new GridBagConstraints();
+			c.gridx=0; c.gridy=row++; c.gridwidth=2; c.anchor=GridBagConstraints.LINE_START;
+			fold(text,openFirst,c);
+		}
+		private void fold(String text,boolean openFirst,GridBagConstraints c){
+			boolean open=FOLDS.getOrDefault(text,openFirst);
+			List<java.awt.Component> rows=new ArrayList<>();
+			JButton fold=new JButton((open?"\u25be  ":"\u25b8  ")+text);
+			fold.setName("fold:"+text);
+			fold.setFont(fold.getFont().deriveFont(java.awt.Font.BOLD));
+			fold.setBorderPainted(false); fold.setContentAreaFilled(false); fold.setFocusPainted(false);
+			fold.setHorizontalAlignment(SwingConstants.LEFT);
+			fold.setMargin(new Insets(0,0,0,0));
+			fold.setBorder(BorderFactory.createEmptyBorder());
+			fold.getAccessibleContext().setAccessibleName(text);
+			fold.addActionListener(e->{
+				boolean now=!FOLDS.getOrDefault(text,openFirst);
+				FOLDS.put(text,now);
+				fold.setText((now?"\u25be  ":"\u25b8  ")+text);
+				for(java.awt.Component k:rows)k.setVisible(now);
+				refit();
+			});
+			c.insets=new Insets(10,2,2,4);
+			panel.add(fold,c);
+			section=rows; sectionOpen=open;
 		}
 		void end(){
 			GridBagConstraints c=new GridBagConstraints(); c.gridy=row; c.weighty=1;
 			panel.add(Box.createGlue(),c);
 		}
 	}
+	/** The inspector's row of values: never wider than the values' column (a wider one made the form's grid fall back to every
+	 *  field's least size, or run past the pane's edge) */
+	private static final class Values extends JPanel {
+		private final int most;
+		Values(int most){ super(new FlowLayout(FlowLayout.LEFT,4,0)); this.most=most; }
+		@Override public Dimension getPreferredSize(){ Dimension d=super.getPreferredSize(); if(d.width>most)d.width=most; return d; }
+		@Override public Dimension getMinimumSize(){ Dimension d=super.getMinimumSize(); if(d.width>most)d.width=most; return d; }
+	}
+	/** The inspector's sections folded (false) or open (true) by their headings, for the session */
+	private static final java.util.Map<String,Boolean> FOLDS=new java.util.HashMap<>();
+	private static String escape(String t){ return t.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;"); }
+	/** A section folded or opened: the inspector's height follows (GIde.showInspector fixed it to the form's) */
+	private void refit(){
+		if(isPreferredSizeSet()){
+			int w=getPreferredSize().width;
+			setPreferredSize(null);
+			setPreferredSize(new Dimension(w,getPreferredSize().height+10));
+		}
+		revalidate(); repaint();
+	}
 
 	/** Writes a property, as a script's `set` does; an error beeps and the field shows the value as it is */
 	private void set(OObject obj,String property,String value){
 		if(filling)return;
-		try{
-			boolean done;
-			if(obj==shape&&part.world&&Scene3DWorld.SETTINGS.contains(property)){ part.setSetting(property,value); done=true; } // (the card's own setting)
-			else done=obj instanceof ONode3D n?n.setProperty(property,value)
-				:obj instanceof OMaterial3D m?m.setProperty(property,value)
-				:part.setProperty(property,value);
-			if(!done&&obj==shape)TUtil.SetProperty(shape,property,value);
-			list.repaint();
-			if(view!=null)view.repaint();
-			if(afterSet!=null)afterSet.run();
-		}catch(xTalkException e){
-			java.awt.Toolkit.getDefaultToolkit().beep();
+		undoable(undoKey(obj,property),()->{
+			try{
+				boolean done;
+				if(obj==shape&&part.world&&Scene3DWorld.SETTINGS.contains(property)){ part.setSetting(property,value); done=true; } // (the card's own setting)
+				else done=obj instanceof ONode3D n?n.setProperty(property,value)
+					:obj instanceof OMaterial3D m?m.setProperty(property,value)
+					:part.setProperty(property,value);
+				if(!done&&obj==shape)TUtil.SetProperty(shape,property,value);
+				if(obj instanceof ONode3D n&&n.kind==ONode3D.CAMERA&&property.startsWith("follow"))Follow3D.placeNow(n); // (the picture shows it at once)
+				list.repaint();
+				if(view!=null)view.repaint();
+				if(afterSet!=null)afterSet.run();
+			}catch(xTalkException e){
+				java.awt.Toolkit.getDefaultToolkit().beep();
+			}
+		});
+	}
+
+	/**
+	 * A change made in the inspector, one step to undo (the info window is one step as a whole: Scene3DInfoPanel.open). The
+	 * changes of one field in a row (key: a spinner's arrows, typing a name) are one step; key null: a step of its own.
+	 */
+	private void undoable(Object key,Runnable change){
+		if(!compact||undoing>0){ change.run(); return; }
+		AuthoringUndo.Snapshot before=AuthoringUndo.capture();
+		undoing++;
+		try{ change.run(); }
+		finally{
+			undoing--;
+			if(key!=null)AuthoringUndo.commitTyping(before,key); else AuthoringUndo.commit(before);
 		}
+	}
+	private int undoing;
+	private final java.util.Map<String,Object> undoKeys=new java.util.HashMap<>();
+	/** The same object for the same property of the same thing (AuthoringUndo joins the changes of one field by ==) */
+	private Object undoKey(OObject obj,String property){
+		return undoKeys.computeIfAbsent(System.identityHashCode(obj)+" "+property,k->new Object());
 	}
 
 	private static JSpinner number(double value,double min,double max,double step){
@@ -577,8 +752,10 @@ final class Scene3DInfoPanel extends JPanel {
 		t.getDocument().addDocumentListener(new javax.swing.event.DocumentListener(){
 			void go(){
 				if(filling)return;
-				if(obj instanceof ONode3D n){ n.name=t.getText(); n.changed(); }
-				else{ shape.name=t.getText(); shape.changed(); }
+				undoable(t,()->{
+					if(obj instanceof ONode3D n){ n.name=t.getText(); n.changed(); }
+					else{ shape.name=t.getText(); shape.changed(); }
+				});
 				list.repaint();
 				if(afterSet!=null)afterSet.run();
 			}
@@ -607,7 +784,7 @@ final class Scene3DInfoPanel extends JPanel {
 	private void sceneRect(Form f){
 		f.row(International.t("Name:"),nameField(shape));
 		JSpinner l=number(shape.left,-10000,10000,1),t=number(shape.top,-10000,10000,1),w=number(shape.width,1,10000,1),h=number(shape.height,1,10000,1);
-		Runnable rect=()->{ if(!filling){ shape.setTopLeft((int)value(l),(int)value(t)); shape.setSize((int)value(w),(int)value(h)); part.changed(); } };
+		Runnable rect=()->{ if(!filling)undoable(undoKey(shape,"rect"),()->{ shape.setTopLeft((int)value(l),(int)value(t)); shape.setSize((int)value(w),(int)value(h)); part.changed(); }); };
 		for(JSpinner s:new JSpinner[]{l,t,w,h})s.addChangeListener(e->rect.run());
 		f.row(International.t("Left, top:"),l,t);
 		f.row(International.t("Width, height:"),w,h);
@@ -700,7 +877,9 @@ final class Scene3DInfoPanel extends JPanel {
 		parent.setSelectedItem(n.parentNode()!=null?n.parentNode():parents.get(0));
 		parent.addActionListener(e->{
 			if(filling)return;
-			try{ n.setParentNode(parent.getSelectedItem() instanceof ONode3D o?o:null); }catch(xTalkException ex){ java.awt.Toolkit.getDefaultToolkit().beep(); }
+			undoable(null,()->{
+				try{ n.setParentNode(parent.getSelectedItem() instanceof ONode3D o?o:null); }catch(xTalkException ex){ java.awt.Toolkit.getDefaultToolkit().beep(); }
+			});
 			reloadList(n);
 		});
 		f.row(International.t("Inside:"),parent);
@@ -714,6 +893,7 @@ final class Scene3DInfoPanel extends JPanel {
 			back.addActionListener(e->{ set(n,"cardvalues",""); showDetail(); });
 			f.row(International.t("On this card:"),which,back);
 		}
+		if(StateRow.shown(n))f.row(International.t("State:"),StateRow.fields(n)); // (STATE-MACHINE-SPEC-ja.md §8)
 		f.row(International.t("Position:"),triple(n,"position",n.position,-100000,100000,0.1));
 		f.row(International.t("Rotation:"),triple(n,"rotation",Math3D.eulerFromQuat(n.rotation),-360,360,5));
 		if(n.kind==ONode3D.MODEL)f.row(International.t("Scale:"),triple(n,"scale",n.scale,0.001,10000,0.1));
@@ -756,8 +936,10 @@ final class Scene3DInfoPanel extends JPanel {
 			JButton make=new JButton(International.t("Make a Template"));
 			make.setToolTipText(International.t("A template3D of this model: models made from it share its script"));
 			make.addActionListener(e->{
-				try{ Scene3DTemplates.make(n.name.isEmpty()?"Template":n.name,n); }
-				catch(xTalkException x){ JOptionPane.showMessageDialog(this,x.getMessage(),International.t("3D Scene Info"),JOptionPane.WARNING_MESSAGE); }
+				undoable(null,()->{
+					try{ Scene3DTemplates.make(n.name.isEmpty()?"Template":n.name,n); }
+					catch(xTalkException x){ JOptionPane.showMessageDialog(this,x.getMessage(),International.t("3D Scene Info"),JOptionPane.WARNING_MESSAGE); }
+				});
 				showDetail();
 			});
 			f.row(International.t("Template:"),make);
@@ -768,7 +950,7 @@ final class Scene3DInfoPanel extends JPanel {
 			String problem=n.property("modelproblem");
 			if(problem!=null&&!problem.isEmpty()){ file.setText(file.getText()+" — "+problem); file.setForeground(new Color(0xc62828)); }
 			JButton replace=new JButton(International.t("Replace…"));
-			replace.addActionListener(e->{ File c=chooseModel(); if(c!=null&&importInto(n,c))showDetail(); });
+			replace.addActionListener(e->{ File c=chooseModel(); if(c!=null)undoable(null,()->{ if(importInto(n,c))showDetail(); }); });
 			f.row(International.t("File:"),file,replace);
 			animationRows(f,n);
 			figureRows(f,n);
@@ -789,7 +971,7 @@ final class Scene3DInfoPanel extends JPanel {
 			JLabel made=new JLabel(International.t("{0} vertices, {1} triangles",Integer.toString(sm.vertexCount()),Integer.toString(sm.triangleCount())));
 			made.setToolTipText(International.t("Made by a script: its vertices and triangles properties"));
 			JButton file=new JButton(International.t("Use a Model File…"));
-			file.addActionListener(e->{ File c=chooseModel(); if(c!=null&&importInto(n,c))showDetail(); });
+			file.addActionListener(e->{ File c=chooseModel(); if(c!=null)undoable(null,()->{ if(importInto(n,c))showDetail(); }); });
 			f.row(International.t("Mesh:"),made);
 			f.row(null,file);
 		}else{
@@ -805,7 +987,7 @@ final class Scene3DInfoPanel extends JPanel {
 			sizes.addActionListener(e->apply.run());
 			sizes.addFocusListener(new java.awt.event.FocusAdapter(){ @Override public void focusLost(java.awt.event.FocusEvent e){ apply.run(); } });
 			JButton file=new JButton(International.t("Use a Model File…"));
-			file.addActionListener(e->{ File c=chooseModel(); if(c!=null&&importInto(n,c))showDetail(); });
+			file.addActionListener(e->{ File c=chooseModel(); if(c!=null)undoable(null,()->{ if(importInto(n,c))showDetail(); }); });
 			f.row(International.t("Primitive:"),kind,sizes);
 			f.row(null,file);
 		}
@@ -832,9 +1014,16 @@ final class Scene3DInfoPanel extends JPanel {
 			f.row(International.t("Slot:"),which);
 			show.run();
 			GridBagConstraints c=new GridBagConstraints(); c.gridx=0; c.gridy=f.row++; c.gridwidth=2; c.fill=GridBagConstraints.HORIZONTAL;
-			f.panel.add(holder,c);
+			f.add(holder,c);
 		}else materialRows(f,target);
 		shaderRows(f,n,International.t("Shader:"));
+		// in the way of a following camera (FOLLOW-CAMERA-3D-SPEC-ja.md §4.2)
+		JComboBox<String> wall=new JComboBox<>(new String[]{International.t("A wall if it stands still"),International.t("Always a wall"),International.t("Never a wall")});
+		wall.setSelectedIndex(Math.max(0,Math.min(2,n.blocksCamera)));
+		wall.setToolTipText(International.t("Whether a following camera comes in before it"));
+		wall.getAccessibleContext().setAccessibleName("blockscamera");
+		wall.addActionListener(e->set(n,"blockscamera",ONode3D.BLOCKS_NAMES[wall.getSelectedIndex()]));
+		f.row(International.t("For the camera:"),wall);
 		physicsRows(f,n);
 	}
 
@@ -1000,10 +1189,10 @@ final class Scene3DInfoPanel extends JPanel {
 			case "points": return "Points"; case "inner": return "Inner Radius"; case "facets": return "Facets";
 			case "seatheight": return "Seat Height"; case "back": return "Back Height"; case "cushion": return "Cushion"; case "legs": return "Legs";
 			case "drawers": return "Drawers"; case "seats": return "Seats"; case "arms": return "Arms"; case "headboard": return "Headboard";
-			case "eyecolor": return "Eye Colour"; case "haircolor": return "Hair Colour"; case "topcolor": return "Top Colour";
+			case "eyecolor": return "Eye Colour"; case "beakcolor": return "Beak Colour"; case "face": return "Face"; case "sex": return "Sex"; case "haircolor": return "Hair Colour"; case "topcolor": return "Top Colour"; case "tiecolor": return "Tie Colour";
 			case "bottomcolor": return "Bottom Colour"; case "profile": return "Profile"; case "caps": return "Closed Ends";
 			case "smooth": return "Smooth"; case "outline": return "Outline"; case "bevel": return "Bevel"; case "heights": return "Heights";
-			case "base": return "Base Thickness"; case "shoecolor": return "Shoe Colour"; case "hatcolor": return "Hat Colour";
+			case "base": return "Base Thickness"; case "shoecolor": return "Shoe Colour"; case "socks": return "Socks"; case "sockcolor": return "Sock Colour"; case "hatcolor": return "Hat Colour";
 			case "heads": return "Heads Tall"; case "tailthick": return "Tail Thickness"; case "second": return "Second Colour";
 			case "bottom": return "Bottom";
 			case "shelves": return "Shelves"; case "books": return "Books"; case "brightness": return "Brightness"; case "folds": return "Folds";
@@ -1025,8 +1214,8 @@ final class Scene3DInfoPanel extends JPanel {
 	private static String choiceLabel(String c){
 		switch(c){
 			case "l": return "L"; case "t": return "T"; case "suv": return "SUV";
-			case "tshirt": return "T-Shirt"; case "longsleeve": return "Long Sleeves"; case "brim": return "Brimmed Hat"; case "side": return "Sideways";
-			case "lowpoly": return "Low Poly";
+			case "tshirt": return "T-Shirt"; case "sailor": return "Sailor Uniform"; case "blazer": return "Blazer"; case "hoodie": return "Hoodie"; case "ankle": return "Ankle"; case "knee": return "Knee-High"; case "longsleeve": return "Long Sleeves"; case "brim": return "Brimmed Hat"; case "side": return "Sideways";
+			case "lowpoly": return "Low Poly"; case "male": return "Male"; case "female": return "Female"; case "anime": return "Anime"; case "twintails": return "Twintails"; case "bob": return "Bob";
 			default: return Character.toUpperCase(c.charAt(0))+c.substring(1);
 		}
 	}
@@ -1038,7 +1227,7 @@ final class Scene3DInfoPanel extends JPanel {
 	 * write it), its mass, friction, bounce and damping. The numbers are greyed while it has no physics.
 	 */
 	private void physicsRows(Form f,ONode3D n){
-		f.heading(International.t("Physics"));
+		f.heading(International.t("Physics"),!n.physics.equals("none")&&!n.physics.isEmpty());
 		JComboBox<String> how=new JComboBox<>(new String[]{International.t("None"),International.tc("3d","Static"),
 			International.tc("3d","Dynamic"),International.tc("3d","Kinematic"),International.tc("3d","Character"),International.tc("3d","Cloth"),
 			International.tc("3d","Soft body")});
@@ -1104,6 +1293,9 @@ final class Scene3DInfoPanel extends JPanel {
 			step.setToolTipText(International.t("The highest ledge it steps onto (m)"));
 			slope.setToolTipText(International.t("The steepest slope it stands on (degrees)"));
 			f.row(International.t("Step, slope:"),step,slope);
+			JCheckBox turn=check(International.t("Turns the way it walks"),n,"turntowalk",n.turnToWalk);
+			turn.setToolTipText(International.t("Its +Z turns toward its walk, at its turn speed"));
+			f.row(null,turn);
 		}
 		// a cloth or a soft body: the points held where the node puts them, how little it stretches and bends, its volume, its thickness, the wind
 		if(soft){
@@ -1400,10 +1592,17 @@ final class Scene3DInfoPanel extends JPanel {
 		JSpinner opacity=spin(m,"alpha",Double.parseDouble(get.apply("alpha")),0,1,0.05);
 		opacity.setToolTipText(International.t("Below 1 it is see-through"));
 		f.row(International.t("Opacity:"),opacity);
+		// the texture, highlight, sides and shader: a section of their own, folded in the inspector until one is set (the
+		// material's rows were 500 px high)
+		String texNow=get.apply("texture");
+		float[] spNow=ONode3D.numbers(get.apply("specular"));
+		boolean any=!texNow.isEmpty()&&!texNow.equals("none")||spNow!=null&&spNow.length==2||!get.apply("shader").isEmpty();
+		for(String b:new String[]{"unlit","doublesided","flat"})any|=Boolean.parseBoolean(get.apply(b));
+		f.fold(International.t("Texture and Shading"),any);
 		// the texture: a picture, a checker, or none; smooth and repeat
 		JLabel tex=new JLabel(textureLabel(get.apply("texture")));
 		JButton pick=new JButton(International.t("Picture…")),chk=new JButton(International.t("Checker")),off=new JButton(International.t("None"));
-		pick.addActionListener(e->{ File c=choosePicture(); if(c!=null&&textureInto(m,c))showDetail(); });
+		pick.addActionListener(e->{ File c=choosePicture(); if(c!=null)undoable(null,()->{ if(textureInto(m,c))showDetail(); }); });
 		chk.addActionListener(e->{ set(m,"texture","checker 256,8,240,240,240,60,90,160"); showDetail(); });
 		off.addActionListener(e->{ set(m,"texture",m instanceof ONode3D?"":"none"); showDetail(); });
 		f.row(International.t("Texture:"),tex,pick,chk,off);
@@ -1443,8 +1642,118 @@ final class Scene3DInfoPanel extends JPanel {
 		use.addActionListener(e->{ set(shape,"camera",n.name); use.setEnabled(false); });
 		JButton aim=new JButton(International.t("Point at the Middle"));
 		aim.setToolTipText(International.t("Turn the camera toward 0,0,0"));
-		aim.addActionListener(e->{ n.lookAt(new float[]{0,0,0}); showDetail(); });
+		aim.addActionListener(e->{ undoable(null,()->n.lookAt(new float[]{0,0,0})); showDetail(); });
 		f.row(null,use,aim);
+		followForm(f,n);
+	}
+
+	/** Several a camera follows (its followTarget's lines), as one choice of the pop-up: their names with commas */
+	private record Several(String text){
+		String lines(){ return text; }
+		@Override public String toString(){ return text.replace("\n",", "); }
+	}
+
+	/** Following (FOLLOW-CAMERA-3D-SPEC-ja.md §9): what it follows, a way of showing it, and the follow… properties */
+	private void followForm(Form f,ONode3D n){
+		f.heading(International.t("Follow"));
+		java.util.List<Object> targets=new java.util.ArrayList<>();
+		targets.add(International.t("(nothing)"));
+		Object chosen=targets.get(0);
+		for(ONode3D o:part.nodes){
+			if(o==n||o.kind==ONode3D.CAMERA||o.kind==ONode3D.LIGHT||o.name.isEmpty())continue;
+			targets.add(o);
+			if(o.name.equalsIgnoreCase(n.followTarget))chosen=o;
+		}
+		boolean several=n.followTarget.indexOf('\n')>=0;
+		if(several){ chosen=new Several(n.followTarget); targets.add(chosen); } // (several, one a line: shown as one choice, §3.6)
+		else if(chosen==targets.get(0)&&!n.followTarget.isEmpty()){ targets.add(n.followTarget); chosen=n.followTarget; } // (a point, or one elsewhere)
+		JComboBox<Object> target=new JComboBox<>(targets.toArray());
+		target.setRenderer(new DefaultListCellRenderer(){
+			@Override public java.awt.Component getListCellRendererComponent(JList<?> l,Object v,int i,boolean sel,boolean focus){
+				return super.getListCellRendererComponent(l,v instanceof ONode3D o?label(o).trim():v,i,sel,focus);
+			}
+		});
+		target.setSelectedItem(chosen);
+		target.setToolTipText(International.t("The 3D object the camera follows"));
+		target.addActionListener(e->{
+			if(filling)return;
+			Object v=target.getSelectedItem();
+			set(n,"followtarget",v instanceof ONode3D o?o.name:v instanceof Several sv?sv.lines():v==targets.get(0)?"":String.valueOf(v));
+			showDetail();
+		});
+		f.row(International.t("Follows:"),target);
+		if(n.followTarget.isEmpty())return;
+		// ways of showing it (§3.2): each sets several properties at once
+		String[][] looks={
+			{International.t("From above"),"followdistance","14","followpitch","50","followyaw","0","followoffset","0,0,0","followbehind","none","followavoid","false","followcontrol","false"},
+			{International.t("From the side"),"followdistance","12","followpitch","20","followyaw","90","followoffset","0,1,0","followbehind","none","followavoid","false","followcontrol","false"},
+			{International.t("From behind"),"followdistance","5","followpitch","20","followyaw","0","followoffset","0,1,0","followbehind","moving","followavoid","true","followcontrol","true"},
+			{International.t("Over the shoulder"),"followdistance","2","followpitch","10","followyaw","0","followoffset","0.5,1.4,0","followbehind","moving","followavoid","true","followcontrol","true"}};
+		JComboBox<String> look=new JComboBox<>();
+		look.addItem(International.t("Choose…"));
+		for(String[] l:looks)look.addItem(l[0]);
+		look.setToolTipText(International.t("Sets the distance, the angles, the offset, walls and turning at once"));
+		look.addActionListener(e->{
+			int i=look.getSelectedIndex()-1;
+			if(filling||i<0)return;
+			undoable(null,()->{ for(int k=1;k<looks[i].length;k+=2)set(n,looks[i][k],looks[i][k+1]); });
+			showDetail();
+		});
+		f.row(International.t("Show it:"),look);
+		JSpinner dist=number(n.followDistance,0,100000,0.5);
+		dist.addChangeListener(e->set(n,"followdistance",Float.isNaN(n.followDistanceMax)?n(value(dist)):n(value(dist))+","+n(Math.max(value(dist),n.followDistanceMax))));
+		dist.getAccessibleContext().setAccessibleName("followdistance");
+		f.row(International.t("Distance:"),dist);
+		if(several){ // how far it may go to show them all (0: no limit)
+			JSpinner most=number(Float.isNaN(n.followDistanceMax)?0:n.followDistanceMax,0,100000,1);
+			most.addChangeListener(e->set(n,"followdistance",value(most)<=0?n(value(dist)):n(value(dist))+","+n(Math.max(value(dist),value(most)))));
+			most.getAccessibleContext().setAccessibleName("followdistance max");
+			most.setToolTipText(International.t("How far it may go back to show all it follows (0: as far as it needs)"));
+			f.row(International.t("At most:"),most);
+		}
+		JSpinner pitch=spin(n,"followpitch",n.followPitch,-90,90,5),yaw=spin(n,"followyaw",n.followYaw,-360,360,15);
+		pitch.setToolTipText(International.t("Looking down (0: level, 90: straight down)"));
+		yaw.setToolTipText(International.t("Where it stands round (0: in front, +Z; 90: to the right, +X); behind it: off its back"));
+		f.row(International.t("Down, round:"),pitch,yaw);
+		JSpinner[] off=triple(n,"followoffset",n.followOffset,-100000,100000,0.1);
+		off[0].setToolTipText(International.t("To the right, as the camera sees it")); off[1].setToolTipText(International.t("Upward"));
+		off[2].setToolTipText(International.t("Away from the camera"));
+		f.row(International.t("Looks at, off it:"),off);
+		String[] ways=FollowView3D.BEHIND_NAMES;
+		JComboBox<String> behind=new JComboBox<>(new String[]{International.t("Stays where it is set"),International.t("Behind the way it goes"),International.t("Behind the way it faces")});
+		behind.setSelectedIndex(Math.max(0,Math.min(2,n.followBehind)));
+		behind.addActionListener(e->{ set(n,"followbehind",ways[behind.getSelectedIndex()]); showDetail(); });
+		f.row(International.t("Goes behind:"),behind);
+		// walls and the player turning it (§3.3, §4.2)
+		JCheckBox avoid=check(International.t("Comes in before walls"),n,"followavoid",n.followAvoid);
+		avoid.setToolTipText(International.t("Standing models of 1 m or more that are not see-through"));
+		JCheckBox control=new JCheckBox(International.t("The player turns it"),n.followControl);
+		control.setToolTipText(International.t("The right stick or a drag on the 3D space"));
+		control.addActionListener(e->{ set(n,"followcontrol",Boolean.toString(control.isSelected())); showDetail(); });
+		f.row(null,avoid,control);
+		if(n.followControl){
+			JSpinner across=number(n.followTurnSpeed[0],-1000,1000,10),upDown=number(n.followTurnSpeed[1],-1000,1000,10);
+			across.setToolTipText(International.t("Round, in degrees a second (below 0: the other way)"));
+			upDown.setToolTipText(International.t("Up and down, in degrees a second"));
+			across.getAccessibleContext().setAccessibleName("followturnspeed x");
+			upDown.getAccessibleContext().setAccessibleName("followturnspeed y");
+			javax.swing.event.ChangeListener speed=e->set(n,"followturnspeed",n(value(across))+","+n(value(upDown)));
+			across.addChangeListener(speed); upDown.addChangeListener(speed);
+			f.row(International.t("Turn speed:"),across,upDown);
+		}
+		JSpinner lag=spin(n,"followlag",n.followLag[0],0,0.99,0.01);
+		lag.setToolTipText(International.t("0: at once; 0.9: half way in 0.11 seconds; 0.96: half way in 0.28 seconds"));
+		if(n.followLag.length>1)lag.setEnabled(false); // (two lags, across and up: typed in a script)
+		lag.getAccessibleContext().setAccessibleName("followlag");
+		f.row(International.t("Lag:"),lag);
+		if(n.followBehind!=FollowView3D.NONE)f.row(International.t("Turn lag:"),spin(n,"followturnlag",n.followTurnLag,0,0.99,0.01));
+		JSpinner ahead=spin(n,"followlookahead",n.followLookAhead,0,10,0.1),dead=spin(n,"followdeadzone",n.followDeadzone,0,100000,0.1);
+		ahead.setToolTipText(International.t("Looks ahead the way it goes by its speed times these seconds"));
+		dead.setToolTipText(International.t("The camera does not move until it goes this far across"));
+		f.row(International.t("Ahead, deadzone:"),ahead,dead);
+		JTextField box=text(n,"followbounds");
+		box.setToolTipText(International.t("x1,y1,z1,x2,y2,z2: where the point it looks at stays (an empty item: no limit that way)"));
+		f.row(International.t("Bounds:"),box);
 	}
 
 	private void lightForm(Form f,ONode3D n){

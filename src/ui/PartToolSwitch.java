@@ -107,7 +107,8 @@ final class PartToolSwitch {
 			// (while the background is edited, only its own nodes: the card's are not in the space being edited)
 			Scene3DPart in = node.part();
 			if (HZ.editBackground && (in == null || !(in.shape.parent instanceof OBackground))) return false;
-			Scene3DCardEdit.start(node); // (it chooses Browse itself: the part tools' frames and clicks are not over it)
+			// (the whole model the part hit is in, as the 3D tool's click: Scene3DEditor.clicked)
+			Scene3DCardEdit.start(Scene3DEditor.clicked(node, null)); // (it chooses Browse itself: the part tools' frames and clicks are not over it)
 			return true;
 		}
 		if (hit == null || hit.place3d == null || toolName(hit) == null) return false;

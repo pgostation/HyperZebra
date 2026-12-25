@@ -1,0 +1,77 @@
+on putBack
+  set the loc of sprite "Cat" to 40,40
+  set the loc of sprite "Hero" to 280,168
+  set the loc of sprite "Stone" to 400,300
+  set the obstacle of sprite "Stone" to true
+  set the tile of cell 9,6 of tileLayer2D "G" to 0
+  set the scale of sprite "Cat" to 1
+  pass putBack
+end putBack
+
+on across
+  walk2D sprite "Cat" to 280,40 at speed 120
+end across
+
+on byCells
+  set the walkWays of sprite "Cat" to 4
+  walk2D sprite "Cat" to cell 15,3 of tileLayer2D "G"
+end byCells
+
+on toHero
+  walk2D sprite "Cat" to sprite "Hero" within 30 at speed 200
+end toHero
+
+on afterHero
+  walk2D sprite "Hero" to 40,168 at speed 60
+  walk2D sprite "Cat" to the long id of sprite "Hero" at speed 150
+end afterHero
+
+on slowly
+  walk2D sprite "Cat" to 280,40 at speed 60
+end slowly
+
+on noWay
+  global gSaw
+  walk2D sprite "Cat" to 152,8
+  put "[" & the result & "]" into gSaw
+end noWay
+
+on waits
+  global gSaw
+  walk2D sprite "Cat" to 120,40 at speed 100
+  wait until not the walking of sprite "Cat"
+  put the loc of sprite "Cat" & "," & the walkDirection of sprite "Cat" into gSaw
+end waits
+
+on spins
+  global gSaw
+  walk2D sprite "Cat" to 80,80 at speed 60
+  put 0 into n
+  repeat while the walking of sprite "Cat"
+    add 1 to n
+  end repeat
+  put the loc of sprite "Cat" && (n > 0) into gSaw
+end spins
+
+on steers
+  global gLog
+  set the walkWays of sprite "Cat" to 8
+  walk2D sprite "Cat" to cell 5,3 at speed 100
+end steers
+
+on steer
+  walk2D sprite "Cat" to cell 2,2
+end steer
+
+on clips
+  set the walkAnimation of sprite "Cat" to "walk-*"
+  set the idleAnimation of sprite "Cat" to "idle-*"
+  set the walkWays of sprite "Cat" to 4
+  walk2D sprite "Cat" to cell 5,5 at speed 64
+end clips
+
+on grows
+  set the hitBox of sprite "Cat" to "-4,0,4,6"
+  set the scale of sprite "Cat" to 1.5
+  walk2D sprite "Cat" to 300,150 at speed 250
+end grows

@@ -1,0 +1,47 @@
+-- "the number of [card|bkgnd] <objects>" counts the objects also when a card has the plural word as its name: with a
+-- card named "Panels", the number of card panels was that card's number (the plural was read as the card's unquoted
+-- name, and "… of card X" after it was an error). Run by test.sh, or with:
+--   hz test tests/hts/plural-count-card-name.test.hts --stack tests/data/stacktext/Sample.hzb
+
+on setUp
+  create panel "One"
+  create panel "Two"
+  put the short id of this card into firstId
+  doMenu "New Card"
+  set the name of this card to "Panels"
+  doMenu "New Card"
+  set the name of this card to "Buttons"
+  doMenu "New Card"
+  set the name of this card to "Shapes"
+  go card id firstId
+end setUp
+
+on testPanels
+  assertEqual the number of card panels, 2
+  assertEqual the number of cd panels, 2
+  assertEqual number(card panels), 2
+  assertEqual the number of bg panels, 0
+  assertEqual the number of card panels of card "Panels", 0
+  -- the card itself, named in quotes, is still that card
+  assertEqual the number of card "Panels", 2
+end testPanels
+
+on testOtherPlurals
+  assertEqual the number of card buttons, 1
+  assertEqual the number of bg buttons, 0
+  assertEqual the number of card shapes, 1
+  assertEqual the number of card "Buttons", 3
+  assertEqual the number of card "Shapes", 4
+end testOtherPlurals
+
+function panelsHere
+  return the number of card panels + the number of card buttons
+end panelsHere
+
+on testInAHandlerRunOften
+  -- the same in a handler called often enough to be compiled
+  repeat 200 times
+    put panelsHere() into n
+  end repeat
+  assertEqual n, 3
+end testInAHandlerRunOften

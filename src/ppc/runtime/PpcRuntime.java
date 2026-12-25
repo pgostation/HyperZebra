@@ -848,8 +848,8 @@ final class PpcRuntime implements PpcCpu.Natives,PpcCpu.Scheduler {
 		// CarbonLib's parts under their own names (CarbonFrameworkLib = CoreFoundation of the Universal Interfaces 3.4 stub libraries)
 		"CarbonFrameworkLib","MPLibrary","Find by Content","URLAccessLib","KeychainLib","UnicodeUtilitiesLib","UnicodeUtilitiesCoreLib","LocalesLib","ATSUnicodeLib"));
 
-	/** Whether library {@code name} is served natively: a system library, QuickDraw 3D / RAVE when {@link PpcRave} and {@link PpcQuickDraw3D} replace them, OpenGL ({@link PpcOpenGL}). */
-	static boolean isNativeLibrary(String name){return SYSTEM_LIBRARIES.contains(name)||PpcRave.NATIVE&&PpcRave.LIBRARY.equals(name)||PpcQuickDraw3D.NATIVE&&(PpcQuickDraw3D.LIBRARY.equals(name)||PpcQ3Viewer.LIBRARY.equals(name))||PpcOpenGL.isLibrary(name);}
+	/** Whether library {@code name} is served natively: a system library, QuickDraw 3D / RAVE when {@link PpcRave} and {@link PpcQuickDraw3D} replace them, OpenGL ({@link PpcOpenGL}), Glide ({@link PpcGlide}). */
+	static boolean isNativeLibrary(String name){return SYSTEM_LIBRARIES.contains(name)||PpcRave.NATIVE&&PpcRave.LIBRARY.equals(name)||PpcQuickDraw3D.NATIVE&&(PpcQuickDraw3D.LIBRARY.equals(name)||PpcQ3Viewer.LIBRARY.equals(name))||PpcOpenGL.isLibrary(name)||PpcGlide.isLibrary(name);}
 
 	/**
 	 * QuickTime's libraries, served natively over the Movie Toolbox traps - unless the installed QuickTime is a PowerPC one that
@@ -1329,7 +1329,44 @@ final class PpcRuntime implements PpcCpu.Natives,PpcCpu.Scheduler {
 		int main=application.instance.main();
 		if(main==0)throw new IOException("the application fragment has no main routine");
 		if(TRACE)System.err.printf("[ppc] main TVector %08X -> code %08X TOC %08X%n",main,memory.readLong(main),memory.readLong(main+4));
+		mainLevel=cpu.nestingDepth()+1;
 		cpu.call(main,new int[0]);
+	}
+
+	// ------------------------------------------------------------------ threads on one Java stack (ThreadManager68k.Loop)
+
+	/** The host call level of the run loop of the program's main routine (0: the program is not a PowerPC one). */
+	int mainLevel;
+	/** Whether the native running now was called by the PowerPC code of the loop at {@code level}, with no Java code in between. */
+	boolean calledFromLoop(int level){return cpu.nestingDepth()==level&&!cpu.invoked;}
+	private int threadReturn,threadWait,thread68k;
+	private int gate(String name,Native n) throws M68kCpuException {return memory.readLong(nativeVector(name,n));}
+	/**
+	 * The registers of a new thread: {@code entry} - a TVector ({@code task}: a Multiprocessing Services task) or what NewThread
+	 * was given, a routine descriptor or 68K code - is called with {@code param} on the stack at {@code sp}, and its return is
+	 * the thread's end.
+	 */
+	PpcCpu.Context threadStart(int entry,int param,int sp,boolean task) throws M68kException {
+		if(threadReturn==0)threadReturn=gate("(thread returned)",(r,c)->r.toolbox.threads.returned(r.cpu68,c.r[3]));
+		memory.writeLong(sp,0); // the back chain ends here
+		int tvector=task?entry:0;
+		if(!task&&isRoutineDescriptor(entry)){int record=findRecord(entry,ISA_PPC);if(record>=0)tvector=recordTarget(entry,record);}
+		if(tvector!=0)return cpu.threadStart(memory.readLong(tvector),memory.readLong(tvector+4),tvector,sp,threadReturn,param);
+		if(thread68k==0)thread68k=gate("(68K thread)",(r,c)->{int result=r.call68k(c.r[4],0xf0,new int[]{c.r[3]});c.r[3]=result;}); // pascal voidPtr entry(threadParam)
+		return cpu.threadStart(thread68k,0,0,sp,threadReturn,param,entry);
+	}
+	/** The running thread's registers for when it goes on: after its call, or ({@code waits}) at the end of its wait (ThreadManager68k.finishWait). */
+	PpcCpu.Context threadRegisters(boolean waits) throws M68kCpuException {
+		if(waits&&threadWait==0)threadWait=gate("(wait)",(r,c)->r.toolbox.threads.finishWait(r.cpu68));
+		return cpu.registers(waits?threadWait:0);
+	}
+	/** The running loop of threads ends where it is: the thread whose Java frames lie below goes on. */
+	void leaveThreadLoop(){cpu.pc=PpcCpu.RETURN_SENTINEL;}
+	/** Runs threads on top of the running one's Java frames until {@link #leaveThreadLoop}; {@code base} is the loop's distance from the program's own. */
+	void runThreads(int base) throws M68kException {
+		String call=toolboxCall;int shift=stackArgShift,outer=cpu.threadBase;boolean invoked=cpu.invoked;
+		toolboxCall=null;stackArgShift=0;cpu.threadBase=base;cpu.invoked=false;cpu.switched=false;
+		try{cpu.run();}finally{toolboxCall=call;stackArgShift=shift;cpu.threadBase=outer;cpu.invoked=invoked;}
 	}
 
 	// ------------------------------------------------------------------ scheduling

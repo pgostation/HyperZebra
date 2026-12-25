@@ -613,11 +613,18 @@ final class ScriptedMovie {
 
         // ---- sound, on the clock ----
         @Override public void soundData(int id,short[] left,short[] right,double rate) { mix.sounds.put(id,new Mix.Sound(left,right,rate)); }
-        @Override public void playNote(int id,double pitch,double seconds,int loopStart,int loopEnd,double gain) { mix.note(id,pitch,seconds,loopStart,loopEnd,gain); }
-        @Override public void stopSound() { mix.stopNotes(); }
-        @Override public void voice3D(int voice,int sound,boolean loop,double left,double right) { mix.voice(voice,sound,loop,left,right); }
+        @Override public void playNote(int id,double pitch,double seconds,int loopStart,int loopEnd,double gain) { mix.note(1,id,pitch,seconds,loopStart,loopEnd,gain,0); }
+        @Override public void stopSound() { mix.stopNotes(1,0); }
+        @Override public void playNote(int channel,int id,double pitch,double seconds,int loopStart,int loopEnd,double gain,double fade) { mix.note(channel,id,pitch,seconds,loopStart,loopEnd,gain,fade); }
+        @Override public void stopSound(int channel,double fade) { mix.stopNotes(channel,fade); }
+        @Override public void channel(int channel,double level,double muffle,double reverb,double reverbSize) { mix.channel(channel).add(new double[]{now,level,muffle,reverb,reverbSize}); }
+        @Override public void voice(int voice,int channel,int sound,double at,double pitch,double seconds,int loopStart,int loopEnd,boolean looping,double gain,double fade) {
+            mix.part(voice,channel,sound,at,pitch,seconds,loopStart,loopEnd,looping,gain,fade);
+        }
+        @Override public void voice3D(int voice,int channel,int sound,boolean loop,double left,double right,double fade) { mix.voice(voice,channel,sound,loop,left,right,fade); }
         @Override public void voice3DGains(int voice,double left,double right) { mix.gains(voice,left,right); }
-        @Override public void voice3DStop(int voice) { mix.stopVoice(voice); }
+        @Override public void voice3DStop(int voice) { mix.stopVoice(voice,SoundChannels.CUT_SECONDS); }
+        @Override public void voiceStop(int voice,double seconds) { mix.stopVoice(voice,seconds); }
         @Override public void audio(short[] interleaved,int frames,int rate) { mix.stream(interleaved,frames,rate); }
         @Override public TimelineAudio openTimelineWave(OStack stack,TimelineAudio.Wave wave) { return mix.track(wave); }
         @Override public TimelineAudio openTimelineAudio(OStack stack,Timeline.Audio audio) throws IOException {
@@ -632,12 +639,42 @@ final class ScriptedMovie {
     /** Everything that sounds, kept with its times on the clock and mixed at the end (48 kHz stereo) */
     static final class Mix {
         record Sound(short[] left,short[] right,double rate) { int frames() { return left.length; } }
-        private record Note(long start,long end,int id,double pitch,int loopStart,int loopEnd,double gain) {}
+        /** Sounds of a sound channel that come in and go out together: one play (SOUND-MIXER-SPEC-ja.md) */
         private static final class Voice {
-            final long start; final int sound; final boolean loop; long end=Long.MAX_VALUE;
+            final long start; final int channel; final double fadeIn;
+            /** when it ends, in nanos, and its fades out so far: {from when, until when, from what level} */
+            long end=Long.MAX_VALUE;
+            final List<double[]> outs=new ArrayList<>(1);
+            final List<Part> parts=new ArrayList<>();
             final List<double[]> gains=new ArrayList<>(); // {nanos, left, right}
-            Voice(long start,int sound,boolean loop) { this.start=start; this.sound=sound; this.loop=loop; }
+            Voice(long start,int channel,double fadeIn) { this.start=start; this.channel=channel; this.fadeIn=fadeIn*1e9; }
+            double fade(double t) {
+                for (int i=outs.size()-1;i>=0;i--) {
+                    double[] o=outs.get(i);
+                    double length=o[1]-o[0];
+                    if (t>=o[0]) return t>=o[1]?0:o[2]*(length>LONGEST_CUT?Math.cos(Math.PI/2*(t-o[0])/length):(o[1]-t)/length);
+                }
+                return fadeIn>0 && t-start<fadeIn?Math.sin(Math.PI/2*Math.max(0,t-start)/fadeIn):1;
+            }
+            /** Whether it sounds at a time (over: the sounds run out, or it was stopped), or did this long before */
+            boolean heard(double t,double before,Map<Integer,Sound> sounds) {
+                if (start>=t || end+before<=t) return false;
+                for (Part p:parts) {
+                    Sound s=sounds.get(p.sound);
+                    if (s!=null && p.end+before>t && (p.loop || p.loopEnd>p.loopStart || p.at+s.frames()/s.rate/p.pitch*1e9+before>t)) return true;
+                }
+                return false;
+            }
+            /** It goes out from now over so many nanos (slower than it already does: no change) */
+            void stop(long now,double nanos) {
+                if (now+nanos>=end) return;
+                end=now+(long)nanos;
+                outs.add(new double[]{now,end,fade(now)});
+            }
         }
+        private static final long LONGEST_CUT=10_000_000L;
+        /** A sound of a voice from at (nanos) to end: seconds 0 its whole, loopEnd a note held longer than the sound */
+        private record Part(int sound,long at,long end,double pitch,boolean cut,int loopStart,int loopEnd,boolean loop,double gain) {}
         private record Chunk(long start,short[] samples,int frames,int rate) {}
         /** A timeline's sound: played from sourceUs at start until end (looping or not) */
         private record Run(TimelineAudio.Wave wave,long start,long sourceUs,long end,boolean loop) {}
@@ -645,9 +682,13 @@ final class ScriptedMovie {
         private final MovieHost host;
         long origin;
         final Map<Integer,Sound> sounds=new HashMap<>();
-        private final List<Note> notes=new ArrayList<>();
-        private long queueEnd;
+        /** The notes of each numbered channel that can still be stopped, and when its queue ends; the voices by number */
+        private final Map<Integer,List<Voice>> queues=new HashMap<>();
+        private final Map<Integer,Long> queueEnds=new HashMap<>();
         private final Map<Integer,Voice> voices=new HashMap<>();
+        /** Each channel's values as they were set: {nanos, level, muffle, reverb, reverbSize}, in order */
+        private final Map<Integer,List<double[]>> channels=new HashMap<>();
+        List<double[]> channel(int c) { return channels.computeIfAbsent(c,k->new ArrayList<>()); }
         private final List<Voice> allVoices=new ArrayList<>();
         private final List<Chunk> chunks=new ArrayList<>();
         private long streamEnd=Long.MIN_VALUE;
@@ -655,28 +696,43 @@ final class ScriptedMovie {
         private final List<Track> open=new ArrayList<>();
         Mix(MovieHost host) { this.host=host; }
 
-        void note(int id,double pitch,double seconds,int loopStart,int loopEnd,double gain) {
-            long start=Math.max(host.now,queueEnd), end=start+(long)(seconds*1e9);
-            queueEnd=end;
-            if (id>0) notes.add(new Note(start,end,id,pitch,loopStart,loopEnd,gain));
+        void note(int channel,int id,double pitch,double seconds,int loopStart,int loopEnd,double gain,double fade) {
+            long start=Math.max(host.now,queueEnds.getOrDefault(channel,0L)), end=start+(long)(seconds*1e9);
+            queueEnds.put(channel,end);
+            if (id<=0) return;
+            Voice v=new Voice(start,channel,fade);
+            v.parts.add(new Part(id,start,end,pitch,true,loopStart,loopEnd,false,gain));
+            List<Voice> queue=queues.computeIfAbsent(channel,k->new ArrayList<>());
+            queue.removeIf(old->old.parts.get(0).end<=host.now);
+            queue.add(v);
+            allVoices.add(v);
         }
-        void stopNotes() {
+        /** play stop: the note now goes out, those waiting never start */
+        void stopNotes(int channel,double fade) {
             long now=host.now;
-            for (int i=notes.size()-1;i>=0;i--) {
-                Note n=notes.get(i);
-                if (n.start>=now) notes.remove(i);
-                else if (n.end>now) notes.set(i,new Note(n.start,now,n.id,n.pitch,n.loopStart,n.loopEnd,n.gain));
+            for (Voice v:queues.getOrDefault(channel,List.of())) {
+                if (v.start>=now) allVoices.remove(v);
+                else v.stop(now,Math.max(SoundChannels.CUT_SECONDS,fade)*1e9);
             }
-            queueEnd=now;
+            queues.remove(channel);
+            queueEnds.put(channel,now);
         }
-        void voice(int v,int sound,boolean loop,double left,double right) {
-            Voice voice=new Voice(host.now,sound,loop);
+        void voice(int v,int channel,int sound,boolean loop,double left,double right,double fade) {
+            Voice voice=new Voice(host.now,channel,fade);
+            voice.parts.add(new Part(sound,host.now,Long.MAX_VALUE,1,false,0,0,loop,1));
             voice.gains.add(new double[]{host.now,left,right});
             voices.put(v,voice);
             allVoices.add(voice);
         }
+        /** A note of a voice of a channel with a name, at seconds after its first one (which begins it) */
+        void part(int v,int channel,int sound,double at,double pitch,double seconds,int loopStart,int loopEnd,boolean loop,double gain,double fade) {
+            Voice voice=voices.get(v);
+            if (voice==null) { voices.put(v,voice=new Voice(host.now,channel,fade)); allVoices.add(voice); }
+            long start=voice.start+(long)(at*1e9);
+            voice.parts.add(new Part(sound,start,seconds>0?start+(long)(seconds*1e9):Long.MAX_VALUE,pitch,seconds>0,loopStart,loopEnd,loop,gain));
+        }
         void gains(int v,double left,double right) { Voice voice=voices.get(v); if (voice!=null) voice.gains.add(new double[]{host.now,left,right}); }
-        void stopVoice(int v) { Voice voice=voices.remove(v); if (voice!=null) voice.end=host.now; }
+        void stopVoice(int v,double seconds) { Voice voice=voices.get(v); if (voice!=null) voice.stop(host.now,seconds*1e9); }
         void stream(short[] interleaved,int frames,int rate) {
             if (frames<=0 || rate<=0) return;
             long start=streamEnd>=host.now-50_000_000L?streamEnd:host.now;
@@ -720,36 +776,19 @@ final class ScriptedMovie {
             for (Track t:open) if (!t.closed) t.end();
             int n=(int)Math.max(1,frames);
             float[] l=new float[n], r=new float[n];
-            for (Note note:notes) {
-                Sound s=sounds.get(note.id);
-                if (s==null) continue;
-                long from=at(note.start); int to=(int)Math.min(n,at(note.end));
-                double step=s.rate*note.pitch/AUDIO_RATE;
-                int fade=(int)(AUDIO_RATE*PlayerSound.FADE_SECONDS);
-                boolean looping=note.loopEnd>note.loopStart;
-                for (int i=(int)Math.max(0,from);i<to;i++) {
-                    double p=(i-from)*step;
-                    if (looping && p>=note.loopEnd) p=note.loopStart+(p-note.loopStart)%(note.loopEnd-note.loopStart);
-                    if (p>=s.frames()-1) break;
-                    double g=note.gain*Math.min(1,(to-i)/(double)Math.max(1,fade));
-                    l[i]+=g*sample(s.left,p);
-                    r[i]+=g*sample(s.right==null?s.left:s.right,p);
-                }
-            }
-            for (Voice v:allVoices) {
-                Sound s=sounds.get(v.sound);
-                if (s==null) continue;
-                long from=at(v.start); int to=(int)Math.min(n,at(v.end));
-                double step=s.rate/AUDIO_RATE;
-                int k=0;
-                for (int i=(int)Math.max(0,from);i<to;i++) {
-                    double p=(i-from)*step;
-                    if (v.loop) p%=s.frames(); else if (p>=s.frames()-1) break;
-                    long t=origin+i*1_000_000_000L/AUDIO_RATE;
-                    while (k+1<v.gains.size() && v.gains.get(k+1)[0]<=t) k++;
-                    double[] g=v.gains.get(k);
-                    l[i]+=g[1]*sample(s.left,p);
-                    r[i]+=g[2]*sample(s.right==null?s.left:s.right,p);
+            Map<Integer,float[]> levels=new HashMap<>();
+            // (the channels with muffle or reverb last, one by one: their voices together, through SoundFx, then their level)
+            java.util.TreeSet<Integer> effects=new java.util.TreeSet<>();
+            channels.forEach((c,set) -> { for (double[] s:set) if (s[2]>0 || s[3]>0) effects.add(c); });
+            for (Voice v:allVoices) if (!effects.contains(v.channel)) voice(v,l,r,levels.computeIfAbsent(v.channel,c->level(c,n)));
+            if (!effects.isEmpty()) {
+                float[] cl=new float[n], cr=new float[n];
+                for (int c:effects) {
+                    java.util.Arrays.fill(cl,0); java.util.Arrays.fill(cr,0);
+                    for (Voice v:allVoices) if (v.channel==c) voice(v,cl,cr,null);
+                    through(c,cl,cr);
+                    float[] level=level(c,n);
+                    for (int i=0;i<n;i++) { l[i]+=cl[i]*level[i]; r[i]+=cr[i]*level[i]; }
                 }
             }
             for (Chunk c:chunks) {
@@ -789,6 +828,73 @@ final class ScriptedMovie {
                 out.putShort((short)Math.round(Math.max(-1,Math.min(1,r[i]))*32767));
             }
             return out.array();
+        }
+        /** A voice into the sides, at its channel's level at each frame (null: full) */
+        private void voice(Voice v,float[] l,float[] r,float[] level) {
+            int n=l.length;
+            for (Part part:v.parts) {
+                Sound s=sounds.get(part.sound);
+                if (s==null || s.frames()==0) continue;
+                long from=at(part.at), over=at(part.end); int to=(int)Math.min(n,Math.min(over,at(v.end)));
+                double step=s.rate*part.pitch/AUDIO_RATE;
+                int cut=(int)(AUDIO_RATE*PlayerSound.FADE_SECONDS), k=0;
+                boolean held=part.loopEnd>part.loopStart;
+                for (int i=(int)Math.max(0,from);i<to;i++) {
+                    double p=(i-from)*step;
+                    if (part.loop) p%=s.frames();
+                    else {
+                        if (held && p>=part.loopEnd) p=part.loopStart+(p-part.loopStart)%(part.loopEnd-part.loopStart);
+                        if (p>=s.frames()-1) break;
+                    }
+                    double t=origin+i*1e9/AUDIO_RATE, g=part.gain*v.fade(t)*(level==null?1:level[i]);
+                    if (part.cut) g*=Math.min(1,(over-i)/(double)cut);
+                    double left=g, right=g;
+                    if (!v.gains.isEmpty()) {
+                        while (k+1<v.gains.size() && v.gains.get(k+1)[0]<=t) k++;
+                        left*=v.gains.get(k)[1]; right*=v.gains.get(k)[2];
+                    }
+                    l[i]+=left*sample(s.left,p);
+                    r[i]+=right*sample(s.right==null?s.left:s.right,p);
+                }
+            }
+        }
+        /** The sound of a channel through its muffle and reverb as they were set on the way */
+        private void through(int channel,float[] l,float[] r) {
+            List<double[]> set=channels.get(channel);
+            SoundFx.Chain chain=new SoundFx.Chain(AUDIO_RATE);
+            for (int k=0,at=0;at<l.length;k++) {
+                int to=k<set.size()?(int)Math.max(at,Math.min(l.length,at((long)set.get(k)[0]))):l.length;
+                chain.run(l,r,at,to-at,true);
+                at=to;
+                if (k<set.size()) { double[] s=set.get(k); chain.set(s[2],s[3],s[4],at==0 || !heard(channel,k)); }
+            }
+        }
+        /** Whether the channel sounds, or still rings, when its k-th values are set */
+        private boolean heard(int channel,int k) {
+            List<double[]> set=channels.get(channel);
+            double[] before=k>0?set.get(k-1):null;
+            double rings=before!=null && before[3]>0?SoundFx.seconds(SoundFx.size(before[4]))*SoundFx.RING*1e9:0;
+            for (Voice v:allVoices) if (v.channel==channel && v.heard(set.get(k)[0],rings,sounds)) return true;
+            return false;
+        }
+        /** A channel's level at each frame, gliding to each value set (null: full all along) */
+        private float[] level(int channel,int n) {
+            List<double[]> set=channels.get(channel);
+            if (set==null || set.isEmpty()) return null;
+            float[] level=new float[n];
+            double now=1, goal=1, step=0; int left=0, k=0;
+            for (int i=0;i<n;i++) {
+                double t=origin+i*1e9/AUDIO_RATE;
+                while (k<set.size() && set.get(k)[0]<=t) {
+                    goal=set.get(k)[1]; left=(int)(SoundChannels.GLIDE_SECONDS*AUDIO_RATE); step=(goal-now)/left;
+                    // (a channel with nothing on it is there at once, as in the mixer)
+                    if (i==0 || !heard(channel,k)) { now=goal; left=0; }
+                    k++;
+                }
+                if (left>0) { now+=step; if (--left==0) now=goal; }
+                level[i]=(float)now;
+            }
+            return level;
         }
         /** The output frame at a time on the clock (negative: before the start) */
         private long at(long nanos) { return nanos==Long.MAX_VALUE?Long.MAX_VALUE:Math.floorDiv((nanos-origin)*AUDIO_RATE,1_000_000_000L); }

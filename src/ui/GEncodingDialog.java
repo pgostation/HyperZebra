@@ -23,6 +23,7 @@ class GEncodingDialog extends JDialog implements ActionListener {
 
 	private GEncodingDialog(Frame owner, StackTextEncoding current) {
 		super(owner, true);
+		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		getContentPane().setLayout(new BorderLayout());
 
 		JPanel topPanel = new JPanel();
@@ -48,8 +49,9 @@ class GEncodingDialog extends JDialog implements ActionListener {
 
 		JPanel btmPanel = new JPanel();
 		getContentPane().add("South", btmPanel);
-		JButton cancelBtn = new JButton("Cancel");
+		JButton cancelBtn = DialogPlace.cancelButton();
 		cancelBtn.addActionListener(this);
+		DialogPlace.escape(this, cancelBtn);
 		btmPanel.add(cancelBtn);
 		JButton okBtn = new JButton("OK");
 		okBtn.addActionListener(this);

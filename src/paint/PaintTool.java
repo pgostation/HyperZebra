@@ -842,6 +842,8 @@ public class PaintTool {
 		return isAllTransparent(mask) ? null : mask;
 	}
 
+	/** A script's click at / drag from … to … presses now (PointerUI.paintToolDrag): no transform handles */
+	static boolean scriptedPress;
 	/** The tool to go back to when a selection made by the Paint menu's Select or Select All ends; null when there is none */
 	static String toolBeforeSelect;
 	/** A press that ended such a selection: it paints nothing (HC J-2.3), its drag and its release are dropped */
@@ -1494,7 +1496,9 @@ public class PaintTool {
 		if(f!=null){
 			//スマート選択のCmd+クリックは範囲の追加なので、浮動選択の上でも移動しない
 			boolean extend = GUI.key[14]>0 && owner.tool instanceof SmartSelectTool;
-			int handle = extend ? HANDLE_NONE : hitTransformHandle(f, x, y);
+			//a script's drag has no handles (HyperCard has none): drag from 100,100 after doMenu "Select" took a square at 100,100
+			//moves it (HC J-2.3 probe A Six Paint Diag Dec 14 2026); the corner handle shrank it to one pixel and lost it
+			int handle = extend || scriptedPress ? HANDLE_NONE : hitTransformHandle(f, x, y);
 			if(handle!=HANDLE_NONE){
 				//ハンドルの上: 拡大縮小/回転
 				beginTransform(handle, x, y);
@@ -1977,6 +1981,10 @@ public class PaintTool {
 //浮動選択を確定(または破棄)すると、持ち上げてから確定するまでの一連のエントリを
 //1つに畳む(HyperCardの「選んで・動かして・回して・置く」を1回のUndoで戻す)。
 //浮いている間は各操作を1段ずつ戻せ、置いたあとは全体が1段になる。
+//
+//レイヤーの追加・複製・削除・結合・並べ替え(PaintLayers)も1段として積む(layersChanged)。
+//レイヤーの設定(不透明度・合成・名前・表示など)の変更も1段(settingsChanged)。
+//新しい順に戻すので、ほかの段のレイヤー番号はその段を戻すときの並びに合っている。
 class PaintUndo {
 	static final int MAX_STEPS = 100;
 	static final long MAX_BYTES = 128L * 1024 * 1024;
@@ -1992,6 +2000,12 @@ class PaintUndo {
 		java.awt.Dimension beforeSize, afterSize;
 		//浮動選択の前後(nullなら無し)
 		FloatingSelection floatBefore, floatAfter;
+		//レイヤーの並びの前後と、編集中だったレイヤー(並びが変わらない操作はnull)
+		java.util.List<PaintLayer> layersBefore, layersAfter;
+		int activeBefore, activeAfter;
+		//レイヤーの設定(不透明度・合成・名前など)の変更: どれの、変える前と後の設定(絵は持たない)。ほかはnull
+		PaintLayer settings, settingsBefore, settingsAfter;
+		Object gesture;
 
 		Entry(boolean background, int layer){ this.background = background; this.layer = layer; }
 
@@ -2002,6 +2016,11 @@ class PaintUndo {
 			if(after!=null) b += 4L*after.length;
 			if(floatBefore!=null) b += floatBefore.bytes();
 			if(floatAfter!=null) b += floatAfter.bytes();
+			//一覧から外れたレイヤーの絵は、この段だけが持っている
+			if(layersBefore!=null){
+				for(PaintLayer l : layersBefore) if(!layersAfter.contains(l)) b += l.bytes();
+				for(PaintLayer l : layersAfter) if(!layersBefore.contains(l)) b += l.bytes();
+			}
 			return b;
 		}
 	}
@@ -2119,6 +2138,52 @@ class PaintUndo {
 		MyPanel.invalidateBlendCache();
 	}
 
+	//レイヤーの並びを変えた直後に呼ぶ(変える前にflushしてあること)。wasとactiveは変える前の並びと編集中のレイヤー。
+	//結合で絵も変わったなら、そのレイヤーの番号(結合の前後で同じ)と前の絵のコピーも渡す(無ければnull)
+	static void layersChanged(PCARDFrame owner, java.util.List<PaintLayer> was, int active, int pixelsLayer, BufferedImage pixelsBefore){
+		boolean background = owner.isEditingBackground();
+		OCardBase group = owner.paintGroup(background);
+		if(group==null) return;
+		PaintUndo h = owner.paintHistory;
+		Entry e = new Entry(background, pixelsLayer);
+		if(pixelsBefore!=null) diffInto(e, pixelsBefore, layerImage(owner, background, pixelsLayer));
+		e.layersBefore = was;
+		e.layersAfter = new java.util.ArrayList<PaintLayer>(group.layers);
+		e.activeBefore = active;
+		e.activeAfter = owner.activeLayer();
+		h.past.addLast(e);
+		h.future.clear();
+		h.trim();
+		refresh(owner);
+		MyPanel.invalidateBlendCache();
+	}
+
+	/** The settings of layer {@code n} (its opacity, blending, name …) were just changed from {@code was}: a step of Undo as what is
+	 *  painted. One with the same gesture as the step before joins it (null: a step of its own). */
+	static void settingsChanged(PCARDFrame owner, int n, PaintLayer layer, PaintLayer was, Object gesture){
+		if(owner.getSurface()==null) return;
+		PaintUndo h = owner.paintHistory;
+		flush(owner);
+		//(a selection just lifted is in the history now: putting it down is a step to be told from this one)
+		if(owner.floating!=null) owner.floating.pristine = false;
+		Entry top = h.past.peekLast();
+		if(gesture!=null && top!=null && top.settings==layer && gesture.equals(top.gesture)){
+			top.settingsAfter = layer.with(layer.name, null);
+			if(top.settingsAfter.sameSettings(top.settingsBefore)) h.past.removeLast();
+		}
+		else{
+			Entry e = new Entry(owner.isEditingBackground(), n);
+			e.settings = layer;
+			e.settingsBefore = was;
+			e.settingsAfter = layer.with(layer.name, null);
+			e.gesture = gesture;
+			h.past.addLast(e);
+		}
+		h.future.clear();
+		h.trim();
+		refresh(owner);
+	}
+
 	//保留中の操作を履歴へ積む(操作の区切りを明示したいとき)
 	static void flush(PCARDFrame owner){
 		if(owner==null) return;
@@ -2154,12 +2219,16 @@ class PaintUndo {
 		if(e.floatBefore!=null && e.floatAfter==null){
 			//確定・破棄: 持ち上げからここまでの一連のエントリを1つに畳む
 			java.util.ArrayList<Entry> session = new java.util.ArrayList<Entry>();
+			//(選択が浮いている間に変えたレイヤーの設定は、絵に関わらないので畳まずに残す)
+			java.util.ArrayDeque<Entry> settings = new java.util.ArrayDeque<Entry>();
 			while(!past.isEmpty()){
 				Entry last = past.peekLast();
+				if(last.settings!=null){ settings.addFirst(past.removeLast()); continue; }
 				if(last.floatAfter==null || last.background!=e.background || last.layer!=e.layer) break;
 				session.add(0, past.removeLast());
 				if(last.floatBefore==null) break; //持ち上げ(ペースト)のエントリまで
 			}
+			past.addAll(settings);
 			session.add(e);
 			e = collapse(session, current);
 			if(e==null) return upToDate;
@@ -2286,8 +2355,15 @@ class PaintUndo {
 
 	//eの片側(undoならbefore、redoならafter)をレイヤーと浮動選択へ書き戻す
 	private static void apply(PCARDFrame owner, Entry e, boolean redo){
-		//別のレイヤーの操作を戻すときは、そのレイヤーを編集中にする(戻した絵が見える)
 		OCardBase group = owner.paintGroup(e.background);
+		if(e.settings!=null){
+			e.settings.settingsOf(redo ? e.settingsAfter : e.settingsBefore);
+			if(group!=null){ group.invalidateComposite(); group.changed = true; }
+			GLayerPalette.refresh();
+			return;
+		}
+		//別のレイヤーの操作を戻すときは、そのレイヤーを編集中にする(戻した絵が見える)
+		if(group!=null && e.layersBefore!=null) PaintLayers.setLayers(owner, group, redo ? e.layersAfter : e.layersBefore);
 		if(group!=null && e.layer<=group.layers.size()){
 			if(e.background) owner.bgLayer = e.layer; else owner.cardLayer = e.layer;
 			group.invalidateComposite();
@@ -2302,6 +2378,11 @@ class PaintUndo {
 		FloatingSelection f = redo ? e.floatAfter : e.floatBefore;
 		if(e.floatBefore!=null || e.floatAfter!=null){
 			PaintTool.restoreFloating(owner, f==null ? null : f.copy());
+		}
+		if(e.layersBefore!=null){
+			int active = redo ? e.activeAfter : e.activeBefore;
+			if(e.background) owner.bgLayer = active; else owner.cardLayer = active;
+			GLayerPalette.refresh();
 		}
 	}
 
@@ -2319,7 +2400,7 @@ class PaintUndo {
 			return false;
 		}
 		Entry e = from.peekLast();
-		if(layerImage(owner, e.background, e.layer)==null && e.changesSurface() && e.beforeSize==null){
+		if(e.layersBefore==null && layerImage(owner, e.background, e.layer)==null && e.changesSurface() && e.beforeSize==null){
 			refresh(owner);
 			return false;
 		}

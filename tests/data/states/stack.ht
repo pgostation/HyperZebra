@@ -1,0 +1,140 @@
+-- The state-machine checks of the exports (STATE-MACHINE-SPEC-ja.md §9): every exitState and enterState of the stack comes
+-- here (none of the objects handles them) and goes into gLog; HyperZebra's, Godot's and OpenXTalk's logs have to be the same.
+
+on errorDialog e
+  global gErr
+  put e into gErr
+end errorDialog
+
+on tell
+  global gExpr, gOut, gLog, gErr, gTick, gHeld, gBat, gTimes, gCount
+  put empty into gOut
+  do "put " & gExpr & " into gOut"
+end tell
+
+on runLine
+  global gLine, gLog, gErr, gTick, gHeld, gBat, gTimes, gCount
+  put empty into gErr
+  do gLine
+end runLine
+
+on clean
+  global gOn, gTick, gMove, gLog, gErr, gHeld, gCount, gTimes
+  put false into gOn
+  put 0 into gTick
+  put empty into gMove
+  put empty into gLog
+  put empty into gErr
+  put empty into gHeld
+  put empty into gTimes
+  put 0 into gCount
+end clean
+
+-- every case starts from here: nothing in a state, no names, speed 1
+on putBack
+  global gMove
+  put empty into gMove
+  lock messages
+  set the state of card button "Lamp" of card "Plain" to empty
+  set the states of card button "Lamp" of card "Plain" to empty
+  set the stateSpeed of card button "Lamp" of card "Plain" to 1
+  set the state of card "Plain" to empty
+  set the states of card "Plain" to empty
+  set the state of card "Game" to empty
+  set the states of card "Game" to empty
+  set the state of this stack to empty
+  unlock messages
+  send "putBackGame" to card "Game"
+end putBack
+
+on exitState leaving, coming
+  global gLog, gMove
+  put "-" & leaving & ">" & coming & "@" & the short name of the target & ";" after gLog
+  if gMove is "queue" and leaving is "slash" then set the state of the target to "rest"
+end exitState
+
+on enterState coming, was
+  global gLog, gMove, gCount, gTick, gTimes
+  put "+" & coming & "<" & was & "@" & the short name of the target & ";" after gLog
+  add 1 to gCount
+  -- the stateTimeouts (STATE-MACHINE-SPEC-ja.md §15): each state sets the next one's
+  if gMove is "timeout" and coming is "on" then set the stateTimeout of the target to "0.2,blink"
+  if gMove is "timed" or gMove is "timedNode" then
+    put coming & gTick & "," after gTimes
+    if coming is "wind" then set the stateTimeout of the target to "0.5,slash"
+    if coming is "slash" then set the stateTimeout of the target to "0.25,rest"
+    if coming is "rest" then set the stateTimeout of the target to "0,done"
+    if coming is "spin" then set the stateTimeout of the target to "0.5,still"
+  end if
+  if gMove is "queue" and coming is "wind" then
+    set the state of the target to "slash"
+    put "after;" after gLog
+  end if
+  if gMove is "loop" then
+    if coming is "ping" then set the state of the target to "pong"
+    else set the state of the target to "ping"
+  end if
+end enterState
+
+-- the cases on the card without a game (Plain); on the game card, the card says what its steps do
+
+on stOrder
+  set the states of card button "Lamp" to "off,on,blink"
+  set the state of card button "Lamp" to "off"
+  set the state of card button "Lamp" to "on"
+  set the state of card button "Lamp" to "on"
+  set the state of card button "Lamp" to empty
+  set the state of card button "Lamp" to "blink"
+end stOrder
+
+on stQueue
+  global gMove, gLog
+  put "queue" into gMove
+  set the state of card button "Lamp" to "wind"
+  put "done;" after gLog
+end stQueue
+
+on stLoop
+  global gMove
+  put "loop" into gMove
+  set the state of this card to "ping"
+end stLoop
+
+on stLocked
+  lock messages
+  set the state of card button "Lamp" to "on"
+  set the state of card button "Lamp" to "off"
+  unlock messages
+  set the state of this stack to "title"
+end stLocked
+
+on stNames
+  set the states of this card to "walk" & return & "run" & return & "Walk" & return & return & " jump "
+end stNames
+
+on stAway
+end stAway
+
+-- (what the timeout reads is put away at once: HyperZebra's clock in the check may go on while a handler is sent)
+on stTimeout
+  global gMove, gHeld
+  put "timeout" into gMove
+  set the states of card button "Lamp" to "off,on,blink"
+  set the state of card button "Lamp" to "off"
+  set the stateTimeout of card button "Lamp" to " 0.30 , on "
+  put the stateTimeout of card button "Lamp" into gHeld
+end stTimeout
+
+on stTimeAway
+  global gHeld
+  set the state of card button "Lamp" to "off"
+  set the stateTimeout of card button "Lamp" to "0.2,on"
+  set the state of card button "Lamp" to "off"
+  put "[" & the stateTimeout of card button "Lamp" & "]" into gHeld
+end stTimeAway
+
+on stPause
+end stPause
+
+on stWait
+end stWait

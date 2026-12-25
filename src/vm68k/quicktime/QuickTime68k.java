@@ -33,10 +33,18 @@ class QuickTime68k {
 		MC_SET_KEYS_ENABLED=32,MC_GET_KEYS_ENABLED=33,MC_SET_PLAY_SELECTION=34,MC_GET_PLAY_SELECTION=35,MC_SET_USE_BADGE=36,MC_GET_USE_BADGE=37,MC_SET_FLAGS=38,MC_GET_FLAGS=39,
 		MC_SET_PLAY_EVERY_FRAME=40,MC_GET_PLAY_EVERY_FRAME=41,MC_GET_PLAY_RATE=42;
 	static final int VIDE=0x76696465,SOUN=0x736f756e,MUSI=0x6d757369,APPL=0x6170706c;
+	/** GetMovieIndTrackType flags (Movies.h): trackType is a media characteristic, not a media type; enabled tracks only */
+	static final int TRACK_CHARACTERISTIC=1<<1,TRACK_ENABLED_ONLY=1<<2;
+	/** VisualMediaCharacteristic 'eyes', AudioMediaCharacteristic 'ears' */
+	static final int EYES=0x65796573,EARS=0x65617273;
+	/** Whether a track's media has a characteristic: 'eyes' for video, 'ears' for sound and music. */
+	static boolean hasCharacteristic(Track t,int characteristic){return characteristic==EYES?t.type==VIDE:characteristic==EARS&&(t.type==SOUN||t.type==MUSI);}
 	static final int TRIGGER_TIME_FWD=1,TRIGGER_TIME_BWD=2,TRIGGER_TIME_EITHER=3;
 
 	final class Movie {
-		final int handle;File file;MovieData asset;int port,box[]=new int[4];boolean active=true;
+		final int handle;File file;MovieData asset;long dataForkOffset=-1;int port,box[]=new int[4];boolean active=true;
+		/** Its file as the own parser reads it: the file's own movie, or the one inside its data fork */
+		QuickTimeFile source() throws IOException {return dataForkOffset<0?QuickTimeFile.open(file):QuickTimeFile.openDataFork(file,dataForkOffset);}
 		int rate; // Fixed; playing while non-zero
 		long startMillis;int pausedAt; // wall clock when the current run started, and the position (ms) it started from
 		int lastTime=-1; // movie time seen by the last task(), for callbacks
@@ -175,6 +183,7 @@ class QuickTime68k {
 			case 0x0016:{int gdh=memory.readLong(sp),port=memory.readLong(sp+4),movie=memory.readLong(sp+8);cpu.a[7]+=12;Movie m=movies.get(movie);if(m!=null)m.port=port;return true;} // SetMovieGWorld
 			case 0x001d:{int time=memory.readLong(sp),movie=memory.readLong(sp+4);cpu.a[7]+=8;Movie m=movies.get(movie);memory.writeLong(cpu.a[7],m==null?0:pictAt(m,time));return true;} // GetMoviePict
 			case 0x001f:{int movie=memory.readLong(sp);cpu.a[7]+=4;Movie m=movies.get(movie);if(m!=null)draw(m);memory.writeWord(cpu.a[7],0);return true;} // UpdateMovie
+			case 0x0022:{int handle=memory.readLong(sp),movie=memory.readLong(sp+4);cpu.a[7]+=8;int err=putMovieIntoHandle(movie,handle);if(err!=0)fail(err);memory.writeWord(cpu.a[7],err);return true;} // PutMovieIntoHandle(movie, publicMovie)
 			case 0x0023:{int movie=memory.readLong(sp);cpu.a[7]+=4;Movie m=movies.remove(movie);if(m!=null){closeAudio(m);disposeTracks(m);if(m.userData!=0)userData.dispose(m.userData);if(m.timeBase!=0){forgetCallBacks(m.timeBase);tb.api.disposeHandleAndFree(m.timeBase);}tb.api.disposeHandleAndFree(movie);}return true;} // DisposeMovie
 			case 0x0029:{int movie=memory.readLong(sp);cpu.a[7]+=4;Movie m=movies.get(movie);memory.writeLong(cpu.a[7],m==null?DEFAULT_TIME_SCALE:m.timeScale);return true;} // GetMovieTimeScale
 			case 0x002a:{int scale=memory.readLong(sp),movie=memory.readLong(sp+4);cpu.a[7]+=8;Movie m=movies.get(movie); // SetMovieTimeScale(movie, scale) (UxPlayMIDI's .mov save: the tune's own scale)
@@ -299,6 +308,13 @@ class QuickTime68k {
 			case 0x0101:{cpu.a[7]+=8;return true;} // SetMovieClipRgn: movies draw unclipped into their port
 			case 0x010e:{int durationPtr=memory.readLong(sp),timePtr=memory.readLong(sp+4),rate=memory.readLong(sp+8),time=memory.readLong(sp+12),flags=(short)memory.readWord(sp+22),movie=memory.readLong(sp+24);cpu.a[7]+=28; // GetMovieNextInterestingTime(movie, flags, numMediaTypes, whichMediaTypes*, time, rate, interestingTime*, interestingDuration*)
 				long[] next=nextInterestingTime(movies.get(movie),flags,time,rate);if(timePtr!=0)memory.writeLong(timePtr,(int)next[0]);if(durationPtr!=0)memory.writeLong(durationPtr,(int)next[1]);return true;}
+			case 0x0208:{int flags=memory.readLong(sp),type=memory.readLong(sp+4),index=memory.readLong(sp+8),movie=memory.readLong(sp+12);cpu.a[7]+=16; // GetMovieIndTrackType(movie, index, trackType, flags)
+				Movie m=movies.get(movie);int found=0,n=0;
+				if(m!=null)for(Track t:tracks(m))if(((flags&TRACK_ENABLED_ONLY)==0||t.enabled)&&((flags&TRACK_CHARACTERISTIC)!=0?hasCharacteristic(t,type):t.type==type)&&++n==index){found=t.handle;break;}
+				memory.writeLong(cpu.a[7],found);return true;}
+			// QuickTime Player 4.1.1 calls these two through the trap itself (CallUniversalProc of the $AAAA address) as it starts:
+			case 0x02da:cpu.a[7]+=8;return true; // CheckQuickTimeRegistration(registrationKey, flags): no registration to check
+			case 0x02e2:tb.writeBoolean(sp,false);return true; // a Boolean function without parameters that the QuickTime 4.0 interfaces do not name: false
 			case 0x0117:{int index=memory.readLong(sp),movie=memory.readLong(sp+4);cpu.a[7]+=8;Movie m=movies.get(movie);java.util.List<Track> list=m==null?null:tracks(m);memory.writeLong(cpu.a[7],list==null||index<1||index>list.size()?0:list.get(index-1).handle);return true;} // GetMovieIndTrack(movie, index)
 			case 0x0154:{int dst=memory.readLong(sp),src=memory.readLong(sp+4);cpu.a[7]+=8;Movie from=movies.get(src),to=movies.get(dst); // CopyMovieSettings(src, dst)
 				if(from!=null&&to!=null){to.box=from.box.clone();to.preferredRate=from.preferredRate;to.preferredVolume=from.preferredVolume;setVolume(to,from.volume);}memory.writeWord(cpu.a[7],from==null||to==null?INVALID_MOVIE:0);return true;}
@@ -323,6 +339,10 @@ class QuickTime68k {
 				int err=convertFileToMovieFile(input,output,creator,resIdPtr);if(err!=0)fail(err);memory.writeWord(cpu.a[7],err);return true;} // a failure shows in GetMoviesError (UxMovie: "Can't translate to movie")
 			case 0x01cc:{int creator=memory.readLong(sp+14),type=memory.readLong(sp+18),output=memory.readLong(sp+22),movie=memory.readLong(sp+30);cpu.a[7]+=34; // ConvertMovieToFile(movie, onlyTrack, outputFile, fileType, creator, scriptTag, resID*, flags, userComp)
 				int err=convertMovieToFile(movies.get(movie),output,type,creator);if(err!=0)fail(err);memory.writeWord(cpu.a[7],err);return true;}
+			case 0x01b3:{int changed=memory.readLong(sp),flags=memory.readWord(sp+4),offset=memory.readLong(sp+6),ref=(short)memory.readWord(sp+10),moviePtr=memory.readLong(sp+12);cpu.a[7]+=16; // NewMovieFromDataFork(Movie*, refNum, offset, flags, dataRefWasChanged*): a Director projector's movies, inside its own file
+				File file=tb.files.fileManager.openDataFile(ref);if(file==null)file=openFiles.get(ref);int result=-2010;
+				if(file!=null&&offset>=0){Movie m=newMovie(file,offset);if(m.hasFrames()||m.duration()>0||m.fileTracks!=null){m.active=(flags&NEW_MOVIE_ACTIVE)!=0;if(moviePtr!=0)memory.writeLong(moviePtr,m.handle);if(changed!=0)memory.writeByte(changed,0);result=0;}}
+				if(result!=0&&moviePtr!=0)memory.writeLong(moviePtr,0);memory.writeWord(cpu.a[7],result);return true;}
 			case 0x0220:{int refType=memory.readLong(sp),dataRef=memory.readLong(sp+4),idPtr=memory.readLong(sp+8),flags=memory.readWord(sp+12),moviePtr=memory.readLong(sp+14);cpu.a[7]+=18; // NewMovieFromDataRef(Movie*, flags, id*, dataRef, dataRefType)
 				File file=refType==0x616c6973&&dataRef!=0?tb.files.resolveAlias(tb.api.handleContents(dataRef)):null;Movie m=file!=null&&file.isFile()?newMovie(file):null;if(m!=null)m.active=(flags&NEW_MOVIE_ACTIVE)!=0;
 				if(moviePtr!=0)memory.writeLong(moviePtr,m==null?0:m.handle);if(idPtr!=0)memory.writeWord(idPtr,m==null?0:128);memory.writeWord(cpu.a[7],m==null?INVALID_MOVIE:0);return true;}
@@ -331,15 +351,19 @@ class QuickTime68k {
 			case 0x0234:{int state=memory.readLong(sp+4);cpu.a[7]+=8;endFullScreen(state);memory.writeWord(cpu.a[7],0);return true;} // EndFullScreen(fullState, flags)
 			case 0x00f5:{int movie=memory.readLong(sp);cpu.a[7]+=4;Movie m=movies.get(movie);memory.writeWord(cpu.a[7],m==null?0x0100:m.preferredVolume);return true;} // GetMoviePreferredVolume
 			case 0x00f9:{int box=memory.readLong(sp),movie=memory.readLong(sp+4);cpu.a[7]+=8;Movie m=movies.get(movie);if(m!=null&&box!=0)writeRect(box,m.box);return true;} // GetMovieBox
+			case 0x0172:{cpu.a[7]+=4;memory.writeLong(cpu.a[7],0);return true;} // GetTrackStatus(track): noErr
+			case 0x0173:{int problem=memory.readLong(sp);cpu.a[7]+=8;if(problem!=0)memory.writeLong(problem,0);memory.writeLong(cpu.a[7],0);return true;} // GetMovieStatus(movie, firstProblemTrack): noErr, no track
+			case 0x022c:{int box=memory.readLong(sp),movie=memory.readLong(sp+4);cpu.a[7]+=8;Movie m=movies.get(movie);if(box!=0)writeRect(box,m!=null?m.naturalBox():new int[4]);return true;} // GetMovieNaturalBoundsRect(movie, naturalBounds)
 			case 0x00fa:{int box=memory.readLong(sp),movie=memory.readLong(sp+4);cpu.a[7]+=8;Movie m=movies.get(movie);if(m!=null&&box!=0)m.box=readRect(box);return true;} // SetMovieBox
 			case 0x018a:{int flags=memory.readLong(sp),rect=memory.readLong(sp+4),movie=memory.readLong(sp+8);cpu.a[7]+=12;Movie m=movies.get(movie);int ci=0; // NewMovieController(movie, movieRect, flags)
 				if(m!=null){ci=tb.components.openMovieController();Controller c=controller(ci);if(c!=null){attach(c,m,m.port);if(rect!=0)position(c,m,readRect(rect),null,flags);}}
 				memory.writeLong(cpu.a[7],ci);return true;}
 			case 0x018b:{int ci=memory.readLong(sp);cpu.a[7]+=4;tb.components.close(ci);return true;} // DisposeMovieController
-			case 0x0192:{int perm=memory.readWord(sp),refPtr=memory.readLong(sp+2),spec=memory.readLong(sp+6);cpu.a[7]+=10; // OpenMovieFile(spec, refNum*, permission)
+			case 0x0192:{int perm=memory.readByte(sp),refPtr=memory.readLong(sp+2),spec=memory.readLong(sp+6);cpu.a[7]+=10; // OpenMovieFile(spec, refNum*, permission)
 				File file;try{file=tb.files.fileForSpec(spec);}catch(IOException e){file=null;}
 				if(file==null||!file.isFile()){memory.writeWord(cpu.a[7],-43);return true;}
-				int ref=nextRef++;openFiles.put(ref,file);if(refPtr!=0)memory.writeWord(refPtr,ref);memory.writeWord(cpu.a[7],0);return true;}
+				int ref=perm>=2&&perm<=4?openMovieResources(file):0;if(ref==0)ref=nextRef++;
+				openFiles.put(ref,file);if(refPtr!=0)memory.writeWord(refPtr,ref);memory.writeWord(cpu.a[7],0);return true;}
 			default:if(Mac68kApi.TRACE)System.err.println("[qt] unsupported selector $"+Integer.toHexString(selector)+"\n"+cpu.dumpState(cpu.pc));throw new M68kMacApiException(cpu.pc,0xaaaa,String.format("QuickTime Movie Toolbox selector $%04X",selector));
 		}
 	}
@@ -449,7 +473,7 @@ class QuickTime68k {
 		if(m.edit!=null)return m.edit;
 		if(m.fileEdit!=null||m.file==null)return m.fileEdit;
 		MovieWriter68k.MovieData d=new MovieWriter68k.MovieData(null);
-		try{QuickTimeFile q=QuickTimeFile.open(m.file);
+		try{QuickTimeFile q=m.source();
 			try{d.timeScale=q.timeScale>0?q.timeScale:m.timeScale;
 				for(QuickTimeFile.Track t:q.tracks){
 					QuickTimeFile.Media md=t.media;if(md==null||md.descriptions.isEmpty())continue;
@@ -582,16 +606,45 @@ class QuickTime68k {
 		t.media=tb.api.createHandle(new byte[4]);t.type=type;t.data.media=new MovieWriter68k.MediaData(type,timeScale,data);medias.put(t.media,t);
 		return t.media;
 	}
+	/** GetMediaHandler gives the media itself for its handler: the calls on it arrive here from the Component Manager. */
+	boolean isMediaHandler(int instance){return medias.containsKey(instance);}
+	/**
+	 * A call on a media's handler (params points at the last argument): the text handler's AddTextSample, which makes the
+	 * sample (a length word and the text) and its description. Sparkle 2.45 starts with a one-line text movie in the
+	 * Temporary Items folder and ended with "Couldn't successfully startup" when the call was refused.
+	 */
+	int mediaHandlerCall(int media,int selector,int params) throws M68kCpuException {
+		if(selector==-1)return 1;if(selector==-4)return 0x00010001; // can do / version
+		Track t=medias.get(media);
+		if(selector!=0x102||t==null||t.type!=0x74657874)return Components68k.BAD_COMPONENT_SELECTOR;
+		int timePtr=memory.readLong(params),duration=memory.readLong(params+4),flags=memory.readLong(params+20),box=memory.readLong(params+24),just=(short)memory.readWord(params+28);
+		int back=memory.readLong(params+30),fore=memory.readLong(params+34),face=memory.readByte(params+38),fontSize=memory.readWord(params+40),font=memory.readWord(params+42);
+		int size=memory.readLong(params+44),text=memory.readLong(params+48);
+		if(text==0||size<0||size>0xffff){fail(-50);return -50;}
+		byte[] sample=new byte[size+2];sample[0]=(byte)(size>>8);sample[1]=(byte)size;System.arraycopy(memory.readBytes(text,size),0,sample,2,size);
+		java.nio.ByteBuffer d=java.nio.ByteBuffer.allocate(59);
+		d.putInt(59).putInt(0x74657874).putInt(0).putShort((short)0).putShort((short)1).putInt(flags).putInt(just);
+		for(int i=0;i<3;i++)d.putShort((short)(back==0?0xffff:memory.readWord(back+i*2)));
+		for(int i=0;i<4;i++)d.putShort((short)(box==0?0:memory.readWord(box+i*2)));
+		int points=fontSize==0?12:fontSize;
+		d.putInt(0).putShort((short)(points*4/3)).putShort((short)points).putShort((short)font).putShort((short)(face<<8)).putShort((short)points); // ScrpSTElement
+		for(int i=0;i<3;i++)d.putShort((short)(fore==0?0:memory.readWord(fore+i*2)));
+		return addMediaSample(media,sample,duration,d.array(),1,0,timePtr);
+	}
 	/** AddMediaSample: the bytes go to the end of the media's data file, the samples to its table; *sampleTime = where they start. */
 	private int addMediaSample(int media,int dataIn,int offset,int size,int duration,int desc,int count,int flags,int timePtr) throws M68kCpuException {
 		Track t=medias.get(media);if(t==null||t.data==null||t.data.media==null){fail(INVALID_MEDIA);return INVALID_MEDIA;}
-		MovieWriter68k.MediaData md=t.data.media;
 		int p=dataIn==0?0:memory.readLong(dataIn);byte[] description=desc==0?null:tb.api.handleContents(desc);
 		if(p==0||size<0||description==null||description.length<16){fail(-50);return -50;}
+		return addMediaSample(media,memory.readBytes(p+offset,size),duration,description,count,flags,timePtr);
+	}
+	private int addMediaSample(int media,byte[] data,int duration,byte[] description,int count,int flags,int timePtr) throws M68kCpuException {
+		Track t=medias.get(media);if(t==null||t.data==null||t.data.media==null){fail(INVALID_MEDIA);return INVALID_MEDIA;}
+		MovieWriter68k.MediaData md=t.data.media;int size=data.length;
 		if(!Sandbox68k.allowFile(md.dataFile,Sandbox68k.Access.WRITE,tb.name)){fail(-54);return -54;}
 		long start=md.duration();
 		try{
-			long at=MovieWriter68k.append(md.dataFile,memory.readBytes(p+offset,size),0,size);
+			long at=MovieWriter68k.append(md.dataFile,data,0,size);
 			md.chunks.add(new MovieWriter68k.Chunk(md.dataFile,at,size,count,duration,md.describe(description),(flags&1)==0));
 		}catch(IOException e){fail(-36);return -36;}
 		if(timePtr!=0)memory.writeLong(timePtr,(int)start);
@@ -612,20 +665,50 @@ class QuickTime68k {
 		Movie m=movies.get(movie);if(m==null)return INVALID_MOVIE;
 		File file=tb.resources.fileOfRefNum(ref);if(file==null)return -193; // resFNotFound
 		byte[] atom;
-		if(m.edit!=null){
-			for(MovieWriter68k.TrackData t:m.edit.tracks)if(t.media!=null)try{sealData(t.media);}catch(IOException e){}
-			atom=MovieWriter68k.moov(m.edit,null,file,f->tb.files.makeAlias(f));
-		}else if(m.file!=null){
-			try{QuickTimeFile q=QuickTimeFile.open(m.file);try{atom=q.moov;}finally{q.close();}}catch(IOException e){return COULD_NOT_RESOLVE_DATA_REF;}
-		}else return INVALID_MOVIE;
+		try{atom=movieAtom(m,file);}catch(IOException e){return COULD_NOT_RESOLVE_DATA_REF;}
+		if(atom==null)return INVALID_MOVIE;
 		if(id==0)id=tb.resources.unusedId(ref,MOOV);
 		int err=tb.resources.putResource(ref,MOOV,id,atom);
 		if(err==0&&resName!=0)tb.resources.setResourceName(ref,MOOV,id,tb.readPascal(resName));
 		used[0]=id;return err;
 	}
-	/** CloseMovieFile: a resource file CreateMovieFile opened is written and closed, its data fork's 'mdat' sealed. */
+	/** The movie as it is now, a 'moov' atom for a resource of {@code self} (null: for no file): data anywhere else is named by an alias. Null when it is none of ours. */
+	private byte[] movieAtom(Movie m,File self) throws IOException {
+		if(m.edit!=null){
+			for(MovieWriter68k.TrackData t:m.edit.tracks)if(t.media!=null)try{sealData(t.media);}catch(IOException e){}
+			return MovieWriter68k.moov(m.edit,null,self,f->tb.files.makeAlias(f));
+		}
+		if(m.file==null)return null;
+		byte[] atom;QuickTimeFile q=m.source();try{atom=q.moov;}finally{q.close();}
+		if(atom==null||self!=null&&sameFile(m.file,self))return atom;
+		byte[] alias=tb.files.makeAlias(m.file);return alias==null?atom:MovieWriter68k.referTo(atom,alias);
+	}
+	/** PutMovieIntoHandle: the movie as NewMovieFromHandle reads it, for the clipboard ('moov') or a program's own file (MoviePlayer's Save). */
+	private int putMovieIntoHandle(int movie,int handle) throws M68kCpuException {
+		Movie m=movies.get(movie);if(m==null)return INVALID_MOVIE;
+		byte[] atom;try{atom=movieAtom(m,null);}catch(IOException e){return COULD_NOT_RESOLVE_DATA_REF;}
+		if(atom==null)return INVALID_MOVIE;
+		if(handle==0)return -109; // nilHandleErr
+		tb.api.loadHandle(handle,atom);return 0;
+	}
+	/** The resource files OpenMovieFile opened itself: CloseMovieFile closes them. */
+	private final java.util.Set<Integer> movieResourceFiles=new java.util.HashSet<Integer>();
+	/**
+	 * OpenMovieFile to write: the refNum it hands back is the movie file's open resource file, which AddMovieResource and
+	 * UpdateMovieResource put the movie in (MoviePlayer's Save asks for fsRdWrPerm). The program's current resource file stays
+	 * current. 0 when the file has no resource fork to open.
+	 */
+	private int openMovieResources(File file) throws M68kCpuException {
+		int current=tb.resources.currentRefNum();boolean open=tb.resources.isOpenFile(file);
+		int ref=tb.resources.openFile(file);if(current!=0)tb.resources.useResFile(current);
+		if(ref<=0||tb.resources.fileOfRefNum(ref)==null)return 0;
+		if(!open)movieResourceFiles.add(ref);
+		return ref;
+	}
+	/** CloseMovieFile: a resource file CreateMovieFile or OpenMovieFile opened is written and closed, its data fork's 'mdat' sealed. */
 	private int closeMovieFile(int ref) throws M68kCpuException {
 		openFiles.remove(ref);
+		if(movieResourceFiles.remove(ref))tb.resources.closeResFile(ref);
 		File file=createdFiles.remove(ref);
 		if(file!=null){try{MovieWriter68k.closeData(file);}catch(IOException e){}tb.resources.closeResFile(ref);}
 		return 0;
@@ -702,9 +785,11 @@ class QuickTime68k {
 
 	/** The movie with that Handle (null: none). */
 	Movie movie(int handle){return movies.get(handle);}
-	Movie newMovie(File file) throws M68kCpuException {
+	Movie newMovie(File file) throws M68kCpuException {return newMovie(file,-1);}
+	/** {@code offset}: where the movie's atom is in the file's data fork, -1 for the file's own movie */
+	private Movie newMovie(File file,long offset) throws M68kCpuException {
 		int handle=tb.api.createHandle(new byte[4]);
-		Movie m=new Movie(handle);m.file=file;m.asset=Toolbox68k.PARTS.movieData(file);
+		Movie m=new Movie(handle);m.file=file;m.dataForkOffset=offset;m.asset=offset<0?Toolbox68k.PARTS.movieData(file):MovieData.cached(file,offset);
 		if(m.asset.timeScale>0){m.timeScale=m.asset.timeScale;m.durationUnits=m.asset.duration;}
 		// A sound-only movie has an empty box, like the real Movie Toolbox reports.
 		if(m.hasFrames())m.box=new int[]{0,0,m.asset.frameHeight(),m.asset.frameWidth()};
@@ -717,7 +802,7 @@ class QuickTime68k {
 
 	/** The movie header's preview and poster times; for a movie with nothing decodable, its tracks and box as the file lists them. */
 	private void readHeader(Movie m,File file){
-		QuickTimeFile q;try{q=QuickTimeFile.open(file);q.close();}catch(IOException|RuntimeException e){return;}
+		QuickTimeFile q;try{q=m.source();q.close();}catch(IOException|RuntimeException e){return;}
 		m.previewTime=q.previewTime;m.previewDuration=q.previewDuration;m.posterTime=q.posterTime;
 		if(m.hasFrames())m.frameTimes=frameTimes(q,m.timeScale);
 		if(m.asset!=null&&(m.asset.hasVideo()||m.asset.hasAudio()||m.asset.hasMusic())||q.tracks.isEmpty())return;
@@ -1218,7 +1303,7 @@ class QuickTime68k {
 		long duration=m.durationMillis();int thumb=duration<=0?trackLeft:trackLeft+(int)((trackRight-trackLeft)*Math.min(1.0,m.currentMillis()/(double)duration));
 		boolean playing=m.playing();
 		if(!force&&c.lastBar!=null&&java.util.Arrays.equals(bar,c.lastBar)&&playing==c.lastPlaying&&thumb==c.lastThumb)return;
-		Graphics2D g=tb.quickDraw.surface(m.port!=0?m.port:c.port,bar);
+		Graphics2D g=tb.quickDraw.imageSurface(m.port!=0?m.port:c.port,bar);
 		if(g==null)return;
 		try{
 			int x=bar[1],y=bar[0],w=bar[3]-bar[1],hgt=bar[2]-bar[0];

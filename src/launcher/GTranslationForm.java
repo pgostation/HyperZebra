@@ -169,7 +169,7 @@ final class GTranslationForm extends JPanel {
 				downloadTesseract.setVisible(!found && TesseractInstall.canDownload());
 				tesseractLanguages.setVisible(modern);
 				revalidate();
-				if(again) StackTranslation.settingsChanged(); // a stack shown draws its pictures with what was found
+				if(again){ StackTranslation.settingsChanged(); StackSpace.othersTranslationChanged(); } // a stack shown draws its pictures with what was found
 			});
 		}, "Tesseract status");
 		t.setDaemon(true); t.start();

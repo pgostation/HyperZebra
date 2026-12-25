@@ -155,7 +155,8 @@ final class HzStackFix {
 		String bgId = null;
 		for (String l : lines) { Matcher m = BACKGROUND.matcher(l); if (m.matches()) bgId = m.group(1); }
 		Map<String, Integer> bgRenamed = bg || bgId == null ? Map.of() : bgRenames.getOrDefault(bgId, Map.of());
-		if (renamed.isEmpty() && bgRenamed.isEmpty()) return renamed;
+		// (nothing renamed: still two sides that each only added parts, as the spread-out ids of hz unpack give them)
+		if (renamed.isEmpty() && bgRenamed.isEmpty() && !lines.contains("=======")) return renamed;
 
 		// conflicts both of whose sides only add includes and field texts: both kept, theirs following the new ids
 		ArrayList<String> out = new ArrayList<>();
@@ -183,6 +184,12 @@ final class HzStackFix {
 			out.addAll(mapped);
 			i = j;
 			changed = true;
+			if (renamed.isEmpty() && bgRenamed.isEmpty()) {
+				List<String> parts = new ArrayList<>();
+				for (String x : ours) { Matcher m = INCLUDE.matcher(x); if (m.matches()) parts.add(m.group(2) + " " + m.group(3)); }
+				for (String x : mapped) { Matcher m = INCLUDE.matcher(x); if (m.matches()) parts.add(m.group(2) + " " + m.group(3)); }
+				o.fixed.add(rel + ": the parts both sides added are both kept" + (parts.isEmpty() ? "" : " (" + String.join(", ", parts) + ")"));
+			}
 		}
 
 		// what git merged as one (the same line on both sides) or put elsewhere: each renamed part included once more

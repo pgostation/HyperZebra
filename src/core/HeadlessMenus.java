@@ -40,7 +40,8 @@ final class HeadlessMenus {
 					String t = mi.getText().trim().replace("...", "…");
 					// (the items that are on or off by the state look for it themselves: a script's doMenu "Copy" right after its
 					// select comes before the menu's marks follow)
-					if (FOLLOWS_STATE.contains((intl() != null ? intl().getEngText(t) : t).trim().replace("...", "…"))) { command(t); return; }
+					String e = (intl() != null ? intl().getEngText(t) : t).trim().replace("...", "…");
+					if (FOLLOWS_STATE.contains(e) || FOR_SCRIPTS.contains(e)) { command(t); return; }
 					// (the copy and paste of parts look for the selection themselves: the player's Edit menu does not follow it)
 					if (t.toLowerCase(java.util.Locale.ROOT).matches("(copy|cut|paste) (button|field|card)")) command(t); else paintCommand(t);
 					return;
@@ -53,9 +54,11 @@ final class HeadlessMenus {
 	}
 
 	private static International intl() { return HZ.intl(); }
+	/** items the page's menus have greyed (they are not for the visitor of a stack's page) that a stack's own buttons choose */
+	private static final java.util.Set<String> FOR_SCRIPTS = java.util.Set.of("New Stack…", "Open Stack…", "Print Stack…", "Print Field…", "Quit", "Quit HyperCard");
 	/** the items checks() turns on and off */
 	private static final java.util.Set<String> FOLLOWS_STATE = java.util.Set.of("Cut", "Copy", "Paste", "Delete", "Clear",
-		"Bring Closer", "Send Farther", "Button Info…", "Field Info…", "Close Stack", "Next Window"); // (Next Window is greyed until a window is up: HyperCard's doMenu does it anyway)
+		"Bring Closer", "Send Farther", "Button Info…", "Field Info…", "Close Stack", "Next Window", "View Through Card Camera"); // (Next Window is greyed until a window is up: HyperCard's doMenu does it anyway)
 
 	/** One of HyperCard's own menu commands by name (doMenu "Next"). */
 	static void command(String name) throws xTalkException {
@@ -76,12 +79,34 @@ final class HeadlessMenus {
 			case "game controls…": // the page's Controls panel (a stack's own button for it: the page shows no button of its own)
 				if (PlayerLoop.current != null) PlayerLoop.current.host.showControlsPanel();
 				break;
+			// (stacks' own New and Open buttons: the new stack and one brought from the computer stay in the page's files)
+			case "new stack…":
+				if (PlayerLoop.current != null) {
+					java.io.File f = PlayerFiles.newStack(PlayerLoop.current.host, PlayerFiles.documentsFolder());
+					if (f != null) TTalk.doScriptforMenu("create stack " + TTalk.quoteLiteral(f.getPath()));
+				}
+				break;
+			case "open stack…":
+				if (PlayerLoop.current != null) {
+					java.io.File f = PlayerFiles.choose(PlayerLoop.current.host, PlayerFiles.documentsFolder(), International.t("Open Stack"), PlayerFiles::isStack);
+					if (f != null) TTalk.doScriptforMenu("go stack " + TTalk.quoteLiteral(f.getPath()));
+				}
+				break;
 			case "save a copy…": // the stack with its changes, as an .hzb the page downloads (PlayerSaving)
 				if (PlayerLoop.current != null) PlayerSaving.saveACopy(PlayerLoop.current.host, st);
 				break;
 			// the stack on show closes and the one open behind comes back (close card window; GMenu's Close Stack). Window Tools
 			// Option-chooses an open stack: go to stack, doMenu "Close stack", pop card. With no other stack it stays open
 			case "close stack": if (TTalk.hasWindowStacks()) TTalk.doScriptforMenu("close card window"); break;
+			case "print card": TTalk.doScriptforMenu("print card"); break;
+			case "print stack…": TTalk.doScriptforMenu("print all cards"); break;
+			case "print field…": { // the field selected with the field tool, or the one with the insertion point (HyperCard's dialog offers all)
+				OObject f = HzAuthTool.selection() instanceof OField ? HzAuthTool.selection() : TTalk.openField;
+				if (f instanceof OField) PrintCommands.printField((OField) f);
+				break;
+			}
+			// (Finder's way out: 2,300 stacks' own Quit buttons; the stack closes and the page offers to start it again)
+			case "quit hypercard": case "quit": if (PlayerLoop.current != null) PlayerLoop.current.quit(); break;
 			case "next": TTalk.doScriptforMenu("go next"); break;
 			// Go > Next Window: a 68K external's backdrop round the card goes behind it (Myst Preview: xWindowFrame, then doMenu "next window")
 			case "next window": { Externals68k x = Externals68k.Runner.current; if (x != null) x.nextWindow(); break; }
@@ -94,6 +119,7 @@ final class HeadlessMenus {
 			case "new field": TTalk.doScriptforMenu("choose field tool"); TTalk.doScriptforMenu("create field"); break;
 			case "new button": TTalk.doScriptforMenu("choose button tool"); TTalk.doScriptforMenu("create button"); break;
 			case "edit 3d space": HzEdit3D.toggle(); break; // the card's 3D space edited in the card window (3D-BASIC-SPEC-ja.md §10)
+			case "view through card camera": HzEdit3D.toggleCameraView(); break; // (back to what the card shows after orbiting)
 			case "new model 3d": HzEdit3D.newNode(ONode3D.MODEL); break;
 			case "new camera 3d": HzEdit3D.newNode(ONode3D.CAMERA); break;
 			case "new light 3d": HzEdit3D.newNode(ONode3D.LIGHT); break;
@@ -167,6 +193,7 @@ final class HeadlessMenus {
 			case "freepolygon": TTalk.doScriptforMenu("choose poly tool"); break;
 			// the Edit menu's Background (editBkgnd), the paint Options menu's Grid Snap / Draw Centered / Draw Filled (HzPaint)
 			case "background": toggle("editbkgnd"); break;
+			case "select parts in panels": HZ.selectPanelParts = !HZ.selectPanelParts; UiHost.get().repaintCardPane(); break;
 			case "grid snap": toggle("grid"); break;
 			case "draw centered": toggle("centered"); break;
 			case "draw filled": toggle("filled"); break;
@@ -230,6 +257,13 @@ final class HeadlessMenus {
 				if (!(c instanceof MCheckBoxMenuItem cb) || cb.getClientProperty("menuMessage") != null) continue;
 				International intl = HZ.intl();
 				String eng = (intl != null ? intl.getEngText(cb.getText()) : cb.getText()).trim().toLowerCase(java.util.Locale.ROOT);
+				if (eng.equals("view through card camera")) { // (on while the card's 3D space is edited: checked while it shows what the card does)
+					Scene3DEditor ed = HzEdit3D.editor();
+					cb.setEnabled(ed != null);
+					if (cb.isSelected() != (ed != null && ed.throughCamera)) cb.setSelected(ed != null && ed.throughCamera);
+					continue;
+				}
+				if (eng.equals("select parts in panels")) { if (cb.isSelected() != HZ.selectPanelParts) cb.setSelected(HZ.selectPanelParts); continue; }
 				String prop = switch (eng) {
 					case "background" -> "editbkgnd";
 					case "grid snap" -> "grid";
@@ -381,8 +415,10 @@ final class HeadlessMenus {
 
 	/** what Copy Card copied: the card's XML (with its background fields' text), its background's and that one's name, the
 	 *  stack, and the picture and layer files' bytes as they were at the copy (by their names there); null: nothing */
-	private static String cardXml, cardBgXml, cardBgName;
+	private static String cardXml, cardBgXml, cardBgName, cardBgSignature, cardFromKey;
 	private static OStack cardFrom;
+	private static java.util.Map<Integer, String> cardFonts = java.util.Map.of();
+	private static java.util.List<int[]> cardStyles = java.util.List.of();
 	private static final java.util.Map<String, byte[]> cardFiles = new java.util.HashMap<>();
 	private static java.util.Map<String, byte[]> cardFiles3d = java.util.Map.of();
 
@@ -399,11 +435,17 @@ final class HeadlessMenus {
 			throw new xTalkException("Cannot copy card: {0}", e.getMessage());
 		}
 		cardFrom = st;
+		cardFromKey = keyOf(st);
+		cardBgSignature = bg == null ? null : CardPaste.signature(bg);
+		cardFonts = CardPaste.fonts(st);
+		cardStyles = CardPaste.styles(st);
 		cardFiles.clear();
 		cardFiles3d = Scene3DAssets.filesFor(st, cardXml, cardBgXml); // its 3D models and textures (assets/3d), for another stack
 		keepFiles(cd);
 		if (bg != null) keepFiles(bg);
 	}
+	/** The stack's file: the same stack left and gone to again is another OStack */
+	private static String keyOf(OStack st) { return st == null || st.file == null ? null : st.file.getPath(); }
 	private static void keepFiles(OCardBase cb) {
 		if (cb.bitmapName != null && !cb.bitmapName.isEmpty()) keepFile(cb.stack, cb.bitmapName);
 		if (cb.layers != null) for (PaintLayer l : cb.layers) if (l.fileName != null) keepFile(cb.stack, l.fileName);
@@ -431,39 +473,35 @@ final class HeadlessMenus {
 		deleteCard(st);
 	}
 
-	/** Paste Card: the copied card after this one under a new id (its background kept when the stack has it, else this card's;
-	 *  a background renamed since the copy is pasted too, as a new one: how a script duplicates a background), its pictures
+	/** Paste Card: the copied card after this one under a new id (its background kept when the stack has it, else pasted
+	 *  too, as is one renamed since the copy: how a script duplicates a background), its pictures
 	 *  under the new ids' names, newCard sent there before openCard and the card shown */
 	private static void pasteCard(OStack st) throws xTalkException {
 		if (cardXml == null) return;
 		OCard after = st.curCard;
 		OCard cd = new OCard(st);
-		try { readInto(cardXml, "card", cd::readXML); }
+		boolean sameStack = cardFrom == st || cardFromKey != null && cardFromKey.equals(keyOf(st));
+		try { readInto(sameStack ? cardXml : CardPaste.renumbered(cardXml, st, cardFonts, cardStyles), "card", cd::readXML); }
 		catch (Exception e) { st.cdCacheList.remove(cd); throw new xTalkException("Cannot paste card: {0}", e.getMessage()); }
 		cd.id = st.newCardOrBgId();
 		int originalBackground = cd.bgid;
-		OBackground bgHere = backgroundOf(st, cd.bgid);
-		if (bgHere == null) {
-			// another stack's card: it goes on the background of the card it follows
+		OBackground bg = sameStack ? backgroundOf(st, cd.bgid) : cardBgXml == null ? null : CardPaste.known(st, cardFromKey, cd.bgid, cardBgSignature);
+		if (cardBgXml != null && (bg == null || sameStack && !java.util.Objects.equals(bg.name, cardBgName))) {
+			try { bg = CardPaste.background(st, sameStack ? cardBgXml : CardPaste.renumbered(cardBgXml, st, cardFonts, cardStyles), cardBgName, bg != null ? bg.id : after.bgid); }
+			catch (Exception e) { st.cdCacheList.remove(cd); throw new xTalkException("Cannot paste card: {0}", e.getMessage()); }
+			pastePictures(st, bg);
+			if (!sameStack) CardPaste.remember(st, cardFromKey, originalBackground, cardBgSignature, bg);
+		}
+		if (bg != null) cd.bgid = bg.id;
+		else { // (copied without a background)
 			cd.bgid = after.bgid;
 			cd.bgfldList.clear();
 			cd.bgbtnList.clear();
 		}
-		if (bgHere != null && cardFrom == st && cardBgXml != null && !java.util.Objects.equals(bgHere.name, cardBgName)) {
-			OBackground copy = new OBackground(st);
-			try { readInto(cardBgXml, "background", copy::readXML); }
-			catch (Exception e) { st.cdCacheList.remove(cd); throw new xTalkException("Cannot paste card: {0}", e.getMessage()); }
-			copy.id = st.newCardOrBgId();
-			copy.name = cardBgName;
-			st.AddNewBgAfter(copy, bgHere.id);
-			cd.bgid = copy.id;
-			pastePictures(st, copy);
-			copy.changed = true;
-		}
 		pastePictures(st, cd);
-		if (cardFrom != st) Scene3DAssets.putFiles(st, cardFiles3d); // (the same names: a name is its content's hash)
-		cd.timelines = Timeline.pasted(cd.timelines,originalBackground,cd.bgid,bgHere!=null && cardFrom==st,cardFrom==st);
-		cd.shows = Show.pasted(cd.shows,originalBackground,cd.bgid,bgHere!=null && cardFrom==st,cardFrom==st);
+		if (!sameStack) Scene3DAssets.putFiles(st, cardFiles3d); // (the same names: a name is its content's hash)
+		cd.timelines = Timeline.pasted(cd.timelines,originalBackground,cd.bgid,bg!=null,sameStack);
+		cd.shows = Show.pasted(cd.shows,originalBackground,cd.bgid,bg!=null,sameStack);
 		cd.changed = true;
 		if (!cd.timelines.isEmpty() || !cd.shows.isEmpty()) Extensions.used(st, Extensions.TIMELINE); // (the card brings its timelines)
 		st.AddNewCard(st.GetNumberof(after), cd.id);

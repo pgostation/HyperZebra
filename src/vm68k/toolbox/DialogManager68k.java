@@ -551,9 +551,9 @@ class DialogManager68k {
 			// whatever the program drew into the dialog itself (status pictures etc.) survives updates.
 			// A recorded offscreen dialog is not cleared for us, so start its content on white (a shown dialog
 			// keeps whatever the program drew into it, as the real DrawDialog does).
-			if(recording){Graphics2D g=tb.quickDraw.windowSurface(window);if(g!=null){try{g.setColor(Color.WHITE);g.fillRect(0,0,w.width,w.height);}finally{g.dispose();}}}
+			if(recording){Graphics2D g=tb.quickDraw.windowSurface(window,null);if(g!=null){try{g.setColor(Color.WHITE);g.fillRect(0,0,w.width,w.height);}finally{g.dispose();}}}
 			VmWindow hw=tb.host().window(window);
-			if(!recording&&hw!=null&&!hw.decorated()&&!hw.customFrame()){Graphics2D g=tb.quickDraw.windowSurface(window);
+			if(!recording&&hw!=null&&!hw.decorated()&&!hw.customFrame()){Graphics2D g=tb.quickDraw.windowSurface(window,null);
 				if(g!=null){try{g.setColor(Color.BLACK);g.drawRect(0,0,w.width-1,w.height-1);
 					// plainDBox is a single black line on a Mac: no inner grey line (it ran through Factory 1.1's black status bar)
 					if((hw.procId()&15)!=2){g.setColor(new Color(0x60,0x60,0x60));g.drawRect(1,1,w.width-3,w.height-3);}}finally{g.dispose();}}}
@@ -603,7 +603,7 @@ class DialogManager68k {
 					// The default ring follows the control, not the DITL rect: Dark Castle's "two colours" notice moves its
 					// Restart button out of the window (MoveControl to v=400) and an empty ring stayed behind.
 					int ctl=memory.readLong(item.handle);
-					if(dialog.ringDefault&&number==dialog.defaultItem&&kind==BTN_CTRL&&ctl!=0&&memory.readByte(ctl+16)!=0){Graphics2D g=tb.quickDraw.windowSurface(dialog.window);if(g!=null){try{g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,tb.quickDraw.antialiasHint(dialog.window));int l=(short)memory.readWord(ctl+10),t=(short)memory.readWord(ctl+8),r=(short)memory.readWord(ctl+14),b=(short)memory.readWord(ctl+12);
+					if(dialog.ringDefault&&number==dialog.defaultItem&&kind==BTN_CTRL&&ctl!=0&&memory.readByte(ctl+16)!=0){int l=(short)memory.readWord(ctl+10),t=(short)memory.readWord(ctl+8),r=(short)memory.readWord(ctl+14),b=(short)memory.readWord(ctl+12);Graphics2D g=tb.quickDraw.windowSurface(dialog.window,new int[]{t-8,l-8,b+8,r+8});if(g!=null){try{g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,tb.quickDraw.antialiasHint(dialog.window));
 						KaleidoscopeScheme68k scheme=KaleidoscopeScheme68k.active(tb); // a Kaleidoscope scheme's default ring
 						if(scheme==null||!scheme.drawDefaultRing(g,l,t,r,b,memory.readByte(ctl+17)==255))ControlManager68k.drawDefaultOutline(g,l,t,r,b);}finally{g.dispose();}}}}
 				break;
@@ -617,7 +617,7 @@ class DialogManager68k {
 				try{tb.textEdit.textBox(text,scratch,item.justification,translation);}
 				finally{memory.free(scratch);if(style!=null&&port!=0){memory.writeWord(port+68,savedFont);memory.writeByte(port+70,savedFace);memory.writeWord(port+74,savedSize);tb.api.quickDraw().restoreForeground(savedFore);}}
 				break;}
-			case EDIT_TEXT:{Graphics2D g=tb.quickDraw.windowSurface(dialog.window);if(g!=null){try{
+			case EDIT_TEXT:{Graphics2D g=tb.quickDraw.windowSurface(dialog.window,new int[]{item.rect[0]-3,item.rect[1]-3,item.rect[2]+3,item.rect[3]+3});if(g!=null){try{
 					// the 3-pixel margin inside the frame shows the dialog's background, as the text's own area does (TextEdit erases it
 					// with the port's background colour): a white ring around a coloured field (Etoile's lavender dialog) otherwise
 					g.setColor(new Color(tb.api.quickDraw().colorsOf(dialog.window)[1]));g.fillRect(item.rect[1]-3,item.rect[0]-3,item.rect[3]-item.rect[1]+6,item.rect[2]-item.rect[0]+6);g.setColor(Color.BLACK);g.drawRect(item.rect[1]-3,item.rect[0]-3,item.rect[3]-item.rect[1]+5,item.rect[2]-item.rect[0]+5);}finally{g.dispose();}}
@@ -639,13 +639,13 @@ class DialogManager68k {
 	}
 
 	private void eraseItem(int window,Item item) throws M68kCpuException {
-		Graphics2D g=tb.quickDraw.windowSurface(window);if(g==null)return;
+		Graphics2D g=tb.quickDraw.windowSurface(window,new int[]{item.rect[0]-4,item.rect[1]-4,item.rect[2]+4,item.rect[3]+4});if(g==null)return;
 		WindowManager68k.Window w=tb.windows.window(window);
 		try{g.setColor(new Color(w==null?0xffffff:w.contentColor));g.fillRect(item.rect[1]-4,item.rect[0]-4,item.rect[3]-item.rect[1]+8,item.rect[2]-item.rect[0]+8);}finally{g.dispose();}
 	}
 
 	private void drawAlertIcon(int window,int kind) throws M68kCpuException {
-		Graphics2D g=tb.quickDraw.windowSurface(window);if(g==null)return;
+		Graphics2D g=tb.quickDraw.windowSurface(window,new int[]{8,18,44,54});if(g==null)return;
 		try{g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
 			int x=20,y=10;int size=32;
 			if(kind==1){g.setColor(new Color(0xd9,0x3b,0x3b));g.fillOval(x,y,size,size);g.setColor(Color.WHITE);g.setFont(new Font(Font.SANS_SERIF,Font.BOLD,22));g.drawString("!",x+12,y+24);}
@@ -1124,6 +1124,7 @@ class DialogManager68k {
 		int stage=stages>>>(4*count)&15;
 		alertSound(cpu,stage&3);
 		if((stage&4)==0)return -1;
+		int savedPort=tb.api.currentQuickDrawPort(); // the program's port stays the current one: Excel 1.0 goes on drawing the cell's frame in it
 		int items=tb.api.createHandle(tb.resources.currentData(ditl));
 		ResourceFile68k.Resource actb=tb.resources.find(0x61637462,id); // an 'actb' colours the alert as a 'dctb' does a dialog
 		int window=create(0,position(bounds,positioning==0?0x300a:positioning),"",false,1,-1,false,0,items,false,actb==null?null:tb.resources.data(actb),actb!=null);
@@ -1135,7 +1136,7 @@ class DialogManager68k {
 		if((stage&8)!=0){dialog.defaultItem=2;memory.writeWord(window+DEFAULT_ITEM,2);}
 		int hit;
 		try{hit=runModal(dialog,filter);}
-		finally{dispose(window);}
+		finally{dispose(window);if(savedPort!=0)setPort(savedPort);}
 		return hit;
 	}
 
@@ -1231,6 +1232,7 @@ class DialogManager68k {
 		ditlItem(ditl,new int[]{errorTop,textLeft,errorTop+errorHeight,textLeft+textWidth},STAT_TEXT|ITEM_DISABLE,errorText);
 		ditlItem(ditl,new int[]{explanationTop,textLeft,explanationTop+explanationHeight,textLeft+textWidth},STAT_TEXT|ITEM_DISABLE,explanationText);
 		int items=tb.api.createHandle(ditl.toByteArray());
+		int savedPort=tb.api.currentQuickDrawPort(); // (as in alert)
 		int window=create(0,position(new int[]{0,0,height,width},0x300a),"",false,movable?5:1,-1,false,0,items,false,null,true);
 		if(window==0){memory.writeWord(cpu.a[7],-108);return true;} // memFullErr
 		Dialog dialog=dialogs.get(window);
@@ -1241,7 +1243,7 @@ class DialogManager68k {
 		dialog.cancelItem=cancelButton>=1&&cancelButton<=4&&rects[cancelButton-1]!=null?cancelButton:0;
 		int hit;
 		try{do hit=runModal(dialog,filter);while(hit<1||hit>4||rects[hit-1]==null);}
-		finally{dispose(window);}
+		finally{dispose(window);if(savedPort!=0)setPort(savedPort);}
 		if(hitPtr!=0)memory.writeWord(hitPtr,hit);
 		memory.writeWord(cpu.a[7],0);return true;
 	}

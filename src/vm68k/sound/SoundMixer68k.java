@@ -42,6 +42,86 @@ class SoundMixer68k {
 		int fill(short[] left,short[] right);
 	}
 
+	/** A changed level of a {@link Bus} glides there over this many output frames (20 ms): no click. */
+	static final int GLIDE_FRAMES=RATE/50;
+	/**
+	 * A sound channel of HyperTalk's play (SOUND-MIXER-SPEC-ja.md): the level its voices have together. At full level they are
+	 * mixed as without one, to the sample. With muffle or reverb they are summed here first, go through {@link SoundFx.Chain}
+	 * and then have the level. Everything but {@link #level}, {@link #effects} and {@link #release} is the mixer thread's.
+	 */
+	static final class Bus {
+		private volatile float target=1;
+		private float now=1,goal=1,step;private int left;
+		private long pass=Long.MIN_VALUE;
+		private final float[] ramp=new float[CHUNK_FRAMES];
+		/** 0 to 1 */
+		void level(double v){target=(float)Math.max(0,Math.min(1,v));}
+		/** muffle, reverb, reverbSize as set (null: never) */
+		private volatile double[] effects;private volatile boolean released;
+		void effects(double muffle,double reverb,double size){
+			if(effects==null&&muffle<=0&&reverb<=0)return;
+			if(reverb>0)SoundFx.loudness(SoundFx.size(size),RATE); // (worked out here, not while the mixer is mixing)
+			effects=new double[]{muffle,reverb,size};
+		}
+		/** The stack closed: what rings goes on and out with its voices ({@link SoundMixer68k#release}). */
+		void release(){released=true;}
+		/** Its highest sample since it was asked last (the Game Monitor), as it goes into the mix; only measured while that is open. */
+		private volatile int loudest;private boolean measured;
+		int loudest(){int v=loudest;loudest=0;return v;}
+		private SoundFx.Chain chain;private double[] told;
+		/** The sum of the voices that go through {@link #chain} (or are {@link #measured}) in this pass; whose they are; whether there were any. */
+		private int[] sum;private float[] sumLeft,sumRight;private OStack owner;private boolean routed,listed,sounds;
+		private void takes(Voice v,List<Bus> ringing){owner=v.replayOwner;sounds=true;if(!listed){listed=true;ringing.add(this);}}
+		/** What came of the voices of this pass, at the channel's level, into the mix (null: not heard). False when nothing played and nothing rings. */
+		private boolean finish(int[] mix,int n){
+			if(!routed){ // only measured: its voices had their level already
+				int most=0;
+				if(mix!=null)for(int i=0;i<n*2;i++){mix[i]+=sum[i];most=Math.max(most,Math.abs(sum[i]));}
+				if(most>loudest)loudest=most;
+				java.util.Arrays.fill(sum,0);boolean on=sounds;sounds=false;return on;}
+			for(int i=0;i<n;i++){sumLeft[i]=sum[i*2];sumRight[i]=sum[i*2+1];}
+			chain.run(sumLeft,sumRight,0,n,sounds);
+			if(mix!=null)for(int i=0;i<n;i++){float e=gliding?ramp[i]:now;int a=(int)(sumLeft[i]*e),b=(int)(sumRight[i]*e);mix[i*2]+=a;mix[i*2+1]+=b;
+				if(measured){a=Math.max(Math.abs(a),Math.abs(b));if(a>loudest)loudest=a;}}
+			java.util.Arrays.fill(sum,0);boolean on=sounds||chain.ringing();sounds=false;return on;
+		}
+		/** The level through this pass of the mixer: {@link #ramp} (true), or {@link #now} all through. A channel that was silent in the pass before starts at its level. */
+		private boolean glides(long mixerPass){
+			if(pass!=mixerPass){
+				boolean silent=pass!=mixerPass-1;float t=target;pass=mixerPass;
+				// (before what was set since: the next sound's room is not the one that goes out; nothing to do when all was quiet)
+				if(released){released=false;if(chain!=null&&!silent)chain.release((int)(RELEASE_HOLD_SECONDS*RATE),(int)(RELEASE_FADE_SECONDS*RATE));}
+				double[] fx=effects;
+				if(fx!=told){
+					if(chain==null){chain=new SoundFx.Chain(RATE);if(sum==null)sum=new int[CHUNK_FRAMES*2];sumLeft=new float[CHUNK_FRAMES];sumRight=new float[CHUNK_FRAMES];}
+					told=fx;chain.set(fx[0],fx[1],fx[2],silent);}
+				boolean was=routed&&!silent;routed=chain!=null&&!chain.idle();
+				if(routed&&!was)chain.fresh();
+				measured=GameStats.monitorOpen();if(measured&&sum==null)sum=new int[CHUNK_FRAMES*2];
+				if(silent){now=goal=t;left=0;}
+				else if(t!=goal){goal=t;left=GLIDE_FRAMES;step=(t-now)/GLIDE_FRAMES;}
+				gliding=left>0;
+				if(gliding)for(int i=0;i<CHUNK_FRAMES;i++){if(left>0){now+=step;if(--left==0)now=goal;}ramp[i]=now;}
+			}
+			return gliding;
+		}
+		private boolean gliding;
+	}
+	/** Counts the chunks mixed (mixer thread only): a {@link Bus} works out its level once for each. */
+	private long pass;
+	/** The channels with effects (or measured) that sounded in the pass before or still ring (mixer thread only). */
+	private final List<Bus> ringing=new ArrayList<Bus>();
+	/** The effects of this pass: the channels' sums into the mix (the recorder's or the live one, as their voices would have gone). False when nothing rings. */
+	private boolean through(int[] mix,int frames,ReplayMix replay){
+		if(ringing.isEmpty())return false;
+		for(int k=ringing.size()-1;k>=0;k--){
+			Bus b=ringing.get(k);boolean on=b.sounds||b.routed; // (one only measured is left alone as soon as it is quiet, as without the Game Monitor)
+			if(on)b.glides(pass);
+			if(!on||!b.routed&&!b.measured||!b.finish(replay==null?mix:replay.output(b.owner,mix),frames)){b.listed=false;b.owner=null;ringing.remove(k);}
+		}
+		return true;
+	}
+
 	/** One sound being played: mono or stereo 16-bit samples at its own rate, position in source frames. */
 	static final class Voice {
 		final short[] left,right;final int frames;final double sourceRate;
@@ -58,6 +138,22 @@ class SoundMixer68k {
 		private boolean ranOut;
 		volatile float gainLeft=1f,gainRight=1f;
 		OStack replayOwner;
+		/** The sound channel whose level it has, or null (set before it starts). */
+		Bus bus;
+		/** A decoded voice that plays its samples over and over until it is stopped (set before it starts). */
+		boolean loop;
+		/** Output frames of a fade in (set before it starts) and of a long fade out asked for while it plays ({@link SoundMixer68k#fadeAway}): the two halves of a cross-fade, sin and cos, as loud in the middle as at the ends. The frames done and the level the fade out started from are the mixer thread's. */
+		int fadeIn;
+		volatile int fadeAwayRequest;
+		private int fadeInDone,awayTotal,awayDone;private float awayFrom=1;
+		private float fadeLevel(){
+			if(awayTotal>0)return awayDone>=awayTotal?0:(float)(awayFrom*Math.cos(Math.PI/2*awayDone/awayTotal));
+			return fadeInDone<fadeIn?(float)Math.sin(Math.PI/2*fadeInDone/fadeIn):1;}
+		/** Whether a fade goes on; one asked for meanwhile starts from the level now (a slower one than the one going on does not). */
+		private boolean fades(){
+			int req=fadeAwayRequest;
+			if(req>0){fadeAwayRequest=0;if(awayTotal==0||req<awayTotal-awayDone){awayFrom=fadeLevel();awayTotal=req;awayDone=0;}}
+			return awayTotal>0||fadeInDone<fadeIn;}
 		/** Output frames of a fade-out asked for by {@link SoundMixer68k#fadeOut}; the mixer takes it over at its next chunk (tests set it directly). */
 		volatile int fadeRequest;
 		/** Output frames the voice still plays at full gain before that fade begins (a closed stack's grace, see {@link SoundMixer68k#release}). */
@@ -167,8 +263,9 @@ class SoundMixer68k {
 		for(int at=0;at<frames;at+=CHUNK_FRAMES){
 			int n=Math.min(CHUNK_FRAMES,frames-at);
 			synchronized(lock){renderActive=voices.toArray(renderActive.length==voices.size()?renderActive:new Voice[voices.size()]);}
-			java.util.Arrays.fill(renderMix,0);boolean any=false;
+			java.util.Arrays.fill(renderMix,0);boolean any=false;pass++;
 			for(Voice v:renderActive){if(v==null)break;if(v.paused||v.stopped)continue;any=true;mixChain(v,renderMix,n,renderDone);}
+			any|=through(renderMix,n,null);
 			int volume=outputVolume,gl=Math.min(0x100,volume&0xffff),gr=Math.min(0x100,volume>>>16);
 			for(int i=0;i<n*2;i++){int s=renderMix[i];if((i&1)==0?gl<0x100:gr<0x100)s=s*((i&1)==0?gl:gr)>>8;out[at*2+i]=(short)(s>32767?32767:s<-32768?-32768:s);}
 			if(!renderDone.isEmpty()){synchronized(lock){voices.removeAll(renderDone);}for(Voice v:renderDone)v.finish();renderDone.clear();}
@@ -194,6 +291,8 @@ class SoundMixer68k {
 	boolean failed(){return failed;}
 	/** Voices being mixed now (paused ones included): a test seam for "nothing is left playing". */
 	int voiceCount(){synchronized(lock){return voices.size();}}
+	/** Whether a voice with these samples plays, or waits behind one that does. */
+	boolean plays(short[] left){synchronized(lock){for(Voice v:voices)for(Voice n=v;n!=null;n=n.next)if(n.left==left)return true;return false;}}
 
 	/** Decodes a stream to a voice (16-bit PCM at the stream's own rate); null when the stream cannot be read. */
 	Voice decode(AudioInputStream stream,double rateMultiplier){
@@ -241,6 +340,13 @@ class SoundMixer68k {
 		}
 		stop(v);
 	}
+	/** Stops the voice as {@link #fadeOut} does, along the long fade of a cross-fade (a sound channel's with fade). */
+	void fadeAway(Voice v,int outputFrames){
+		synchronized(lock){
+			if(outputFrames>0&&v.started&&!v.ended&&!v.stopped&&!v.paused&&!failed&&voices.contains(v)){v.next=null;v.fadeAwayRequest=outputFrames;return;}
+		}
+		stop(v);
+	}
 
 	/** Grace a closed stack's sounds get (full gain, then the fade): a closeStack "play bye" is heard, BGM ends within a second. */
 	static final double RELEASE_HOLD_SECONDS=0.75,RELEASE_FADE_SECONDS=0.25;
@@ -265,13 +371,19 @@ class SoundMixer68k {
 		double step=v.sourceRate*v.rateMultiplier/RATE,pos=v.position;short[] l=v.left,r=v.right;
 		int n=Math.min(v.available,Math.min(l==null?0:l.length,r==null?0:r.length)); // never past the buffers (an empty one ended the mixer thread: AOL Benny Puckett)
 		float gl=v.gainLeft,gr=v.gainRight;int end=-1;
+		boolean fades=v.fades(),glides=v.bus!=null&&v.bus.glides(pass);float level=v.bus==null||glides?1:v.bus.now;
+		if(v.bus!=null&&v.bus.routed){ // through the channel's effects, which have its level (through)
+			v.bus.takes(v,ringing);mix=v.bus.sum;glides=false;level=1;}
+		else if(v.bus!=null&&v.bus.measured){v.bus.takes(v,ringing);mix=v.bus.sum;} // (added up apart, to the same sample: through)
+		if(level!=1){gl*=level;gr*=level;}
 		int req=v.fadeRequest;if(req>0){v.fadeRequest=0;if(v.fadeTotal==0){v.fadeHold=v.fadeHoldRequest;v.fadeTotal=v.fadeLeft=req;}}
 		for(int i=from;i<to;i++,pos+=step){
 			if(v.fadeHold>0)v.fadeHold--; // the grace before the fade: full gain
 			else if(v.fadeTotal>0){ // fading out: the gain falls linearly to 0, then the voice is over
 				if(v.fadeLeft<=0){end=i;v.stopped=true;break;}
 				float f=(float)v.fadeLeft/v.fadeTotal;v.fadeLeft--;
-				gl=v.gainLeft*f;gr=v.gainRight*f;}
+				gl=v.gainLeft*f*level;gr=v.gainRight*f*level;}
+			if(pos>=n&&v.loop&&n>0){pos=Math.max(0,(pos-n)/step)*step;if(pos>=n)pos%=n;} // the next round, from the overshoot
 			if(pos>=n){ // a decoded voice is over; a streaming one asks its source for the next buffer
 				if(v.source==null){end=i;break;}
 				int k;try{k=v.source.fill(l,r);}catch(RuntimeException e){k=0;}
@@ -280,10 +392,16 @@ class SoundMixer68k {
 				pos-=n;n=k;}
 			int p=(int)pos;double frac=pos-p;int p1=p+1<n?p+1:p;
 			int sl=(int)(l[p]+(l[p1]-l[p])*frac),sr=(int)(r[p]+(r[p1]-r[p])*frac);
-			if(mix!=null){mix[i*2]+=(int)(sl*gl);mix[i*2+1]+=(int)(sr*gr);}}
+			if(fades||glides){
+				float e=glides?v.bus.ramp[i]:1;
+				if(fades){
+					if(v.awayTotal>0){if(v.awayDone>=v.awayTotal){end=i;v.stopped=true;break;}e*=v.fadeLevel();v.awayDone++;}
+					else if(v.fadeInDone<v.fadeIn){e*=v.fadeLevel();v.fadeInDone++;}}
+				if(mix!=null){mix[i*2]+=(int)(sl*gl*e);mix[i*2+1]+=(int)(sr*gr*e);}}
+			else if(mix!=null){mix[i*2]+=(int)(sl*gl);mix[i*2+1]+=(int)(sr*gr);}}
 		// A streaming voice is over only when its source says so: landing exactly on the end of a buffer just means
 		// the next chunk refills it.
-		if(end<0&&v.source==null&&pos>=n)end=to;
+		if(end<0&&v.source==null&&pos>=n&&(!v.loop||n<=0))end=to;
 		if(end<0&&v.fadeTotal>0&&v.fadeHold<=0&&v.fadeLeft<=0){end=to;v.stopped=true;}
 		v.position=pos;v.available=n;
 		if(end>=0&&v.source==null&&v.next!=null)v.next.position=Math.max(0,(pos-n)/step)*(v.next.sourceRate*v.next.rateMultiplier/RATE); // the overshoot, in the successor's frames
@@ -302,9 +420,9 @@ class SoundMixer68k {
 	void mixChain(Voice v,int[] mix,int chunkFrames,List<Voice> done,ReplayMix replay){
 		Voice cur=v;int from=0;
 		while(true){
-			int end=mixRange(cur,replay==null?mix:replay.output(cur,mix),from,chunkFrames);
+			int end=mixRange(cur,replay==null?mix:replay.output(cur.replayOwner,mix),from,chunkFrames);
 			if(end<0){
-				if(cur.source==null&&!cur.nearlyEnded){double step=cur.sourceRate*cur.rateMultiplier/RATE;if(step>0&&(cur.available-cur.position)/step<=NEAR_END_FRAMES)cur.nearlyFinished();}
+				if(cur.source==null&&!cur.loop&&!cur.nearlyEnded){double step=cur.sourceRate*cur.rateMultiplier/RATE;if(step>0&&(cur.available-cur.position)/step<=NEAR_END_FRAMES)cur.nearlyFinished();}
 				return;}
 			done.add(cur);cur=startSuccessor(cur);from=end;
 			if(cur==null||cur.paused||from>=chunkFrames)return; // (a successor starting at the chunk's end goes on in the next one)
@@ -324,12 +442,12 @@ class SoundMixer68k {
 			if(capture!=null)java.util.Arrays.fill(samples,0);
 		}
 
-		int[] output(Voice voice,int[] live){
-			if(capture!=null && voice.replayOwner==capture.owner){
+		int[] output(OStack owner,int[] live){
+			if(capture!=null && owner==capture.owner){
 				heard=true;
 				return samples;
 			}
-			return muted!=null && voice.replayOwner==muted?null:live;
+			return muted!=null && owner==muted?null:live;
 		}
 	}
 
@@ -366,7 +484,7 @@ class SoundMixer68k {
 		long idleSince=0;
 		while(true){
 			synchronized(lock){active=voices.toArray(active.length==voices.size()?active:new Voice[voices.size()]);}
-			java.util.Arrays.fill(mix,0);boolean any=false;
+			java.util.Arrays.fill(mix,0);boolean any=false;pass++;
 			ReplayCapture sink=replayCapture;
 			OStack muteOwner=mutedReplayOwner;
 			replay.begin(sink,muteOwner);
@@ -376,6 +494,7 @@ class SoundMixer68k {
 				any=true;
 				mixChain(v,mix,CHUNK_FRAMES,done,sink==null && muteOwner==null?null:replay);
 			}
+			any|=through(mix,CHUNK_FRAMES,sink==null && muteOwner==null?null:replay);
 			int volume=outputVolume,gl=Math.min(0x100,volume&0xffff),gr=Math.min(0x100,volume>>>16); // the output volume (setSoundVol)
 			if(replay.heard){
 				for(int i=0;i<mix.length;i++){

@@ -1,0 +1,50 @@
+on errorDialog e
+  global gErr
+  put e into gErr
+end errorDialog
+
+on tell
+  global gExpr, gOut, gLog, gErr, gTick, gShot, gAt
+  put empty into gOut
+  do "put " & gExpr & " into gOut"
+end tell
+
+on runLine
+  global gLine, gLog, gErr, gTick, gShot
+  put empty into gErr
+  do gLine
+end runLine
+
+on clean
+  global gOn, gTick, gMax, gMove, gLog, gShot, gErr, gAt
+  put false into gOn
+  put 0 into gTick
+  put 90 into gMax
+  put empty into gMove
+  put empty into gLog
+  put empty into gShot
+  put empty into gErr
+  put empty into gAt
+end clean
+
+-- every case starts from here: the boy back at the start, facing -Z, the camera as a new one has it and following nothing
+-- (the case's handler sets it up, then letGo has it follow: it starts at once where it should be, in both)
+on putBack
+  set the position of model3D "Boy" to 0,0.8,0
+  set the rotation of model3D "Boy" to 0,180,0
+  set the followTarget of camera3D "Eye" to empty
+  set the followDistance of camera3D "Eye" to 5
+  set the followPitch of camera3D "Eye" to 20
+  set the followYaw of camera3D "Eye" to 0
+  set the followOffset of camera3D "Eye" to 0,1,0
+  set the followBehind of camera3D "Eye" to none
+  set the followLag of camera3D "Eye" to 0.9
+  set the followTurnLag of camera3D "Eye" to 0.96
+  set the followLookAhead of camera3D "Eye" to 0
+  set the followDeadzone of camera3D "Eye" to 0
+  set the followBounds of camera3D "Eye" to empty
+  set the followAvoid of camera3D "Eye" to false
+  set the viewOffset of camera3D "Eye" to empty
+  set the fieldOfView of camera3D "Eye" to 50
+  set the camera of this card to "Eye"
+end putBack

@@ -16,8 +16,14 @@ extends Resource
 ## A sound's name (lower case) or id → the MIDI note its notes are played against when not middle C (60): its 'snd '
 ## header's or AIFF's base note, HyperCard's Harpsichord, Boing and flute by name (PlayerSound, HzSound.builtInNote)
 @export var sound_notes: Dictionary = {}
+## Whether a script uses a sound channel's muffle or reverb: in a browser Godot mixes the sounds then (HZChannels)
+@export var sound_effects: bool = false
+## Whether a script says dialogueSkip: the lines of dialogues read are kept then (HZGame.read_line)
+@export var dialogue_skip: bool = false
 ## An icon's id or name (lower case) → its picture (res://…)
 @export var icons: Dictionary = {}
+## An animation's (ANIM) id or name (lower case) → its file (res://stack/files/….hza, HZAnimation): what sprites show
+@export var animations: Dictionary = {}
 ## A picture resource's (PICT) id or name (lower case) → its picture (res://…): picture layers and picture particles
 @export var pictures: Dictionary = {}
 ## The stack's tilesets (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §3.1) as JSON: [{id, name, picture, tileSize, spacing, margin,
@@ -60,6 +66,8 @@ extends Resource
 @export var behavior_ids: PackedInt32Array = PackedInt32Array()
 @export var behavior_names: PackedStringArray = PackedStringArray()
 @export var behavior_scripts: PackedStringArray = PackedStringArray()
+## The last id the stack gave a behavior or template, when none of those above has it (a deleted one's is not given again)
+@export var last_behavior_id: int = 0
 ## The stack's own actions (INPUT-TOUCH-PWA-SPEC-ja.md §3): lines "name: bindings"
 @export var actions: String = ""
 ## The touch controls every card shows unless it names its own (INPUT-TOUCH-PWA-SPEC-ja.md §4.2): action names, "auto" or "none"
@@ -71,3 +79,7 @@ extends Resource
 @export var save_version: int = 1
 ## The most things spawn may make on a card (0: 20,000)
 @export var spawn_limit: int = 0
+## Whether the game stands still while its window is in the back (the stack's pauseWhenInactive)
+@export var pause_when_inactive: bool = true
+## Whether the numbers of the game are shown over the card (the stack's showStats: HZStats)
+@export var show_stats: bool = false

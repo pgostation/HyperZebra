@@ -20,6 +20,8 @@ final class Scene3DEditView extends JComponent {
 	static final int MOVE=Scene3DEditor.MOVE,TURN=Scene3DEditor.TURN,SIZE=Scene3DEditor.SIZE;
 	final Scene3DEditor ed;
 	private BufferedImage picture;
+	/** The host's own keys, before the editor's (the card window's editing: Delete, the arrows); true when it took the key */
+	java.util.function.Predicate<KeyEvent> hostKey;
 
 	Scene3DEditView(Scene3DPart part){
 		ed=new Scene3DEditor(part);
@@ -42,7 +44,10 @@ final class Scene3DEditView extends JComponent {
 		addMouseMotionListener(mouse);
 		addMouseWheelListener(e->ed.wheel(e.getPreciseWheelRotation()));
 		addKeyListener(new java.awt.event.KeyAdapter(){
-			@Override public void keyPressed(KeyEvent e){ if(ed.key(e.getKeyChar(),e.getKeyCode()==KeyEvent.VK_ESCAPE))e.consume(); }
+			@Override public void keyPressed(KeyEvent e){
+				if(hostKey!=null&&hostKey.test(e)){ e.consume(); return; }
+				if(ed.key(e.getKeyChar(),e.getKeyCode()==KeyEvent.VK_ESCAPE))e.consume();
+			}
 		});
 	}
 	@Override public javax.accessibility.AccessibleContext getAccessibleContext(){

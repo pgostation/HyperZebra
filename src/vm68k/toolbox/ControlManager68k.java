@@ -342,12 +342,13 @@ final class ControlManager68k {
 		erase(handle);int w=(short)memory.readWord(d+14)-left,ht=(short)memory.readWord(d+12)-top;writeRect(d+8,v,h,v+ht,h+w);draw(handle);
 	}
 
-	/** The default AuxCtlRec: acNext NIL, acOwner NIL, acCTable a 'cctb' of the standard colours (frame, body, text, thumb). */
+	/** The default AuxCtlRec: acNext NIL, acOwner NIL, acCTable the System's 'cctb' 0 - fifteen parts, not only frame, body, text and
+	 *  thumb: CDEFs read the arrow, thumb and tinge colours (5 to 14) from it. */
 	private int defaultAuxRecord() throws M68kCpuException {
 		if(defaultAux!=0)return defaultAux;
-		byte[] cctb=new byte[8+4*8];cctb[7]=3; // ccSeed 0, ccRider 0, ctSize 3
-		int[][] rgb={{0,0,0},{0xffff,0xffff,0xffff},{0,0,0},{0xffff,0xffff,0xffff}};
-		for(int i=0;i<4;i++){int o=8+i*8;cctb[o+1]=(byte)i;for(int c=0;c<3;c++){cctb[o+2+c*2]=(byte)(rgb[i][c]>>8);cctb[o+3+c*2]=(byte)rgb[i][c];}}
+		byte[] cctb=new byte[8+15*8];cctb[7]=14; // ccSeed 0, ccRider 0, ctSize 14
+		int[][] rgb={{0,0,0},{0xffff,0xffff,0xffff},{0,0,0},{0xffff,0xffff,0xffff},{0x5555,0x5555,0x5555},{0xffff,0xffff,0xffff},{0,0,0},{0xffff,0xffff,0xffff},{0,0,0},{0xffff,0xffff,0xffff},{0,0,0},{0xffff,0xffff,0xffff},{0,0,0},{0xcccc,0xcccc,0xffff},{0x3333,0x3333,0x6666}};
+		for(int i=0;i<15;i++){int o=8+i*8;cctb[o+1]=(byte)i;for(int c=0;c<3;c++){cctb[o+2+c*2]=(byte)(rgb[i][c]>>8);cctb[o+3+c*2]=(byte)rgb[i][c];}}
 		int table=tb.api.createHandle(cctb);
 		byte[] rec=new byte[22];rec[8]=(byte)(table>>>24);rec[9]=(byte)(table>>>16);rec[10]=(byte)(table>>>8);rec[11]=(byte)table;
 		defaultAux=tb.api.createHandle(rec);if(memory.readLong(AUX_CTL_HEAD)==0)memory.writeLong(AUX_CTL_HEAD,defaultAux);

@@ -65,6 +65,7 @@ final class HCExport {
 
 	private static ExportData build(OStack stack, StackTextEncoder encoder) throws IOException {
 		if(stack == null) throw new IOException("No stack is open.");
+		stack.addPartFonts();
 		ArrayList<OCard> cards = orderedCards(stack);
 		if(cards.isEmpty()) throw new IOException("A HyperCard stack must contain at least one card.");
 		ArrayList<OBackground> backgrounds = orderedBackgrounds(stack, cards);
@@ -139,6 +140,25 @@ final class HCExport {
 		//nor 3D particles (PARTICLE-3D-SPEC-ja.md §9): the emitters are left behind
 		int emitters3D = StackFormat.emitters3D(stack);
 		if(emitters3D>0) warnings.add(emitters3D+" 3D particle emitter(s) were not exported (HyperCard has none).");
+		//nor sprites that walk by themselves (PATHFINDING-2D-SPEC-ja.md §8): the lines go out as they are and stop there
+		List<OObject> scripted = new ArrayList<>();
+		scripted.add(stack);
+		for(OBackground bg : backgrounds) { scripted.add(bg); if(bg.partsList!=null) scripted.addAll(bg.partsList); }
+		for(OCard c : cards) { scripted.add(c); if(c.partsList!=null) scripted.addAll(c.partsList); }
+		int walks = WalkExport.lines(scripted);
+		if(walks>0) warnings.add(walks+" script line(s) with walk2D, cellPath… do not run in HyperCard (it has no way finding).");
+		//nor cameras that follow (FOLLOW-CAMERA-3D-SPEC-ja.md §8)
+		int follows = FollowExport.lines(scripted);
+		if(follows>0) warnings.add(follows+" script line(s) with followTarget, cameraVector3D, tween the camera… do not run in HyperCard (it has no 3D).");
+		//nor state machines (STATE-MACHINE-SPEC-ja.md §7): the lines go out as they are and stop there
+		int states = StateExport.lines(scripted);
+		if(states>0) warnings.add(states+" script line(s) with the state, stateTime, states… of an object do not run in HyperCard (it has no state machines).");
+		int sounds = SoundExport.lines(scripted);
+		if(sounds>0) warnings.add(sounds+" script line(s) with sound channels (on soundChannel, with fade, the volume of soundChannel…) do not run in HyperCard (it plays one sound after another).");
+		//nor dialogues (DIALOGUE-SPEC-ja.md §9): they stay in the scripts, lines outside the handlers
+		int[] talks = DialogueExport.count(scripted);
+		if(talks[0]>0) warnings.add(talks[0]+" dialogue(s) stay in the scripts but do not play in HyperCard (it has none).");
+		if(talks[1]>0) warnings.add(talks[1]+" script line(s) with start dialogue, the dialogueLog… do not run in HyperCard (it has no dialogues).");
 		//nor panel templates: the panels already inserted go out as their parts, the templates not at all
 		if(!stack.panelTemplates.isEmpty()) {
 			StringBuilder names = new StringBuilder();

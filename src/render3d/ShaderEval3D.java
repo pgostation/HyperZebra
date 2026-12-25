@@ -8,22 +8,54 @@
  */
 final class ShaderEval3D {
 	final ShaderGraph3D g;
-	private final int[] surface,vertex;
+	/** the nodes of each stage as run, in order */
+	private final Step[] surface,vertex;
 	/** each node's place in Env.regs */
 	private final int[] at;
 	final int regs;
 	/** its surface reads the key light (ShaderGraph3D.readsLight): the renderer works it out per point only then */
 	final boolean readsLight;
+	/** where the outputs are in Env.regs after run ({@link #place}: -1 for one the graph does not set), read per point */
+	final int keep,baseColor,alpha,metallic,roughness,emissive,occlusion,normal,pigment,toonBands,toonSoftness,toonHighlight,toonRim,shadowColor,
+		offset;
+
+	/** A node as run: its operation, where its value goes and its size, where its inputs are (worked out once, not per point) */
+	private static final class Step {
+		final ShaderGraph3D.Op op;
+		final ShaderGraph3D.Node n;
+		/** its place and size; its inputs' places; the first input's size (dot, length); mix's amount is one float */
+		final int o,s,a,b,c,d,m;
+		final boolean one;
+		Step(ShaderEval3D e,int i){
+			ShaderGraph3D.Node n=e.g.nodes.get(i);
+			this.n=n; op=n.op;
+			int[] at=e.at,in=n.in;
+			java.util.List<ShaderGraph3D.Node> nodes=e.g.nodes;
+			o=at[i]; s=n.size;
+			a=in.length>0?at[in[0]]:0; b=in.length>1?at[in[1]]:0; c=in.length>2?at[in[2]]:0; d=in.length>3?at[in[3]]:0;
+			m=in.length>0?nodes.get(in[0]).size:0;
+			one=in.length>2&&nodes.get(in[2]).size==1;
+		}
+	}
 
 	ShaderEval3D(ShaderGraph3D g){
 		this.g=g;
-		surface=g.order(false);
-		vertex=g.order(true);
 		at=new int[g.nodes.size()];
 		int n=0;
 		for(int i=0;i<at.length;i++){ at[i]=n; n+=g.nodes.get(i).size; }
 		regs=n;
+		surface=steps(g.order(false));
+		vertex=steps(g.order(true));
 		readsLight=g.readsLight();
+		keep=place("keep"); baseColor=place("baseColor"); alpha=place("alpha"); metallic=place("metallic");
+		roughness=place("roughness"); emissive=place("emissive"); occlusion=place("occlusion"); normal=place("normal");
+		pigment=place("pigment"); toonBands=place("toonBands"); toonSoftness=place("toonSoftness");
+		toonHighlight=place("toonHighlight"); toonRim=place("toonRim"); shadowColor=place("shadowColor"); offset=place("offset");
+	}
+	private Step[] steps(int[] order){
+		Step[] out=new Step[order.length];
+		for(int i=0;i<order.length;i++)out[i]=new Step(this,order[i]);
+		return out;
 	}
 
 	/** What one evaluation reads, and where its values go */
@@ -48,18 +80,22 @@ final class ShaderEval3D {
 	/** Works out the surface's outputs (vertex false) or the offset (vertex true) */
 	void run(Env e,boolean vertex){
 		if(e.regs.length<regs)e.regs=new float[regs];
-		for(int i:vertex?this.vertex:surface)node(e,i);
+		for(Step st:vertex?this.vertex:surface)node(e,st);
 	}
 
 	/** An output's component as worked out by run (call only for an output the graph sets) */
 	float out(Env e,String name,int k){ return e.regs[at[g.outputs.get(name)]+k]; }
+	/** Where an output's value is in Env.regs after run (-1: the graph does not set it), to read it per point without its name */
+	int place(String name){
+		Integer i=g.outputs.get(name);
+		return i==null?-1:at[i];
+	}
 
-	private void node(Env e,int i){
-		ShaderGraph3D.Node n=g.nodes.get(i);
+	private void node(Env e,Step st){
+		ShaderGraph3D.Node n=st.n;
 		float[] r=e.regs;
-		int o=at[i],s=n.size;
-		int a=n.in.length>0?at[n.in[0]]:0,b=n.in.length>1?at[n.in[1]]:0,c=n.in.length>2?at[n.in[2]]:0;
-		switch(n.op){
+		int o=st.o,s=st.s,a=st.a,b=st.b,c=st.c;
+		switch(st.op){
 			case CONST: System.arraycopy(n.value,0,r,o,s); return;
 			case INPUT: System.arraycopy(e.in,ShaderGraph3D.INPUTS[n.slot].at,r,o,s); return;
 			case PARAM:{
@@ -89,7 +125,7 @@ final class ShaderEval3D {
 			case SIGN: for(int k=0;k<s;k++)r[o+k]=Math.signum(r[a+k]); return;
 			case CLAMP: for(int k=0;k<s;k++)r[o+k]=Math.min(Math.max(r[a+k],r[b+k]),r[c+k]); return;
 			case MIX:{
-				boolean one=g.nodes.get(n.in[2]).size==1;
+				boolean one=st.one;
 				for(int k=0;k<s;k++){ float t=r[c+(one?0:k)]; r[o+k]=r[a+k]*(1-t)+r[b+k]*t; }
 				return;
 			}
@@ -98,20 +134,20 @@ final class ShaderEval3D {
 				return;
 			case STEP: for(int k=0;k<s;k++)r[o+k]=r[b+k]>=r[a+k]?1:0; return;
 			case IFGREATER:{
-				int d=at[n.in[3]];
+				int d=st.d;
 				boolean gt=r[a]>r[b];
 				for(int k=0;k<s;k++)r[o+k]=gt?r[c+k]:r[d+k];
 				return;
 			}
 			case DOT:{
-				int m=g.nodes.get(n.in[0]).size;
+				int m=st.m;
 				float sum=0;
 				for(int k=0;k<m;k++)sum+=r[a+k]*r[b+k];
 				r[o]=sum;
 				return;
 			}
 			case LENGTH:{
-				int m=g.nodes.get(n.in[0]).size;
+				int m=st.m;
 				float sum=0;
 				for(int k=0;k<m;k++)sum+=r[a+k]*r[a+k];
 				r[o]=(float)Math.sqrt(sum);

@@ -157,27 +157,120 @@ final class Scene3DWorld {
 
 	/** A new model, camera or light in the space, 3 m in front of the card's camera (a model above the floor); named Model,
 	 *  Model 2, … */
-	static ONode3D newNode(OCardBase owner,int kind){
+	static ONode3D newNode(OCardBase owner,int kind){ return newNode(owner,kind,null); }
+	/**
+	 * view: where the 3D editor looks from now, its own camera (a new camera goes there); null: the card's camera. A new
+	 * camera is put where the view is looked from, the card's lens kept: the first one becomes the card's camera, and the card
+	 * showed what it did (it went 3 m ahead, and the card's view jumped forward)
+	 */
+	static ONode3D newNode(OCardBase owner,int kind,Render3DScene.Camera view){
 		Scene3DPart world=of(owner,true);
 		Scene3DPart shown=owner instanceof OCard cd?of(cd,true):world;
 		String base=kind==ONode3D.CAMERA?"Camera":kind==ONode3D.LIGHT?"Light":kind==ONode3D.EMITTER?"Emitter":"Model";
-		String name=base;
-		for(int i=2;world.find(kind,name,false)!=null||taken(world,name);i++)name=base+" "+i;
-		ONode3D n=world.addNode(kind,name);
-		Render3DScene.Camera c=shown.scene().camera;
+		// (the card's view before the node is there: a first camera is the card's from then on, and the scene built again
+		// looked through it, not yet put anywhere)
+		Render3DScene.Camera c=copyOf(shown.scene().camera);
+		ONode3D n=world.addNode(kind,freeName(world,kind,base));
 		float[] f=Math3D.rotate(c.rotation,new float[]{0,0,-1});
 		float[] at={c.position[0]+f[0]*3,c.position[1]+f[1]*3,c.position[2]+f[2]*3};
 		if(kind==ONode3D.MODEL)at[1]=Math.max(at[1],0.25f);
 		n.position=at;
-		if(kind==ONode3D.CAMERA)n.rotation=c.rotation.clone();
+		if(kind==ONode3D.CAMERA){
+			Render3DScene.Camera from=view!=null?view:c;
+			n.position=from.position.clone(); n.rotation=from.rotation.clone();
+			n.orthographic=c.projection==Render3DScene.Camera.ORTHOGRAPHIC; n.fieldOfView=c.fieldOfView; n.near=c.near; n.far=c.far; n.orthoHeight=c.height;
+		}
 		if(kind==ONode3D.LIGHT)n.position=new float[]{at[0],at[1]+2,at[2]};
 		n.changed();
+		if(kind==ONode3D.MODEL)standInView(owner,n);
 		owner.changed=true;
 		return n;
+	}
+	private static Render3DScene.Camera copyOf(Render3DScene.Camera a){
+		Render3DScene.Camera b=new Render3DScene.Camera();
+		b.position=a.position.clone(); b.rotation=a.rotation.clone(); b.projection=a.projection; b.fieldOfView=a.fieldOfView;
+		b.near=a.near; b.far=a.far; b.height=a.height;
+		return b;
 	}
 	private static boolean taken(Scene3DPart p,String name){
 		for(ONode3D n:p.nodes)if(n.name.equalsIgnoreCase(name))return true;
 		return false;
+	}
+	/** A name no node of the space has: base, else base 2, base 3… (a pasted "Model 2" becomes "Model 3", not "Model 2 2") */
+	static String freeName(Scene3DPart world,int kind,String base){
+		String name=base;
+		if(world.find(kind,name,false)==null&&!taken(world,name))return name;
+		java.util.regex.Matcher m=java.util.regex.Pattern.compile("^(.*\\S) +\\d+$").matcher(base);
+		if(m.matches())base=m.group(1);
+		for(int i=2;;i++){
+			name=base+" "+i;
+			if(world.find(kind,name,false)==null&&!taken(world,name))return name;
+		}
+	}
+
+	/**
+	 * A new model (Objects ▸ New Model 3D, a preset from the shelf) put where the card's camera sees it whole, standing on
+	 * what is under it (the ground, a floor, a table; height 0 where there is nothing). It used to go 3 m ahead of the camera
+	 * at about its height: every model floated a metre up and a big one (a car, a house) filled the card. The place is looked
+	 * for along the camera's view over the ground: seen whole with a margin, about a third of the view across or high, a
+	 * little below the middle. Nothing seen whole (the camera looks up at the sky): on the ground ahead all the same.
+	 */
+	static void standInView(OCardBase owner,ONode3D n){
+		float[] b=Scene3DPresets.worldBounds(n);
+		if(b==null)return;
+		Scene3DPart shown=owner instanceof OCard cd?of(cd,true):of(owner,true);
+		Render3DScene scene=shown.scene();
+		Render3DScene.Camera cam=scene.camera;
+		int w=owner.stack!=null&&owner.stack.width>0?owner.stack.width:640,h=owner.stack!=null&&owner.stack.height>0?owner.stack.height:480;
+		float[] wp=n.worldPosition();
+		float rx=(b[3]-b[0])/2,ry=(b[4]-b[1])/2,rz=(b[5]-b[2])/2;
+		float offX=(b[0]+b[3])/2-wp[0],offZ=(b[2]+b[5])/2-wp[2],below=wp[1]-b[1];
+		// along the ground the way the camera looks (looking straight down: the way the top of the view is)
+		float[] f=Math3D.rotate(cam.rotation,new float[]{0,0,-1});
+		double hx=f[0],hz=f[2],hl=Math.hypot(hx,hz);
+		if(hl<0.05){ float[] up=Math3D.rotate(cam.rotation,new float[]{0,1,0}); hx=up[0]; hz=up[2]; hl=Math.hypot(hx,hz); }
+		if(hl<1e-6){ hx=0; hz=-1; hl=1; }
+		hx/=hl; hz/=hl;
+		java.util.Set<Render3DScene.Node> own=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+		ownRenderNodes(n,own,0);
+		double best=Double.MAX_VALUE;
+		float[] place=null;
+		float mx=w*0.06f,my=h*0.06f;
+		for(double d=0.5;d<=400;d*=1.06){
+			float cx=(float)(cam.position[0]+hx*d),cz=(float)(cam.position[2]+hz*d);
+			float g=groundAt(scene,cx,cz,cam.position[1],own);
+			float x1=Float.MAX_VALUE,y1=Float.MAX_VALUE,x2=-Float.MAX_VALUE,y2=-Float.MAX_VALUE;
+			boolean seen=true;
+			for(int k=0;k<8&&seen;k++){
+				float[] p=Pick3D.project(cam,cx+((k&1)==0?-rx:rx),g+((k&2)==0?0:2*ry),cz+((k&4)==0?-rz:rz),w,h);
+				seen=p!=null&&p[0]>=mx&&p[0]<=w-mx&&p[1]>=my&&p[1]<=h-my;
+				if(seen){ x1=Math.min(x1,p[0]); x2=Math.max(x2,p[0]); y1=Math.min(y1,p[1]); y2=Math.max(y2,p[1]); }
+			}
+			if(!seen)continue;
+			double fill=Math.max(1e-3,Math.max((x2-x1)/w,(y2-y1)/h)); // (how much of the view it takes, across or high)
+			double up=1-(y1+y2)/h; // (its middle: -1 the bottom of the view, 1 the top)
+			double score=Math.abs(Math.log(fill/0.35))+Math.abs(up+0.15);
+			if(score<best){ best=score; place=new float[]{cx,g,cz}; }
+		}
+		if(place==null){
+			double tanY=Math.tan(Math.toRadians(Math.max(1,Math.min(170,cam.fieldOfView))/2));
+			double far=Math.max(1,Math.sqrt(rx*rx+ry*ry+rz*rz)/(tanY*0.35));
+			float cx=(float)(cam.position[0]+hx*far),cz=(float)(cam.position[2]+hz*far);
+			place=new float[]{cx,groundAt(scene,cx,cz,cam.position[1],own),cz};
+		}
+		n.setWorldPosition(new float[]{place[0]-offX,place[1]+below,place[2]-offZ});
+		n.changed();
+	}
+	private static void ownRenderNodes(ONode3D n,java.util.Set<Render3DScene.Node> into,int depth){
+		into.add(n.renderNode);
+		if(depth<64)for(ONode3D c:n.children())ownRenderNodes(c,into,depth+1);
+	}
+	/** The height of what is under x, z, looked for down from the camera's height, then from high up; 0 where nothing is */
+	private static float groundAt(Render3DScene scene,float x,float z,float from,java.util.Set<Render3DScene.Node> skip){
+		java.util.function.Predicate<Render3DScene.Node> keep=nd->!skip.contains(nd);
+		Pick3D.Hit hit=Pick3D.cast(scene,new Pick3D.Ray(x,from,z,0,-1,0),keep);
+		if(hit==null)hit=Pick3D.cast(scene,new Pick3D.Ray(x,from+1000,z,0,-1,0),keep);
+		return hit!=null?hit.y:0;
 	}
 
 	// ================================================================== a scene3D part moved into the space (§4.1.1, 0.5)

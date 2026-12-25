@@ -65,10 +65,21 @@ final class MenuManager68k {
 			case 0x81d:dirty=true;flush();return true;
 			case 0x934:menuBar.clear();hierarchical.clear();changed();return true;
 			case 0x9c0:{int id=(short)memory.readWord(cpu.a[7]);cpu.a[7]+=2;memory.writeLong(cpu.a[7],getNewMenuBar(id));return true;}
-			case 0x93b:memory.writeLong(cpu.a[7],tb.api.createHandle(menuListBytes(menuBar,hierarchical)));return true; // GetMenuBar: a copy of MenuList
+			case 0x93b:{byte[] list=menuListBytes(menuBar,hierarchical); // GetMenuBar: a copy of MenuList
+				// the first Macs' menu list was a block of the maximum size (Inside Macintosh I, InitMenus), and Excel 1.0 writes the longer
+				// list of a worksheet's menus over the copy without making it larger: that ran into the next block, its menus
+				if(memory.heapChain)list=java.util.Arrays.copyOf(list,Math.max(list.length,MENU_LIST_MAXIMUM));
+				memory.writeLong(cpu.a[7],tb.api.createHandle(list));return true;}
 			case 0x93c:setMenuBar(pop(cpu));return true;
 			case 0x938:{int id=(short)memory.readWord(cpu.a[7]);cpu.a[7]+=2;hiliteTitle(id);return true;} // HiliteMenu
-			case 0x93d:{cpu.a[7]+=4;EventManager68k.Event e=tb.events.pendingMenuEvent;tb.events.clickTracked();int result=0;if(e!=null&&programMenu(e.menuId)){result=(e.menuId<<16)|(e.menuItem&0xffff);}tb.events.pendingMenuEvent=null;
+			case 0x93d:{int start=memory.readLong(cpu.a[7]);cpu.a[7]+=4;EventManager68k.Event e=tb.events.pendingMenuEvent;tb.events.clickTracked();int result=0;
+				if((e==null||e.menuId==EventManager68k.MENU_BAR_PRESS)&&tb.hosted()&&tb.host().tracksMenuBar()){ // a press in a menu bar the host tracks itself
+					tb.events.pendingMenuEvent=null;result=trackMenuBar(start);int menu=(short)(result>>>16);
+					memory.writeLong(MENU_DISABLE,result);
+					if(result!=0&&tb.desk!=null&&tb.desk.ownsMenu(menu)){tb.desk.systemMenu(cpu,result);result=0;}
+					if(Mac68kApi.TRACE)System.err.println("[68K] MenuSelect at "+(short)start+","+(start>>16)+" -> $"+Integer.toHexString(result));
+					memory.writeLong(cpu.a[7],result);return true;}
+				if(e!=null&&programMenu(e.menuId)){result=(e.menuId<<16)|(e.menuItem&0xffff);}tb.events.pendingMenuEvent=null;
 				if(e!=null&&e.probe){tb.events.endMenuProbe();memory.writeLong(cpu.a[7],0);if(Mac68kApi.TRACE)System.err.println("[68K] MenuSelect for the host menu "+e.menuId+" being opened -> 0");return true;}
 				if(e!=null&&e.menuId>0)noteMenuSelect();
 				if(result!=0&&!(tb.desk!=null&&tb.desk.ownsMenu(e.menuId))&&!pullDown(e.menuId,e.menuItem))result=0; // the menu "pulled down": the program's MBDF and MBarHook see it
@@ -308,6 +319,8 @@ final class MenuManager68k {
 		return tb.api.createHandle(menuListBytes(bar,new ArrayList<Integer>()));
 	}
 	/** SetMenuBar: installs the menus listed in a MenuList copy (from GetMenuBar/GetNewMBar, or built by the program). */
+	/** The size of a menu list with 32 menus. */
+	private static final int MENU_LIST_MAXIMUM=6+6*32+6;
 	private void setMenuBar(int h) throws M68kCpuException {
 		int p=h==0?0:memory.readLong(h);if(p==0)return;
 		int size=tb.api.handleSize(h),last=memory.readWord(p);if(last<0||last+6>size)return;
@@ -492,6 +505,26 @@ final class MenuManager68k {
 		return state;
 	}
 	boolean hasMenu(int menuId){return menuHandle(menuId)!=0;}
+	/** MenuHook: a routine of the program's MenuSelect calls again and again while a menu is open (IM I-356). */
+	private static final int MENU_HOOK=0xa30;
+	/**
+	 * MenuSelect of a program whose host draws the menu bar itself (the player): the host opens the menus and follows the pointer,
+	 * and asks here at each title for what MenuSelect does there - TheMenu and the title's hilite (the program's MBDF),
+	 * MBarHook, and the menus as the program left them by now. The result, 0 with the title back as it was when nothing was chosen.
+	 */
+	private int trackMenuBar(int start) throws M68kException {
+		dirty=true;flush(); // marks and enable flags set since the last change of the bar: they alone do not mark it
+		int result=tb.host().trackMenuBar((short)start,start>>16,new MenuTracker68k(){
+			@Override public boolean opening(int menuId) throws M68kException {
+				hiliteTitle(menuId);if(callMBarHook(menuId)!=0)return false;
+				if(updatesMenusOnOpening()){dirty=true;flush();}
+				return true;}
+			@Override public void idle() throws M68kException {
+				int hook=memory.readLong(MENU_HOOK);if(hook!=0)tb.callRoutine(hook);
+				tb.serviceWhileBlocked();}});
+		hiliteTitle(result==0?0:(short)(result>>>16));
+		return result;
+	}
 	/** The user opened a menu of the host bar (the VM thread, waiting in WaitNextEvent): the title is hilited and MBarHook
 	 *  called as when MenuSelect pulls the menu down, then the title goes back; the changed menus reach the host right away. */
 	void prepareOpening(int menuId) throws M68kException {
@@ -759,7 +792,8 @@ final class MenuManager68k {
 		List<MenuModel68k> models=new ArrayList<MenuModel68k>();
 		boolean externals=tb.app==null&&tb.stack!=null;
 		if(externals)hyperCardMenusInBar();
-		try{for(int h:menuBar){Menu m=read(h);if(m==null)continue;if(hyperCardMenus.containsKey(h)){hyperCardMenuChanged(h,m);continue;}
+		try{for(int h:new ArrayList<Integer>(menuBar)){ // a copy: reading a menu may run the program, which may change the bar (Classilla 9.3.2; dirty again then)
+			Menu m=read(h);if(m==null)continue;if(hyperCardMenus.containsKey(h)){hyperCardMenuChanged(h,m);continue;}
 			MenuModel68k model=model(m,0);if(externals)model.after=hyperCardMenuBefore(h);
 			// the Help menu shows the program's own items (the system's balloon items have no host counterpart), and only when it has some
 			if(h==helpMenu&&helpSystemItems>0){int n=Math.min(helpSystemItems,model.items.size());model.items.subList(0,n).clear();model.itemBase=n;}
@@ -934,6 +968,8 @@ final class MenuManager68k {
 		return custom;
 	}
 	private static final int M_DRAW=0,M_CHOOSE=1,M_SIZE=2,M_POPUP=3;
+	/** Room for what an MDEF writes through whichItem: an item number, but a Carbon one gets a MenuTrackingData there (24 bytes). */
+	private static final int WHICH_ITEM_BYTES=24;
 	/** Space the standard MDEF leaves left of an item's text (the mark column) and right of the widest text. */
 	static final int MDEF_TEXT_LEFT=14,MDEF_TEXT_RIGHT=10;
 	/**
@@ -1008,7 +1044,7 @@ final class MenuManager68k {
 	private PictureMenu renderCustomOffscreen(int handle,int textItems) throws M68kCpuException {
 		long started=System.nanoTime(),startInstructions=tb.cpu.instructions;chooseCalls=0;
 		int[] size=customSize(handle);if(size==null)return null;
-		int port=tb.api.quickDraw().newScratchPort(size[0],size[1]),rect=memory.allocate(8,2),which=memory.allocate(2,2);
+		int port=tb.api.quickDraw().newScratchPort(size[0],size[1]),rect=memory.allocate(8,2),which=memory.allocate(WHICH_ITEM_BYTES,2);
 		int savedPort=tb.api.currentQuickDrawPort();
 		try{tb.windows.overrideWMgrPort(port);setPort(port);writeRect(rect,0,0,size[1],size[0]);clipTo(rect);memory.writeWord(which,0);callMdef(handle,M_DRAW,rect,0,0,which);
 			PictureMenu picture=new PictureMenu();picture.image=tb.api.quickDraw().scratchPortImage(port);if(picture.image==null)return null;
@@ -1091,7 +1127,7 @@ final class MenuManager68k {
 		// item's cell at the point. The ROM passes that point the wrong way round, top in hitPt.h and left in hitPt.v, and
 		// MDEFs read it so (ClarisWorks' colour palettes came up at the top of the screen, as far right as the button was down)
 		final int[] where={top,left,top+size[1],left+size[0]};
-		final int rect=memory.allocate(8,2),which=memory.allocate(2,2);
+		final int rect=memory.allocate(8,2),which=memory.allocate(WHICH_ITEM_BYTES,2);
 		int savedPort=tb.api.currentQuickDrawPort();
 		try{memory.fill(rect,8,0);memory.writeWord(which,popUpItem);callMdef(handle,M_POPUP,rect,top,left,which);
 			int t=(short)memory.readWord(rect),l=(short)memory.readWord(rect+2),b=(short)memory.readWord(rect+4),r=(short)memory.readWord(rect+6);
@@ -1165,7 +1201,7 @@ final class MenuManager68k {
 	 *  Yennie pictMDEF draws one PICT per item (the items are PICT IDs), so the probes alone never found more regions than items
 	 *  and its menu came up as a text list of the IDs; HyperCard's card-size pop-up draws text only and stays a text menu. */
 	private boolean graphicalMdef(int handle,int textItems,int[] size) throws M68kCpuException {
-		int port=tb.api.quickDraw().newScratchPort(size[0],size[1]),rect=memory.allocate(8,2),which=memory.allocate(2,2);
+		int port=tb.api.quickDraw().newScratchPort(size[0],size[1]),rect=memory.allocate(8,2),which=memory.allocate(WHICH_ITEM_BYTES,2);
 		int savedPort=tb.api.currentQuickDrawPort();tb.offscreenMdef++;
 		try{tb.windows.overrideWMgrPort(port);setPort(port);writeRect(rect,0,0,size[1],size[0]);clipTo(rect);memory.writeWord(which,0);
 			int images=tb.api.quickDraw().imageDraws();callMdef(handle,M_DRAW,rect,0,0,which);
@@ -1193,7 +1229,7 @@ final class MenuManager68k {
 
 	/** {width, height} after the MDEF's mSizeMsg (which stores them in the record). */
 	private int[] customSize(int handle) throws M68kCpuException {
-		int rect=memory.allocate(8,2),which=memory.allocate(2,2);
+		int rect=memory.allocate(8,2),which=memory.allocate(WHICH_ITEM_BYTES,2);
 		try{callMdef(handle,M_SIZE,rect,0,0,which);}finally{memory.free(rect);memory.free(which);}
 		int p=memory.readLong(handle);if(p==0)return null;int width=(short)memory.readWord(p+2),height=(short)memory.readWord(p+4);
 		if(width<=0||height<=0||width>2048||height>2048)return null;return new int[]{width,height};

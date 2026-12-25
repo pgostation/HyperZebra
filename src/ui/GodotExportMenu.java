@@ -126,12 +126,11 @@ final class GodotExportMenu {
 		if (r.lines > 0) m.append('\r').append(International.t("{0} of {1} script lines run in Godot. A handler stops at a line that does not, and says so.", r.compiled, r.lines));
 		m.append('\r').append(intl.getDialogText("Open the folder in Godot 4.4 or later (Import in its Project Manager)."));
 		File godot = godotApp();
-		String open = intl.getDialogText(godot != null ? "Open in Godot" : "Show the Folder");
-		String list = intl.getDialogText("List…");
-		GDialog.clicked = "";
-		new GDialog(PCARD.pc, m.toString(), null, r.issues.isEmpty() ? null : list, open, "OK");
-		if (list.equals(GDialog.clicked)) showIssues(intl, out, r);
-		else if (open.equals(GDialog.clicked)) open(out, godot);
+		String list = r.issues.isEmpty() ? null : intl.getDialogText("List…");
+		String open = godot != null ? intl.getDialogText("Open in Godot") : null;
+		String clicked = GDialog.exported(PCARD.pc, m.toString(), out, list, open);
+		if (list != null && list.equals(clicked)) showIssues(intl, out, r);
+		else if (open != null && open.equals(clicked)) open(out, godot);
 	}
 
 	/** The list of what was approximated, kept or not made into GDScript, in a text window (it can be copied) */
@@ -150,11 +149,10 @@ final class GodotExportMenu {
 		d.setVisible(true);
 	}
 
-	/** Godot's editor on the project, or the folder in the Finder / Explorer */
+	/** Godot's editor on the project (the folder itself: the result's Show in Finder) */
 	private static void open(File out, File godot) {
 		try {
-			if (godot != null) new ProcessBuilder(godot.getPath(), "--editor", "--path", out.getAbsolutePath()).start();
-			else if (java.awt.Desktop.isDesktopSupported()) java.awt.Desktop.getDesktop().open(out);
+			new ProcessBuilder(godot.getPath(), "--editor", "--path", out.getAbsolutePath()).start();
 		} catch (IOException | RuntimeException e) {
 			/* (the folder stays for later) */
 		}

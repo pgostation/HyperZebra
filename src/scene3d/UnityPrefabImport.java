@@ -35,6 +35,23 @@ final class UnityPrefabImport {
 	final Map<String,String> subMeshes=new HashMap<>();
 	/** A holder's model inside it (a model file in a GameObject with children) */
 	final Map<ONode3D,ONode3D> innerModel=new java.util.IdentityHashMap<>();
+	/** The Cinemachine components met (FOLLOW-CAMERA-3D-SPEC-ja.md §8): only said in the report, the cameras stay where they were saved */
+	final java.util.Set<String> cinemachine=new java.util.LinkedHashSet<>();
+	/** The Animators' state machines met (STATE-MACHINE-SPEC-ja.md §7): only said in the report, their clips are taken in */
+	final java.util.Set<String> animators=new java.util.LinkedHashSet<>();
+	/**
+	 * A MonoBehaviour's Cinemachine class, or null: by the class Cinemachine 3 names (m_EditorClassIdentifier), its script's file
+	 * when the project has it, else by the fields Cinemachine 2's and 3's cameras, brain and follow components save
+	 */
+	static String cinemachine(Map<String,Object> b,String script){
+		if(b.get("m_EditorClassIdentifier") instanceof String id&&id.contains("Cinemachine"))return id.substring(id.lastIndexOf('.')+1).trim();
+		if(script!=null&&script.contains("Cinemachine"))return script.substring(script.lastIndexOf('/')+1).replaceFirst("\\.cs$","");
+		if(b.containsKey("m_Lens")&&(b.containsKey("m_Follow")||b.containsKey("m_LookAt")))return b.containsKey("m_Orbits")?"CinemachineFreeLook":"CinemachineVirtualCamera";
+		if(b.containsKey("Lens")&&b.containsKey("Target")&&b.containsKey("Priority"))return "CinemachineCamera";
+		if(b.containsKey("m_DefaultBlend")||b.containsKey("DefaultBlend")&&b.containsKey("UpdateMethod"))return "CinemachineBrain";
+		if(b.containsKey("m_FollowOffset")||b.containsKey("FollowOffset")&&b.containsKey("TrackerSettings"))return "Cinemachine follow";
+		return null;
+	}
 	/** The first camera made (a scene's view), and its Camera component */
 	ONode3D firstCamera; UnityYaml.Document firstCameraDoc;
 	/** The Tilemap components met: {GameObject name, the component's body, the Grid's cell size} */
@@ -59,6 +76,8 @@ final class UnityPrefabImport {
 		if(skippedColliders>0)run.rep.notes.add(International.t("{0}: {1} colliders that are not triggers were left (no physics yet)",choice.entry.path,skippedColliders));
 		if(skippedMods>0)run.rep.notes.add(International.t("{0}: {1} changes to objects of nested prefabs were left",choice.entry.path,skippedMods));
 		if(!left.isEmpty())run.rep.notes.add(International.t("{0}: not taken in: {1}",choice.entry.path,String.join(", ",left)));
+		if(!cinemachine.isEmpty())run.rep.notes.add(International.t("{0}: Cinemachine is not taken in, the cameras stay where they were saved: {1}",choice.entry.path,String.join(", ",cinemachine)));
+		if(!animators.isEmpty())run.rep.notes.add(International.t("{0}: the Animator states are not taken in, their clips are (a script sets the state and plays them): {1}",choice.entry.path,String.join("; ",animators)));
 		return root;
 	}
 	/**
@@ -91,6 +110,8 @@ final class UnityPrefabImport {
 		if(skippedColliders>0)run.rep.notes.add(International.t("{0}: {1} colliders that are not triggers were left (no physics yet)",path,skippedColliders));
 		if(skippedMods>0)run.rep.notes.add(International.t("{0}: {1} changes to objects of nested prefabs were left",path,skippedMods));
 		if(!left.isEmpty())run.rep.notes.add(International.t("{0}: not taken in: {1}",path,String.join(", ",left)));
+		if(!cinemachine.isEmpty())run.rep.notes.add(International.t("{0}: Cinemachine is not taken in, the cameras stay where they were saved: {1}",path,String.join(", ",cinemachine)));
+		if(!animators.isEmpty())run.rep.notes.add(International.t("{0}: the Animator states are not taken in, their clips are (a script sets the state and plays them): {1}",path,String.join("; ",animators)));
 	}
 	/** RenderSettings: fog (linear as it is; exponential as reaching about 95 % at 3/density) and the ambient light */
 	private void renderSettings(Map<String,Object> b) throws xTalkException {
@@ -249,6 +270,7 @@ final class UnityPrefabImport {
 		}
 		UnityYaml.Document filter=null,renderer=null,light=null,camera=null,ps=null,psr=null;
 		List<String> clips=new ArrayList<>();
+		UnityAnimImport.Machine machine=null;
 		List<UnityYaml.Document> colliders=new ArrayList<>();
 		String script=null;
 		for(UnityYaml.Document d:comps){
@@ -262,13 +284,22 @@ final class UnityPrefabImport {
 				case 114:{                           // MonoBehaviour
 					String g=UnityYaml.text(d.body,"m_Script","guid");
 					String p=g==null?null:run.pkg.guids.get(g);
+					String cm=cinemachine(d.body,p);
+					if(cm!=null){ cinemachine.add(cm+" ("+name+")"); break; }
 					if(p!=null&&script==null)script=p;
 					break;
 				}
 				case 198: ps=d; break;               // ParticleSystem
 				case 199: psr=d; break;              // ParticleSystemRenderer
 				case 4: case 224: break;
-				case 95: clips.addAll(UnityAnimImport.clipsOfController(run,UnityYaml.text(d.body,"m_Controller","guid"))); break; // Animator
+				case 95:{                            // Animator
+					String g=UnityYaml.text(d.body,"m_Controller","guid");
+					clips.addAll(UnityAnimImport.clipsOfController(run,g));
+					machine=UnityAnimImport.machineOf(run,g);
+					String st=machine==null?UnityAnimImport.statesOfController(run,g):null;
+					if(st!=null)animators.add(name+" ("+st+")");
+					break;
+				}
 				case 111: clips.addAll(UnityAnimImport.clipsOfAnimation(run,d.body)); break;                                 // Animation (legacy)
 				case 1839735485: tilemaps.add(new Object[]{name,d.body,gridCell(c,transform)}); break;                         // Tilemap
 				case 483693784: case 156049354: break;                                                                        // TilemapRenderer, Grid
@@ -316,8 +347,72 @@ final class UnityPrefabImport {
 		n.changed();
 		run.rep.nodes.add(n);
 		if(!clips.isEmpty())UnityAnimImport.apply(run,choice,whole.contains(n)?n:innerModel.get(n),clips);
+		if(machine!=null)states(n,whole.contains(n)?n:innerModel.get(n),machine);
 		return n;
 	}
+	/**
+	 * An Animator's states on the model its clips are on (else on its object's node; STATE-MACHINE-SPEC-ja.md §15): its
+	 * states, the one it starts in (its clip playing), an enterState that plays each state's clip and sets the time after
+	 * which it goes on by itself (an exit time without conditions) as its stateTimeout
+	 */
+	private void states(ONode3D n,ONode3D model,UnityAnimImport.Machine m){
+		ONode3D on=model!=null?model:n;
+		String where=choice.entry.path;
+		if(on.stateRec!=null&&!on.stateRec.states.isEmpty()){
+			run.rep.notes.add(International.t("{0}: the Animator {1} is not taken in: {2} has the states of another (its states: {3})",where,m.file(),on.getShortName(),String.join(", ",m.states())));
+			return;
+		}
+		// (only the clips the model has now: those of a licence left out are not played)
+		java.util.Set<String> has=new java.util.HashSet<>();
+		try{
+			byte[] glb=on.asset==null||on.asset.isEmpty()?null:Scene3DAssets.bytes(run.st,on.asset);
+			if(glb!=null)has.addAll(GlbAnimations.read(glb).clipNames());
+		}catch(RuntimeException e){ /* (no clips) */ }
+		States.read(on,"states",String.join("\n",m.states()));
+		if(!m.start().isEmpty()){
+			States.read(on,"state",m.start());
+			String first=m.timed().get(m.start());
+			if(first!=null)States.read(on,"stateTimeout",first);
+			String[] c=m.clips().get(m.start());
+			if(c!=null&&has.contains(c[0])){ on.animation=c[0]; on.animationLooping=!c[1].isEmpty(); }
+		}
+		List<String> lines=new ArrayList<>();
+		for(String st:m.states()){
+			String[] c=m.clips().get(st);
+			String t=m.timed().get(st);
+			boolean play=c!=null&&has.contains(c[0]);
+			if(!play&&t==null)continue;
+			lines.add("    if param(1) is "+quoted(st)+" then");
+			if(play)lines.add("      play animation "+quoted(c[0])+" of me"+(c[1].isEmpty()?"":" looping"));
+			if(t!=null)lines.add("      set the stateTimeout of me to "+quoted(t));
+			lines.add("    end if");
+		}
+		if(!lines.isEmpty()){
+			List<String> script=on.scriptList==null?new ArrayList<>():new ArrayList<>(on.scriptList);
+			if(!script.isEmpty()&&!script.get(script.size()-1).isBlank())script.add("");
+			script.add("on enterState");
+			script.add("  -- (the Animator's states: their clips, and the exit times as stateTimeouts: STATE-MACHINE-SPEC-ja.md §15)");
+			script.add("  if the long name of the target is the long name of me then");
+			script.addAll(lines);
+			script.add("  end if");
+			script.add("  pass enterState");
+			script.add("end enterState");
+			on.setScript(String.join("\n",script));
+		}
+		on.changed();
+		run.rep.taken.add(International.t("{0}: the Animator {1} → the states of {2}: {3}; it starts in {4}; each state plays its clip as it comes",
+			where,m.file(),on.getShortName(),String.join(", ",m.states()),m.start().isEmpty()?"-":m.start()));
+		if(!m.timed().isEmpty()){
+			List<String> said=new ArrayList<>();
+			for(java.util.Map.Entry<String,String> e:m.timed().entrySet()){
+				String[] v=e.getValue().split(",",2);
+				said.add(International.t("{0} → {1} after {2} s",e.getKey(),v[1],v[0]));
+			}
+			run.rep.taken.add(International.t("{0}: the exit times of the Animator {1} → stateTimeouts: {2}",where,m.file(),String.join("; ",said)));
+		}
+		if(!m.left().isEmpty())run.rep.notes.add(International.t("{0}: the Animator {1}'s transitions on its parameters are not taken in (a script sets the state): {2}",where,m.file(),String.join("; ",m.left())));
+	}
+	private static String quoted(String s){ return "\""+s.replace("\"","\" & quote & \"")+"\""; }
 	private void inside(ONode3D n){ n.changed(); run.rep.nodes.add(n); }
 	/** The cell size of the Grid on a Tilemap's parent (1, 1 when there is none) */
 	private double[] gridCell(Ctx c,UnityYaml.Document transform){

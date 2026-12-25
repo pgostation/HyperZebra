@@ -177,38 +177,6 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		public boolean getScrollableTracksViewportHeight(){ return false; }
 	}
 	private final DockPanel dockPanel = new DockPanel();
-	/** A flow layout whose preferred height follows the rows its components wrap into at the container's width. */
-	private static final class WrapLayout extends FlowLayout {
-		private static final long serialVersionUID = 1L;
-		WrapLayout(int align, int hgap, int vgap){ super(align, hgap, vgap); }
-		@Override public Dimension preferredLayoutSize(java.awt.Container target){ return layoutSize(target, true); }
-		@Override public Dimension minimumLayoutSize(java.awt.Container target){ Dimension d = layoutSize(target, false); d.width -= getHgap()+1; return d; }
-		private Dimension layoutSize(java.awt.Container target, boolean preferred){
-			synchronized(target.getTreeLock()){
-				java.awt.Container c = target;
-				while(c.getWidth()==0 && c.getParent()!=null) c = c.getParent(); // not laid out yet: the nearest sized ancestor's width
-				int width = c.getWidth()==0 ? Integer.MAX_VALUE : c.getWidth();
-				Insets in = target.getInsets();
-				int hgap = getHgap(), vgap = getVgap(), max = width-(in.left+in.right+hgap*2);
-				Dimension dim = new Dimension(0, 0); int rowWidth = 0, rowHeight = 0;
-				for(Component m: target.getComponents()){
-					if(!m.isVisible()) continue;
-					Dimension d = preferred ? m.getPreferredSize() : m.getMinimumSize();
-					if(rowWidth+d.width>max){ addRow(dim, rowWidth, rowHeight); rowWidth = 0; rowHeight = 0; }
-					if(rowWidth!=0) rowWidth += hgap;
-					rowWidth += d.width; rowHeight = Math.max(rowHeight, d.height);
-				}
-				addRow(dim, rowWidth, rowHeight);
-				dim.width += in.left+in.right+hgap*2; dim.height += in.top+in.bottom+vgap*2;
-				return dim;
-			}
-		}
-		private void addRow(Dimension dim, int rowWidth, int rowHeight){
-			dim.width = Math.max(dim.width, rowWidth);
-			if(dim.height>0) dim.height += getVgap();
-			dim.height += rowHeight;
-		}
-	}
 	/** The dock with its status line (a row at the bottom, or a column on the left: {@link LauncherAppearance#dockLeft}). */
 	private JPanel bottom;
 	private JPanel middle, dockMoreHolder; private JComponent dockContainer;
@@ -283,7 +251,26 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 
 	// ------------------------------------------------------------------ life cycle
 
-	static boolean enabled(){ return instance!=null; }
+	/** The launcher is there: this space's own, or, in an extra space (StackSpace), the main one's. */
+	static boolean enabled(){ return instance!=null || StackSpace.EXTRA; }
+	/** Its window, or null. */
+	static java.awt.Window window(){ return instance!=null ? instance : StackSpace.EXTRA ? StackSpaces.launcher.window() : null; }
+	/** The dock as a menu (a running program's Apple menu). */
+	static JMenu dockMenuHere(){ return instance!=null ? instance.dockMenu() : StackSpaces.launcher.dockMenu(); }
+
+	/** What the stacks of the other spaces ask of the launcher (any thread). */
+	private static final class ForSpaces implements StackSpaces.Launcher {
+		public java.awt.Window window(){ return instance; }
+		public java.awt.Rectangle dialogArea(java.awt.Window owner){ return GLauncher.dialogArea(owner); }
+		public void show(boolean front){ showLauncher(front); }
+		public void showIfNothingOpen(){ GLauncher.showIfNothingOpen(); }
+		public void showFailure(String path, String reason){ GLauncher.showFailure(path, reason); }
+		public void showStatus(String message){ GLauncher.showStatus(message); }
+		public JMenu dockMenu(){ return instance.dockMenu(); }
+		public void openFiles(final List<File> files, final boolean askStacks){ SwingUtilities.invokeLater(new Runnable(){ public void run(){ PCARD.openFiles(files, askStacks); }}); }
+		public void quit(){ PCARD.exit(); }
+		public String allowLiveLink(boolean on){ return LiveLink.setAllowed(on); }
+	}
 
 	/**
 	 * Where a dialog for this owner goes: the owner's bounds while it is on screen, else the launcher's while that is
@@ -291,9 +278,10 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 	 * dialog centred on it ended up half off the top-left corner of the screen), else null for the screen centre.
 	 */
 	static java.awt.Rectangle dialogArea(java.awt.Window owner){
+		if(owner!=null && GIde.isHosted(owner)) return DialogPlace.area(owner); //(a tab of the IDE: its own window is hidden)
 		if(owner!=null && owner.isShowing()) return owner.getBounds();
 		if(instance!=null && instance.isShowing()) return instance.getBounds();
-		return null;
+		return StackSpace.EXTRA ? StackSpaces.launcher.dialogArea(null) : null;
 	}
 
 	/** The window {@link #showEarly} put up, until {@link #install} fills it. */
@@ -325,6 +313,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 			instance = launcher;
 			LauncherStore.addListener(instance);
 			MacApp68k.addListener(instance);
+			if(PortableProgram.active()==null && StackSpaces.main()==null){ StackSpaces.install(StackSpace.here, new ForSpaces()); StackSpace.watchOthers(); }
 		}});
 		// The Mac Application Settings page lists the host's MIDI devices; CoreMIDI's first enumeration takes about a second.
 		// Done once in the background after start-up, the page (built when first shown) opens at once.
@@ -366,6 +355,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 
 	/** Shows the launcher: in front with the focus, or behind (visible but not taking the focus from what is opening). */
 	static void showLauncher(final boolean front){
+		if(StackSpace.EXTRA){ StackSpaces.launcher.show(front); return; }
 		if(instance==null || PortableProgram.active()!=null) return; // a portable program's run has no launcher
 		PCARD.runOnEDT(new Runnable(){ public void run(){
 			instance.refresh();
@@ -398,12 +388,20 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		}});
 	}
 
+	/** A stack's card window is on show, in any space. */
+	private static boolean stackWindowShown(){
+		if(PCARD.pc!=null && PCARD.pc.isVisible()) return true;
+		for(StackSpaces.Space s: StackSpaces.extras()) if(s.cardWindowShown()) return true;
+		return false;
+	}
+
 	/** After a stack or program closed: the launcher comes back when nothing else is open (not while HyperZebra quits). */
 	static void showIfNothingOpen(){
+		if(StackSpace.EXTRA){ StackSpaces.launcher.showIfNothingOpen(); return; }
 		if(instance==null || PCARD.exiting || PortableProgram.active()!=null) return; // a portable program's run quits instead
 		SwingUtilities.invokeLater(new Runnable(){ public void run(){
 			if(PCARD.exiting) return;
-			boolean stackShown = PCARD.pc!=null && PCARD.pc.isVisible();
+			boolean stackShown = stackWindowShown();
 			boolean programRunning = false;
 			for(MacApp68k app: MacApp68k.runningApplications()) if(!app.finished && !app.service) programRunning = true;
 			if(!stackShown && !programRunning) showLauncher(true);
@@ -413,6 +411,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 
 	/** The file named at start-up (or opened from the launcher) could not be opened: the launcher comes to the front and says so. */
 	static void showFailure(final String path, final String reason){
+		if(StackSpace.EXTRA){ StackSpaces.launcher.showFailure(path, reason); return; }
 		if(instance==null) return;
 		SwingUtilities.invokeLater(new Runnable(){ public void run(){
 			String name = path==null ? "" : StackFiles.composed(new File(path).getName());
@@ -426,7 +425,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		if(instance==null) return;
 		SwingUtilities.invokeLater(new Runnable(){ public void run(){
 			instance.setStatus(message, false);
-			boolean stackShown = PCARD.pc!=null && PCARD.pc.isVisible();
+			boolean stackShown = stackWindowShown();
 			boolean programRunning = false;
 			for(MacApp68k app: MacApp68k.runningApplications()) if(!app.finished && !app.service) programRunning = true;
 			showLauncher(!stackShown && !programRunning);
@@ -435,10 +434,8 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 
 	/** A program's magnified screen did not fit the display (MacAppHost.scaleFor): the launcher tells, the setting stays. */
 	static void note(final MacApp68k app, final int scale){
-		if(instance==null) return;
-		SwingUtilities.invokeLater(new Runnable(){ public void run(){
-			instance.setStatus((app==null ? "" : "\""+app.name+"\": ")+text("The screen does not fit the display at")+" "+scale+"x; "+text("shown at 1x this time."), false);
-		}});
+		if(!enabled()) return;
+		showStatus((app==null ? "" : "\""+app.name+"\": ")+text("The screen does not fit the display at")+" "+scale+"x; "+text("shown at 1x this time."));
 	}
 
 	private static String text(String key){ return PCARD.pc!=null && PCARD.pc.intl!=null ? PCARD.pc.intl.getDialogText(key) : key; }
@@ -770,7 +767,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 
 	private void closeRequested(){
 		if(!GMenu.isMacOSX()){
-			boolean stackShown = PCARD.pc!=null && PCARD.pc.isVisible();
+			boolean stackShown = stackWindowShown();
 			boolean programRunning = false;
 			for(MacApp68k app: MacApp68k.runningApplications()) if(!app.finished && !app.service) programRunning = true;
 			if(!stackShown && !programRunning){ PCARD.exit(); return; } // nothing else would be left to reach the launcher from
@@ -1327,7 +1324,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 	/** The page on show: a tab's card, or "dock" while the dock fills the window (tests). */
 	String currentPage(){ return currentCard; }
 
-	/** The stack on show in the card window (its .hzb folder or file), or null: nothing open, or only Home. */
+	/** The stack on show in this space's card window (its .hzb folder or file), or null: nothing open, or only Home. */
 	static File openStack(){
 		PCARD pc = PCARD.pc;
 		if(pc==null || pc.stack==null || pc.stack.curCard==null) return null;
@@ -1340,8 +1337,28 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		if(f.getName().equals("_stack.xml") || f.getName().equals("toc.xml")) f = f.getParentFile();
 		return StackBundle.host(f); //a stack file (.hzb ZIP) as the file, not its working folder
 	}
-	/** Every open stack: the one on show first, then those in windows of their own behind it (GStackWindow), front to back. Home is left out. */
+	/** Every open stack: those of the main space, then those that run beside them (StackSpaces). Home is left out. */
 	static List<File> openStacks(){
+		List<File> stacks = openStacksHere();
+		for(StackSpaces.Space s: StackSpaces.extras()) stacks.addAll(s.openStacks());
+		return stacks;
+	}
+	/** The stacks whose scripts run: the one on show in each space's card window. */
+	static List<File> runningStacks(){
+		List<File> stacks = new ArrayList<File>();
+		for(File f: openStacks()) if(isStackOnShow(f)) stacks.add(f);
+		return stacks;
+	}
+	/** The space whose card window shows this stack, or null. */
+	static StackSpaces.Space spaceShowing(File f){
+		if(isStackOnShowHere(f)) return StackSpace.here;
+		for(StackSpaces.Space s: StackSpaces.extras()) if(s.isOnShow(f)) return s;
+		return null;
+	}
+	/** The space this stack is open in (this one when it is nowhere). */
+	private static StackSpaces.Space spaceWith(File f){ StackSpaces.Space s = StackSpaces.holding(f.getPath()); return s!=null ? s : StackSpace.here; }
+	/** This space's: the one on show first, then those in windows of their own behind it (GStackWindow), front to back. */
+	static List<File> openStacksHere(){
 		List<File> stacks = new ArrayList<File>();
 		File shown = openStack();
 		if(shown!=null) stacks.add(shown);
@@ -1354,8 +1371,10 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		for(File open: openStacks()) if(LauncherStore.identity(open).equals(id)) return true;
 		return false;
 	}
-	/** Whether this file is the stack on show in the card window. */
-	private static boolean isStackOnShow(File f){ File open = openStack(); return open!=null && LauncherStore.identity(open).equals(LauncherStore.identity(f)); }
+	/** Whether this file is the stack on show in the card window of a space. */
+	private static boolean isStackOnShow(File f){ return spaceShowing(f)!=null; }
+	/** The same of this space. */
+	static boolean isStackOnShowHere(File f){ File open = openStack(); return open!=null && LauncherStore.identity(open).equals(LauncherStore.identity(f)); }
 
 	private void refreshDock(){
 		// the files that were open or running when the dock was last built: the ones no longer so shrink back into it;
@@ -1551,6 +1570,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 
 	/** Shows a line in the launcher's status bar from any thread (empty clears it); nothing without a launcher. */
 	static void showStatus(final String message){
+		if(StackSpace.EXTRA){ StackSpaces.launcher.showStatus(message); return; }
 		SwingUtilities.invokeLater(new Runnable(){ public void run(){ if(instance!=null) instance.setStatus(message, false); }});
 	}
 	private void setStatus(String message, boolean error){ setStatus(message, error, null); }
@@ -1631,12 +1651,11 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 	}
 
 	/** An open stack comes to the front: the card window for the stack on show, else that stack comes back into it from its own window. */
-	private static void bringStackToFront(File f){
-		if(isStackOnShow(f)) bringCardWindowToFront();
-		else TTalk.resumeWindowStack(TTalk.windowStackKey(f.getPath()));
+	static void bringStackToFront(File f){
+		spaceWith(f).bringToFront(f);
 	}
 	/** The card window (the stack on show) comes to the front. */
-	private static void bringCardWindowToFront(){
+	static void bringCardWindowToFront(){
 		final PCARD pc = PCARD.pc;
 		if(pc==null) return;
 		PCARD.runOnEDT(new Runnable(){ public void run(){
@@ -2037,6 +2056,10 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 			relocated(item.name(), changed);
 		}
 	}
+	/** An open stack was given another name (Stack Info): the lists show it. Any thread. */
+	static void stackRenamed(){
+		SwingUtilities.invokeLater(() -> { if(instance!=null) instance.refresh(); });
+	}
 	/** A dock button's file moved: the user points at it, and its settings, history and documents follow (LauncherStore.relocate). */
 	void locate(final File missing){
 		JFileChooser chooser = new JFileChooser();
@@ -2171,39 +2194,12 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 			menu.add(mi = new JMenuItem(text("Show in Finder")));
 			mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ revealFile(item.file()); }});
 			if(app!=null && app.isFile()) addSettingsItem(menu, app, true);
-		}else if(exists){
-			final MacApp68k running = MacApp68k.runningFrom(item.file());
-			final boolean stackOpen = running==null && isOpenStack(item.file());
-			menu.add(mi = new JMenuItem(text(running!=null || stackOpen ? "Bring to Front" : "Open")));
-			mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ openItem(item); }});
-			if(running==null && item.isApp() && MacApp68k.isApplication(item.file())) addSafeOpenItems(menu, item.file(), null);
-			if(running==null && MacApp68k.isStandaloneStack(item.file())){ // a stand-alone application stack: the other way of opening it
-				final boolean asProgram = item.isApp();
-				menu.add(mi = new JMenuItem(text(asProgram ? "Import as a HyperZebra stack" : "Run as an application in the 68K VM")));
-				mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){
-					if(asProgram) PCARD.openFiles(Collections.singletonList(item.file()), false); else launchStandalone(item.file()); }});
-			}
-			if(appearance.dockTabs) menu.add(dockTabsMenu(item.file()));
-			else{
-				boolean inDock = LauncherStore.get().isInDock(item.file());
-				menu.add(mi = new JMenuItem(text(inDock ? "Remove from Dock" : "Add to Dock")));
-				mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){
-					if(inDock) LauncherStore.get().removeFromDock(item.file()); else LauncherStore.get().addToDock(item.file()); refresh(); }});
-			}
-			menu.add(mi = new JMenuItem(text("Show in Finder")));
-			mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ revealFile(item.file()); }});
-			if(item.isApp() && isProgram(item.file())){ addSettingsItem(menu, item.file(), false); addTranslateAheadItem(menu, item.file()); addPortableItem(menu, item.file()); }
-			else if(StackTranslation.isStackFile(item.file())){ addStackSettingsItem(menu, item.file()); addTranslateAheadItem(menu, item.file()); }
-			if(running!=null){
-				menu.addSeparator();
-				addQuitItems(menu, running);
-			}else if(stackOpen){
-				menu.addSeparator();
-				addCloseStackItems(menu, item.file());
-			}
-		}else{
+		}else if(item.isDocument()){
 			menu.add(mi = new JMenuItem(text("Locate…")));
 			mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ locate(item); }});
+		}else{
+			final MacApp68k running = MacApp68k.runningFrom(item.file());
+			addItemCommands(menu, item.file(), running, running==null && isOpenStack(item.file()), () -> openItem(item), () -> locate(item), historyDockItem(item.file()));
 		}
 		menu.addSeparator();
 		menu.add(mi = new JMenuItem(text("Remove from History")));
@@ -2211,6 +2207,74 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		menu.add(mi = new JMenuItem(text("Clear History")));
 		mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ LauncherStore.get().clearRecent(); showCard("recent"); refresh(); }});
 		return menu;
+	}
+
+	/**
+	 * A program's or a stack's commands, the same in its history row's menu and its dock button's menu, in this order:
+	 * Open (Bring to Front while it runs or is on show), the other ways of opening it (read-only, a working copy, a
+	 * stand-alone stack's other way) and a program's Recent Documents; its settings, translation and export; Show in
+	 * Finder and the dock; then Quit and Force Quit…, or Close Stack. A file that moved away: Locate… (and the dock, when
+	 * it is there). Only what each menu holds of its own differs: {@code open}, {@code locate}, {@code dockItem}, and the
+	 * history's Remove from History and Clear History after these.
+	 * @param running the program running from {@code file} (null: none)
+	 * @param stackOpen {@code file} is the stack on show
+	 * @param dockItem the menu's dock command (the history: Add to Dock or the tabs; a dock button: Remove from Dock)
+	 */
+	private void addItemCommands(JPopupMenu menu, final File file, final MacApp68k running, boolean stackOpen, final Runnable open, final Runnable locate, JMenuItem dockItem){
+		JMenuItem mi;
+		boolean active = running!=null || stackOpen;
+		if(!active && !file.exists() && StackBundle.folderOf(file)==null){ // moved away: where it is now (the dock, the settings and the documents follow)
+			menu.add(mi = new JMenuItem(text("Locate…")));
+			mi.addActionListener(e -> locate.run());
+			if(dockItem!=null && LauncherStore.get().isInDock(file)) menu.add(dockItem);
+			return;
+		}
+		menu.add(mi = new JMenuItem(text(active ? "Bring to Front" : "Open")));
+		mi.addActionListener(e -> open.run());
+		if(running==null && file.isFile() && MacApp68k.isApplication(file)) addSafeOpenItems(menu, file, null);
+		final boolean program = isProgram(file);
+		if(running==null && MacApp68k.isStandaloneStack(file)){ // a stand-alone application stack: the other way of opening it
+			menu.add(mi = new JMenuItem(text(program ? "Import as a HyperZebra stack" : "Run as an application in the 68K VM")));
+			mi.addActionListener(e -> { if(program) PCARD.openFiles(Collections.singletonList(file), false); else launchStandalone(file); });
+		}
+		if(program) menu.add(recentDocumentsMenu(file));
+		if(program){ addSettingsItem(menu, file, false); addTranslationItem(menu, file); addPortableItem(menu, file); }
+		else if(StackTranslation.isStackFile(file)){ addStackSettingsItem(menu, file); addTranslationItem(menu, file); addStackExportMenu(menu, file); }
+		menu.add(mi = new JMenuItem(text("Show in Finder")));
+		mi.setEnabled(file.exists());
+		mi.addActionListener(e -> revealFile(file));
+		if(dockItem!=null) menu.add(dockItem);
+		if(running!=null){
+			menu.addSeparator();
+			addQuitItems(menu, running);
+		}else if(stackOpen){
+			menu.addSeparator();
+			addCloseStackItems(menu, file);
+		}
+	}
+
+	/** A history row's dock command: a submenu of the tabs while the dock shows tabs, otherwise Add to / Remove from Dock. */
+	private JMenuItem historyDockItem(final File f){
+		if(appearance.dockTabs) return dockTabsMenu(f);
+		final boolean inDock = LauncherStore.get().isInDock(f);
+		JMenuItem mi = new JMenuItem(text(inDock ? "Remove from Dock" : "Add to Dock"));
+		mi.addActionListener(e -> { if(inDock) LauncherStore.get().removeFromDock(f); else LauncherStore.get().addToDock(f); refresh(); });
+		return mi;
+	}
+
+	/** A program's "Recent Documents": the documents it opened, newest first; choosing one opens it in the program. */
+	private JMenu recentDocumentsMenu(final File app){
+		JMenuItem mi;
+		JMenu docs = new JMenu(text("Recent Documents"));
+		List<File> documents = LauncherStore.get().documentsOf(app);
+		if(documents.isEmpty()){ docs.add(mi = new JMenuItem(text("None"))); mi.setEnabled(false); }
+		for(final File d: documents){
+			docs.add(mi = new JMenuItem(StackFiles.displayName(d)));
+			mi.setToolTipText(d.getPath());
+			mi.setEnabled(d.exists());
+			mi.addActionListener(e -> openDocument(app, d));
+		}
+		return docs;
 	}
 
 	/** "Open Read-Only" and "Open a Working Copy…" of a program (document null) or of a document in its program. */
@@ -2250,6 +2314,51 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ PortableMaker.show(GLauncher.this, app); }});
 	}
 
+	/** The stack window's File > Export commands that act on the whole stack (English names; null: a separator), in a stack's menu here too. */
+	static final String[] STACK_EXPORTS = {"Export for Web…", "Export for Apple Devices…", "Export for Godot…", null, "Export HyperCard Stack…"};
+	/** How long a stack chosen for an export may take to open (a password, its openStack's dialogs) before the export is dropped. */
+	private static final int STACK_EXPORT_WAIT_MS = 120000;
+
+	/**
+	 * "Export" of a HyperZebra stack: the same commands as its File > Export (the web, Apple devices, Godot, HyperCard), so a
+	 * stack is exported from its menu here as a program is ("Export as Application…"). Each opens the stack (or brings it to
+	 * the front) and runs the command there: the dialogs are the stack window's own, and its doMenu handler sees it.
+	 */
+	private void addStackExportMenu(JPopupMenu menu, final File stack){
+		if(!isHyperZebraStack(stack)) return; // a HyperCard stack is imported as it opens: it is exported from its .hzb
+		JMenu export = new JMenu(menuText("Export"));
+		for(final String cmd: STACK_EXPORTS){
+			if(cmd==null){ export.addSeparator(); continue; }
+			JMenuItem mi = new JMenuItem(menuText(cmd));
+			mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ exportStack(stack, cmd); }});
+			export.add(mi);
+		}
+		menu.add(export);
+	}
+	/** The export waiting for its stack to open (one at a time: a second choice replaces it). */
+	private static javax.swing.Timer pendingExport;
+
+	/**
+	 * Opens {@code stack} (an open one comes to the front) and, once it is on show and no script runs, runs the File menu
+	 * command {@code cmd} on it as if chosen there. Nothing happens if the stack does not open in {@link #STACK_EXPORT_WAIT_MS}.
+	 */
+	void exportStack(final File stack, final String cmd){
+		if(pendingExport!=null) pendingExport.stop();
+		open(stack);
+		final long until = System.currentTimeMillis()+STACK_EXPORT_WAIT_MS;
+		final int[] ready = {0};
+		final javax.swing.Timer wait = new javax.swing.Timer(100, null);
+		wait.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){
+			// twice in a row: the messages of its opening (openStack, openCard) are sent before the command
+			StackSpaces.Space space = spaceShowing(stack);
+			ready[0] = space!=null && space.scriptIdle() ? ready[0]+1 : 0;
+			if(ready[0]>=2){ wait.stop(); pendingExport = null; space.fileCommand(cmd); }
+			else if(System.currentTimeMillis()>until){ wait.stop(); pendingExport = null; }
+		}});
+		pendingExport = wait;
+		wait.start();
+	}
+
 	/** Runs a portable program (PortableProgram) as a HyperZebra of its own, so this one's HyperZebra HD is not used. */
 	static void openPortable(final File folder){
 		try{
@@ -2260,20 +2369,14 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		}
 	}
 
-	/** "Resource Translation…": the program's menus, dialogs and strings translated into resources of their own it runs with from
-	 *  its next launch (ResourceTranslation; when this Mac can translate); of a
-	 *  stack, its button names and field texts (shown translated from then on). "Resource Translation with AI Chat…" does the
-	 *  same through ChatGPT or another AI chat (GLlmTranslationDialog; on any computer). */
-	private void addTranslateAheadItem(JPopupMenu menu, final File app){
+	/**
+	 * "Translation Settings…" of a program or a stack, the one translation item everywhere (the stack's File menu, a running
+	 * program's Apple menu): its languages and engine, and at its foot "Resource Translation…" (the program's menus, dialogs
+	 * and strings into resources of their own; a stack's button names and fields; when this Mac can translate) and
+	 * "AI Chat…" (the same through ChatGPT or another AI chat, on any computer).
+	 */
+	private void addTranslationItem(JPopupMenu menu, final File app){
 		JMenuItem mi;
-		if(Translation.unavailableReason()==null){
-			menu.add(mi = new JMenuItem(text("Resource Translation…")));
-			mi.setToolTipText(text(StackTranslation.isStackFile(app) ? "Translates the stack's button names and fields now." : "Translates its menus and dialogs into a copy of its resources."));
-			mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ GTranslateAheadDialog.show(GLauncher.this, app); }});
-		}
-		menu.add(mi = new JMenuItem(text("Resource Translation with AI Chat…")));
-		mi.setToolTipText(text("Copy a request into ChatGPT or another AI chat and paste its answer back."));
-		mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ GLlmTranslationDialog.show(GLauncher.this, app); }});
 		menu.add(mi = new JMenuItem(text("Translation Settings…")));
 		mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ GTranslationSettingsDialog.show(GLauncher.this, app); }});
 	}
@@ -2328,8 +2431,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 	JPopupMenu stackSettingsMenu(){
 		JPopupMenu menu = new JPopupMenu();
 		java.util.LinkedHashMap<String, File> stacks = new java.util.LinkedHashMap<String, File>();
-		File open = openStack();
-		if(open!=null) stacks.put(LauncherStore.identity(open), open);
+		for(File open: openStacks()) stacks.put(LauncherStore.identity(open), open);
 		for(LauncherStore.Item it: LauncherStore.get().recentItems()) if(it.exists() && StackTranslation.isStackFile(it.file())) stacks.put(LauncherStore.identity(it.file()), it.file());
 		for(File f: LauncherStore.get().allDockItems()) if(StackTranslation.isStackFile(f)) stacks.put(LauncherStore.identity(f), f);
 		int n = 0;
@@ -2385,8 +2487,7 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 	JPopupMenu translationSettingsMenu(){
 		JPopupMenu menu = new JPopupMenu();
 		java.util.LinkedHashMap<String, File> files = new java.util.LinkedHashMap<String, File>();
-		File open = openStack();
-		if(open!=null) files.put(LauncherStore.identity(open), open);
+		for(File open: openStacks()) files.put(LauncherStore.identity(open), open);
 		for(MacApp68k app: MacApp68k.runningApplications()) if(!app.finished && !app.service && app.file!=null) files.put(LauncherStore.identity(app.file), app.file);
 		for(LauncherStore.Item it: LauncherStore.get().recentItems()) if(it.exists() && (it.isApp() || StackTranslation.isStackFile(it.file()))) files.put(LauncherStore.identity(it.file()), it.file());
 		for(File f: LauncherStore.get().allDockItems()) if(f.exists() && (MacApp68k.isApplication(f) || StackTranslation.isStackFile(f))) files.put(LauncherStore.identity(f), f);
@@ -2470,22 +2571,25 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
 		JMenuItem mi;
 		menu.add(mi = new JMenuItem(text("Close Stack")));
 		mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){
-			if(isStackOnShow(stack)) PCARD.closeCurrentStack(); else GStackWindow.closeStack(TTalk.windowStackKey(stack.getPath())); }});
+			spaceWith(stack).close(stack); }});
 		if(!isStackOnShow(stack)) return;
 		menu.add(mi = new JMenuItem(text("Force Quit…")));
 		mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ confirmForceQuitStack(stack); }});
 	}
 
 	/** Asks, then force quits the stack on show; true when it was forced. */
-	boolean confirmForceQuitStack(File stack){
+	boolean confirmForceQuitStack(File stack){ return confirmForceQuitStack(this, stack); }
+	/** The same, asked over {@code parent} (the launcher, the Running Programs window). */
+	static boolean confirmForceQuitStack(Component parent, File stack){
 		if(!isStackOnShow(stack)) return false;
 		String message = text("Force \"%s\" to quit? Its running handlers stop at once and it closes without its close messages; its changes are kept.")
 			.replace("%s", StackFiles.displayName(stack));
 		String[] options = {text("Force Quit"), text("Cancel")};
 		int answer = forceQuitAnswerForTest!=null ? forceQuitAnswerForTest
-			: JOptionPane.showOptionDialog(this, message, text("Force Quit"), JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[1]);
-		if(answer!=0 || !isStackOnShow(stack)) return false;
-		PCARD.forceQuitStack();
+			: JOptionPane.showOptionDialog(parent, message, text("Force Quit"), JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[1]);
+		StackSpaces.Space space = spaceShowing(stack); //(it may have closed meanwhile)
+		if(answer!=0 || space==null) return false;
+		space.forceQuit();
 		return true;
 	}
 	/** Tests: the answer to the force quit confirmation (0 = Force Quit) instead of the dialog. */
@@ -2618,48 +2722,11 @@ final class GLauncher extends JFrame implements LauncherStore.Listener, MacApp68
         }
         JPopupMenu buildMenu(){
 			JPopupMenu menu = new JPopupMenu();
-			JMenuItem mi;
-			final boolean isRunning = running!=null && !running.finished;
-			final boolean isOpen = stackOpen && isOpenStack(file);
-			final boolean isApp = file.isFile() && MacApp68k.isApplication(file);
-			menu.add(mi = new JMenuItem(text(isRunning || isOpen ? "Bring to Front" : "Open")));
-			mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ activate(); }});
-			mi.setEnabled(isRunning || isOpen || file.exists());
-			if(!file.exists() && !isRunning && !isOpen){
-				//移動した: 場所を教えると、ドック・個別設定・書類の記録がまとめて新しい場所に移る
-				menu.add(mi = new JMenuItem(text("Locate…")));
-				mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ GLauncher.this.locate(file); }});
-			}
-			if(isApp && !isRunning) addSafeOpenItems(menu, file, null);
-			if(isApp){
-				JMenu docs = new JMenu(text("Recent Documents"));
-				List<File> documents = LauncherStore.get().documentsOf(file);
-				if(documents.isEmpty()){ docs.add(mi = new JMenuItem(text("None"))); mi.setEnabled(false); }
-				for(final File d: documents){
-					docs.add(mi = new JMenuItem(StackFiles.displayName(d)));
-					mi.setToolTipText(d.getPath());
-					mi.setEnabled(d.exists());
-					mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ openDocument(file, d); }});
-				}
-				menu.add(docs);
-				menu.add(mi = new JMenuItem(text("Application Settings…")));
-				mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ GAppSettingsDialog.show(GLauncher.this, file); }});
-				addTranslateAheadItem(menu, file);
-				addPortableItem(menu, file);
-			}else if(StackTranslation.isStackFile(file)){ addStackSettingsItem(menu, file); addTranslateAheadItem(menu, file); }
-			menu.add(mi = new JMenuItem(text("Show in Finder")));
-			mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){ revealFile(file); }});
-			mi.setEnabled(file.exists());
-			menu.add(mi = new JMenuItem(text(registered ? "Remove from Dock" : "Add to Dock")));
-			mi.addActionListener(new ActionListener(){ public void actionPerformed(ActionEvent e){
-				if(registered) LauncherStore.get().removeFromDock(file); else LauncherStore.get().addToDock(file); refreshDock(); }});
-			if(isRunning){
-				menu.addSeparator();
-				addQuitItems(menu, running);
-			}else if(isOpen){
-				menu.addSeparator();
-				addCloseStackItems(menu, file);
-			}
+			// the button's own dock command acts on the tab it is in: Remove from Dock (a program running from outside the dock: Add to Dock)
+			JMenuItem dockItem = new JMenuItem(text(registered ? "Remove from Dock" : "Add to Dock"));
+			dockItem.addActionListener(e -> { if(registered) LauncherStore.get().removeFromDock(file); else LauncherStore.get().addToDock(file); refreshDock(); });
+			//移動した(Locate…): 場所を教えると、ドック・個別設定・書類の記録がまとめて新しい場所に移る
+			addItemCommands(menu, file, running!=null && !running.finished ? running : null, stackOpen && isOpenStack(file), this::activate, () -> GLauncher.this.locate(file), dockItem);
 			return menu;
 		}
 	}

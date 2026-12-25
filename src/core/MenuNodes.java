@@ -57,6 +57,17 @@ final class MKeyStroke {
 	final Object nativeStroke;
 	MKeyStroke(int keyCode, Object nativeStroke) { this.keyCode = keyCode; this.nativeStroke = nativeStroke; }
 	int getKeyCode() { return keyCode; }
+
+	/** The key as a menu item's Command character (the commandChar), 0 for none to show. A script's key is its character; the
+	 *  app's own items carry Java key codes, where Command-+ (Bring Closer: VK_PLUS 0x209) and Command-~ (Back: VK_DEAD_TILDE
+	 *  0x83, VK_BACK_QUOTE 0xC0) are not their characters (the commandChar of Bring Closer read "ȉ") */
+	char commandChar() {
+		switch (keyCode) {
+			case 0x209: return '+';
+			case 0x83: case 0xC0: return '~';
+			default: return keyCode >= 0x20 && keyCode < 0x7F ? (char) keyCode : 0;
+		}
+	}
 }
 
 /** A menu item (JMenuItem). */

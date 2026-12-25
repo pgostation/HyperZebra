@@ -24,7 +24,7 @@ import javax.swing.Timer;
  * TTalk.returnToIdle, OStack), so nothing is lost. A 68K external's drawing on the card window shows during the lock as well
  * ({@link #repaintThroughLock}).
  */
-class CardRepaintManager extends RepaintManager {
+class CardRepaintManager extends RepaintManager implements StackSpaces.CardPaints {
 	/** At most 8 ms, less on a screen refreshed more often than 125 times a second (DisplayRate). */
 	static long frameNanos() { return Math.min(8_000_000L, DisplayRate.periodNanos() * 9 / 10); }
 	static final long FRAME_NANOS = 8_000_000L;
@@ -36,14 +36,38 @@ class CardRepaintManager extends RepaintManager {
 	/** Requests went to Swing at lastPass and its paint has not run yet. */
 	private boolean paintQueued;
 	private final Timer flushTimer;
+	/** An extra space's manager (StackSpaces.cardPaints), which Swing does not know; null in the main space. */
+	private static CardRepaintManager own;
+
+	/** A request that passed: to Swing's own RepaintManager. */
+	private void toSwing(JComponent c, int x, int y, int w, int h) {
+		if(this==own) StackSpaces.dirtySink.add(c, x, y, w, h);
+		else super.addDirtyRegion(c, x, y, w, h);
+	}
+	@Override public boolean dirty(JComponent c, int x, int y, int w, int h) {
+		JComponent card = PCARD.pc!=null ? PCARD.pc.mainPane : null;
+		if(card==null || !(c==card || SwingUtilities.isDescendingFrom(c, card))) return false;
+		addDirtyRegion(c, x, y, w, h);
+		return true;
+	}
+	@Override public synchronized void painting() { paintQueued = false; }
+	@Override public synchronized Rectangle waiting(JComponent c) { return pending.get(c); }
+	@Override public synchronized void clean(JComponent c) { pending.remove(c); }
 
 	CardRepaintManager() {
+		if(!StackSpace.EXTRA) StackSpaces.dirtySink = this::toSwing;
 		flushTimer = new Timer(1, e -> flush());
 		flushTimer.setRepeats(false);
 	}
 
 	/** Installs the manager (on the EDT); keeps one that is already a CardRepaintManager (tests may subclass it). */
 	static void install() {
+		if(StackSpace.EXTRA){ //Swing has one manager, the main space's: this one takes its own card's requests from there
+			CardRepaintManager m = new CardRepaintManager();
+			own = m;
+			StackSpaces.cardPaints.add(m);
+			return;
+		}
 		Runnable task = () -> {
 			if(!(RepaintManager.currentManager(null) instanceof CardRepaintManager)){
 				RepaintManager.setCurrentManager(new CardRepaintManager());
@@ -57,7 +81,9 @@ class CardRepaintManager extends RepaintManager {
 	public void addDirtyRegion(JComponent c, int x, int y, int w, int h) {
 		JComponent card = PCARD.pc!=null ? PCARD.pc.mainPane : null;
 		if(card==null || c==null || w<=0 || h<=0 || !(c==card || SwingUtilities.isDescendingFrom(c, card))){
-			super.addDirtyRegion(c, x, y, w, h);
+			//the card of a stack that runs beside this one (its own frames, its own lock screen)
+			if(!StackSpace.EXTRA && c!=null && w>0 && h>0) for(StackSpaces.CardPaints p : StackSpaces.cardPaints) if(p.dirty(c, x, y, w, h)) return;
+			toSwing(c, x, y, w, h);
 			return;
 		}
 		//スタック個別設定の速度制限: スクリプトによる再描画は当時のHyperCardの描画時間を払う(ロック中は画面への転送なし)
@@ -89,7 +115,7 @@ class CardRepaintManager extends RepaintManager {
 				pass = false;
 			}
 		}
-		if(pass) super.addDirtyRegion(c, x, y, w, h);
+		if(pass) toSwing(c, x, y, w, h);
 	}
 
 	/**
@@ -103,12 +129,12 @@ class CardRepaintManager extends RepaintManager {
 		if(card==null) return;
 		if(!HZ.lockedScreen || HZ.capturingEffect){ card.repaint(); return; }
 		if(VEffect.oldoff==null && !VEffect.lazyLock) return;
-		RepaintManager m = RepaintManager.currentManager(card);
+		RepaintManager m = own!=null ? own : RepaintManager.currentManager(card);
 		if(m instanceof CardRepaintManager) ((CardRepaintManager)m).passLocked(card);
 		else card.repaint();
 	}
 	private void passLocked(JComponent card) {
-		super.addDirtyRegion(card, 0, 0, card.getWidth(), card.getHeight());
+		toSwing(card, 0, 0, card.getWidth(), card.getHeight());
 	}
 
 	/** A request on {@code c} in card window pixels (clipped to {@code c}). */
@@ -159,13 +185,14 @@ class CardRepaintManager extends RepaintManager {
 		if(HZ.lockedScreen && !HZ.capturingEffect && VEffect.oldoff==null && !VEffect.lazyLock) return;
 		for(Map.Entry<JComponent, Rectangle> e : regions.entrySet()){
 			Rectangle r = e.getValue();
-			super.addDirtyRegion(e.getKey(), r.x, r.y, r.width, r.height);
+			toSwing(e.getKey(), r.x, r.y, r.width, r.height);
 		}
 	}
 
 	@Override
 	public void paintDirtyRegions() {
 		synchronized(this){ paintQueued = false; }
+		for(StackSpaces.CardPaints p : StackSpaces.cardPaints) p.painting();
 		super.paintDirtyRegions();
 	}
 
@@ -175,6 +202,7 @@ class CardRepaintManager extends RepaintManager {
 		Rectangle dirty = super.getDirtyRegion(c);
 		synchronized(this){
 			Rectangle waiting = pending.get(c);
+			for(StackSpaces.CardPaints p : StackSpaces.cardPaints) if(waiting==null) waiting = p.waiting(c);
 			if(waiting==null) return dirty;
 			if(dirty==null || dirty.isEmpty()) return new Rectangle(waiting);
 			return dirty.union(waiting);
@@ -184,6 +212,7 @@ class CardRepaintManager extends RepaintManager {
 	@Override
 	public void markCompletelyClean(JComponent c) {
 		synchronized(this){ pending.remove(c); }
+		for(StackSpaces.CardPaints p : StackSpaces.cardPaints) p.clean(c);
 		super.markCompletelyClean(c);
 	}
 

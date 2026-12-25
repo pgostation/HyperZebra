@@ -13,6 +13,7 @@ import java.awt.LayoutManager;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.WindowEvent;
@@ -76,8 +77,32 @@ final class GIde {
 	/** Tests: the IDE's place and pane sizes are not read from or written to the user's preferences. */
 	static boolean usePrefs = true;
 
-	private static Preferences prefs() {
+	static Preferences prefs() {
 		return usePrefs ? Preferences.userRoot().node("HyperZebra/IDE") : null;
+	}
+
+	/**
+	 * A stack New Stack just made, being opened: once it is the stack shown and no handler runs (its openStack and openCard
+	 * have run), the IDE opens on it, as Edit Mode would. It opened in the classic window, an empty card with no tools.
+	 * Given up after a few seconds (the stack did not open, or the user went on to another).
+	 */
+	static void editWhenOpened(java.io.File stackFile) {
+		if(!enabled || stackFile==null) return;
+		java.io.File wanted = stackFile.getAbsoluteFile();
+		long until = System.currentTimeMillis()+8000;
+		Runnable start = () -> {
+			Timer wait = new Timer(100, null);
+			wait.addActionListener(e -> {
+				if(System.currentTimeMillis()>until){ wait.stop(); return; }
+				OStack st = PCARD.pc!=null ? PCARD.pc.stack : null;
+				if(st==null || st.file==null || st.curCard==null || !TTalk.idle) return;
+				if(!StackBundle.host(st.file).getAbsoluteFile().equals(wanted)) return; //the stack before, still: not opened yet
+				wait.stop();
+				returnToEditing();
+			});
+			wait.start();
+		};
+		if(SwingUtilities.isEventDispatchThread()) start.run(); else SwingUtilities.invokeLater(start);
 	}
 
 	// ------------------------------------------------------------------ the classic window as it was left
@@ -344,8 +369,9 @@ final class GIde {
 	/** The strip below the tabs where a window that can be docked (the timeline) sits short, the card still in view. */
 	private static JPanel dock;
 	private static Hosted docked;
-	/** The timeline was last put in the strip (it opens there again). */
-	private static boolean preferDocked;
+	/** Where each kind of window was last put: in the strip (true) or a tab; it opens there again (its dockFirst() until moved). */
+	private static final HashMap<Class<?>, Boolean> preferDocked = new HashMap<Class<?>, Boolean>();
+	private static boolean prefersDock(java.awt.Window f) { return preferDocked.getOrDefault(f.getClass(), ((IdeHostable)f).dockFirst()); }
 	private static JTabbedPane tabs;
 	private static JPanel cardTab, canvasHost, canvasBars, rightPane, inspectorHolder, paintPane, layerHolder;
 	private static IdePaintSwatches paintSwatches;
@@ -497,13 +523,39 @@ final class GIde {
 
 		// left: cards, and the parts of the card shown
 		cardModel = new DefaultListModel<Integer>();
-		cardList = new JList<Integer>(cardModel);
+		cardList = new JList<Integer>(cardModel){
+			private static final long serialVersionUID = 1L;
+			@Override protected void paintComponent(java.awt.Graphics g){
+				super.paintComponent(g);
+				paintNewCardHint(this, g);
+			}
+			//JList chooses by what its values begin with: here the card ids, which no row shows
+			@Override public int getNextMatch(String prefix, int from, javax.swing.text.Position.Bias bias){ return -1; }
+			//digits choose by the card's number, the one in the row
+			@Override protected void processKeyEvent(KeyEvent e){
+				int digit = e.getID()==KeyEvent.KEY_TYPED && !e.isAltDown() && !e.isControlDown() && !e.isMetaDown() ? Character.digit(e.getKeyChar(), 10) : -1;
+				if(digit<0){ super.processKeyEvent(e); return; }
+				e.consume();
+				int at = typedCard(digit, e.getWhen(), getModel().getSize())-1;
+				if(at>=0){ setSelectedIndex(at); ensureIndexIsVisible(at); }
+			}
+		};
 		cardList.setName("ideCards");
+		//right-click: the card menu (New Card…), on the card under the pointer (it is gone to first, as a click does)
+		cardList.addMouseListener(new MouseAdapter(){
+			@Override public void mousePressed(MouseEvent e){ if(e.isPopupTrigger()) showCardMenu(e); }
+			@Override public void mouseReleased(MouseEvent e){ if(e.isPopupTrigger()) showCardMenu(e); }
+		});
 		cardList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
 		cardList.setCellRenderer(new DefaultListCellRenderer(){
 			private static final long serialVersionUID = 1L;
 			@Override public Component getListCellRendererComponent(JList<?> l, Object value, int index, boolean sel, boolean focus){
-				super.getListCellRendererComponent(l, cardText(index, (Integer)value), index, sel, focus);
+				String text = cardText(index, (Integer)value);
+				//a card with no name: its number, and in grey that it has none ("1  id 5494" was a number that meant nothing)
+				String noName = (index+1)+"  "+International.t("(no name)");
+				if(text.startsWith(noName) && !sel) text = "<html>"+(index+1)+"&nbsp;&nbsp;<span style='color:#8c8c8c'>"
+					+International.t("(no name)").replace("&", "&amp;").replace("<", "&lt;")+"</span>"+escapeHtml(text.substring(noName.length())).replace("  ", "&nbsp;&nbsp;")+"</html>";
+				super.getListCellRendererComponent(l, text, index, sel, focus);
 				return this;
 			}
 		});
@@ -657,6 +709,18 @@ final class GIde {
 		});
 
 		watcher = new Timer(300, e -> tick());
+		//another window size: the panes share it again (folded or narrowed in a small window, they come back in a larger one)
+		root.addComponentListener(new java.awt.event.ComponentAdapter(){
+			@Override public void componentResized(java.awt.event.ComponentEvent e){ if(active) applyDividers(); }
+		});
+		//the inspector's form is as wide as its pane: made again once the pane has another width
+		inspectorScroll.addComponentListener(new java.awt.event.ComponentAdapter(){
+			@Override public void componentResized(java.awt.event.ComponentEvent e){
+				if(!inspectorShows() || inspectorBuiltFor==inspectorWidth()) return;
+				if(inspectorTimer==null){ inspectorTimer = new Timer(100, x -> { if(inspectorBuiltFor!=inspectorWidth()) rebuildInspector(); }); inspectorTimer.setRepeats(false); }
+				inspectorTimer.restart();
+			}
+		});
 	}
 
 	private static boolean stripHidden;
@@ -705,7 +769,8 @@ final class GIde {
 
 	/**
 	 * A part tool's sub-tools: the arrow (choose, move and resize parts, as the tool always did) and one button per kind.
-	 * With a kind chosen, a drag on the card draws a new part of that kind (a click draws nothing); the arrow comes back after.
+	 * With a kind chosen, a drag on the card draws a new part of that kind, a click puts one of the usual size there
+	 * ({@link #clickedPartPlace}); the arrow comes back after.
 	 */
 	private static JPanel partSubTools(String tool, int[] kinds, String[] names) {
 		JPanel p = subStrip();
@@ -722,9 +787,10 @@ final class GIde {
 			b.setName(tool+":"+(i<0 ? "select" : tool.equals("Shape") ? names[i] : String.valueOf(kind)));
 			b.putClientProperty("kind", kind);
 			String tip;
+			//(how: "Draw: Standard" did not say that a drag on the card draws it, or a click puts one of the usual size)
 			if(i<0) tip = International.t("Choose, move and resize parts");
-			else if(tool.equals("Shape")) tip = International.t("Draw: {0}", ShapeEditor.kindName(names[i]));
-			else tip = International.t("Draw: {0}", PCARD.pc.intl.getDialogText(names[i]));
+			else if(tool.equals("Shape")) tip = International.t("{0}: drag on the card (a click: the usual size)", ShapeEditor.kindName(names[i]));
+			else tip = International.t("{0}: drag on the card (a click: the usual size)", PCARD.pc.intl.getDialogText(names[i]));
 			b.setToolTipText(tip);
 			b.setFocusable(false);
 			b.setMargin(new java.awt.Insets(0, 0, 0, 0));
@@ -774,7 +840,7 @@ final class GIde {
 		tileGrid.setSelected(TileCardEdit.grid);
 		tileGrid.addActionListener(e -> { TileCardEdit.grid = tileGrid.isSelected(); TileCardEdit.changed(); });
 		p.add(tileGrid);
-		tileHits = (JToggleButton)subButton3D("tilehits", International.t("Show the hits: solid red, platform blue (H)"), true);
+		tileHits = (JToggleButton)subButton3D("tilehits", International.t("Show the hits: solid red, platform blue, walkCost as a number (H)"), true);
 		tileHits.setName("Tile:tilehits");
 		tileHits.setSelected(TileCardEdit.hits);
 		tileHits.addActionListener(e -> { TileCardEdit.hits = tileHits.isSelected(); TileCardEdit.changed(); });
@@ -954,10 +1020,10 @@ final class GIde {
 	private static void inspect(OObject o) {
 		if(o instanceof ONode3D n){
 			Scene3DPart in = n.part();
-			if(in!=null) showInspector(Scene3DInfoPanel.inspector(in.shape, n, GIde::changedBeside3D));
+			if(in!=null){ showInspector(Scene3DInfoPanel.inspector(in.shape, n, GIde::changedBeside3D)); inspectorAgain = () -> inspect(o); }
 			return;
 		}
-		if(o instanceof OShape s && Scene3DWorld.is(s)){ showInspector(Scene3DInfoPanel.inspector(s, null, GIde::changedBeside3D)); return; }
+		if(o instanceof OShape s && Scene3DWorld.is(s)){ showInspector(Scene3DInfoPanel.inspector(s, null, GIde::changedBeside3D)); inspectorAgain = () -> inspect(o); return; }
 		AuthDialog.openAuthDialog(PCARD.pc, o.objectType, o);
 	}
 
@@ -987,7 +1053,10 @@ final class GIde {
 	private static String label3D(Object u) {
 		if(u instanceof ONode3D n){
 			String kind = switch(n.kind){ case ONode3D.CAMERA -> International.t("Camera"); case ONode3D.LIGHT -> International.t("Light"); case ONode3D.EMITTER -> International.t("Emitter"); default -> International.t("Model"); };
-			return kind+"  "+(n.name.isEmpty() ? "id "+n.id : "“"+n.name+"”");
+			String text = kind+"  "+(n.name.isEmpty() ? "id "+n.id : "“"+n.name+"”");
+			// (which camera the card looks through: the first, or the one its space names)
+			Scene3DPart seen = n.kind==ONode3D.CAMERA && n.part()!=null ? Scene3DPart.seenIn(n.part()) : null;
+			return seen!=null && seen.camera()==n ? text+"  · "+International.t("the card's camera") : text;
 		}
 		return International.t("3D Space");
 	}
@@ -1016,6 +1085,17 @@ final class GIde {
 		ShapeEditor.drawing = tool.equals("Shape") && kind>=0;
 		if(shapeKind!=null) ShapeEditor.currentKind = shapeKind;
 		refreshSubTools();
+	}
+
+	/**
+	 * A click (no drag) on the card with a part kind chosen: the top left of a new part of the usual size (w × h, as the
+	 * Objects menu makes one), at the clicked point and moved in as far as it needs to be all on the card. Card coordinates.
+	 * (A click used to draw nothing: beginners clicked the card, saw nothing and did not know a drag was needed.)
+	 */
+	static java.awt.Point clickedPartPlace(int x, int y, int w, int h) {
+		OStack st = PCARD.pc!=null ? PCARD.pc.stack : null;
+		int cw = st!=null ? st.width : x+w, ch = st!=null ? st.height : y+h;
+		return new java.awt.Point(Math.max(0, Math.min(x, cw-w)), Math.max(0, Math.min(y, ch-h)));
 	}
 
 	/** A part was drawn with a sub-tool: the arrow is chosen again (ButtonGUI, FieldGUI, ShapeTool call it). */
@@ -1117,18 +1197,48 @@ final class GIde {
 		return b;
 	}
 
+	/**
+	 * Prev and Next as one small pair: Aqua's push buttons were 75 px each for an arrow, and the card's number and name after
+	 * them had 40 px left of a 440 px tab ("カー…").
+	 */
+	private static JPanel prevNext() {
+		JPanel pair = new JPanel(new java.awt.GridLayout(1, 2, 0, 0));
+		pair.setOpaque(false);
+		String[][] both = {{"Prev", "Prev", "go prev", "first"}, {"Next", "Next", "go next", "last"}};
+		for(String[] b : both){
+			boolean left = b[3].equals("first");
+			//(a drawn triangle, not the text ◀: Aqua's padding left no room for text in a narrow button, it showed "…")
+			JButton button = new JButton(new javax.swing.Icon(){
+				@Override public int getIconWidth(){ return IdeScale.px(8); }
+				@Override public int getIconHeight(){ return IdeScale.px(9); }
+				@Override public void paintIcon(Component c, java.awt.Graphics g, int x, int y){
+					java.awt.Graphics2D g2 = (java.awt.Graphics2D)g.create();
+					g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+					g2.setColor(c.isEnabled() ? c.getForeground() : Color.GRAY);
+					int w = getIconWidth(), h = getIconHeight();
+					java.awt.Polygon tri = left ? new java.awt.Polygon(new int[]{x+w, x, x+w}, new int[]{y, y+h/2, y+h}, 3)
+						: new java.awt.Polygon(new int[]{x, x+w, x}, new int[]{y, y+h/2, y+h}, 3);
+					g2.fill(tri);
+					g2.dispose();
+				}
+			});
+			button.getAccessibleContext().setAccessibleName(PCARD.pc.intl.getText(b[1]));
+			button.setToolTipText(PCARD.pc.intl.getText(b[1]));
+			button.setFocusable(false);
+			button.putClientProperty("JButton.buttonType", "segmented"); //(macOS: joined, as wide as the arrow; elsewhere ignored)
+			button.putClientProperty("JButton.segmentPosition", b[3]);
+			button.setMargin(new Insets(1, 2, 1, 2));
+			button.setPreferredSize(new Dimension(IdeScale.px(28), button.getPreferredSize().height));
+			String go = b[2];
+			button.addActionListener(e -> go(go));
+			pair.add(button);
+		}
+		return pair;
+	}
+
 	private static JPanel cardBar() {
 		JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
-		JButton prev = new JButton("◀");
-		prev.setToolTipText(PCARD.pc.intl.getText("Prev"));
-		prev.setFocusable(false);
-		prev.addActionListener(e -> go("go prev"));
-		JButton next = new JButton("▶");
-		next.setToolTipText(PCARD.pc.intl.getText("Next"));
-		next.setFocusable(false);
-		next.addActionListener(e -> go("go next"));
-		bar.add(prev);
-		bar.add(next);
+		bar.add(prevNext());
 		bar.add(separator());
 		bgToggle = barCheck(PCARD.pc.intl.getText("Background"));
 		bgToggle.setName("ideBackground");
@@ -1161,14 +1271,7 @@ final class GIde {
 
 	private static JPanel paintBar() {
 		JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
-		JButton prev = new JButton("◀");
-		prev.setFocusable(false);
-		prev.addActionListener(e -> go("go prev"));
-		JButton next = new JButton("▶");
-		next.setFocusable(false);
-		next.addActionListener(e -> go("go next"));
-		bar.add(prev);
-		bar.add(next);
+		bar.add(prevNext());
 		bar.add(separator());
 		paintBgToggle = barCheck(PCARD.pc.intl.getText("Background"));
 		JToggleButton bg = paintBgToggle;
@@ -1233,23 +1336,42 @@ final class GIde {
 		applyFit();
 	}
 
-	/** The percent that shows the whole card in the tab: 5% steps, never more than the usual zoom, at least 25%. */
-	private static int fitPercent() {
+	/**
+	 * The percent the card is shown at (0: the usual zoom). A whole magnification, so that a card pixel is always the same
+	 * number of screen pixels: the usual zoom without its fraction, and with Whole Card the largest one that fits the tab.
+	 * Only a card larger than the tab at 100% is made smaller, and only with Whole Card: to half its size on a Retina display
+	 * (a card pixel is a screen pixel there) when that fits, else in 5% steps, at least 25%.
+	 */
+	private static int cardPercent() {
 		OStack st = PCARD.pc.stack;
 		if(st==null || st.width<=0 || st.height<=0) return 0;
 		int natural = PCARD.usualScalePercent();
-		Dimension view = canvasScroll.getViewport().getExtentSize();
-		int w = view.width-2*CanvasLayout.MARGIN, h = view.height-2*CanvasLayout.MARGIN;
-		if(w<=0 || h<=0) return 0;
-		int p = (int)Math.floor(Math.min(w*100.0/st.width, h*100.0/st.height)/5)*5;
-		p = Math.max(25, Math.min(natural, p));
+		//(the tab's whole room: a card that fits has no scroll bars, those of the size before do not count)
+		int w = canvasScroll.getWidth(), h = canvasScroll.getHeight();
+		double room = fit && w>0 && h>0 ? Math.min(w*100.0/st.width, h*100.0/st.height) : Double.MAX_VALUE;
+		java.awt.GraphicsConfiguration screen = PCARD.pc.getGraphicsConfiguration();
+		int p = wholePercent(natural, room, screen!=null ? screen.getDefaultTransform().getScaleX() : 1);
 		return p==natural ? 0 : p;
 	}
 
-	/** Shows the card at the Fit percent (or the usual zoom again): the card's views are made again at the new size. */
+	/** {@link #cardPercent} from the usual zoom, the percent that would just fill the room, and the display's own scale. */
+	static int wholePercent(int natural, double room, double device) {
+		if(room>=100) return Math.max(100, (int)Math.min(natural, room)/100*100);
+		if(room>=50 && device==2) return 50;
+		return Math.max(25, (int)Math.floor(room/5)*5);
+	}
+
+	/** The usual zoom was chosen anew (Settings, the stack's own): shown from it, then at the IDE's magnification again. */
+	static void usualZoomChanged() {
+		if(!active) return;
+		PCARD.ideScalePercent = 0;
+		refit();
+	}
+
+	/** Shows the card at {@link #cardPercent}: the card's views are made again at the new size. */
 	private static void applyFit() {
 		if(!active) return;
-		int want = fit ? fitPercent() : 0;
+		int want = cardPercent();
 		if(want==PCARD.ideScalePercent) return;
 		setScale(want);
 	}
@@ -1281,9 +1403,9 @@ final class GIde {
 		return null;
 	}
 
-	/** The tab changed size (a pane opened or closed, the window resized): Fit fits again, a moment later. */
+	/** The tab changed size (a pane opened or closed, the window resized): the card's size is judged again, a moment later. */
 	private static void refit() {
-		if(!fit || !active) return;
+		if(!active) return;
 		if(fitTimer==null){ fitTimer = new Timer(200, e -> applyFit()); fitTimer.setRepeats(false); }
 		fitTimer.restart();
 	}
@@ -1332,7 +1454,7 @@ final class GIde {
 		for(Hosted h : new ArrayList<Hosted>(hosted)) if(!((IdeHostable)h.frame).belongsTo(st)){ giveBack(h); hosted.remove(h); remembered.add(h); }
 		for(Hosted r : new ArrayList<Hosted>(remembered)) if(((IdeHostable)r.frame).belongsTo(st) && find(r.frame)==null){ remembered.remove(r); host(r.frame); }
 		lastInspected = null;
-		if(fit) refit();
+		refit();
 	}
 
 	// ------------------------------------------------------------------ a stack left for a window of its own
@@ -1462,6 +1584,7 @@ final class GIde {
 		int images = 0;
 		for(Hosted h : allHosted()) if(h.frame instanceof IconEditor && ((IconEditor)h.frame).belongsTo(st) && ((IconEditor)h.frame).hasDraft()) images++;
 		if(images>0) items.add(International.t("Pictures being edited: {0}", images));
+		for(UnappliedEdits e : unappliedElsewhere(st)) items.add(e.unapplied());
 		ResSession session = ResSession.find(st);
 		if(session!=null && session.isDirty()) items.add(International.t("Resources"));
 		int icons = 0;
@@ -1470,18 +1593,35 @@ final class GIde {
 		return items;
 	}
 
+	/** The other editors with edits not applied (a timeline, a card animation, a shader, a sound): the pictures are counted together. */
+	private static ArrayList<UnappliedEdits> unappliedElsewhere(OStack st) {
+		ArrayList<UnappliedEdits> list = new ArrayList<UnappliedEdits>();
+		for(UnappliedEdits e : UnappliedQuestion.of(st, false)) if(!(e instanceof IconEditor && isEditorTab((IconEditor)e))) list.add(e);
+		return list;
+	}
+	private static boolean isEditorTab(java.awt.Window f) {
+		for(Hosted h : allHosted()) if(h.frame==f) return true;
+		return false;
+	}
+
 	private static ArrayList<Hosted> allHosted() {
 		ArrayList<Hosted> all = new ArrayList<Hosted>(hosted);
 		all.addAll(remembered);
 		return all;
 	}
 
+	/** What the editors of this stack are drawing goes where a save takes it from; another stack's (parked) stay its. */
+	private static void saveDraftsOf(OStack st) {
+		for(Hosted h : allHosted()) if(((IdeHostable)h.frame).belongsTo(st)) ((IdeHostable)h.frame).applyDraft();
+	}
+
 	/** Save in the close question: drafts into the stack; false when something could not be saved (the close stops). */
 	private static boolean saveDrafts() {
 		PCARD pc = PCARD.pc;
 		OStack st = pc.stack;
-		for(Hosted h : allHosted()) if(((IdeHostable)h.frame).belongsTo(st)) ((IdeHostable)h.frame).applyDraft(); //another stack's (parked) stay its
+		saveDraftsOf(st);
 		PaintTool.owner = pc;
+		if(!UnappliedQuestion.applyAll(unappliedElsewhere(st))) return false;
 		ScriptEditor editor = st.scriptEditor;
 		if(editor!=null && editor.hasUnsaved()) editor.saveAll();
 		if(editor!=null && editor.hasUnsaved()) return false;
@@ -1497,6 +1637,7 @@ final class GIde {
 		ScriptEditor editor = st.scriptEditor;
 		if(editor!=null) editor.dropUnsaved();
 		for(Hosted h : allHosted()) if(h.frame instanceof IconEditor && ((IconEditor)h.frame).belongsTo(st)) ((IconEditor)h.frame).dropDraft();
+		for(UnappliedEdits e : unappliedElsewhere(st)) e.dropEdits();
 		ResSession session = ResSession.find(st);
 		if(session!=null) session.discard();
 		pendingIcons.keySet().removeIf(b -> b.parent instanceof OCardBase && ((OCardBase)b.parent).stack==st);
@@ -1508,9 +1649,11 @@ final class GIde {
 		try{ TTalk.doScriptforMenu(script); }catch(xTalkException ex){}
 	}
 
-	/** The card pane in the middle of the card tab at its size (scrolled when bigger than the tab). */
+	/** The card pane in the middle of the card tab at its size (scrolled when bigger than the tab). The margin round it gives
+	 *  way before the card does: a card that just fits the tab is shown whole at its size, without scroll bars. */
 	private static final class CanvasLayout implements LayoutManager {
 		static final int MARGIN = 16;
+		private static int margin(int card, int room) { return card<=room ? Math.min(MARGIN, (room-card)/2) : MARGIN; }
 		private Dimension cardSize() {
 			PCARD pc = PCARD.pc;
 			if(pc!=null && pc.stack!=null && pc.stack.width>0) return new Dimension(PCARD.toPhysical(pc.stack.width), PCARD.toPhysical(pc.stack.height));
@@ -1518,11 +1661,18 @@ final class GIde {
 		}
 		public void addLayoutComponent(String name, Component comp){}
 		public void removeLayoutComponent(Component comp){}
-		public Dimension preferredLayoutSize(Container parent){ Dimension d = cardSize(); return new Dimension(d.width+2*MARGIN, d.height+2*MARGIN); }
+		public Dimension preferredLayoutSize(Container parent){ 
+			Dimension d = cardSize();
+			//both ways or neither: a card scrolled one way has a bar in the other way's room
+			boolean whole = d.width<=canvasScroll.getWidth() && d.height<=canvasScroll.getHeight();
+			return new Dimension(d.width+2*(whole ? margin(d.width, canvasScroll.getWidth()) : MARGIN),
+				d.height+2*(whole ? margin(d.height, canvasScroll.getHeight()) : MARGIN));
+		}
 		public Dimension minimumLayoutSize(Container parent){ return preferredLayoutSize(parent); }
 		public void layoutContainer(Container parent){
 			Dimension d = cardSize();
-			int x = Math.max(MARGIN, (parent.getWidth()-d.width)/2), y = Math.max(MARGIN, (parent.getHeight()-d.height)/2);
+			Dimension all = preferredLayoutSize(parent);
+			int x = Math.max((all.width-d.width)/2, (parent.getWidth()-d.width)/2), y = Math.max((all.height-d.height)/2, (parent.getHeight()-d.height)/2);
 			for(Component c : parent.getComponents()) c.setBounds(x, y, d.width, d.height);
 		}
 	}
@@ -1565,8 +1715,9 @@ final class GIde {
 		hostOpenEditors();
 		refreshAll();
 		SwingUtilities.invokeLater(GIde::measureToolStrip); //the floating palette comes there next time
-		if(fit) SwingUtilities.invokeLater(GIde::applyFit);
+		SwingUtilities.invokeLater(GIde::applyFit);
 		if(!pendingIcons.isEmpty() && pc.stack.curCard!=null) OCard.reloadCurrentCard(); //the provisional icons show again
+		java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(dividerWatch, java.awt.AWTEvent.MOUSE_EVENT_MASK);
 		watcher.start();
 		pc.mainPane.repaint();
 		pc.toFront();
@@ -1578,6 +1729,7 @@ final class GIde {
 		PCARD pc = PCARD.pc;
 		if(!active) return;
 		watcher.stop();
+		java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(dividerWatch);
 		stopPlaying();
 		if(tool3D || Scene3DCardEdit.active()){ tool3D = false; Scene3DCardEdit.stop(); } //(Browse: the stack is tried as it is)
 		if(toolTile || TileCardEdit.active()){ toolTile = false; TileCardEdit.stop(); }
@@ -1632,19 +1784,50 @@ final class GIde {
 	private static Rectangle ideBounds() {
 		Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
 		Preferences p = prefs();
-		if(p!=null){
-			String s = p.get("bounds", null);
-			if(s!=null){
-				try{
-					String[] v = s.split(",");
-					Rectangle r = new Rectangle(Integer.parseInt(v[0]), Integer.parseInt(v[1]), Integer.parseInt(v[2]), Integer.parseInt(v[3]));
-					if(r.width>=400 && r.height>=300 && usable.intersects(r)) return r.intersection(usable);
-				}catch(RuntimeException ignored){}
-			}
-		}
+		Rectangle stored = p==null ? null : storedBounds(p.get("bounds", null), usableAreas());
+		if(stored!=null) return stored;
 		int w = Math.min(usable.width, Math.max(1000, PCARD.toPhysical(PCARD.pc.stack.width)+560));
 		int h = Math.min(usable.height, Math.max(700, PCARD.toPhysical(PCARD.pc.stack.height)+240));
 		return new Rectangle(usable.x+(usable.width-w)/2, usable.y+(usable.height-h)/2, w, h);
+	}
+
+	/** The displays' areas for windows (without menu bar and Dock), the main display's first. */
+	private static ArrayList<Rectangle> usableAreas() {
+		GraphicsEnvironment ge = GraphicsEnvironment.getLocalGraphicsEnvironment();
+		ArrayList<Rectangle> areas = new ArrayList<Rectangle>();
+		areas.add(ge.getMaximumWindowBounds());
+		for(java.awt.GraphicsDevice d : ge.getScreenDevices()){
+			if(d==ge.getDefaultScreenDevice()) continue;
+			java.awt.GraphicsConfiguration gc = d.getDefaultConfiguration();
+			Rectangle b = gc.getBounds();
+			Insets in = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(gc);
+			areas.add(new Rectangle(b.x+in.left, b.y+in.top, b.width-in.left-in.right, b.height-in.top-in.bottom));
+		}
+		return areas;
+	}
+
+	/** The area that has the most of r, null when r is outside all of them. */
+	private static Rectangle areaOf(Rectangle r, java.util.List<Rectangle> areas) {
+		Rectangle best = null;
+		long most = 0;
+		for(Rectangle a : areas){
+			Rectangle part = r.intersection(a);
+			long size = part.isEmpty() ? 0 : (long)part.width*part.height;
+			if(size>most){ most = size; best = a; }
+		}
+		return best;
+	}
+
+	/** The IDE's place as it was left ("x,y,width,height"), on the display it was on; null: none, or that display is gone. */
+	static Rectangle storedBounds(String s, java.util.List<Rectangle> areas) {
+		if(s==null) return null;
+		try{
+			String[] v = s.split(",");
+			Rectangle r = new Rectangle(Integer.parseInt(v[0]), Integer.parseInt(v[1]), Integer.parseInt(v[2]), Integer.parseInt(v[3]));
+			if(r.width<400 || r.height<300) return null;
+			Rectangle area = areaOf(r, areas);
+			return area==null ? null : r.intersection(area);
+		}catch(RuntimeException e){ return null; }
 	}
 
 	/** Where the IDE's Button tool was in its window (frame coordinates), measured when the IDE was last shown. */
@@ -1664,7 +1847,6 @@ final class GIde {
 	 */
 	static Point toolPaletteTopLeft(int width, int height) {
 		PCARD pc = PCARD.pc;
-		Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
 		Point at = toolStripAt;
 		if(at==null){
 			Preferences p = prefs();
@@ -1675,6 +1857,9 @@ final class GIde {
 		}
 		if(at==null) at = new Point(330, 32); //about where it comes: the stack's name, the stack list and Browse before it
 		Rectangle ide = pc.stack!=null ? ideBounds() : pc.getBounds();
+		ArrayList<Rectangle> areas = usableAreas();
+		Rectangle usable = areaOf(ide, areas);
+		if(usable==null) usable = areas.get(0);
 		int x = ide.x+at.x-GToolBar.BUTTON_TOOL_X, y = ide.y+at.y-GToolBar.BUTTONS_Y;
 		Rectangle card = pc.getBounds();
 		if(card.intersects(new Rectangle(x, y, width, height)) && card.y-height-4>=usable.y) y = card.y-height-4;
@@ -1688,29 +1873,47 @@ final class GIde {
 	private static void restoreDividers() {
 		Preferences p = prefs();
 		if(p!=null){
-			leftWidth = p.getInt("left", leftWidth); rightWidth = p.getInt("inspector", rightWidth);
-			paintLeftWidth = p.getInt("paintLeft", paintLeftWidth); paintRightWidth = p.getInt("paintRight", paintRightWidth);
+			leftWidth = storedWidth(p, "left", leftWidth); rightWidth = storedWidth(p, "inspector", rightWidth);
+			paintLeftWidth = storedWidth(p, "paintLeft", paintLeftWidth); paintRightWidth = storedWidth(p, "paintRight", paintRightWidth);
 			if(fit!=p.getBoolean("fit", fit)){ fit = !fit; for(JToggleButton b : fitToggles) b.setSelected(fit); }
 			showMessage(messageShown || p.getBoolean("message", false));
 		}
 		applyDividers();
 	}
 
+	/** A pane's stored width. A pane the user folded is stored as -1: a 0 is from before, when a small window's folding was
+	 *  stored too and the pane never came back. */
+	private static int storedWidth(Preferences p, String key, int usual) {
+		int w = p.getInt(key, usual);
+		return w==0 ? usual : Math.max(0, w);
+	}
+	private static void storeWidth(Preferences p, String key, int w) { p.putInt(key, w>0 ? w : -1); }
+
 	private static void applyDividers() {
 		if(!sidePanesShown) return;
 		boolean paint = paintMode();
-		int w = PCARD.pc.getWidth();
+		Insets in = PCARD.pc.getInsets();
+		int w = PCARD.pc.getWidth()-in.left-in.right-outerSplit.getDividerSize()*2;
 		int left = paint ? paintLeftWidth : leftWidth, right = paint ? paintRightWidth : rightWidth;
-		// a narrow window folds the side panes so that the card keeps its room
-		int card = PCARD.toPhysical(PCARD.pc.stack!=null ? PCARD.pc.stack.width : 512);
-		if(w-left-right < Math.min(card, 480)) left = 0;
-		if(w-left-right < Math.min(card, 360)) right = 0;
+		// a narrow window: the panes give up what they have over their least widths while that makes room for the card at 100%
+		// (it is not made smaller for them); still too narrow for the card, the left one folds. The right one stays, with every
+		// setting in it. The widths chosen come back with a wider window.
+		int card = PCARD.pc.stack!=null ? PCARD.pc.stack.width : 512;
+		int leastRight = right>0 ? leastRight() : 0, leastLeft = Math.min(left, IdeScale.px(150));
+		int wantRight = right>0 ? Math.max(leastRight, right) : 0;
+		int need = card<=w-leastLeft-leastRight ? Math.min(card+2*CanvasLayout.MARGIN, w-leastLeft-leastRight) : Math.min(card, 480);
+		right = Math.max(leastRight, Math.min(wantRight, w-left-need));
+		left = Math.max(leastLeft, Math.min(left, w-right-need));
+		if(w-left-right < Math.min(card, 480)){
+			left = 0;
+			right = Math.max(leastRight, Math.min(wantRight, w-Math.min(card+2*CanvasLayout.MARGIN, 480)));
+		}
 		outerSplit.setDividerLocation(left);
 		//the inner split gets its width first: it gives every change of its width to its left part (resize weight 1), so
 		//a location set while it still had the whole width (side panes shown again after a script tab) moved the divider
 		//left by the left pane's width once laid out, and the inspector came back twice as wide
 		if(outerSplit.getWidth()>0) outerSplit.validate();
-		innerSplit.setDividerLocation(Math.max(0, w-left-right-outerSplit.getDividerSize()*2));
+		innerSplit.setDividerLocation(Math.max(0, w-left-right));
 	}
 
 	/** The card's panes (cards and parts on the left, the inspector or the paint colours on the right) are shown only with
@@ -1722,7 +1925,6 @@ final class GIde {
 		if(show==sidePanesShown) return;
 		if(dividerSize<0) dividerSize = outerSplit.getDividerSize();
 		if(!show){
-			rememberDividers();
 			sidePanesShown = false;
 			leftSplit.setVisible(false);
 			rightPane.setVisible(false);
@@ -1741,48 +1943,61 @@ final class GIde {
 		root.repaint();
 	}
 
-	private static void rememberDividers() {
-		if(!sidePanesShown) return;
-		int left = outerSplit.getDividerLocation();
-		int right = Math.max(0, outerSplit.getWidth()-outerSplit.getDividerSize()-left-innerSplit.getDividerLocation()-innerSplit.getDividerSize());
-		if(paintShown){ paintLeftWidth = left; paintRightWidth = right; }
-		else{ leftWidth = left; rightWidth = right; }
+	/**
+	 * The user let go of a divider (or of one of its fold buttons): that pane's width is the one to keep. Only here: the
+	 * widths a narrow window leaves the panes are not the user's (they were remembered as if they were, so the right pane
+	 * stayed away, or cut off, when the window was wide again and in the next session).
+	 */
+	private static void dividerMoved(JSplitPane split) {
+		if(!active || !sidePanesShown) return;
+		if(split==outerSplit){
+			int left = outerSplit.getDividerLocation();
+			if(paintShown) paintLeftWidth = left; else leftWidth = left;
+			return;
+		}
+		int right = innerSplit.getWidth()-innerSplit.getDividerLocation()-innerSplit.getDividerSize(), least = leastRight();
+		int keep = right<least/2 ? 0 : Math.max(least, right); //narrower than its contents: the least width, or folded
+		if(paintShown) paintRightWidth = keep; else rightWidth = keep;
+		if(keep!=right) innerSplit.setDividerLocation(innerSplit.getWidth()-keep-innerSplit.getDividerSize());
 	}
+
+	/** Follows the mouse on the two dividers, whichever look (light, dark) made them. */
+	private static final java.awt.event.AWTEventListener dividerWatch = e -> {
+		if(e.getID()!=MouseEvent.MOUSE_RELEASED || !(e.getSource() instanceof Component)) return;
+		for(Component c = (Component)e.getSource(); c!=null; c = c.getParent())
+			if(c instanceof javax.swing.plaf.basic.BasicSplitPaneDivider){
+				Container split = c.getParent();
+				if(split==outerSplit || split==innerSplit) SwingUtilities.invokeLater(() -> dividerMoved((JSplitPane)split)); //once the divider is there
+				return;
+			}
+	};
+
+	/** The least width of the right pane: every setting's row and every paint button is whole in it. */
+	private static int leastRight() { return IdeScale.px(LEAST_RIGHT); }
+	private static final int LEAST_RIGHT = 240;
 
 	/** Tool > IDE Size changed from {@code old} to {@code now} percent: the side panes grow with the text, the inspector's
 	 *  form is built again at the new size. */
 	static void sizeChanged(int old, int now) {
 		double r = now/(double)old;
-		if(active && sidePanesShown){
-			//the widths the user dragged to, unless a pane is folded now (a window too narrow for them): the folded 0 is not one
-			int keepLeft = paintShown ? paintLeftWidth : leftWidth, keepRight = paintShown ? paintRightWidth : rightWidth;
-			rememberDividers();
-			if(paintShown){ if(paintLeftWidth<=0) paintLeftWidth = keepLeft; if(paintRightWidth<=0) paintRightWidth = keepRight; }
-			else{ if(leftWidth<=0) leftWidth = keepLeft; if(rightWidth<=0) rightWidth = keepRight; }
-		}
 		leftWidth = (int)Math.round(leftWidth*r); rightWidth = (int)Math.round(rightWidth*r);
 		paintLeftWidth = (int)Math.round(paintLeftWidth*r); paintRightWidth = (int)Math.round(paintRightWidth*r);
 		if(!active) return;
 		applyDividers();
-		if(inspectorShows()){
-			OObject o = lastInspected;
-			clearInspector();
-			if(o!=null && !paintShown) AuthDialog.openAuthDialog(PCARD.pc, o.objectType, o);
-			lastInspected = o;
-		}
+		root.validate(); //the pane has its new width: the form is made for it
+		if(paintShown) clearInspector(); else rebuildInspector();
 		root.revalidate();
 		root.repaint();
 	}
 
 	private static void saveLayout() {
-		rememberDividers();
 		measureToolStrip();
 		Preferences p = prefs();
 		if(p==null) return;
 		Rectangle b = PCARD.pc.getBounds();
 		p.put("bounds", b.x+","+b.y+","+b.width+","+b.height);
-		p.putInt("left", leftWidth); p.putInt("inspector", rightWidth);
-		p.putInt("paintLeft", paintLeftWidth); p.putInt("paintRight", paintRightWidth);
+		storeWidth(p, "left", leftWidth); storeWidth(p, "inspector", rightWidth);
+		storeWidth(p, "paintLeft", paintLeftWidth); storeWidth(p, "paintRight", paintRightWidth);
 		p.putBoolean("message", messageShown);
 	}
 
@@ -1802,12 +2017,14 @@ final class GIde {
 		String now = currentToolName();
 		for(AbstractButton b : toolButtons){
 			boolean on = b.getName().equalsIgnoreCase(now);
-			if(b.isSelected()!=on) b.setSelected(on);
+			if(b.isSelected()==on) continue;
+			//a button group keeps its button chosen until another is: with Browse (playing in the IDE) none is
+			ButtonGroup group = !on && b.getModel() instanceof javax.swing.DefaultButtonModel ? ((javax.swing.DefaultButtonModel)b.getModel()).getGroup() : null;
+			if(group!=null) group.clearSelection(); else b.setSelected(on);
 		}
 		refreshSubTools();
 		boolean paint = paintMode();
 		if(paint!=paintShown){
-			rememberDividers();
 			showPaintPane(paint);
 			if(paint && !paintLeftFolded){ paintLeftFolded = true; } //the first paint view starts with the part tree folded
 			applyDividers();
@@ -1885,37 +2102,134 @@ final class GIde {
 		cardLabel.setText(International.t("Card {0} of {1}", index+1, st.cardIdList.size())+name+(HZ.editBackground ? "  ("+PCARD.pc.intl.getText("Background")+")" : ""));
 	}
 
-	private static Object shownCards; private static int shownCardCount = -1, shownCardId;
+	private static Object shownCards; private static int shownCardId;
+	/** The card ids in the list, in its order, and the rows in view as they read */
+	private static Object[] shownCardIds = {};
+	private static String shownCardRows = "";
 	private static final HashMap<Integer,OCard> cardsById = new HashMap<Integer,OCard>();
 
 	private static void refreshCards(boolean force) {
 		OStack st = PCARD.pc.stack;
 		if(st==null || st.curCard==null) return;
-		if(force || shownCards!=st || shownCardCount!=st.cardIdList.size()){
-			shownCards = st; shownCardCount = st.cardIdList.size();
+		//(the order too: sort, and a card moved, keep their number)
+		Object[] now = st.cardIdList.toArray();
+		if(force || shownCards!=st || !java.util.Arrays.equals(now, shownCardIds)){
+			shownCards = st; shownCardIds = now;
+			force = true; //(the card shown may be in another row)
 			cardsById.clear();
-			for(OCard c : st.cdCacheList) if(c.stack==st) cardsById.put(c.id, c);
+			for(OCard c : new ArrayList<OCard>(st.cdCacheList)) if(c.stack==st) cardsById.put(c.id, c);
 			adjusting = true;
 			try{
 				cardModel.clear();
-				ArrayList<Integer> ids = new ArrayList<Integer>(st.cardIdList);
-				for(Integer id : ids) cardModel.addElement(id);
+				for(Object id : now) cardModel.addElement((Integer)id);
 			}finally{ adjusting = false; }
 		}
 		if(force || shownCardId!=st.curCard.id){
 			shownCardId = st.curCard.id;
-			int at = st.cardIdList.indexOf(st.curCard.id);
+			int at = java.util.Arrays.asList(now).indexOf(st.curCard.id);
 			adjusting = true;
 			try{ if(at>=0){ cardList.setSelectedIndex(at); cardList.ensureIndexIsVisible(at); } }finally{ adjusting = false; }
 			updateCardLabel();
 		}
+		//a card or background renamed: the rows in view read differently
+		StringBuilder rows = new StringBuilder();
+		int first = cardList.getFirstVisibleIndex(), last = Math.min(cardList.getLastVisibleIndex(), cardModel.size()-1);
+		for(int i=Math.max(0, first); first>=0 && i<=last; i++) rows.append(cardText(i, cardModel.get(i))).append('\n');
+		if(!shownCardRows.contentEquals(rows)){ shownCardRows = rows.toString(); cardList.repaint(); }
+	}
+
+	private static int typedNumber; private static long typedAt;
+
+	/** The card number typed in the list: a digit within a second of the one before goes on with its number (1, 2: card 12)
+	 *  as long as there is such a card, else it begins a new one. 0: no card has it. */
+	private static int typedCard(int digit, long when, int cards) {
+		long number = when-typedAt<1000 ? typedNumber*10L+digit : digit;
+		if(number>cards) number = digit;
+		typedNumber = number>cards ? 0 : (int)number;
+		typedAt = when;
+		return typedNumber;
 	}
 
 	private static String cardText(int index, Integer id) {
 		OCard c = cardsById.get(id);
 		String name = c==null || c.name==null ? "" : c.name.trim();
 		String bg = c!=null && c.bg!=null && c.bg.name!=null && !c.bg.name.trim().isEmpty() ? "  ["+c.bg.name.trim()+"]" : "";
-		return (index+1)+"  "+(name.isEmpty() ? "id "+id : name)+bg;
+		return (index+1)+"  "+(name.isEmpty() ? International.t("(no name)") : name)+bg;
+	}
+	private static String escapeHtml(String s) { return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"); }
+
+	/** How New Card's key reads in this OS (the card list's hint). */
+	static String newCardKey() {
+		boolean mac = System.getProperty("os.name").toLowerCase().startsWith("mac os x");
+		return mac ? "⌘N" : "Ctrl+N";
+	}
+
+	/**
+	 * The card list of a stack with one card: below the card, in grey, how to add one (New Card's key or the list's menu).
+	 * Beginners looked for a way to add a card by the list and found none (it was only Edit > New Card). Gone at two cards.
+	 */
+	private static void paintNewCardHint(JList<Integer> list, java.awt.Graphics g) {
+		if(list.getModel().getSize()!=1) return;
+		Rectangle row = list.getCellBounds(0, 0);
+		if(row==null) return;
+		java.awt.Graphics2D g2 = (java.awt.Graphics2D)g.create();
+		try{
+			g2.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+			Font f = list.getFont();
+			g2.setFont(f.deriveFont(Math.max(9f, f.getSize2D()-1f)));
+			g2.setColor(IdeTheme.adapt(list, new Color(140, 140, 140)));
+			java.awt.FontMetrics fm = g2.getFontMetrics();
+			int y = row.y+row.height+fm.getHeight()/2+fm.getAscent();
+			for(String line : International.t("New card: {0}\nor right-click here", newCardKey()).split("\n")){
+				g2.drawString(line, row.x+8, y);
+				y += fm.getHeight();
+			}
+		}finally{ g2.dispose(); }
+	}
+
+	private static void showCardMenu(MouseEvent e) {
+		OStack st = PCARD.pc.stack;
+		if(st==null || st.curCard==null) return;
+		int at = cardList.locationToIndex(e.getPoint());
+		Rectangle row = at>=0 ? cardList.getCellBounds(at, at) : null;
+		Integer id = row!=null && row.contains(e.getPoint()) ? cardModel.get(at) : Integer.valueOf(st.curCard.id);
+		if(at>=0 && row!=null && row.contains(e.getPoint()) && at!=cardList.getSelectedIndex()) cardList.setSelectedIndex(at); //goes there
+		cardMenu(st, id).show(cardList, e.getX(), e.getY());
+	}
+
+	/**
+	 * The card list's menu, for the card {@code id} (the current one once the list has gone there): the Edit and Objects
+	 * menus' card items, chosen as from the menu bar (doMenu goes to the card first, so the stack sees them), and the card's
+	 * script. No item of its own: what it does, the menu bar does too.
+	 */
+	static javax.swing.JPopupMenu cardMenu(OStack st, int id) {
+		javax.swing.JPopupMenu m = new javax.swing.JPopupMenu();
+		m.setName("ideCardMenu");
+		String edit = PCARD.pc.intl.getText("Edit"), objects = PCARD.pc.intl.getText("Objects");
+		m.add(menuChoice("New Card", edit, true));
+		m.add(menuChoice("Copy Card", edit, true));
+		m.add(menuChoice("Paste Card", edit, CardClipboard.hasCard()));
+		m.add(menuChoice("Delete Card", edit, st.cardIdList.size()>1));
+		m.addSeparator();
+		m.add(menuChoice("Card Info…", objects, true));
+		javax.swing.JMenuItem script = new javax.swing.JMenuItem(PCARD.pc.intl.getDialogText("Script…"));
+		script.setName("Card Script");
+		script.setEnabled(StackProtection.effectiveUserLevel()>=5);
+		script.addActionListener(ev -> {
+			OCard cd = st.GetCardbyId(id);
+			if(cd!=null) ScriptEditor.openScriptEditor(PCARD.pc, cd);
+		});
+		m.add(script);
+		return m;
+	}
+
+	private static javax.swing.JMenuItem menuChoice(String item, String menu, boolean enabled) {
+		String shown = PCARD.pc.intl.getText(item);
+		javax.swing.JMenuItem mi = new javax.swing.JMenuItem(shown);
+		mi.setName(item);
+		mi.setEnabled(enabled);
+		mi.addActionListener(ev -> GMenuBrowse.chosenByUser(shown, menu));
+		return mi;
 	}
 
 	private static long shownParts = Long.MIN_VALUE;
@@ -1996,6 +2310,13 @@ final class GIde {
 
 	/** A row of the part tree chosen: the part is selected with its tool (a hidden or covered part too), the card or the
 	 *  background shows in the inspector. */
+	/** A part chosen from a list (the Info windows' Button List…): selected as from the part tree when the IDE shows; false without it. */
+	static boolean pickPart(OObject o) {
+		if(!active || o==null) return false;
+		pickFromTree(o);
+		return true;
+	}
+
 	private static void pickFromTree(OObject o) {
 		PCARD pc = PCARD.pc;
 		OStack st = pc.stack;
@@ -2085,15 +2406,36 @@ final class GIde {
 	static boolean hostsInspector() { return active && !paintShown; }
 	static boolean inspectorShows() { return active && inspectorHolder!=null && inspectorHolder.getComponentCount()>0; }
 
-	/** The width the info window's form is built at for the inspector (at 100%; it grows with Tool > IDE Size). */
-	static final int INSPECTOR_WIDTH = 270;
+	/** The width the inspector's form is built at: the right pane's, less a scroll bar (room is kept for it, so that a form
+	 *  growing past the pane's height does not change its width) and the form's edges. A fixed width was cut off in a
+	 *  narrower pane and stood between empty margins in a wider one. */
+	static int inspectorWidth() {
+		int pane = rightPane!=null && rightPane.getWidth()>0 ? rightPane.getWidth() : rightWidth;
+		if(scrollBarWidth==0) scrollBarWidth = new javax.swing.JScrollBar().getPreferredSize().width;
+		return Math.max(leastRight(), pane)-scrollBarWidth-10;
+	}
+	private static int scrollBarWidth;
+	/** The width the form shown was built at, and what builds it again. */
+	private static int inspectorBuiltFor;
+	private static Runnable inspectorAgain;
+	private static Timer inspectorTimer;
 
-	static int inspectorWidth() { return IdeScale.px(INSPECTOR_WIDTH); }
+	/** The inspector's form made again for the pane's width or the text's size now, scrolled to where it was. */
+	private static void rebuildInspector() {
+		if(!active || paintShown || !inspectorShows() || inspectorAgain==null) return;
+		javax.swing.JViewport view = (javax.swing.JViewport)inspectorHolder.getParent();
+		Point at = view.getViewPosition();
+		inspectorAgain.run();
+		view.validate();
+		view.setViewPosition(new Point(0, Math.max(0, Math.min(at.y, view.getViewSize().height-view.getExtentSize().height))));
+	}
 
 	static void showInspector(JComponent body) {
 		//the form was built with the fonts at the IDE's size (AuthDialog.openAuthDialog): kept as they are, put back at 100%
 		if(IdeScale.isBuilding()) IdeScale.adopt(body); else IdeScale.apply(body);
 		narrow(body);
+		inspectorBuiltFor = inspectorWidth();
+		inspectorAgain = AuthDialog::refreshIfShowing; //(inspect puts the 3D space's own after this)
 		inspectorHolder.removeAll();
 		JPanel wrap = new JPanel(new BorderLayout());
 		wrap.add(body, BorderLayout.NORTH);
@@ -2220,6 +2562,12 @@ final class GIde {
 
 	static boolean isHosted(java.awt.Window f) { return find(f)!=null; }
 
+	/** The tab (or the strip) that holds the window's content, null when the IDE does not hold it: what its small windows go over */
+	static JComponent hostedTab(java.awt.Window f) {
+		Hosted h = f==null ? null : find(f);
+		return h==null ? null : h.tab;
+	}
+
 	/** A window that was a tab when the IDE was left for browsing (it becomes a tab again with Return to Editing). */
 	static boolean isRemembered(java.awt.Window f) {
 		for(Hosted r : remembered) if(r.frame==f) return true;
@@ -2304,7 +2652,7 @@ final class GIde {
 			inner.addPropertyChangeListener("indexForTitle", h.innerTitles);
 			syncProxies(h);
 		}
-		else if(((IdeHostable)f).dockable() && preferDocked){
+		else if(((IdeHostable)f).dockable() && prefersDock(f)){
 			dockIt(h);
 		}
 		else{
@@ -2434,7 +2782,7 @@ final class GIde {
 			down.setContentAreaFilled(false);
 			down.setFocusable(false);
 			down.setToolTipText(International.t("Put it in the strip below the card"));
-			down.addActionListener(e -> { preferDocked = true; dockIt(h); });
+			down.addActionListener(e -> { preferDocked.put(h.frame.getClass(), true); dockIt(h); });
 			p.add(down);
 		}
 		p.add(close);
@@ -2446,7 +2794,7 @@ final class GIde {
 
 	/** The window goes from its tab into the strip below the tabs (short; the card tab stays in view above it). */
 	private static void dockIt(Hosted h) {
-		if(docked!=null && docked!=h) undockIt(docked);
+		if(docked!=null && docked!=h) undockIt(docked, false); //(a tab behind the card's: the card stays in view)
 		int i = tabs.indexOfComponent(h.tab);
 		if(i>=0){ if(tabs.getSelectedIndex()==i) tabs.setSelectedIndex(0); tabs.removeTabAt(i); }
 		if(h.titleListener!=null){ h.frame.removePropertyChangeListener("title", h.titleListener); h.titleListener = null; }
@@ -2462,7 +2810,7 @@ final class GIde {
 		up.setMargin(new Insets(0, 4, 0, 4));
 		up.setFocusable(false);
 		up.setToolTipText(International.t("Make it a tab with the whole width and height"));
-		up.addActionListener(e -> { preferDocked = false; undockIt(h); });
+		up.addActionListener(e -> { preferDocked.put(h.frame.getClass(), false); undockIt(h, true); });
 		JButton close = new JButton("×");
 		close.setMargin(new Insets(0, 4, 0, 4));
 		close.setFocusable(false);
@@ -2474,13 +2822,13 @@ final class GIde {
 		dock.add(head, BorderLayout.NORTH);
 		dock.add(h.tab, BorderLayout.CENTER);
 		dock.setVisible(true);
-		centerSplit.setDividerLocation(Math.max(120, centerSplit.getHeight()-260));
+		centerSplit.setDividerLocation(Math.max(120, centerSplit.getHeight()-IdeScale.px(((IdeHostable)h.frame).dockHeight())));
 		dock.revalidate();
 		dock.repaint();
 	}
 
 	/** Out of the strip, back into a tab of its own (chosen). */
-	private static void undockIt(Hosted h) {
+	private static void undockIt(Hosted h, boolean front) {
 		if(docked!=h) return;
 		docked = null;
 		dock.remove(h.tab);
@@ -2491,7 +2839,7 @@ final class GIde {
 		tabs.setTabComponentAt(at, closableTab(h));
 		h.titleListener = e -> { int i = tabs.indexOfComponent(h.tab); if(i>=0){ tabs.setTitleAt(i, tabTitle(h.frame)); tabs.setTabComponentAt(i, closableTab(h)); } };
 		h.frame.addPropertyChangeListener("title", h.titleListener);
-		tabs.setSelectedComponent(h.tab);
+		if(front) tabs.setSelectedComponent(h.tab);
 		centerSplit.revalidate();
 	}
 
@@ -2725,8 +3073,7 @@ final class GIde {
 		OStack st = pc.stack;
 		if(st==null) return;
 		if(pc.tool!=null && pc.mainImg!=null){ PaintTool.toCdPict(); PaintTool.saveCdPicturesLater(); }
-		for(Hosted h : new ArrayList<Hosted>(hosted)) ((IdeHostable)h.frame).applyDraft();
-		for(Hosted h : new ArrayList<Hosted>(remembered)) ((IdeHostable)h.frame).applyDraft();
+		saveDraftsOf(st);
 		PaintTool.owner = pc;
 		ScriptEditor editor = st.scriptEditor;
 		if(editor!=null && editor.hasUnsaved()) editor.saveAll();
@@ -2767,6 +3114,10 @@ interface IdeHostable {
 	default void closeInnerTab(java.awt.Component tab) {}
 	/** It can sit in the short strip below the tabs, the card still in view (the timeline). */
 	default boolean dockable() { return false; }
+	/** It goes in that strip the first time (the 3D presets and look: the card they change stays in view). */
+	default boolean dockFirst() { return false; }
+	/** How high the strip is for it. */
+	default int dockHeight() { return 260; }
 	/** The title of its tab (null: the window's title). */
 	default String tabTitle() { return null; }
 	/** It has a tool palette of its own (the icon editor): the IDE's tool strip is hidden while its tab is in front. */

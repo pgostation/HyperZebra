@@ -65,7 +65,7 @@ extends Node2D
 		icon = value
 		texture = null
 		_moved()
-## An animation resource (kept: Godot shows its icon or fill for now)
+## An animation resource (HZAnimation): shown before the icon
 @export var animation: String = ""
 ## The frame shown when set (from 1); 0: the animation plays
 @export var frame: int = 0
@@ -107,12 +107,25 @@ extends Node2D
 ## The template2D whose script runs for it (its id), 0: none
 @export var template_id: int = 0
 @export var tile_collide: bool = false
+## Walking by itself (walk2D, PATHFINDING-2D-SPEC-ja.md §3.2): pixels a second; 0 any way (free), 8 or 4: from the centre of a
+## cell to the next; whether others go round it
+@export var walk_speed: float = 100.0
+@export var walk_ways: int = 0
+@export var obstacle: bool = false
+## The animations it shows while it walks and when it stands (a * in them is the way it faces); empty: none
+@export var walk_animation: String = ""
+@export var idle_animation: String = ""
 
 ## Made by spawn: not kept, gone when the card is left
 var spawned := false
 ## The sides it touched tiles on in the last step (LEFT, RIGHT, UP, DOWN)
 var tile_contacts := 0
 var animation_time := 0.0
+## The way it faces (stays when it stands) and the side it went to last; where its walk clip was when it stood, and when
+var walk_direction := "down"
+var walk_side := "right"
+var walk_phase := 0.0
+var walk_stood := -1e9
 ## A number of its own among the sprites made in this run (the touches are kept by the pair)
 var serial := 0
 ## Deleted (its node goes at the end of the frame)
@@ -131,7 +144,8 @@ const PROPERTIES := ["loc", "location", "width", "height", "rect", "rectangle", 
 	"opacity", "visible", "depth", "icon", "animation", "frame", "animationrate", "looping", "fill", "velocity", "group",
 	"hitbox", "hittest", "hitshape", "pickable", "smooth", "number", "spawned", "template", "left", "top", "right", "bottom",
 	"topleft", "bottomright", "offscreen", "offscreenmargin", "tilecollide", "tilecontacts", "blendingmode", "region", "tint",
-	"keycolor", "keytolerance", "keyfeather"]
+	"keycolor", "keytolerance", "keyfeather", "walkspeed", "walkways", "walking", "walkdirection", "walkanimation", "idleanimation",
+	"obstacle"]
 
 
 func _moved() -> void:
@@ -169,8 +183,13 @@ func picture_size() -> Vector2:
 	return Vector2(32, 32) if t == null else Vector2(t.get_width(), t.get_height())
 
 
-## What it shows: its icon's picture (HZGame finds it), else null
+## What it shows: its animation's frame, else its icon's picture (HZGame finds them), else null
 func picture() -> Texture2D:
+	if animation != "" and not Engine.is_editor_hint():
+		var a: HZAnimation = HZ.game.animation(animation)
+		var t: Texture2D = null if a == null else a.frame(a.shown(self))
+		if t != null:
+			return t
 	if not _looked:
 		_looked = true
 		if icon != "" and not Engine.is_editor_hint():
@@ -334,7 +353,8 @@ func property(p: String) -> Variant:
 		"animation":
 			return animation
 		"frame":
-			return str(maxi(frame, 1)) if frame > 0 else "1"
+			var a: HZAnimation = null if animation == "" else HZ.game.animation(animation)
+			return "1" if a == null else str(a.shown(self) + 1)
 		"animationrate":
 			return num(animation_rate) if animation_rate > 0 else ""
 		"looping":
@@ -374,7 +394,8 @@ func property(p: String) -> Variant:
 		"smooth":
 			return "true" if smooth else "false"
 		"number":
-			return str(get_index() + 1) if get_parent() != null else "0"
+			# (among its owner's sprites: the layers and emitters in the same node are not counted)
+			return str(HZ.game.sprites_of(owner_layer()).find(self) + 1)
 		"spawned":
 			return "true" if spawned else "false"
 		"template":
@@ -385,6 +406,20 @@ func property(p: String) -> Variant:
 			return num(offscreen_margin)
 		"tilecollide":
 			return "solid" if tile_collide else "none"
+		"walkspeed":
+			return num(walk_speed)
+		"walkways":
+			return "free" if walk_ways == 0 else str(walk_ways)
+		"walking":
+			return "true" if HZ.walks.walking(self) else "false"
+		"walkdirection":
+			return walk_direction
+		"walkanimation":
+			return walk_animation
+		"idleanimation":
+			return idle_animation
+		"obstacle":
+			return "true" if obstacle else "false"
 		"tilecontacts":
 			var out: PackedStringArray = []
 			if tile_contacts & LEFT:
@@ -513,7 +548,41 @@ func set_property(p: String, value: String) -> Variant:
 				scale_x = n[0]
 				scale_y = n[1]
 			return ""
-		"fliph", "flipv", "visible", "looping", "pickable", "smooth":
+		"walkspeed":
+			var n = _number(v)
+			if n == null:
+				return HZ._t("%s requires a number", "%sには数値が必要です") % p
+			if not n > 0 or is_inf(n):
+				return HZ._t("%s must be above 0", "%s は 0 より大きくしてください") % "walkSpeed"
+			if n != walk_speed:
+				HZ.walks.speed(self, n)
+			return ""
+		"walkways": # (the next walk2D, or a new way on the way, goes by it)
+			if v.to_lower() == "free" or v == "":
+				walk_ways = 0
+			elif v == "8" or v == "4":
+				walk_ways = v.to_int()
+			else:
+				return HZ._t("walkWays is free, 8 or 4", "walkWays は free、8、4 のどれかです")
+			return ""
+		"walking":
+			var b := v.to_lower()
+			if b != "true" and b != "false":
+				return HZ._t("%s must be true or false", "%s は true か false にしてください") % p
+			if b == "false":
+				HZ.walks.stop(self)
+			elif not HZ.walks.walking(self):
+				return HZ._t("Use walk2D sprite … to … to set it walking", "歩かせるには walk2D sprite … to … と書いてください")
+			return ""
+		"walkdirection":
+			return HZ._t("Can't set the walkDirection of a sprite", "スプライトの walkDirection は設定できません")
+		"walkanimation": # (from the next walk2D or turn on)
+			walk_animation = _unquote(v)
+			return ""
+		"idleanimation":
+			idle_animation = _unquote(v)
+			return ""
+		"fliph", "flipv", "visible", "looping", "pickable", "smooth", "obstacle":
 			var b := v.to_lower()
 			if b != "true" and b != "false":
 				return HZ._t("%s must be true or false", "%s は true か false にしてください") % p
@@ -531,6 +600,8 @@ func set_property(p: String, value: String) -> Variant:
 					pickable = t
 				"smooth":
 					smooth = t
+				"obstacle":
+					obstacle = t
 			return ""
 		"icon":
 			icon = _unquote(v)
@@ -671,6 +742,26 @@ func set_property(p: String, value: String) -> Variant:
 		"tilecontacts":
 			return HZ._t("Can't set the tileContacts of a sprite", "スプライトの tileContacts は設定できません")
 	return null
+
+
+## What OSprite.copy copies to another sprite (a template2D's sprite, one made from it): the properties, visible and the
+## properties scripts gave it; not its id, its name, its scripts, the template it is made from, and where it is playing
+const _NOT_COPIED := ["hz_id", "hz_name", "template_id"]
+
+
+func copy_values_to(s: HZSprite) -> void:
+	for pr in get_property_list():
+		if pr.usage & PROPERTY_USAGE_SCRIPT_VARIABLE and pr.usage & PROPERTY_USAGE_STORAGE and not pr.name in _NOT_COPIED \
+				and pr.name in s:
+			var v: Variant = get(pr.name)
+			s.set(pr.name, v.duplicate() if typeof(v) >= TYPE_ARRAY else v)
+	s.visible = visible
+	if has_meta(&"hz_user_props"):
+		s.set_meta(&"hz_user_props", (get_meta(&"hz_user_props") as Dictionary).duplicate())
+	for k in [&"hz_state_saved", &"hz_states_saved", &"hz_statetimeout_saved"]:
+		if has_meta(k):
+			s.set_meta(k, get_meta(k))
+	HZStates.copied(self, s) # (its state and states: STATE-MACHINE-SPEC-ja.md §3.2)
 
 
 ## Its owner: the card or background node whose Sprites node holds it

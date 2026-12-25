@@ -131,6 +131,8 @@ class UiHost {
 	boolean cardWindowUndecorated() { return false; }
 	/** The script editor keeps unsaved scripts of the stack being left (Cancel): the stack stays. */
 	boolean scriptsKeptOnLeave(OStack s) { return false; }
+	/** The stack is left for a window of its own and edits that would not stay with it (a timeline not applied) keep it (Cancel) */
+	boolean editsKeptOnPark(OStack s) { return false; }
 	/** The stack is left for a window of its own: what is being edited in it is set aside, not asked about (StackParking). */
 	void parkStackEditing(OStack s) {}
 	/** The stack left stayed on show after all: what was set aside is its again. */
@@ -269,38 +271,39 @@ class UiHost {
 	}
 
 	// ---- the rest of the desktop's pieces (S10 part 3) ----
-	void playStop() {}
-	/** A sound placed in 3D (Scene3DSound): a voice to tune and stop (it starts silent), or null when the stack has no sound of that name */
-	Object sound3DStart(OStack s, String name, boolean looping) { return null; }
-	/** a 3D voice's gains, left and right (0-1) */
-	void sound3DGains(Object voice, float left, float right) {}
-	void sound3DStop(Object voice) {}
-	/** where a 3D voice's node is in its scene, its soundVolume (0-100) and soundRange (m): a host that places sounds itself
-	 *  (the Apple app's spatial audio, REALITYKIT-SPEC-ja.md §5) plays it from there */
-	void sound3DPlace(Object voice, float x, float y, float z, float volume, float range) {}
+	/** What plays the sounds of the sound channels with a name and of 3D nodes, and how loud each channel is (SoundChannels) */
+	SoundChannels.Output soundOutput() { return silent; }
+	private final SoundChannels.Output silent = new SoundChannels.Silent();
+	/** play stop on a numbered channel: its queue and its looping sound, over fade seconds (SoundChannels.NO_FADE: at once) */
+	void playStop(int channel, double fade) {}
 	/** set the spaceStyle3D (SpaceStyle3D): the host asked to show the stack that way (it says when it does) */
 	void spaceStyleRequest(String style) {}
 	/** the stack's space styles changed (SpaceStyle3D.poll): "allowed\nfirst\nvolume size" */
 	void spaceStylesOf(String text) {}
-	/** whether a 3D voice still plays (a looping one until it is stopped) */
-	boolean sound3DPlaying(Object voice) { return false; }
-	boolean playNotes(OStack s, String sound, String[] notes, int tempo, int volume) throws xTalkException { return true; }
-	/** play <sound> looping: the sound (a name or sound data) over and over beside play's queue, in place of the one looping
-	 *  before; false when there is no such sound (soundLastError) */
-	boolean playLooping(OStack s, String sound) { return true; }
-	/** play stop looping: only the looping sound stops */
-	void playStopLooping() {}
+	/** A note in the queue of a numbered channel, coming in over fade seconds; false when there is no such sound (soundLastError) */
+	boolean playNotes(OStack s, String sound, String[] notes, int tempo, int volume, int channel, double fade) throws xTalkException { return true; }
+	/** play <sound> looping on a numbered channel: the sound (a name or sound data) over and over beside its queue, in place of
+	 *  the one looping before; false when there is no such sound (soundLastError) */
+	boolean playLooping(OStack s, String sound, int channel, double fade) { return true; }
+	/** play stop looping: only the looping sound of the channel stops */
+	void playStopLooping(int channel, double fade) {}
 	String soundLastError() { return ""; }
 	void focusCardPane() {}
 	void repaintCardPane() {}
 	/** Publish one frozen integer pixel frame; the renderer scales and places it. */
-	void presentPixels(PixelOverlay frame) { HeadlessProps.set("screenoverlay", ""); PixelOverlay.current = frame; repaintCardPane(); }
+	void presentPixels(PixelOverlay frame) { CardScreen.overlayReplaced(); PixelOverlay.current = frame; repaintCardPane(); }
 	boolean hasCardPane() { return false; }
 	void setClipboardText(String text) { HeadlessProps.set("clipboard", text); }
 	/** ask file's save dialog: the path chosen (as scripts see it), null for Cancel. */
 	String askFile(OStack stack, String prompt, String filename) { return null; }
 	/** A file a script wrote has been closed (close file): the browser player keeps it (PlayerUiHost) */
 	void scriptFileWritten(java.io.File f) {}
+	/** Whether a 68K external's plain Standard File dialogs are the page's (the web player: PlayerFiles), not the host's */
+	boolean pageFileDialogs() { return false; }
+	/** The page's dialog to open a file the predicate takes, from the folder or the user's computer; null for Cancel */
+	java.io.File pageOpenFile(String prompt, java.io.File folder, java.util.function.Predicate<java.io.File> accept) { return null; }
+	/** The page's dialog for a name to save as in the folder; null for Cancel */
+	java.io.File pageSaveFile(String prompt, java.io.File folder, String name) { return null; }
 	/** select <part>: the button, field or shape tool takes it. Headless (player, hz run, hz mcp): the part Copy / Cut / Delete
 	 *  Button and Field (doMenu) act on, with its tool chosen; the desktop's SwingUiHost selects it in the card window. */
 	void selectPart(OObject obj) {
@@ -562,8 +565,13 @@ class UiHost {
 	/** A picture read once for every window that shows it (PictureCache.readShared); here read each time */
 	interface ImageLoader { java.awt.image.BufferedImage load(java.io.File file) throws java.io.IOException; }
 	java.awt.image.BufferedImage pictureCacheReadShared(java.io.File file, String kind, ImageLoader loader) throws java.io.IOException { return loader.load(file); }
-	/** Fonts68k.familyFor / textAntialiasHint: the host font of a classic font number (a PICT's text), and its smoothing (null: as it is) */
-	String fonts68kFamilyFor(int id) { return id == 4 || id == 22 ? "Monospaced" : "SansSerif"; }
+	/** Fonts68k.drawPictureText: a PICT's text in the host font of its classic font number (style as java.awt.Font's) with
+	 *  the baseline's left end at x,y; its width. textAntialiasHint: its smoothing (null: as it is) */
+	int fonts68kDrawPictureText(java.awt.Graphics2D g, int id, int size, int style, String text, int x, int y) {
+		g.setFont(new java.awt.Font(id == 4 || id == 22 ? "Monospaced" : "SansSerif", style, size));
+		g.drawString(text, x, y);
+		return g.getFontMetrics().stringWidth(text);
+	}
 	Object fonts68kTextAntialiasHint() { return null; }
 	/** FileManager68k.existingOrUnarchived */
 	java.io.File fileManager68kExistingOrUnarchived(java.io.File a0, java.lang.String a1) { return null; }
@@ -579,6 +587,9 @@ class UiHost {
 	java.io.File stackBundleHost(java.io.File a0) { return a0; }
 	/** StackBundle.host */
 	java.lang.String stackBundleHost(java.lang.String a0) { return a0; }
+	/** The stack a path stands for when stacks are compared (TTalk.stackIdentityPath: the current stack, the stacks in other
+	 *  windows, go back): StackBundle.host; hz run, hz test and hz mcp (CliUiHost) give the user's stack for their copy of it */
+	java.io.File stackIdentity(java.io.File a0) { return stackBundleHost(a0); }
 	/** StackBundle.packedOf */
 	java.io.File stackBundlePackedOf(java.io.File a0) { return null; }
 	/** StackBundle.isPacked */
@@ -587,8 +598,14 @@ class UiHost {
 	java.io.File stackBundleFolderAround(java.io.File a0) { java.io.File f = a0 == null ? null : a0.getAbsoluteFile(); if (f == null) return null; String n = f.getName(); if (n.equals("_stack.xml") || n.equals("toc.xml")) f = f.getParentFile(); return f == null ? null : f.getParentFile(); }
 	/** ScriptWeb.fetch */
 	java.lang.String scriptWebFetch(java.lang.String a0) throws xTalkException { throw new xTalkException("Cannot open URL: {0}", a0); }
+	/** ScriptWeb.request: a web request the script waits for (post, get URL … with headers). The browser's player waits for its page (PlayerUiHost) */
+	WebRequest.Answer scriptWebRequest(WebRequest request) throws xTalkException {
+		throw new xTalkException("This player cannot wait for a web request: use start task \"fetchURL\" with <url> sending <data>");
+	}
 	/** What runs start task's work (ScriptTasks): none in the headless core */
 	ScriptTasks.Backend scriptTaskBackend() { return null; }
+	/** What carries a new room's connections (the WebRTC extension, RtcWords): none in the headless core */
+	RtcBackend rtcBackend() { return null; }
 	/** ScriptWeb.store */
 	void scriptWebStore(java.lang.String a0, java.lang.String a1, boolean a2) throws xTalkException { throw new xTalkException("Cannot open URL: {0}", a0); }
 	/** Speech.programName */
@@ -649,7 +666,7 @@ class UiHost {
 	/** PictureTranslation.enabledFor */
 	boolean pictureTranslationEnabledFor(java.io.File a0) { return false; }
 	/** AppPaths.stateDirectory */
-	java.io.File appPathsStateDirectory() { return new java.io.File("/HyperZebra/state"); }
+	java.io.File appPathsStateDirectory() { return playerFolder("state"); }
 	/** AppPaths.distributionDirectory */
 	java.io.File appPathsDistributionDirectory() { return new java.io.File("/HyperZebra"); }
 	/** QuickTimeService.systemFolder */
@@ -677,7 +694,7 @@ class UiHost {
 	/** GMenuBrowse.createNewStack */
 	boolean gMenuBrowseCreateNewStack(java.io.File a0, int a1, int a2, OBackground a3) { return false; }
 	/** GMenuBrowse.removeCardDataForBgPart */
-	void gMenuBrowseRemoveCardDataForBgPart(OObject a0) {}
+	void gMenuBrowseRemoveCardDataForBgPart(OObject a0) { OBackground.removeCardData(a0); }
 	/** GMenuBrowse.selectedPart */
 	OObject gMenuBrowseSelectedPart() { return null; }
 	/** An edit of the card or background made by a script command as one step of the authoring Undo (the desktop's AuthoringUndo;
@@ -744,11 +761,17 @@ class UiHost {
 	/** WorkingCopies.copyFile */
 	void workingCopiesCopyFile(java.io.File a0, java.io.File a1) throws java.io.IOException { try (java.io.InputStream in = new java.io.FileInputStream(a0); java.io.OutputStream out = new java.io.FileOutputStream(a1)) { in.transferTo(out); } }
 	/** TempFiles.createFile */
-	java.io.File tempFilesCreateFile(java.lang.String a0, java.lang.String a1) throws java.io.IOException { java.io.File d = new java.io.File("/HyperZebra/tmp"); d.mkdirs(); java.io.File f; int i = 0; do f = new java.io.File(d, a0 + (++i) + (a1 == null ? ".tmp" : a1)); while (f.exists()); f.createNewFile(); return f; }
+	java.io.File tempFilesCreateFile(java.lang.String a0, java.lang.String a1) throws java.io.IOException { java.io.File d = playerFolder("tmp"); d.mkdirs(); java.io.File f; int i = 0; do f = new java.io.File(d, a0 + (++i) + (a1 == null ? ".tmp" : a1)); while (f.exists()); f.createNewFile(); return f; }
 	/** StackBundle.hasHzbExtension */
 	boolean stackBundleHasHzbExtension(java.io.File a0) { return a0 != null && a0.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".hzb") && a0.getName().length() > 4; }
 	/** AppPaths.bootVolumeDirectory */
-	java.io.File appPathsBootVolumeDirectory() { return new java.io.File("/HyperZebra/Boot Volume"); }
+	java.io.File appPathsBootVolumeDirectory() { return playerFolder("Boot Volume"); }
+	/** A folder of the browser player's own in the page's files, "/HyperZebra/…" (-Dhz.player.folder: elsewhere for the player
+	 *  on the JVM, where nothing can be made at the host's root) */
+	static java.io.File playerFolder(String name) {
+		String own = System.getProperty("hz.player.folder");
+		return new java.io.File(own == null || own.isEmpty() ? "/HyperZebra" : own, name);
+	}
 	/** AppPaths.moveResourceToTrash */
 	java.io.File appPathsMoveResourceToTrash(java.io.File a0) throws java.io.IOException { a0.delete(); return null; }
 	/** ExternalMenusUI.hyperCardMenusForExternals */
@@ -838,7 +861,7 @@ class UiHost {
 	/** TUtil.setHyperCardProperty: branches */
 	boolean cursorSetters(String inProperty, String value, String prpty) throws xTalkException { if (!java.util.Arrays.asList("powerkeys", "cursor").contains(prpty)) return false; HeadlessProps.set(prpty, value); return true; }
 	/** TUtil.setHyperCardProperty: branches */
-	boolean paintSetters(String inProperty, String value, String prpty) throws xTalkException { if (!java.util.Arrays.asList("editbkgnd", "filled", "centered", "multiple", "multispace", "polysides", "gradient", "gradientangle", "filltexture", "filltolerance", "brushsize", "brushhardness", "smudgestrength", "stampsource", "brushopacity", "brushspacing", "brushpressure", "penpressure", "brushstabilization", "brushstabilizer", "screenfilter", "screenoverlay", "zoom", "zoomorigin", "grid", "gridsize", "paintlayer", "layername", "layeropacity", "layerblend", "layervisible", "layeralphalock", "layerclip", "symmetry", "symmetryaxes", "symmetrycenter", "linesize", "pattern", "brushpattern", "penpattern", "fillpattern", "brushcolor", "pencolor", "brushbackcolor", "penbackcolor", "messagewatcher", "variablewatcher", "brush").contains(prpty)) return false; HeadlessProps.set(prpty, value); return true; }
+	boolean paintSetters(String inProperty, String value, String prpty) throws xTalkException { if (prpty.equals("screenfilter") || prpty.equals("screenoverlay")) { CardScreen.set(prpty, value); return true; } if (!java.util.Arrays.asList("editbkgnd", "filled", "centered", "multiple", "multispace", "polysides", "gradient", "gradientangle", "filltexture", "filltolerance", "brushsize", "brushhardness", "smudgestrength", "stampsource", "brushopacity", "brushspacing", "brushpressure", "penpressure", "brushstabilization", "brushstabilizer", "zoom", "zoomorigin", "grid", "gridsize", "paintlayer", "layername", "layeropacity", "layerblend", "layervisible", "layeralphalock", "layerclip", "symmetry", "symmetryaxes", "symmetrycenter", "linesize", "pattern", "brushpattern", "penpattern", "fillpattern", "brushcolor", "pencolor", "brushbackcolor", "penbackcolor", "messagewatcher", "variablewatcher", "brush").contains(prpty)) return false; HeadlessProps.set(prpty, value); return true; }
 	/** TUtil.SetProperty2: branches */
 	boolean windowSetLeft(OObject obj, String inProperty, String value, String prpty, OButton btn, OField fld, OCard cd, int v) throws xTalkException { return java.util.Arrays.asList("window", "tool window", "msg", "pattern window").contains(obj.objectType); }
 	/** TUtil.SetProperty2: branches */
@@ -922,8 +945,6 @@ class UiHost {
 	/** TTalk.CommandExec13: lines */
 	void writeStackOnce(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, OStack ostack) throws xTalkException {}
 	/** TTalk.CommandExec13: lines */
-	void stopSound(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException {}
-	/** TTalk.CommandExec13: lines */
 	void stopSpeech(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException {}
 	/** TTalk.CommandExec13: lines */
 	void traceMode(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException {}
@@ -931,6 +952,8 @@ class UiHost {
 	void aboutDialog(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException {}
 	/** TTalk.CommandExec13: lines */
 	void beepOnce(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException {}
+	/** dial's touch-tones (DialTones): mono samples played once at a gain of 0 to 1; false where nothing is heard */
+	boolean playTones(short[] samples, double rate, double gain) { return false; }
 	/** TTalk.CommandExec13: lines */
 	void flashScreen(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, int cnt) throws xTalkException {}
 	/** TUtil.CallSystemFunction2: branches */
@@ -981,8 +1004,19 @@ class UiHost {
 	boolean saveCommand(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { return str == "save"; }
 	/** TTalk.CommandExec10: branches */
 	boolean chooseCommand(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { if (str != "choose") return false; StringBuilder b = new StringBuilder(); for (int i = 1; i < stringList.size(); i++) { if (b.length() > 0) b.append(' '); b.append(stringList.get(i)); } HeadlessProps.set("tool", b.toString().toLowerCase(java.util.Locale.ROOT)); return true; }
-	/** TTalk.printCommand */
-	String printCommand(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, MemoryData memData, OObject object, OObject target) throws xTalkException { return ""; }
+	// ---- printing (PrintCommands, the 68K Print Manager): a job's pages, given one at a time, then the job
+	/** A page with the card as it is shown now (rect: that part of it, card coordinates; null: all of it); false: there was
+	 *  nothing to draw */
+	boolean printCardPage(java.awt.Rectangle rect) { return true; }
+	/** A text (as many pages as it takes): style as java.awt.Font's, align 0 left, 1 center, 2 right, margins left, top, right,
+	 *  bottom; sizes in points */
+	void printTextPage(String text, String font, int style, int size, int lineHeight, int align, int[] margins) {}
+	/** A page drawn elsewhere, so many points wide and high on the paper */
+	void printPicturePage(HzImage page, double width, double height) {}
+	/** The pages given since the last job go to the printer as one job ("", "Cancel", or why they did not) */
+	String printPages(boolean withDialog) { return ""; }
+	/** The pages given are forgotten (open printing: a new job) */
+	void printNothing() {}
 	/** TUtil.getPictureWindowProperty */
 	String getPictureWindowProperty(Object gpw, String prpty) { return null; }
 	/** TTalk.resetIdleCursor: lines */
@@ -1046,7 +1080,7 @@ class UiHost {
 	/** TTalk.returnToIdle: lines */
 	void pointerAtIdle() {}
 	/** OStack.openStackFileInThread */
-	boolean openStackFileInThread(OStack self, String inpath, boolean isUsingOnly) { return HeadlessStacks.open(self, inpath, isUsingOnly); }
+	boolean openStackFileInThread(OStack self, String inpath, boolean isUsingOnly) { return HeadlessStacks.openForScripts(self, inpath, isUsingOnly); }
 	/** OStack.buildStackFile: lines */
 	void openStackWindow(OStack self, boolean isUsingOnly) { HeadlessStacks.opened(self); }
 	/** OStack.makeRecentThumbnail */
@@ -1056,7 +1090,7 @@ class UiHost {
 	/** new OStack(pc): the desktop takes pc as the stack's card window (OStack.pcard, a PCARDFrame) and makes its listeners */
 	void stackViews(OStack self, Object pc) {}
 	/** OStack.clean: lines */
-	void externalsAtStackClose(OStack self) {}
+	void externalsAtStackClose(OStack self) { CardScreen.stackClosing(self); }
 	/** OStack.clean: lines */
 	void editorsAtStackClose(OStack self) {}
 	/** OStack.setRect: lines */
@@ -1069,6 +1103,8 @@ class UiHost {
 	void cardWindowTitled(OStack self, String in) {}
 	/** OStack.setResizeable: lines */
 	void cardWindowResizable(OStack self, Boolean in) {}
+	/** TTalk.goToStack2: the stack gone to closes where it runs beside this one (the desktop's StackSpaces); an error when it does not */
+	void claimStack(String path) throws xTalkException {}
 	/** TTalk.goToStack2: lines */
 	void endPaintBeforeStack(TTalk self, String stackPath, String cardSpec, MemoryData memData, OObject object, OObject target) throws xTalkException {}
 	/** TTalk.goToStack2: lines */
@@ -1193,10 +1229,10 @@ class UiHost {
 	void partAdded(OObject part) {}
 	/** OShape.num */
 	String num(double v) { if (Math.abs(v - HzMath.rint(v)) < 1e-9) return Long.toString(Math.round(v)); return String.format(java.util.Locale.ROOT, "%.4f", v).replaceAll("0+$", ""); }
-	/** OShape.setSize: lines */
-	void scalePath(OShape self, int w,int h) {}
 	/** OShape.setKind: lines */
-	void outlineAsPath(OShape self, String value, String k) throws xTalkException {}
+	void outlineAsPath(OShape self, String value, String k) throws xTalkException {
+		if (self.pathData.isEmpty() || self.kind.equals("text")) self.pathData = ShapePath.serialize(k.equals("bezier") ? ShapePath.cubic(self.geometry()) : self.geometry());
+	}
 	/** OButton.setShowName: lines */
 	void setShowNameView529(OButton self, boolean in) {}
 	/** OButton.setVisible: lines */
@@ -1231,8 +1267,6 @@ class UiHost {
 	void runOnEventThread(Runnable r) { r.run(); }
 	/** TTalk.expandShortHfsNames */
 	java.io.File expandShortHfsNames(java.io.File path) { return null; }
-	/** TTalk.printText */
-	String printText(TTalk self, String text, java.awt.Font font) throws xTalkException { return ""; }
 	/** TUtil.windowOrigin */
 	java.awt.Point windowOrigin() { return new java.awt.Point(0, 0); }
 	/** TUtil.setWatcherWindowProperty */
@@ -1279,10 +1313,6 @@ class UiHost {
 	void newFieldView(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, OField ofld) throws xTalkException {}
 	/** TTalk.CommandExec11: lines */
 	void selectNewField(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str, OField ofld) throws xTalkException {}
-	/** TTalk.CommandExec11: lines */
-	void openPrinting(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException {}
-	/** TTalk.CommandExec11: lines */
-	void closePrinting(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException {}
 	/** TUtil.setPropertyNow: lines */
 	void popupBoundsView(OObject obj, String inProperty, String value, OButton btn) throws xTalkException {}
 	/** TUtil.setPropertyNow: lines */

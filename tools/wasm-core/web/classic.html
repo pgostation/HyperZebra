@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Classic App Player</title>
+<link rel="icon" href="icon.png">
+<!-- The Web export of a classic Macintosh application (ClassicAppWebExport): one 68K program run alone (player-classic.wasm,
+     WebClassicMain). manifest.json (beside this page, or ?manifest=) names the application, its files (app.zip, or each file
+     by URL) and the screen; "Start" runs it in the player's worker (worker.js through player.js), "Stop" ends the worker,
+     "Restart" starts it again. What the program changes is kept in this browser (IndexedDB, per distribution); the "…" menu
+     downloads those files as a ZIP, brings a file in, or erases them. ?figures shows start-up times, frames and input delay.
+     In a headset's browser "VR" shows the screen big in front of you, its 3D with depth (xr-classic.js, manifest "stereo");
+     ?stereo=preview shows the right eye's screen beside this one without a headset. -->
+<style>
+  :root {
+    --bg: #e8e9ec; --fg: #1d1d1f; --muted: #6e6e73; --panel: #ffffff; --line: rgba(0, 0, 0, 0.14);
+    --accent: #0a64d8; --on-accent: #ffffff; --error: #b3261e; color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --bg: #1b1c1f; --fg: #f2f2f4; --muted: #9a9aa2; --panel: #26272b; --line: rgba(255, 255, 255, 0.12);
+    --accent: #4c8dff; --on-accent: #ffffff; --error: #ff8a80; color-scheme: dark;
+  } }
+  :root[data-theme="dark"] {
+    --bg: #1b1c1f; --fg: #f2f2f4; --muted: #9a9aa2; --panel: #26272b; --line: rgba(255, 255, 255, 0.12);
+    --accent: #4c8dff; --on-accent: #ffffff; --error: #ff8a80; color-scheme: dark;
+  }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--fg); display: flex; flex-direction: column; align-items: center;
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif; }
+  header { width: 100%; box-sizing: border-box; display: flex; gap: 8px; align-items: center; padding: 10px 16px;
+    background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 15px; font-weight: 600; margin: 0 auto 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  button { font: inherit; padding: 5px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  main { flex: 1; width: 100%; box-sizing: border-box; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; min-height: 0; }
+  #screen, #screenRight { display: block; max-width: 100%; height: auto; image-rendering: pixelated; background: #808080;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); touch-action: none; cursor: default; }
+  #status { color: var(--muted); min-height: 1.4em; text-align: center; white-space: pre-wrap; max-width: 640px; }
+  #status.error { color: var(--error); }
+  header { position: relative; }
+  #menu { position: absolute; right: 16px; top: 46px; z-index: 5; display: flex; flex-direction: column; gap: 2px; padding: 6px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2); }
+  #menu[hidden] { display: none; }
+  #menu button { border: none; text-align: left; border-radius: 4px; }
+  #menu button:hover, #menu button:focus-visible { background: var(--accent); color: var(--on-accent); }
+  #screens { display: flex; gap: 12px; justify-content: center; max-width: 100%; }
+  #screens canvas { min-width: 0; }
+  #figures { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); max-width: 640px; width: 100%; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Classic App Player</h1>
+  <button id="start" class="primary">Start</button>
+  <button id="stop" disabled>Stop</button>
+  <button id="restart" disabled>Restart</button>
+  <button id="vr" hidden disabled>VR</button>
+  <button id="more" aria-haspopup="true" aria-expanded="false">…</button>
+  <div id="menu" role="menu" hidden>
+    <button id="download" role="menuitem">Download changed files</button>
+    <button id="import" role="menuitem">Bring in a file…</button>
+    <button id="forget" role="menuitem">Erase what this browser saved</button>
+  </div>
+  <input id="picker" type="file" multiple hidden>
+</header>
+<main>
+  <div id="screens"><canvas id="screen" width="640" height="480" aria-label="Macintosh screen"></canvas></div>
+  <div id="status" role="status"></div>
+  <div id="figures" aria-label="Figures" hidden></div>
+</main>
+<script src="player.js"></script>
+<script src="xr-classic.js"></script>
+<script>
+(function () {
+  "use strict";
+  const q = new URLSearchParams(location.search);
+  // manifest.json beside the page (an exported site), or ?manifest= (the fixtures of build/wasm-core/web)
+  const base = new URL(q.get("manifest") || "manifest.json", location.href);
+  const $ = (id) => document.getElementById(id);
+  const canvas = $("screen"), statusEl = $("status"), figuresEl = $("figures");
+  const status = (t, error) => { statusEl.textContent = t; statusEl.classList.toggle("error", !!error); };
+  // the page's words: Japanese for a Japanese browser, else English
+  const ja = /^ja\b/i.test(navigator.language || "");
+  const T = (en, jp) => ja ? jp : en;
+  document.documentElement.lang = ja ? "ja" : "en";
+  for (const [id, en, jp] of [["start", "Start", "開始"], ["stop", "Stop", "停止"], ["restart", "Restart", "再起動"],
+    ["download", "Download changed files", "変更したファイルをダウンロード"], ["import", "Bring in a file…", "ファイルを取り込む…"],
+    ["forget", "Erase what this browser saved", "このブラウザの保存内容を消す"]]) $(id).textContent = T(en, jp);
+  $("more").title = T("More", "その他");
+  $("vr").title = T("Shows the screen in the headset; the 3D with depth.", "ヘッドセットに画面を映します。3Dは立体で見えます。");
+  status(T("Press Start to run the application.", "「開始」を押すとアプリを起動します。"));
+  // the figures (start-up, frames, input → frame, what was kept): ?figures, and on the fixtures' pages (?manifest=)
+  const showFiguresLine = q.has("figures") || q.has("manifest");
+  figuresEl.hidden = !showFiguresLine;
+  let manifest = null, files = null, wasmName = null, wasmBytes = null, compiled = null, api = null, running = false;
+  let failure = null; // why the program ended, when it did not quit by itself (the player's figures: exit=…)
+  const fig = {};
+  const keepAs = () => "classic " + (manifest.id || base.href);
+  // sound: the 68K mixer's stream ("pcm": interleaved 16-bit stereo, each stretch right after the one before) and SysBeep;
+  // one AudioContext, resumed by the page's first click or key (browsers start it only then)
+  let audio = null, streamAt = 0, streamed = 0;
+  function ctx() {
+    if (!audio) { try { audio = new AudioContext(); } catch (e) { return null; } }
+    if (audio.state === "suspended") audio.resume().catch(() => {});
+    return audio;
+  }
+  for (const k of ["pointerdown", "keydown"]) document.addEventListener(k, () => ctx(), { capture: true });
+  function pcm(m) {
+    const a = ctx(); if (!a || a.state !== "running") { streamAt = 0; return; }
+    const frames = m.data.length >> 1; if (!frames) return;
+    const buf = a.createBuffer(2, frames, m.rate), l = buf.getChannelData(0), r = buf.getChannelData(1);
+    for (let i = 0, j = 0; i < frames; i++, j += 2) { l[i] = m.data[j] / 32768; r[i] = m.data[j + 1] / 32768; }
+    if (streamAt < a.currentTime + 0.01) streamAt = a.currentTime + 0.03; // (late: started a little ahead of now)
+    const src = a.createBufferSource(); src.buffer = buf; src.connect(a.destination); src.start(streamAt);
+    streamAt += frames / m.rate; streamed += frames;
+    fig["sound"] = (streamed / m.rate).toFixed(1) + " s streamed"; showFigures();
+  }
+  function beep() {
+    const a = ctx(); if (!a || a.state !== "running") return;
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = "square"; o.frequency.value = 880; g.gain.value = 0.08;
+    o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.12);
+  }
+  // a link the application opens (its "visit our Web site"): a tab of its own; where the browser blocks that, a link to click
+  function openLink(url) {
+    let u; try { u = new URL(url); } catch (e) { return; }
+    if (!/^(https?|mailto):$/.test(u.protocol)) return;
+    const w = window.open(u.href, "_blank");
+    if (w) { try { w.opener = null; } catch (e) {} return; }
+    status(T("The application opens a web page: ", "アプリケーションが Web ページを開こうとしています: "));
+    const a = document.createElement("a");
+    a.href = u.href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = u.href;
+    a.addEventListener("click", () => status(""));
+    $("status").append(a);
+  }
+  const showFigures = () => { figuresEl.textContent = Object.entries(fig).map(([k, v]) => k + ": " + v).join("\n"); };
+
+  // ---- app.zip: the application and its files (an exported site, ClassicAppWebExport), read here; every name is checked
+  // before anything is given to the player: relative, no "..", no backslash or NUL, no name twice (HFS ignores case), at most
+  // ZIP_FILES entries and ZIP_BYTES bytes in all (and what the manifest says, when it says it)
+  const ZIP_FILES = 20000, ZIP_BYTES = 1 << 30;
+  async function inflateRaw(bytes) {
+    const ds = new DecompressionStream("deflate-raw");
+    const out = new Response(new Blob([bytes]).stream().pipeThrough(ds));
+    return new Uint8Array(await out.arrayBuffer());
+  }
+  async function unzip(buf) {
+    const b = new Uint8Array(buf), v = new DataView(buf);
+    let eocd = -1;
+    for (let i = b.length - 22; i >= Math.max(0, b.length - 65557); i--) if (v.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error("app.zip: not a ZIP file");
+    const count = v.getUint16(eocd + 10, true);
+    let at = v.getUint32(eocd + 16, true);
+    if (count > ZIP_FILES) throw new Error("app.zip: too many files (" + count + ")");
+    const out = [], seen = new Set(), utf8 = new TextDecoder("utf-8", { fatal: true });
+    let total = 0;
+    for (let n = 0; n < count; n++) {
+      if (v.getUint32(at, true) !== 0x02014b50) throw new Error("app.zip: damaged directory");
+      const method = v.getUint16(at + 10, true), csize = v.getUint32(at + 20, true), size = v.getUint32(at + 24, true);
+      const nameLen = v.getUint16(at + 28, true), extraLen = v.getUint16(at + 30, true), commentLen = v.getUint16(at + 32, true);
+      const local = v.getUint32(at + 42, true);
+      const name = utf8.decode(b.subarray(at + 46, at + 46 + nameLen));
+      at += 46 + nameLen + extraLen + commentLen;
+      if (!name || name.startsWith("/") || /(^|\/)\.\.(\/|$)/.test(name) || /[\\\0]/.test(name)) throw new Error("app.zip: a name that is not allowed: " + name);
+      const key = name.toLowerCase();
+      if (seen.has(key)) throw new Error("app.zip: a name twice: " + name);
+      seen.add(key);
+      total += size;
+      if (total > ZIP_BYTES) throw new Error("app.zip: too large");
+      if (name.endsWith("/")) { out.push({ path: "/" + name, bytes: new Int8Array(0) }); continue; }
+      if (v.getUint32(local, true) !== 0x04034b50) throw new Error("app.zip: damaged entry " + name);
+      const start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
+      const raw = b.subarray(start, start + csize);
+      let data;
+      if (method === 0) data = raw.slice();
+      else if (method === 8) data = await inflateRaw(raw);
+      else throw new Error("app.zip: unsupported compression in " + name);
+      if (data.length !== size) throw new Error("app.zip: wrong size of " + name);
+      out.push({ path: "/" + name, bytes: new Int8Array(data.buffer, data.byteOffset, data.length) });
+    }
+    if (manifest.zipFiles != null && manifest.zipFiles !== count) throw new Error("app.zip: " + count + " files, the manifest says " + manifest.zipFiles);
+    if (manifest.zipBytes != null && manifest.zipBytes !== total) throw new Error("app.zip: " + total + " bytes, the manifest says " + manifest.zipBytes);
+    return out;
+  }
+
+  /** what the player needs that a browser may lack: WebAssembly with garbage collection (an empty struct type) */
+  function wasmGc() {
+    try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 3, 1, 0x5f, 0])); } catch (e) { return false; }
+  }
+
+  async function loadManifest() {
+    if (manifest) return;
+    const r = await fetch(base);
+    if (!r.ok) throw new Error("manifest.json: " + r.status);
+    manifest = await r.json();
+    const sw = manifest.screen || {};
+    canvas.width = sw.width || 640; canvas.height = sw.height || 480;
+    const name = manifest.name || manifest.app.slice(manifest.app.lastIndexOf("/") + 1);
+    $("title").textContent = name; document.title = name;
+  }
+  async function load() {
+    await loadManifest();
+    if (files) return;
+    const t0 = performance.now();
+    if (manifest.zip) {
+      const r = await fetch(new URL(manifest.zip, base));
+      if (!r.ok) throw new Error(manifest.zip + ": " + r.status);
+      files = await unzip(await r.arrayBuffer());
+    } else {
+      files = await Promise.all(manifest.files.map(async (f) => {
+        const r = await fetch(new URL(f.url, base));
+        if (!r.ok) throw new Error(f.url + ": " + r.status);
+        return { path: f.path, bytes: new Int8Array(await r.arrayBuffer()) };
+      }));
+    }
+    const t1 = performance.now();
+    // the player: player-classic.wasm, or its 3D build for a program that uses QuickDraw 3D, RAVE or OpenGL (manifest "wasm")
+    wasmName = q.get("wasm") || (manifest.wasm && /^[A-Za-z0-9._-]+\.wasm$/.test(manifest.wasm) ? manifest.wasm : "player-classic.wasm");
+    // and the application's PowerPC code compiled for it (manifest "compiled"), which the worker puts in; without it the
+    // player interprets that code
+    const add = manifest.compiled && !q.has("wasm") ? new URL(manifest.compiled, base).href : null;
+    const [r, c] = await Promise.all([fetch(wasmName), add ? fetch(add).catch(() => null) : null]);
+    if (!r.ok) throw new Error(wasmName + ": " + r.status);
+    wasmBytes = new Uint8Array(await r.arrayBuffer());
+    if (c && c.ok) compiled = { url: add, bytes: new Uint8Array(await c.arrayBuffer()) };
+    else if (add) console.warn(manifest.compiled + " is missing: the application's code is interpreted, much slower");
+    fig["download"] = Math.round(t1 - t0) + " ms app files (" + files.length + " files, " + files.reduce((n, f) => n + f.bytes.length, 0) + " bytes), "
+      + Math.round(performance.now() - t1) + " ms player (" + (wasmBytes.length / 1048576).toFixed(1) + " MB" + (compiled ? ", compiled code " + (compiled.bytes.length / 1048576).toFixed(1) + " MB" : "") + ")";
+  }
+
+  // the time from an input on the page to the next frame the player sends
+  const latency = [];
+  let inputAt = 0;
+  const noteInput = () => { if (running && !inputAt) inputAt = performance.now(); };
+  canvas.addEventListener("pointerdown", noteInput, true);
+  document.addEventListener("keydown", noteInput, true);
+
+  async function start() {
+    if (started) return;
+    started = true; $("start").disabled = true;
+    if (!wasmGc()) {
+      status(T("This browser is too old for the player (it needs WebAssembly garbage collection): use a current Chrome, Edge, Firefox or Safari.",
+        "このブラウザは古く、プレーヤーを動かせません(WebAssembly の GC が必要です)。最新の Chrome・Edge・Firefox・Safari で開いてください。"), true);
+      return;
+    }
+    // a host that sends no isolation headers (GitHub Pages): the page reloads once to have it from sw.js. That comes before
+    // the player loads, and the page starts by itself after it (?autostart, as Restart), rather than loading the player,
+    // reloading and asking for Start again (2026-12-12)
+    if (!self.crossOriginIsolated && !q.has("autostart")) {
+      const u = new URL(location.href); u.searchParams.set("autostart", "1");
+      try { history.replaceState(history.state, "", u); } catch (e) {}
+    }
+    if (!(await HyperZebraPlayer.isolate())) {
+      const h = HyperZebraPlayer.isolationHelp();
+      status((h.title + "\n" + h.text).replace("cannot play the stack", "cannot run this application").replace("再生できません", "動かせません"), true);
+      return;
+    }
+    status(T("Loading…", "読み込んでいます…"));
+    try { await load(); } catch (e) { status(T("Could not load the application: ", "読み込めませんでした: ") + e.message, true); started = false; $("start").disabled = false; return; }
+    const app = manifest.app;
+    const t0 = performance.now();
+    let firstFrame = 0;
+    inputAt = 0;
+    status(T("Starting…", "起動しています…"));
+    const args = ["--app", app, "--screen", canvas.width + "x" + canvas.height, "--lang", (navigator.language || "en").slice(0, 2)];
+    // the startup disk (its System Folder: preferences): the application's disk, as on the desktop (manifest.boot)
+    if (manifest.boot) args.push("--prop", "hz.classic.boot=" + manifest.boot);
+    if (q.has("trace")) args.push("--trace");
+    // the program's speed (the launcher's setting, manifest.mips: its own instructions a second, millions; 0 = as fast as it
+    // goes; none: the real machine's pace), ?mips= overrides it; ?prop=name=value sets a debug property (several allowed)
+    const mips = q.has("mips") ? q.get("mips") : manifest.mips != null ? String(manifest.mips) : null;
+    if (mips != null && /^[0-9]+(\.[0-9]+)?$/.test(mips)) args.push("--prop", "hz.classic.mips=" + mips);
+    // the rest of the launcher's settings for it: its colours, the System version and language it is told, its fonts
+    if (manifest.fat) args.push("--prop", "hz.classic.ppc=" + (manifest.cpu === "ppc")); // (the code of the two it runs)
+    if ([1, 2, 4, 8, 16, 32].includes(manifest.depth)) args.push("--prop", "hz.classic.depth=" + manifest.depth);
+    if (/^[0-9a-f]{4}$/i.test(manifest.system || "")) args.push("--prop", "hz.classic.system=" + manifest.system);
+    if (/^[A-Za-z]+$/.test(manifest.language || "")) args.push("--prop", "hz.classic.language=" + manifest.language);
+    if (Array.isArray(manifest.fonts) && manifest.fonts.length) args.push("--prop", "hz.classic.fonts=" + manifest.fonts.join("\n"));
+    for (const p of q.getAll("prop")) if (/^[a-z0-9.]+=[^\s]*$/i.test(p)) args.push("--prop", p);
+    // what the program changes on its disks is kept in this browser (IndexedDB), one set per distribution (the manifest's
+    // id, else its address; ?keep=0: nothing kept); the room left is the free space its disks show
+    const keepFiles = q.get("keep") !== "0";
+    let free = -1;
+    try { const e = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null; if (e && e.quota) free = Math.max(0, Math.floor(e.quota - e.usage)); } catch (e) {}
+    // (asked once: data a site marked persistent is not cleared by the browser when space runs short)
+    try { if (keepFiles && navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+    if (keepFiles) args.push("--keep");
+    if (free >= 0) args.push("--free", String(Math.min(free, 1 << 30)));
+    let keptNow = 0, keptBytesNow = 0, droppedNow = 0;
+    const keptFigure = () => {
+      fig["saved"] = !keepFiles ? "off (?keep=0)" : (api && api.keeping === false ? "not kept here (open in another tab), " : "")
+        + keptNow + " files kept, " + droppedNow + " gone (" + (keptBytesNow / 1024).toFixed(1) + " KB this run), "
+        + (api ? api.keptDocs : 0) + " records from before" + (free >= 0 ? ", room " + (free / 1048576).toFixed(0) + " MB" : "");
+      showFigures();
+    };
+    if (q.has("log")) args.push("--log");
+    api = await HyperZebraPlayer.start({
+      canvas, wasm: wasmName, wasmBytes: wasmBytes.slice().buffer, compiled: compiled && { url: compiled.url, bytes: compiled.bytes.slice().buffer }, args, xr: false, clipboard: true,
+      keep: keepFiles, keepAs: keepAs(), keptLast: true, oneWriter: true, reset: q.has("reset"),
+      otherTab() { status(T("This application is open in another tab too: changes made here are not saved.", "このアプリは別のタブでも開かれています。このタブでの変更は保存されません。"), true); },
+      kept(path, bytes) { if (bytes) { keptNow++; keptBytesNow += bytes.byteLength; } else droppedNow++; keptFigure(); },
+      keepFailed(path, err) {
+        const full = err && (err.name === "QuotaExceededError" || /quota/i.test(String(err)));
+        const name = path.slice(path.lastIndexOf("/", path.length - 2) + 1);
+        status(full ? T("The browser's storage is full: " + name + " could not be saved. Download your files (…) before closing the page.", "ブラウザの保存領域がいっぱいで、" + name + " を保存できませんでした。ページを閉じる前に「…」からファイルをダウンロードしてください。")
+          : T("Could not save " + name + " (" + err + ").", name + " を保存できませんでした (" + err + ")。"), true);
+      },
+      files: files.map((f) => ({ path: f.path, bytes: f.bytes.slice() })),
+      status: (t) => status(String(t).replace("cannot play the stack", "cannot run this application").replace("再生できません", "動かせません"), true),
+      firstFrame() { firstFrame = performance.now(); fig["first frame"] = Math.round(firstFrame - t0) + " ms after Start"; showFigures(); status(""); },
+      handlers: {
+        loaded() { fig["player loaded"] = Math.round(performance.now() - t0) + " ms after Start (compile + instantiate)"; showFigures(); },
+        title(m) { if (!manifest.name) $("title").textContent = m.text; },
+        classic(m) { fig["run"] = m.text; showFigures(); const x = / exit=(.*)$/.exec(m.text); failure = x && x[1] !== "quit" ? x[1] : null; },
+        link(m) { openLink(m.text); },
+        trace(m) { console.log("[trace] " + m.text); },
+        speed(m) { fig["speed"] = m.text; showFigures(); },
+        pcm, beep,
+        ended() {
+          running = false; inputAt = 0;
+          if (failure) status(T("The application stopped with an error: " + failure + "\nRestart runs it again.", "アプリが異常終了しました: " + failure + "\n「再起動」でもう一度起動できます。"), true);
+          else status(T("The application has quit. Restart runs it again.", "アプリが終了しました。「再起動」でもう一度起動できます。"));
+          buttons(); memory();
+        },
+        error(m) { running = false; status(T("Error: ", "エラー: ") + m.text, true); buttons(); },
+      },
+    });
+    if (!api) { started = false; $("start").disabled = false; return; }
+    running = true; started = true; buttons(); keptFigure();
+    // the right eye's screen beside this one (?stereo=preview: a check without a headset; it looks cross-eyed)
+    if (q.get("stereo") === "preview" && self.hzXrClassic) {
+      const c = document.createElement("canvas");
+      c.id = "screenRight"; c.width = canvas.width; c.height = canvas.height; c.setAttribute("aria-label", "Right eye");
+      $("screens").appendChild(c);
+      self.hzXrClassic.preview(api, c, manifest.stereo, keepAs());
+    }
+    // (?reset cleared what was kept: later restarts keep again)
+    if (q.has("reset")) { const u = new URL(location.href); u.searchParams.delete("reset"); history.replaceState(null, "", u); }
+    // frames a second (the last full second), while it runs
+    let framesNow = 0;
+    api.worker.addEventListener("message", (e) => { if (e.data.kind === "frame") framesNow++; });
+    const rate = setInterval(() => { if (!running) { clearInterval(rate); return; } fig["frame rate"] = framesNow + " frames/s"; framesNow = 0; showFigures(); }, 1000);
+    // input → next frame
+    api.worker.addEventListener("message", (e) => {
+      if (e.data.kind !== "frame" || !inputAt) return;
+      const took = performance.now() - inputAt; inputAt = 0;
+      if (took > 1000) return; // (an input that changed nothing on the screen: the frame is a later one's)
+      latency.push(took);
+      const s = [...latency].sort((a, b) => a - b);
+      fig["input → frame"] = s.length + " inputs, median " + s[s.length >> 1].toFixed(1) + " ms, max " + s[s.length - 1].toFixed(1) + " ms";
+      showFigures();
+    });
+    memory();
+  }
+  async function memory() {
+    if (!showFiguresLine) return;
+    let m = null;
+    try { if (performance.measureUserAgentSpecificMemory) m = await performance.measureUserAgentSpecificMemory(); } catch (e) {}
+    if (m) fig["memory"] = (m.bytes / 1048576).toFixed(1) + " MB (page + worker, measureUserAgentSpecificMemory)";
+    else if (performance.memory) fig["memory"] = (performance.memory.usedJSHeapSize / 1048576).toFixed(1) + " MB (the page's heap only; the worker's is not measurable here)";
+    showFigures();
+  }
+  function stop() {
+    if (api) { api.worker.terminate(); api = null; }
+    running = false; buttons();
+    status(T("Stopped.", "停止しました。"));
+  }
+  // (one start per page: Restart loads the page again, so Start stays off once it was used)
+  let started = false;
+  function buttons() {
+    $("start").disabled = started;
+    $("stop").disabled = !running;
+    $("restart").disabled = !started;
+    $("vr").disabled = !running;
+  }
+  // a headset's browser: the VR button (xr-classic.js), on while the application runs
+  if (self.hzXrClassic) self.hzXrClassic.attach(() => running ? api : null, {
+    button: $("vr"), get chosen() { return manifest ? manifest.stereo : undefined; }, get key() { return manifest ? keepAs() : ""; },
+    status: (t) => status(t, true),
+  });
+  const again = (params) => { stop(); const u = new URL(location.href); for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v); u.searchParams.set("autostart", "1"); location.replace(u); };
+  $("start").addEventListener("click", start);
+  $("stop").addEventListener("click", stop);
+  // Restart: the page again, started at once (a new worker, new shared memory and listeners; the files come from the cache)
+  $("restart").addEventListener("click", () => again({}));
+
+  // ---- the "…" menu
+  const menu = $("menu");
+  const closeMenu = () => { menu.hidden = true; $("more").setAttribute("aria-expanded", "false"); };
+  $("more").addEventListener("click", (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; $("more").setAttribute("aria-expanded", String(!menu.hidden)); });
+  document.addEventListener("click", (e) => { if (!menu.contains(e.target)) closeMenu(); });
+
+  // the files the program made or changed in this browser (what IndexedDB keeps for this distribution), as a ZIP: resource forks
+  // as __MACOSX/…/._name (the Mac's Archive Utility puts them back), the player's own stand-ins (System, Finder, the desktop
+  // database) left out
+  const PLAYER_FILES = /\/(Desktop D[BF]|System Folder\/(\._)?(System|Finder)|System Folder\/Extensions\/(\._)?Internet Config Extension)$/;
+  function crc32(b) {
+    let c, crc = -1;
+    for (let i = 0; i < b.length; i++) { c = (crc ^ b[i]) & 255; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; crc = (crc >>> 8) ^ c; }
+    return (crc ^ -1) >>> 0;
+  }
+  function zip(entries) {
+    const enc = new TextEncoder(), parts = [], dir = [];
+    let at = 0;
+    for (const e of entries) {
+      const name = enc.encode(e.name), data = e.bytes, crc = crc32(data);
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x800, true); h.setUint32(14, crc, true);
+      h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, name.length, true);
+      parts.push(new Uint8Array(h.buffer), name, data);
+      const d = new DataView(new ArrayBuffer(46));
+      d.setUint32(0, 0x02014b50, true); d.setUint16(4, 20, true); d.setUint16(6, 20, true); d.setUint16(8, 0x800, true); d.setUint32(16, crc, true);
+      d.setUint32(20, data.length, true); d.setUint32(24, data.length, true); d.setUint16(28, name.length, true); d.setUint32(42, at, true);
+      dir.push(new Uint8Array(d.buffer), name);
+      at += 30 + name.length + data.length;
+    }
+    const size = dir.reduce((n, p) => n + p.length, 0), end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true);
+    end.setUint32(12, size, true); end.setUint32(16, at, true);
+    return new Blob(parts.concat(dir, [new Uint8Array(end.buffer)]), { type: "application/zip" });
+  }
+  $("download").addEventListener("click", async () => {
+    closeMenu();
+    try {
+      await loadManifest();
+      const recs = (await HyperZebraPlayer.keptFiles(keepAs())).filter((r) => r.bytes != null && !r.path.endsWith("/") && !PLAYER_FILES.test(r.path));
+      if (!recs.length) { status(T("Nothing has been saved in this browser yet.", "このブラウザにはまだ何も保存されていません。")); return; }
+      const entries = recs.map((r) => {
+        let name = r.path.replace(/^\//, "");
+        const slash = name.lastIndexOf("/"), leaf = name.slice(slash + 1);
+        if (leaf.startsWith("._")) name = "__MACOSX/" + name;
+        return { name, bytes: new Uint8Array(r.bytes) };
+      });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(zip(entries));
+      a.download = (manifest.name || "files").replace(/[\\/:*?"<>|]/g, "_") + " files.zip";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      status(T(recs.length + " files downloaded.", recs.length + " 個のファイルをダウンロードしました。"));
+    } catch (e) { status(T("Could not download: ", "ダウンロードできませんでした: ") + e, true); }
+  });
+  // a file from this computer into the application's folder (its data only: a browser does not see resource forks); the
+  // player takes it at its next start
+  $("import").addEventListener("click", () => { closeMenu(); $("picker").click(); });
+  $("picker").addEventListener("change", async () => {
+    const picked = [...$("picker").files]; $("picker").value = "";
+    if (!picked.length) return;
+    try {
+      await loadManifest();
+      const folder = manifest.app.slice(0, manifest.app.lastIndexOf("/") + 1);
+      for (const f of picked) {
+        if (f.size > 32 << 20) throw new Error(f.name + ": " + T("larger than 32 MB", "32 MB を超えています"));
+        const name = f.name.replace(/[:\/]/g, "-").slice(0, 31);
+        await HyperZebraPlayer.keepFile(keepAs(), folder + name, await f.arrayBuffer());
+      }
+      const msg = T(picked.length + " file(s) are in the application's folder from its next start.", picked.length + " 個のファイルを取り込みました。次の起動からアプリのフォルダにあります。");
+      if (running && confirm(msg + "\n" + T("Restart the application now? Unsaved work in it is lost.", "今すぐ再起動しますか? アプリで保存していない内容は失われます。"))) again({});
+      else status(msg);
+    } catch (e) { status(T("Could not bring in the file: ", "取り込めませんでした: ") + e.message, true); }
+  });
+  // forget what was kept: the page again with ?reset (start clears this distribution's records before reading them)
+  $("forget").addEventListener("click", () => {
+    closeMenu();
+    if (!confirm(T("Erase every document and setting of this application saved in this browser? This cannot be undone.", "このブラウザに保存した、このアプリの書類と設定をすべて消します。元に戻せません。"))) return;
+    again({ reset: "1" });
+  });
+  loadManifest().catch((e) => status(T("Could not load the application: ", "読み込めませんでした: ") + e.message, true));
+  if (q.has("autostart")) start();
+})();
+</script>
+</body>
+</html>

@@ -52,8 +52,9 @@ final class SwingLiveTransition {
             LiveCardTransition transition=new LiveCardTransition(stack,effects,Platform.get().nanoTime());
             int w=stack.width,h=stack.height;
             BufferedImage image=new BufferedImage(w,h,BufferedImage.TYPE_INT_ARGB);
-            SwingMediaGfx source=new SwingMediaGfx(new BufferedImage(w,h,BufferedImage.TYPE_INT_ARGB));
-            SwingMediaGfx target=new SwingMediaGfx(new BufferedImage(w,h,BufferedImage.TYPE_INT_ARGB));
+            // (opaque, as the window: names get its subpixel smoothing only there)
+            SwingMediaGfx source=new SwingMediaGfx(new BufferedImage(w,h,BufferedImage.TYPE_INT_RGB)).asCardWindow();
+            SwingMediaGfx target=new SwingMediaGfx(new BufferedImage(w,h,BufferedImage.TYPE_INT_RGB)).asCardWindow();
             SwingMediaGfx display=new SwingMediaGfx(image);
             animate(pane,image,transition::valid,
                 ()->transition.frame(source,target,display,Platform.get().nanoTime()),transition::interrupt,()->{
@@ -151,6 +152,7 @@ final class SwingLiveTransition {
     private static void exit(OStack stack,MyPanel pane,BufferedImage hold,Runnable done) {
         try {
             pane.liveTransitionFrame=null;
+            HostFieldLook.forget();
             if (HZ.stack()==stack) {
                 HZ.lockedScreen=hold!=null;
                 VEffect.oldoff=hold;

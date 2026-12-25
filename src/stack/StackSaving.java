@@ -117,7 +117,7 @@ final class StackSaving {
 		String stop = text(purpose==Purpose.AUTOSAVE ? "Later" : purpose==Purpose.QUIT ? "Don't Quit" : purpose==Purpose.LEAVE ? "Stay Here" : purpose==Purpose.SAVE ? "Later" : "Don't Close");
 		boolean elsewhere = canSaveElsewhere(stack);
 		String[] options = elsewhere ? new String[]{ text("Try Again"), text("Save Elsewhere…"), stop } : new String[]{ text("Try Again"), stop };
-		Component owner = PCARD.pc!=null && PCARD.pc.isVisible() ? PCARD.pc : GLauncher.instance;
+		Component owner = PCARD.pc!=null && PCARD.pc.isVisible() ? PCARD.pc : GLauncher.window();
 		int choice = JOptionPane.showOptionDialog(owner, message.toString(), text("Stack Not Saved"), JOptionPane.DEFAULT_OPTION,
 			JOptionPane.ERROR_MESSAGE, null, options, options[0]);
 		if(choice==0) return Choice.RETRY;
@@ -205,7 +205,7 @@ final class StackSaving {
 			String name = StackFiles.displayName(stack.file);
 			chooser.setSelectedFile(new File(chooser.getCurrentDirectory(), name+".hzb"));
 			FileChooserPlaces.attach(chooser);
-			Component owner = PCARD.pc!=null && PCARD.pc.isVisible() ? PCARD.pc : GLauncher.instance;
+			Component owner = PCARD.pc!=null && PCARD.pc.isVisible() ? PCARD.pc : GLauncher.window();
 			if(PCARD.showFileChooser(chooser, owner, true, false)!=JFileChooser.APPROVE_OPTION) return null;
 			File f = chooser.getSelectedFile();
 			if(f==null) return null;
@@ -292,7 +292,7 @@ final class StackSaving {
 			if(directory!=null && directory.isDirectory()) chooser.setCurrentDirectory(directory);
 			chooser.setSelectedFile(new File(chooser.getCurrentDirectory(), name+".hzb"));
 			FileChooserPlaces.attach(chooser);
-			Component owner = PCARD.pc!=null && PCARD.pc.isVisible() ? PCARD.pc : GLauncher.instance;
+			Component owner = PCARD.pc!=null && PCARD.pc.isVisible() ? PCARD.pc : GLauncher.window();
 			//the stack may write where its user chose (Sandbox), and nowhere else on the way
 			if(PCARD.showFileChooser(chooser, owner, true, true)!=JFileChooser.APPROVE_OPTION) return null;
 			File f = chooser.getSelectedFile();

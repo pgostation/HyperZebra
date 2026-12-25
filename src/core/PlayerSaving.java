@@ -27,6 +27,10 @@ final class PlayerSaving {
 	/** Stacks written, for tests */
 	static int writes;
 
+	/** A player starts (PlayerLoop.setUp): the times above were on the last one's clock (a new clock behind it kept the
+	 *  autosave waiting until it caught up) */
+	static void start() { lastCheck = unsavedSince = lastWriteEnd = lastWriteNanos = 0; }
+
 	/** A turn of the player's loop with nothing running (PlayerLoop; busy: an idle handler ran in the last 2 seconds): writes
 	 *  the stacks whose changes are due. */
 	static void idle(PlayerHost host, long now, boolean busy) {
@@ -45,12 +49,17 @@ final class PlayerSaving {
 		flush(host);
 	}
 
-	/** Writes every stack with changes now (the page is hidden or closing) */
+	/** Writes every stack with changes now (the page is hidden or closing). A stack can be open more than once (in use, and gone
+	 *  to), each copy kept under the same name: the one opened last after the others, the one on the screen last of all, so
+	 *  that what its user sees is what stays */
 	static void flush(PlayerHost host) {
 		SaveData.closing(null); // (the save data first: the page is hidden or closing)
 		long started = host.nanoTime();
 		boolean wrote = false;
-		for (OStack s : HeadlessStacks.openedStacks()) if (due(s)) wrote |= save(host, s);
+		java.util.List<OStack> opened = HeadlessStacks.openedStacks();
+		OStack shown = HZ.stack();
+		if (opened.remove(shown)) opened.add(shown);
+		for (OStack s : opened) if (due(s)) wrote |= save(host, s);
 		// (all the stacks written this time: the next autosave's spacing)
 		if (wrote) { lastWriteEnd = host.nanoTime(); lastWriteNanos = lastWriteEnd - started; }
 	}
@@ -73,7 +82,7 @@ final class PlayerSaving {
 
 	private static boolean save(PlayerHost host, OStack s) {
 		HeadlessStacks.Origin o = HeadlessStacks.originOf(s);
-		if (host == null || o == null) return false;
+		if (o == null || (host == null && !keptInSession)) return false;
 		if (s.tooNew != null) return true; // a newer HyperZebra's stack: never written here (StackFormat)
 		boolean userEdits = s.userEdited;
 		s.userEdited = false;
@@ -93,7 +102,7 @@ final class PlayerSaving {
 			return false;
 		}
 		java.util.Map<String, byte[]> files = HeadlessStacks.writtenFiles(s);
-		if (files.isEmpty()) host.saveStack(o.name, o.fingerprint, xml); else host.saveStack(o.name, o.fingerprint, xml, files);
+		if (host != null) { if (files.isEmpty()) host.saveStack(o.name, o.fingerprint, xml); else host.saveStack(o.name, o.fingerprint, xml, files); }
 		// and read so when the stack opens again in this session (go home, go back): the page's copy reaches the player only
 		// when the page starts (WebMain), so Home opened again had the script Window Tools had installed in it gone
 		synchronized (HeadlessStacks.saved) { HeadlessStacks.saved.put(o.name, new HeadlessStacks.Saved(o.fingerprint, xml, files)); }
@@ -101,10 +110,23 @@ final class PlayerSaving {
 		return true;
 	}
 
+	/** hz run, hz test and hz mcp (CliSession): a stack left keeps its changes for the rest of the session, read again when the
+	 *  scripts come back to it, as HyperCard (which writes them) and the browser (which keeps them) do. Nothing is written: no
+	 *  page, no file. Each new start of the session forgets them (forgetKept). */
+	static volatile boolean keptInSession;
+	/** A stack left for another in such a session (CliUiHost.savedBeforeLeave): what it changed kept, as beforeLeave does */
+	static void keepInSession(OStack s) { if (due(s)) save(null, s); }
+	/** What the session kept of the stacks it left, forgotten: they open as their files have them again */
+	static void forgetKept() { synchronized (HeadlessStacks.saved) { HeadlessStacks.saved.clear(); } }
+
 	/** A stack left for another (TTalk.goToStack2 → UiHost.savedBeforeLeave): its changes written now, as the desktop writes
 	 *  them before it goes - a handler that changes it and goes on (no idle turn between) left them to an autosave that found
-	 *  the stack emptied (clean) */
-	static void beforeLeave(PlayerHost host, OStack s) { if (due(s)) save(host, s); }
+	 *  the stack emptied (clean). The stacks it has in use too: the one gone to may be one of them, read again without what its
+	 *  copy in use had changed, which was then written over it */
+	static void beforeLeave(PlayerHost host, OStack s) {
+		if (s != null && s.usingStacks != null) for (OStack u : new java.util.ArrayList<>(s.usingStacks)) if (u != s && due(u)) save(host, u);
+		if (due(s)) save(host, s);
+	}
 
 	/** A stack about to be read again (HeadlessStacks.open, by its storage name): what a copy of it in use has not written yet,
 	 *  first (Home in use, its script set by Window Tools' installer, then go home). The stacks left were written as they went */
@@ -117,6 +139,38 @@ final class PlayerSaving {
 			HeadlessStacks.Origin o = HeadlessStacks.originOf(s);
 			if (o != null && o.name.equals(store) && due(s)) save(host, s);
 		}
+	}
+
+	/** create stack, New Stack…: a stack of one card in the player's files, kept by the page for its next visit; template is the
+	 *  background it starts with (its parts, script and picture), or null for an empty one. False when it could not be made */
+	static boolean newStack(java.io.File f, int width, int height, OBackground template) {
+		if (f.exists()) return false;
+		int[] ids = NewStack.randomIds();
+		java.io.File xmlFile = new java.io.File(f, "_stack.xml");
+		OStack s = International.uses("ja") ? NewStack.make(null, xmlFile, width, height, ids[0], ids[1], 16384, "Osaka")
+			: NewStack.make(null, xmlFile, width, height, ids[0], ids[1], 0, "Chicago");
+		java.util.LinkedHashMap<String, byte[]> files = new java.util.LinkedHashMap<>();
+		files.put("mimetype", "application/x-hyperzebra-stack".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+		try {
+			if (template != null) {
+				OBackground bg = s.bgCacheList.get(0);
+				NewStack.copyBackground(template, bg);
+				if (template.stack != null) {
+					HzPaint.flush(template.stack);
+					StackSource source = HeadlessStacks.sourceOf(template.stack);
+					String picture = template.bitmapName;
+					byte[] png = source == null || picture == null || picture.isEmpty() ? null : source.read(picture);
+					if (png != null) { bg.bitmapName = picture; files.put(picture, png); }
+				}
+			}
+			files.put("_stack.xml", StackXml.write(s, new java.util.ArrayList<>()));
+			try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) { o.write(zip(files)); }
+		} catch (XmlException | java.io.IOException | RuntimeException e) {
+			System.out.println("Could not make the stack " + f.getName() + ": " + e);
+			return false;
+		}
+		UiHost.get().scriptFileWritten(f);
+		return true;
 	}
 
 	/** File > Save a Copy…: the stack's files with its _stack.xml as it is now, packed as an .hzb, to the page to download */

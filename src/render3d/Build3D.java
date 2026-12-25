@@ -17,6 +17,9 @@ final class Build3D {
 	private static Recipe3D.Param c(String name,String... choices){ return Recipe3D.Param.choice(name,choices); }
 	private static void add(String id,String layer,String look,String material,Presets3D.Maker m,Recipe3D.Param... ps){ Presets3D.register(new Presets3D.Info(id,layer,look,material,m,ps)); }
 
+	/** the same at version 2: `now` makes the newest shape, `old` the one recipes saved as @1 keep */
+	private static void add2(String id,String layer,String look,String material,Presets3D.Maker now,Presets3D.Maker old,Recipe3D.Param... ps){ Presets3D.register(new Presets3D.Info(id,2,layer,look,material,r->r.version>=2?now.make(r):old.make(r),ps)); }
+
 	static final String[] COLOURS={"red","blue","white","black","yellow","green","silver"};
 	/** The colours with one first (the vehicle's default) */
 	static String[] colours(String first){
@@ -38,16 +41,16 @@ final class Build3D {
 		add("building/block",M,"A row of buildings for the distance (their windows painted on)","facade/office",Build3D::block,
 			i("buildings",1,20,5),n("depth",5,60,14),n("lowest",4,200,8),n("highest",4,400,30),n("width",4,60,10));
 		add("building/castle",M,"A castle: walls with battlements and towers at the corners","stone/rock",Build3D::castle,n("size",8,200,24),n("wallheight",2,40,7),i("towers",3,8,4),f("roofs",true));
-		add("building/temple",M,"A pagoda: tiers of curved roofs","wood/dark",Build3D::temple,i("tiers",1,9,3),n("size",3,40,8),n("tierheight",1.5f,8,3));
-		add("vehicle/car",M,"A car; its wheels turn with spin","paint/red",Build3D::car,c("body","sedan","hatchback","wagon","suv","pickup","sports"),c("color",COLOURS),n("length",2.5f,7,4.4f));
-		add("vehicle/truck",M,"A truck with a cargo box","paint/white",Build3D::truck,n("length",4,16,7.5f),c("color",colours("white")));
-		add("vehicle/bus",M,"A bus","paint/yellow",Build3D::bus,n("length",6,18,11),c("color",colours("yellow")));
-		add("vehicle/train",M,"A train of cars: an electric train, a locomotive or a fast train","paint/white",Build3D::train,c("kind","electric","locomotive","bullet"),i("cars",1,12,3),c("color",colours("white")));
-		add("vehicle/bicycle",M,"A bicycle","paint/blue",Build3D::bicycle,n("size",0.5f,2,1));
-		add("vehicle/boat",M,"A boat; with a sail or a cabin","paint/white",Build3D::boat,n("length",2,60,6),c("kind","sail","motor","rowing"));
-		add("vehicle/plane",M,"A propeller plane; its propeller turns with spin","paint/silver",Build3D::plane,n("length",4,80,9));
-		add("vehicle/helicopter",M,"A helicopter; its rotors turn with spin","paint/red",Build3D::helicopter,n("length",4,40,9));
-		add("vehicle/rocket",M,"A rocket","paint/white",Build3D::rocket,n("height",2,200,20));
+		add2("building/temple",M,"A pagoda: tiers of curved roofs","wood/dark",Nature3D::temple,Build3D::temple,i("tiers",1,9,3),n("size",3,40,8),n("tierheight",1.5f,8,3));
+		add2("vehicle/car",M,"A car; its wheels turn with spin","paint/red",Vehicle3D::car,Build3D::car,c("body","sedan","hatchback","wagon","suv","pickup","sports"),c("color",COLOURS),n("length",2.5f,7,4.4f));
+		add2("vehicle/truck",M,"A truck with a cargo box","paint/white",Vehicle3D::truck,Build3D::truck,n("length",4,16,7.5f),c("color",colours("white")));
+		add2("vehicle/bus",M,"A bus","paint/yellow",Vehicle3D::bus,Build3D::bus,n("length",6,18,11),c("color",colours("yellow")));
+		add2("vehicle/train",M,"A train of cars: an electric train, a locomotive or a fast train","paint/white",Vehicle3D::train,Build3D::train,c("kind","electric","locomotive","bullet"),i("cars",1,12,3),c("color",colours("white")));
+		add2("vehicle/bicycle",M,"A bicycle","paint/blue",Vehicle3D::bicycle,Build3D::bicycle,n("size",0.5f,2,1));
+		add2("vehicle/boat",M,"A boat; with a sail or a cabin","paint/white",Vehicle3D::boat,Build3D::boat,n("length",2,60,6),c("kind","sail","motor","rowing"));
+		add2("vehicle/plane",M,"A propeller plane; its propeller turns with spin","paint/silver",Vehicle3D::plane,Build3D::plane,n("length",4,80,9));
+		add2("vehicle/helicopter",M,"A helicopter; its rotors turn with spin","paint/red",Vehicle3D::helicopter,Build3D::helicopter,n("length",4,40,9));
+		add2("vehicle/rocket",M,"A rocket","paint/white",Vehicle3D::rocket,Build3D::rocket,n("height",2,200,20));
 		// along a path: points x,y,z (or x,z on the ground) in the model
 		add("road/street",D,"A street along a path: lanes, lines and pavements","ground/asphalt",Build3D::street,Recipe3D.Param.points("path"),i("lanes",1,8,2),n("lanewidth",2,5,3.2f),f("lines",true),n("pavement",0,6,1.8f),n("corner",0,50,6));
 		add("road/path",D,"A footpath along a path","ground/dirt",Build3D::footpath,Recipe3D.Param.points("path"),n("width",0.3f,10,1.4f),n("corner",0,50,2));

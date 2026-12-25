@@ -97,6 +97,7 @@ final class AppleExport {
 			Path web = tmp.resolve("HZPlayer/web");
 			deleteTree(web);
 			options.pwa = false;
+			options.later = false; // (the app's files are on the device: nothing to wait for)
 			options.compileScripts = s.compileScripts;
 			options.menuBar = s.menuBar;
 			// (menu bar off: no "+" over the card either - the app is the game, 2026-12-06)
@@ -224,6 +225,7 @@ final class AppleExport {
 	private static Settings askSettings(OStack stack, International intl, String appNameWas, String bundleWas, boolean canCompile) {
 		java.awt.Window owner = PCARD.pc;
 		javax.swing.JDialog d = new javax.swing.JDialog(owner, intl.getDialogText("Export for Apple Devices"), java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+		d.setDefaultCloseOperation(javax.swing.JDialog.DISPOSE_ON_CLOSE);
 		javax.swing.JPanel p = new javax.swing.JPanel(new java.awt.GridBagLayout());
 		p.setBorder(javax.swing.BorderFactory.createEmptyBorder(16, 18, 12, 18));
 		java.awt.GridBagConstraints c = new java.awt.GridBagConstraints();
@@ -397,9 +399,7 @@ final class AppleExport {
 			m.append('\r').append(intl.getDialogText("Open HZPlayer.xcodeproj in Xcode, choose your team under Signing, and run it on a device or a simulator."));
 			for (String n : notes) m.append('\r').append("• ").append(n);
 			String open = intl.getDialogText("Open in Xcode");
-			GDialog.clicked = "";
-			new GDialog(PCARD.pc, m.toString(), null, "OK", null, open);
-			if (open.equals(GDialog.clicked)) {
+			if (open.equals(GDialog.exported(PCARD.pc, m.toString(), out, open))) {
 				try { new ProcessBuilder("open", new File(out, "HZPlayer.xcodeproj").getPath()).start(); }
 				catch (IOException e) { /* (no Xcode: the folder stays for later) */ }
 			}

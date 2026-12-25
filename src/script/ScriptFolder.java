@@ -347,6 +347,7 @@ final class ScriptFolder {
 		stack.userEdited = true;
 		if(area!=null && area.saved){
 			area.replaceAllText(text);
+			area.tookScript();
 			area.savedScript();
 		}
 		if(stack.scriptEditor!=null){
@@ -529,6 +530,7 @@ final class ScriptFolder {
 		m.put("externals", LspJson.obj("commands", new ArrayList<Object>(extC), "functions", new ArrayList<Object>(extF)));
 		m.put("otherHandlers", LspJson.obj("commands", new ArrayList<Object>(new java.util.TreeSet<String>(others.commands)),
 				"functions", new ArrayList<Object>(new java.util.TreeSet<String>(others.functions))));
+		if(others.dialogues!=null) LspJson.map(m, "otherHandlers").put("dialogues", new ArrayList<Object>(others.dialogues)); //(only when there are: the file as before otherwise)
 		List<Object> using = new ArrayList<Object>();
 		for(OStack s : stacks) if(s!=stack && s.name!=null) using.add(s==HZ.home ? "Home" : s.name);
 		m.put("stacksInUse", using);
@@ -552,6 +554,10 @@ final class ScriptFolder {
 					for(String line : new ArrayList<String>(o.scriptList)){
 						ScriptCompletion.HandlerInfo h = ScriptCompletion.handlerLine(line, "");
 						if(h!=null) (h.function ? names.functions : names.commands).add(h.name);
+					}
+					for(DialogueScript d : DialogueScript.of(new ArrayList<String>(o.scriptList))){
+						if(names.dialogues==null) names.dialogues = new java.util.TreeSet<String>();
+						names.dialogues.add(d.name);
 					}
 				}
 			}catch(RuntimeException e){ /* a stack being changed */ }

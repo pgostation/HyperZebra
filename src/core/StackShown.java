@@ -30,12 +30,15 @@ final class StackShown {
 	static String name(OButton b, String name) {
 		if (b == null || name == null || name.isEmpty()) return name;
 		if (b.label != null && !b.label.isEmpty() && name.equals(b.name)) name = b.label; //OpenXTalk: the label is the caption
-		Map<String, String> own = own(stackOf(b.card, b.parent));
-		String s = own == null ? null : StackLanguages.lookup(own, name);
-		return s == null ? name : s;
+		return item(b, name);
 	}
-	/** A pop-up's choice as shown (its selected value stays the original) */
-	static String item(OButton b, String item) { return name(b, item); }
+	/** A pop-up's choice as shown, on the button and in its open menu (its selected value stays the original) */
+	static String item(OButton b, String item) {
+		if (b == null || item == null || item.isEmpty()) return item;
+		Map<String, String> own = own(stackOf(b.card, b.parent));
+		String s = own == null ? null : StackLanguages.lookup(own, item);
+		return s == null ? item : s;
+	}
 
 	/** The last text worked out for each field: {text, styles, catalog, TranslatedLines or NOTHING}. Fields are drawn often. */
 	private static final Map<OField, Object[]> memo = Collections.synchronizedMap(new WeakHashMap<OField, Object[]>());

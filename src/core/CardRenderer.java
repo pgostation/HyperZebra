@@ -36,10 +36,23 @@ final class CardRenderer {
 	 * Which layers a drawing makes (3D-BASIC-SPEC-ja.md §9; PlayerLoop): ALL. Where the browser's page composes the card's 3D
 	 * space with the graphics card, a frame is drawn twice, on two canvases with the 3D between them: UNDER (the card's colour,
 	 * the background's picture; the world's views handed over: worldComposed) and OVER (the background's parts, the card's
-	 * layer, what goes over the card), each leaving out what is not its own.
+	 * layer, what goes over the card), each leaving out what is not its own. When the page applies a background's effects
+	 * itself (pageApplies), its parts are a layer of their own between the 3D and OVER, BG_PARTS, and UNDER is the
+	 * background's picture alone (the page puts the three through the effects, over white, then OVER on them).
 	 */
-	static final int ALL = 0, UNDER = 1, OVER = 2;
+	static final int ALL = 0, UNDER = 1, OVER = 2, BG_PARTS = 3;
 	static int layers = ALL;
+	/** The page applies the stack's and the backgrounds' effects itself over the layers it composes, the ones its browser
+	 *  draws as VisualEffects does (PlayerHost.canFilterComposed, VisualEffects.pageFilter): the player's frames set it */
+	static boolean pageFilters;
+	/** In this drawing the page applies these effects (a composed frame's layers, and the key of one): left out here */
+	static boolean pageApplies(VisualEffects e) { return pageFilters && (composeKey || layers != ALL) && e.active() && e.pageFilter(1) != null; }
+	/** The background's effects of the stack's card are ones the page applies itself, when it composes the card (its parts
+	 *  then a layer of their own: BG_PARTS) */
+	static boolean pageFiltersBackground(OStack st) {
+		OCard cd = st == null ? null : st.curCard;
+		return pageFilters && cd != null && cd.bg != null && cd.bg.effects.active() && cd.bg.effects.pageFilter(1) != null;
+	}
 	/** UNDER: the canvas's scale the views are handed over at; worldComposed: they were (false: they could not be) */
 	static double composeScale = 1;
 	static boolean worldComposed;
@@ -53,7 +66,7 @@ final class CardRenderer {
 	static void draw(Gfx g, OStack st, boolean externals) { draw(g, st, externals, false); }
 	private static void draw(Gfx g, OStack st, boolean externals, boolean modalLater) {
 		card(g, st);
-		if (layers == UNDER) return;
+		if (layers == UNDER || layers == BG_PARTS) return;
 		if (composeKey) externals = false; // (a frame with externals' drawing is not keyed; theirs would only make the key unsure)
 		HzImage drawn = externals ? CardOverlay.drawn() : null;
 		if (drawn != null && st != null && st.curCard != null) g.drawImage(drawn, 0, 0);
@@ -63,9 +76,12 @@ final class CardRenderer {
 	 *  modal dialog over those */
 	static void screen(Gfx g, OStack st) {
         PixelEffects.paint(st,()->screenWithEffects(g,st));
+        CardScreen.paint(g,st);
     }
     private static void screenWithEffects(Gfx g,OStack st) {
 		if(st!=null && st.effects.active()) {
+			// (the page puts the composed layers through them, over white)
+			if(pageApplies(st.effects)) { if(g instanceof FrameKey k) k.pageEffect(st.effects); screenPlain(g,st); return; }
 			g.setAlpha(1);g.setColor(WHITE);g.fillRect(0,0,g.width(),g.height());
 			st.effects.draw(g,st.curCard,layer -> screenPlain(layer,st)); return;
 		}
@@ -85,7 +101,7 @@ final class CardRenderer {
 	}
 	private static void screenShaken(Gfx g, OStack st) {
 		draw(g, st, true, true);
-		if (layers == UNDER) return;
+		if (layers == UNDER || layers == BG_PARTS) return;
 		PixelOverlay frame = PixelOverlay.of(st);
 		if (frame != null) g.drawImage(frame.image, frame.x, frame.y, frame.width, frame.height, true);
 		if (st != null && st.curCard != null) selectionAnts(g, st.curCard);
@@ -161,12 +177,15 @@ final class CardRenderer {
 	private static void card(Gfx g,OCard cd,HzImage addColor,int background,
             java.util.function.Function<OCardBase,HzImage> pictures) {
 		g.setAlpha(1);
-		if(layers!=OVER){ g.setColor(background); g.fillRect(0,0,g.width(),g.height()); }
+		OBackground bg=cd==null?null:cd.bg;
+		// (the background's effects applied by the page: it fills the colour under them)
+		boolean apart=bg!=null&&pageApplies(bg.effects);
+		if(layers==ALL||layers==UNDER&&!apart){ g.setColor(background); g.fillRect(0,0,g.width(),g.height()); }
 		if(cd==null)return;
-		OBackground bg=cd.bg;
-		if(bg!=null)bg.effects.draw(g,cd,layer->layer(layer,bg,cd,pictures));
+		if(apart){ if(g instanceof FrameKey k) k.pageEffect(bg.effects); layer(g,bg,cd,pictures); }
+		else if(bg!=null)bg.effects.draw(g,cd,layer->layer(layer,bg,cd,pictures));
 		else world(g,cd);
-		if(layers==UNDER)return;
+		if(layers==UNDER||layers==BG_PARTS)return;
 		// (the card's effects work on its layer alone, its picture and parts: the 3D under it is the background layer's)
 		AnimationSession.effects(cd).drawOver(g,cd,layer->layer(layer,cd,cd,pictures));
 		HzAddColor.composite(g,addColor);
@@ -180,11 +199,12 @@ final class CardRenderer {
 			if(p!=null) owner.pictureEffects.drawOver(g,cd,layer -> layer.drawImage(p,0,0));
 		}
 		if(owner instanceof OBackground) world(g,cd);
-		if(layers!=UNDER) parts(g,owner,cd);
+		// (the background's parts in a layer of their own when the page applies its effects)
+		if(owner instanceof OBackground b?layers==ALL||layers==(pageApplies(b.effects)?BG_PARTS:OVER):layers==ALL||layers==OVER) parts(g,owner,cd);
 	}
 	/** The card's 3D space (its background's nodes in it): over the background's picture, under its parts (3D-BASIC-SPEC-ja.md §9) */
 	private static void world(Gfx g,OCard cd) {
-		if(layers==OVER) return; // (drawn on the page, under this canvas)
+		if(layers==OVER||layers==BG_PARTS) return; // (drawn on the page, under these canvases)
 		// (the card a visual effect leaves is drawn while the next is current: its 3D camera as its timeline left it)
 		if(cd!=null && cd.stack!=null && cd!=cd.stack.curCard){ Camera3DTrack.drawing(cd,()->worldNow(g,cd)); return; }
 		worldNow(g,cd);
@@ -192,6 +212,8 @@ final class CardRenderer {
 	private static void worldNow(Gfx g,OCard cd) {
 		OShape w=Scene3DWorld.shownShape(cd);
 		if(w==null) return;
+		// (edited from the editor's own camera: its picture over the card is the space, HzEdit3D.draw)
+		boolean ownView=HzEdit3D.ownView(cd);
 		// the parts put in the 3D space: their pictures as on the card, the boards' textures (Part3DPlace, §4.6)
 		if(g instanceof FrameKey key){
 			// the frame's key: each board's drawing calls as an item (a field typed into is drawn again); the 3D space's items
@@ -201,12 +223,15 @@ final class CardRenderer {
 				key.beginItem(o,0,0,cd.stack.width,cd.stack.height);
 				try{ g.save(); partContents(g,o,cd,1); g.restore(); } finally { key.endItem(); }
 			}
-			if(composeKey) key.world3d(w,w.left,w.top,w.left+w.width,w.top+w.height,w.scene3d.revisionNow());
-			else part(g,w,cd);
+			if(!ownView){
+				if(composeKey) key.world3d(w,w.left,w.top,w.left+w.width,w.top+w.height,w.scene3d.revisionNow());
+				else part(g,w,cd);
+			}
 			key.worldEnds();
 			return;
 		}
 		boards(g,w,cd);
+		if(ownView) return;
 		if(layers==UNDER){ worldComposed=w.scene3d.composeViews(composeScale); return; } // (the page draws it: Renderer3D.post)
 		part(g,w,cd);
 	}
@@ -238,7 +263,8 @@ final class CardRenderer {
 	/**
 	 * Whether the card's 3D space can be composed by the page (3D-BASIC-SPEC-ja.md §9): the card shows one, and nothing draws
 	 * it otherwise than as a plain picture between the background's picture and the rest - no visual effect or transition,
-	 * pixel effect, stack or background layer filter (their layers hold the 3D), AddColor layer, external drawing on the card,
+	 * pixel effect, stack or background layer filter (their layers hold the 3D) but those the page applies itself over the
+	 * layers (pageFilters: plain SVG steps, VisualEffects.pageFilter), AddColor layer, external drawing on the card,
 	 * or pose, fade or filter of the 3D space itself. (What is drawn over it from what is under it the frame's key tells:
 	 * FrameKey.composeBlocked.) The card's own effects work on its layer alone, over the 3D (VisualEffects.drawOver): composed,
 	 * where before each frame with them read the 3D back (a music video's chorus hits; MUSIC-VIDEO-SAMPLE-SPEC-ja.md 段階 5).
@@ -247,8 +273,10 @@ final class CardRenderer {
 		OCard cd=st==null?null:st.curCard;
 		OShape w=cd==null?null:Scene3DWorld.shownShape(cd);
 		if(w==null||w.parent!=cd&&w.parent!=cd.bg) return false;
-		if(st.effects.active()||st.animations.transitionSource()!=null||st.pixelEffects!=PixelEffects.EMPTY) return false;
-		if(cd.bg!=null&&cd.bg.effects.active()) return false;
+		if(HzEdit3D.ownView(cd)) return false; // (not drawn: the editor's picture is the space)
+		if(st.effects.active()&&!(pageFilters&&st.effects.pageFilter(1)!=null)) return false; // (the page applies them: pageApplies)
+		if(st.animations.transitionSource()!=null||st.pixelEffects!=PixelEffects.EMPTY) return false;
+		if(cd.bg!=null&&cd.bg.effects.active()&&!pageFiltersBackground(st)) return false;
 		if(HzAddColor.layer(st)!=null||CardOverlay.wholeScreen()) return false; // (externals' drawing and windows go in the OVER layer)
 		if(AnimationSession.effects(w).active()||w.opacity<1) return false;
 		AnimationSession.Pose pose=st.animations.pose(w,cd);
@@ -261,7 +289,7 @@ final class CardRenderer {
 	static boolean composeWorld(Gfx g,OStack st){
 		OCard cd=st==null?null:st.curCard;
 		OShape w=cd==null?null:Scene3DWorld.shownShape(cd);
-		if(w==null) return false;
+		if(w==null||HzEdit3D.ownView(cd)) return false;
 		boards(g,w,cd);
 		return w.scene3d.composeViews(composeScale);
 	}
@@ -325,7 +353,7 @@ final class CardRenderer {
 					button(layer,shown,cd.stack,cd);
 					if(((OButton)o).cooldownUntil!=0)cooldown(layer,(OButton)o,shown.width,shown.height); // (button() left the layer at the button's corner)
 				}
-				else if(o instanceof OField)field(layer,((OField)o).forCard(cd),cd.stack);
+				else if(o instanceof OField)field(layer,((OField)o).forCard(cd),cd.stack,cd);
 				else if(o instanceof OShape)HzShapes.draw(layer,(OShape)o);
 			} finally {layer.restore();}
 		});
@@ -387,6 +415,10 @@ final class CardRenderer {
 		button(g,b,st,AnimationSession.displayedCard(b));
 	}
 	private static void button(Gfx g,OButton b,OStack st,OCard cd) {
+		g.buttonName(true); // (the only text a button draws)
+		try { drawButton(g,b,st,cd); } finally { g.buttonName(false); }
+	}
+	private static void drawButton(Gfx g,OButton b,OStack st,OCard cd) {
 		int x = b.left, y = b.top, w = b.width, h = b.height;
 		if (w <= 0 || h <= 0) return;
 		// (a check box or radio button held is not hilited: its mark gets a thick frame, toggle)
@@ -428,6 +460,7 @@ final class CardRenderer {
 			g.drawImage(icon, r[0], r[1], r[2], r[3], !whole);
 			return;
 		}
+		if (g.hostButton(b, cd, icon, pictButton)) return;
 		switch (b.style) {
 			case 9: case 10: toggle(g, b, w, h, fg, bgc, hilite, held, enabled); break;
 			case 8: popup(g, b, w, h, fg, bgc); break;
@@ -771,13 +804,13 @@ final class CardRenderer {
 		int[] out = new int[b.size()]; int i = 0; for (int v : b) out[i++] = v; return out;
 	}
 
-	static void field(Gfx g, OField f, OStack st) {
+	private static void field(Gfx g, OField f, OStack st, OCard cd) {
 		int x = f.left, y = f.top, w = f.width, h = f.height;
 		if (w <= 0 || h <= 0) return;
 		int fg = argb(AnimationSession.textColour(f, f.color), BLACK), bgc = argb(f.bgColor, WHITE);
 		g.translate(x, y);
 		g.clip(0, 0, w, h);
-		if (f.tableStyle || f.outlineStyle) { listView(g, f, w, h, fg, bgc); return; }
+		if (f.tableStyle || f.outlineStyle) { if (!g.hostField(f, cd)) listView(g, f, w, h, fg, bgc); return; }
 		boolean scrolling = f.style == 5, shadow = f.style == 4;
 		int innerW = shadow ? w - 2 : w, innerH = shadow ? h - 2 : h;
 		if (f.style != 1) { g.setColor(bgc); g.fillRect(0, 0, innerW, innerH); }

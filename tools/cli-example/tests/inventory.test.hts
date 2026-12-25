@@ -1,0 +1,65 @@
+-- Tests of Inventory.hzb, run with:  hz test
+-- Every test gets the stack as it is in the file, opened afresh (openStack and openCard have run).
+-- @stack ../Inventory.hzb
+
+on setUp
+  clearItems -- a handler of the stack's script
+end setUp
+
+on testStartsEmpty
+  assertEqual itemCount(), 0
+end testStartsEmpty
+
+on testAddItem
+  addItem "plum", 4
+  assertEqual the result, empty
+  assertEqual itemCount(), 1
+  assertEqual line 1 of cd fld "Items", "plum" & tab & 4
+end testAddItem
+
+on testQuantityIsOneByDefault
+  addItem "pear"
+  set the itemDelimiter to tab
+  assertEqual item 2 of line 1 of cd fld "Items", 1, "the default quantity"
+end testQuantityIsOneByDefault
+
+on testTotal
+  addItem "apple", 2
+  addItem "fig", 3.5
+  assertEqual totalQuantity(), 5.5
+end testTotal
+
+on testBadQuantity
+  addItem "kiwi", "many"
+  assertEqual the result, "bad quantity"
+  assertEqual itemCount(), 0
+end testBadQuantity
+
+on testNeedsAName
+  addItem empty
+  assertEqual itemCount(), 0
+  assertContains dialogLog(), "needs a name"
+end testNeedsAName
+
+on testAddButtonAsksForTheName
+  respondWith "OK", "melon" -- the reply to the ask dialog the button shows
+  send "mouseUp" to card button "Add"
+  assertEqual line 1 of cd fld "Items", "melon" & tab & 1
+end testAddButtonAsksForTheName
+
+on testStackOpened
+  global gOpened
+  assertEqual gOpened, "yes", "openStack ran"
+end testStackOpened
+
+on testSettingsCard
+  global gSettingsShown
+  go card "Settings"
+  assertEqual the short name of this card, "Settings"
+  assertEqual gSettingsShown, 1
+end testSettingsCard
+
+on testRestockIsNotWrittenYet
+  -- restock calls supplierCode(), which no script defines yet
+  assertError "restock", "supplierCode"
+end testRestockIsNotWrittenYet

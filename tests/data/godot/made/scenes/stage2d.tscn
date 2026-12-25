@@ -1,0 +1,34 @@
+[gd_scene load_steps=4 format=3 uid="uid://bstage2d00001"]
+
+[ext_resource type="Script" path="res://game/stage2d.gd" id="1_s2"]
+[ext_resource type="TileSet" path="res://art/tiles.tres" id="2_ts"]
+[ext_resource type="Texture2D" path="res://art/player.png" id="3_pl"]
+
+[node name="Stage2D" type="Node2D"]
+script = ExtResource("1_s2")
+
+[node name="Ground" type="TileMapLayer" parent="."]
+tile_map_data = PackedByteArray(0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 13, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 19, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 6, 0, 0, 0, 1, 0, 0, 0, 0, 0, 6, 0, 6, 0, 0, 0, 1, 0, 0, 0, 0, 0, 7, 0, 6, 0, 0, 0, 1, 0, 0, 0, 0, 0, 8, 0, 6, 0, 0, 0, 1, 0, 0, 0, 0, 0, 12, 0, 9, 0, 0, 0, 2, 0, 0, 0, 0, 16)
+tile_set = ExtResource("2_ts")
+
+[node name="Player" type="Sprite2D" parent="."]
+position = Vector2(40, 144)
+texture = ExtResource("3_pl")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Score" type="Label" parent="HUD"]
+offset_left = 8.0
+offset_top = 4.0
+offset_right = 120.0
+offset_bottom = 27.0
+text = "Score: 0"
+
+[node name="Back" type="Button" parent="HUD"]
+offset_left = 250.0
+offset_top = 4.0
+offset_right = 312.0
+offset_bottom = 35.0
+text = "Back"
+
+[connection signal="pressed" from="HUD/Back" to="." method="_on_back_pressed"]

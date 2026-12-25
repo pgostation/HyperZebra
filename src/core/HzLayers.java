@@ -10,7 +10,7 @@
 final class HzLayers {
 	private HzLayers() {}
 
-	private static final class Kept { HzImage base; int version; HzImage flat; }
+	private static final class Kept { HzImage base; int version; HzImage flat; long used; }
 	private static final java.util.WeakHashMap<OCardBase, Kept> kept = new java.util.WeakHashMap<>();
 
 	/** The picture as browse mode shows it: with its layers over it, or the picture itself when there are none. */
@@ -18,14 +18,31 @@ final class HzLayers {
 		HzImage base = HzImages.picture(cb);
 		if (cb == null || cb.layers == null || cb.layers.isEmpty()) return base;
 		Kept k = kept.get(cb);
-		if (k != null && k.base == base && k.version == cb.layerVersion) return k.flat;
+		long now = System.nanoTime();
+		if (k != null && k.base == base && k.version == cb.layerVersion) { k.used = now; return k.flat; }
 		int w = cb.stack != null ? cb.stack.width : base != null ? base.width : 1, h = cb.stack != null ? cb.stack.height : base != null ? base.height : 1;
 		java.util.List<HzImage> pictures = new java.util.ArrayList<>();
 		for (PaintLayer l : cb.layers) pictures.add(l.fileName == null || cb.stack == null ? null : HzImages.file(cb.stack, l.fileName));
 		HzImage flat = flatten(base, cb.layers, pictures, Math.max(1, w), Math.max(1, h));
 		if (k == null) { k = new Kept(); kept.put(cb, k); }
-		k.base = base; k.version = cb.layerVersion; k.flat = flat;
+		k.base = base; k.version = cb.layerVersion; k.flat = flat; k.used = now;
+		letGo(now);
 		return flat;
+	}
+	/** Over half of RecentPictures' pixels: the flattened pictures shown longest ago go, but none in use (RecentPictures.IN_USE) */
+	private static void letGo(long now) {
+		while (true) {
+			long pixels = 0;
+			OCardBase oldest = null;
+			long used = now - RecentPictures.IN_USE;
+			for (java.util.Map.Entry<OCardBase, Kept> e : kept.entrySet()) {
+				Kept k = e.getValue();
+				pixels += (long) k.flat.width * k.flat.height;
+				if (k.used < used) { used = k.used; oldest = e.getKey(); }
+			}
+			if (pixels <= RecentPictures.PIXELS / 2 || oldest == null) return;
+			kept.remove(oldest);
+		}
 	}
 
 	/** base (null: transparent) with the layers over it (pictures[i] is layer i's, null when it has none) */

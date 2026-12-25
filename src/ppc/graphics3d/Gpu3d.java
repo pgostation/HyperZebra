@@ -1,14 +1,17 @@
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * The graphics card the 3D renderers ({@link RaveRenderer}, {@link GlRenderer}) draw with when there is one: the browser's
- * WebGL 2 (WebGpu3d and gpu3d.js, set by the classic player's 3D build, WebClassic3dMain). Null (the desktop, and a browser
- * without WebGL 2): they rasterize in Java as before. The renderers keep every state and do their vertex work (transforms,
+ * The graphics card the 3D renderers ({@link RaveRenderer}, {@link GlRenderer}, {@link GlideRenderer}) draw with when there is one: the browser's
+ * WebGL 2 (WebGpu3d and gpu3d.js, set by the classic player's 3D build, WebClassic3dMain), or on the desktop Metal or Vulkan
+ * through wgpu (WgpuGpu3d, opened by {@link #card} the first time a program makes a 3D context: one for each program, as
+ * programs run side by side on threads of their own, on one device). Null (no card, -Dhz.gpu=off, a browser without
+ * WebGL 2): they rasterize in Java as before. The renderers keep every state and do their vertex work (transforms,
  * lighting, clipping, RAVE's screen vertices) in Java; only the pixels are the card's: the triangles, lines and points with
  * their fragment state, clears and copies go into one stream of ints (floats as their bits) that the card's side runs at
  * {@link #flush}, and the colour buffer comes back when the program reads it (present, glReadPixels...).
@@ -34,6 +37,31 @@ import java.util.Map;
 abstract class Gpu3d {
 	/** The card the renderers made from now on draw with (null: none) */
 	static Gpu3d current;
+	/** Opens a card of the desktop's (PpcLibraryPartsDesktop sets it), or gives null: then none is asked for again */
+	static java.util.function.Supplier<Gpu3d> opener;
+	/** The desktop's cards by the thread whose renderers draw with it (a program's: the stream, its textures and targets) */
+	private static final Map<Thread,Gpu3d> cards=new HashMap<Thread,Gpu3d>();
+	private static boolean noCard;
+	/**
+	 * The card for a renderer being made: {@link #current} (the browser's, the tests'), else on the desktop the calling
+	 * thread's, opened the first time (and what the cards of programs that are gone held let go)
+	 */
+	static synchronized Gpu3d card(){
+		if(current!=null||opener==null||noCard)return current;
+		Thread thread=Thread.currentThread();
+		Gpu3d g=cards.get(thread);
+		if(g!=null)return g;
+		for(Iterator<Map.Entry<Thread,Gpu3d>> i=cards.entrySet().iterator();i.hasNext();){
+			Map.Entry<Thread,Gpu3d> e=i.next();
+			if(!e.getKey().isAlive()){e.getValue().dispose();i.remove();}
+		}
+		g=opener.get();
+		if(g==null){noCard=true;return null;}
+		cards.put(thread,g);
+		return g;
+	}
+	/** The card the calling thread's renderers draw with, if they have one (none is opened here) */
+	static synchronized Gpu3d cardOfThread(){return current!=null?current:cards.get(Thread.currentThread());}
 
 	static final int OP_TARGET=1,OP_DROP=2,OP_FIXED=3,OP_UNIFORMS=4,OP_TEX=5,OP_DRAW=6,OP_CLEAR=7,OP_BLIT=8;
 	/** Ints per vertex, of a FIXED and of a UNIFORMS block */
@@ -71,6 +99,11 @@ abstract class Gpu3d {
 	protected abstract void write(int target,int x,int y,int w,int h,int[] argb,boolean flip);
 	/** Changes when the card lost what it held (its context made again): textures and targets must be given again */
 	protected abstract int generation();
+	/** Everything this card holds on the graphics card let go: the program whose renderers drew with it is gone */
+	protected void dispose(){}
+	/** Whether the card's shaders have Glide's pixel pipeline (UNIFORMS pipe 2, {@link GlideRenderer}): the desktop's;
+	 *  without it the Glide renderer draws in Java */
+	protected boolean glide(){return false;}
 
 	// ================================================================== the stream
 

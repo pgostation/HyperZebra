@@ -38,7 +38,12 @@ final class Figure3D {
 	static final class Body {
 		final MeshBuilder3D b=new MeshBuilder3D();
 		final Rig rig;
-		private int[] j=new int[1024]; private float[] w=new float[1024];
+		/** four bones and weights a vertex (a loft's take two) */
+		private int[] j=new int[2048]; private float[] w=new float[2048];
+		/** the bones as the body was carved (arms held out, legs apart: Sculpt3D), or null: as they are at rest */
+		float[][] carved;
+		/** turns of the bones at rest (a bird's folded wings), or null */
+		float[][] restTurns;
 		final Map<String,Map<Integer,float[]>> morphs=new LinkedHashMap<>();
 		/** the material presets of the slots (slot 1 = index 0: the figure's own) */
 		final List<String> looks=new ArrayList<>();
@@ -51,8 +56,17 @@ final class Figure3D {
 			for(int v=mark;v<b.vertexCount();v++)set(v,a,c,k);
 		}
 		void set(int v,int a,int c,float k){
-			if(v*2+2>j.length){ j=java.util.Arrays.copyOf(j,Math.max(j.length*2,v*2+2)); w=java.util.Arrays.copyOf(w,Math.max(w.length*2,v*2+2)); }
-			j[v*2]=a; j[v*2+1]=c; w[v*2]=1-k; w[v*2+1]=k;
+			room(v);
+			j[v*4]=a; j[v*4+1]=c; w[v*4]=1-k; w[v*4+1]=k;
+			j[v*4+2]=j[v*4+3]=0; w[v*4+2]=w[v*4+3]=0;
+		}
+		private void room(int v){
+			if(v*4+4>j.length){ j=java.util.Arrays.copyOf(j,Math.max(j.length*2,v*4+4)); w=java.util.Arrays.copyOf(w,Math.max(w.length*2,v*4+4)); }
+		}
+		/** a vertex's bones and weights, up to four */
+		void set(int v,int[] bones,float[] weights){
+			room(v);
+			for(int q=0;q<4;q++){ j[v*4+q]=bones[q]; w[v*4+q]=weights[q]; }
 		}
 		/** a vertex's move in a morph target */
 		void morph(String name,int v,float dx,float dy,float dz){
@@ -60,9 +74,9 @@ final class Figure3D {
 		}
 		float[] pos(int v){ return b.position(v); }
 		/** the first bone of a vertex */
-		int boneOf(int v){ return j[v*2]; }
+		int boneOf(int v){ return j[v*4]; }
 		/** vertex c takes vertex v's bones and weights */
-		void copyWeights(int v,int c){ set(c,j[v*2],j[v*2+1],w[v*2+1]); }
+		void copyWeights(int v,int c){ room(c); for(int q=0;q<4;q++){ j[c*4+q]=j[v*4+q]; w[c*4+q]=w[v*4+q]; } }
 	}
 
 	/** A ring of a loft: its middle, the two half axes across it, its bones and weight, and the slot of the band after it */
@@ -162,6 +176,7 @@ final class Figure3D {
 			float[] at=rig.at.get(i),pat=p<0?new float[3]:rig.at.get(p);
 			jt.t=sub(at,pat);
 			jt.parent=p<0?-1:p+1;
+			if(body.restTurns!=null&&body.restTurns[i]!=null)jt.r=body.restTurns[i].clone();
 			a.nodes.add(jt); a.order.add(i+1);
 		}
 		GltfAnimation.Skin skin=new GltfAnimation.Skin();
@@ -171,6 +186,7 @@ final class Figure3D {
 			skin.joints[i]=i+1;
 			float[] at=rig.at.get(i);
 			skin.inverseBind[i]=Math3D.trs(new float[]{-at[0],-at[1],-at[2]},Math3D.quatIdentity(),new float[]{1,1,1});
+			if(body.carved!=null)skin.inverseBind[i]=Math3D.invert(body.carved[i]);
 		}
 		a.skins.add(skin);
 		GltfAnimation.Piece piece=new GltfAnimation.Piece();
@@ -180,8 +196,7 @@ final class Figure3D {
 		piece.influences=4;
 		piece.joints=new int[n*4]; piece.jointWeights=new float[n*4];
 		for(int v=0;v<n;v++){
-			piece.joints[v*4]=body.j[v*2]; piece.joints[v*4+1]=body.j[v*2+1];
-			piece.jointWeights[v*4]=body.w[v*2]; piece.jointWeights[v*4+1]=body.w[v*2+1];
+			for(int q=0;q<4;q++){ piece.joints[v*4+q]=body.j[v*4+q]; piece.jointWeights[v*4+q]=body.w[v*4+q]; }
 		}
 		int mi=0;
 		piece.dPos=new float[body.morphs.size()][]; piece.dNrm=new float[body.morphs.size()][]; piece.dTan=new float[body.morphs.size()][];
@@ -192,6 +207,7 @@ final class Figure3D {
 			piece.dPos[mi++]=d;
 		}
 		a.pieces.add(piece);
+		if(body.carved!=null||body.restTurns!=null)a.pose(-1,0,mesh); // (the arms let down)
 		// the motions, sampled into keys
 		int ci=0;
 		for(Map.Entry<String,Motion> e:motions.entrySet()){

@@ -21,6 +21,8 @@ import com.sun.net.httpserver.HttpsServer;
  * <p>
  * startOnNetwork serves it to the other computers and headsets on this computer's networks too, over https with a certificate
  * made for this computer (SelfSignedCertificate): a VR headset's browser runs WebXR only on an https page (VR-SPEC-ja.md §3).
+ * <p>
+ * An export's sw.js is never given out as it is (SERVICE_WORKER): the files just exported, always.
  */
 final class WebTestServer {
 	private static final Map<String, String> TYPES = Map.ofEntries(
@@ -38,6 +40,25 @@ final class WebTestServer {
 
 	private WebTestServer(File root, HttpServer server) { this(root, server, java.util.List.of()); }
 	private WebTestServer(File root, HttpServer server, java.util.List<InetAddress> addresses) { this.root = root; this.server = server; this.addresses = addresses; }
+
+	/**
+	 * What the server gives for an export's sw.js: a worker that keeps nothing and takes itself away. The headset server is
+	 * one address whatever folder it serves (https://<address>:8443/): the sw.js of an export made an app kept that export's
+	 * files and answered the page from them, so an export tried later showed the stack tried before - even with the server
+	 * stopped, and the browser could not fetch a new sw.js over the next run's new certificate (2026-12-14). This one deletes
+	 * what such a worker kept, unregisters, and opens the pages it answered again from the server; the server's own isolation
+	 * headers are all the players need of a worker here. A page opened fresh is not controlled by it: nothing is reloaded then.
+	 */
+	static final String SERVICE_WORKER = String.join("\n",
+		"// HyperZebra's test server: nothing is kept offline here (WebTestServer.SERVICE_WORKER, in place of the export's sw.js)",
+		"self.addEventListener(\"install\", () => self.skipWaiting());",
+		"self.addEventListener(\"activate\", (e) => e.waitUntil((async () => {",
+		"  for (const k of await caches.keys()) if (k.startsWith(\"hz-\")) await caches.delete(k);",
+		"  await self.registration.unregister();",
+		"  const pages = await self.clients.matchAll({ type: \"window\" });",
+		"  await Promise.all(pages.map((c) => c.navigate(c.url).catch(() => {})));",
+		"})()));",
+		"");
 
 	/** The port asked for first on the network (easy to type in a headset), else any free one */
 	static final int NETWORK_PORT = 8443;
@@ -119,7 +140,8 @@ final class WebTestServer {
 			// (a browser that runs no service worker for this address runs it too)
 			ex.getResponseHeaders().set("Cross-Origin-Opener-Policy", "same-origin");
 			ex.getResponseHeaders().set("Cross-Origin-Embedder-Policy", "require-corp");
-			send(ex, 200, type, Files.readAllBytes(f.toPath()), m.equals("HEAD"));
+			byte[] body = name.equals("sw.js") ? SERVICE_WORKER.getBytes(StandardCharsets.UTF_8) : Files.readAllBytes(f.toPath());
+			send(ex, 200, type, body, m.equals("HEAD"));
 		} catch (RuntimeException e) {
 			send(ex, 500, "text/plain", "Error".getBytes(StandardCharsets.UTF_8), true);
 		}

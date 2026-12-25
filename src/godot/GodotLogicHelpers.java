@@ -1050,32 +1050,39 @@ final class GodotLogicHelpers {
 			  return binaryEncode("a4ia4a4issiissa4i", "RIFF", 36 + n, "WAVE", "fmt ", 16, 1, c, r, r * c * z / 8, c * z / 8, z, "data", n) & b
 			end gdAudioData""");
 		h("""
-			-- a player's play: a looping sound beside the others (one at a time), else after the sound playing
+			-- a player's play, on the sound channel of its bus: over the others there, a looping one in place of the one looping
 			on gdAudioPlay p
-			  global gdObjects, gdAudioLoop, gdAudioLast
+			  global gdObjects, gdAudioLoop
 			  put gdObjects[p]["stream"] into s
 			  if s is empty then exit gdAudioPlay
 			  put gdAudioLoudness(p) into v
+			  put gdAudioBus(p) into b
 			  put true into gdObjects[p]["@playing"]
 			  put the milliseconds into gdObjects[p]["@t0"]
 			  put v into gdObjects[p]["@loud"]
+			  -- (moved to another bus while its sound loops: it stops on the one before)
+			  put gdObjects[p]["@bus"] into was
+			  if was is not empty and was is not b and gdAudioLoop[was] is p then
+			    put empty into gdAudioLoop[was]
+			    play stop looping on soundChannel was
+			  end if
+			  put b into gdObjects[p]["@bus"]
 			  if gdObjects[s]["loop_mode"] > 0 then
-			    if gdAudioLoop is not empty and gdAudioLoop is not p then put false into gdObjects[gdAudioLoop]["@playing"]
-			    put p into gdAudioLoop
-			    if v < 1 then
-			      -- (silent: it comes back when the volume does)
-			      play stop looping
-			      exit gdAudioPlay
-			    end if
-			    put gdAudioData(s) into w
-			    set the playLoudness to v
-			    play w looping
-			  else
-			    put p into gdAudioLast
+			    if gdAudioLoop[b] is not empty and gdAudioLoop[b] is not p then put false into gdObjects[gdAudioLoop[b]]["@playing"]
+			    put p into gdAudioLoop[b]
+			    -- (from the start, also the sound looping there already; silent: it comes back when the volume does)
+			    play stop looping on soundChannel b
 			    if v < 1 then exit gdAudioPlay
 			    put gdAudioData(s) into w
 			    set the playLoudness to v
-			    play w
+			    play w looping on soundChannel b
+			  else
+			    if v < 1 then exit gdAudioPlay
+			    put gdAudioData(s) into w
+			    if gdObjects[s]["sound"] is empty then put "data" into gdObjects[p]["@name"]
+			    else put w into gdObjects[p]["@name"]
+			    set the playLoudness to v
+			    play w on soundChannel b
 			  end if
 			  set the playLoudness to 100
 			end gdAudioPlay""");
@@ -1091,17 +1098,24 @@ final class GodotLogicHelpers {
 			-- a player's volume_db changed: its looping sound stops when it goes silent and starts again when it comes back
 			on gdAudioVolume p
 			  global gdObjects, gdAudioLoop
-			  if gdAudioLoop is not p or gdObjects[p]["@playing"] is not true then exit gdAudioVolume
+			  if gdObjects[p]["@playing"] is not true then exit gdAudioVolume
+			  if gdAudioLoop[gdObjects[p]["@bus"]] is not p then exit gdAudioVolume
 			  put gdAudioLoudness(p) into v
 			  if (v < 1) is not (gdObjects[p]["@loud"] < 1) then gdAudioPlay p
 			end gdAudioVolume""");
 		h("""
 			on gdAudioStop p
 			  global gdObjects, gdAudioLoop
+			  put gdAudioPlaying(p) into was
 			  put false into gdObjects[p]["@playing"]
-			  if gdAudioLoop is p then
-			    put empty into gdAudioLoop
-			    play stop looping
+			  if not was then exit gdAudioStop
+			  put gdObjects[p]["@bus"] into b
+			  if gdAudioLoop[b] is p then
+			    put empty into gdAudioLoop[b]
+			    play stop looping on soundChannel b
+			  else if the playingSounds of soundChannel b is gdObjects[p]["@name"] then
+			    -- (the only one there: the others on the channel would stop with it)
+			    play stop on soundChannel b
 			  end if
 			end gdAudioStop""");
 		h("""
@@ -1119,11 +1133,94 @@ final class GodotLogicHelpers {
 			end gdAudioPos""");
 		h("""
 			function gdAudioPlaying p
-			  global gdObjects, gdAudioLoop, gdAudioLast
+			  global gdObjects, gdAudioLoop
 			  if gdObjects[p]["@playing"] is not true then return false
-			  if gdAudioLoop is p then return true
-			  return gdAudioLast is p and the sound is not "done"
+			  put gdObjects[p]["@bus"] into b
+			  if gdAudioLoop[b] is p then return true
+			  if gdObjects[p]["@name"] is empty then return false
+			  return gdObjects[p]["@name"] is among the lines of the playingSounds of soundChannel b
 			end gdAudioPlaying""");
+		h("""
+			-- the sound channel a player plays on: the bus its bus names, Master when there is none of that name
+			function gdAudioBus p
+			  global gdObjects, gdBus
+			  put gdBusIndex(gdObjects[p]["bus"]) into i
+			  return gdBus[max(0, i)]["name"]
+			end gdAudioBus""");
+		// ---- the buses (SOUND-MIXER-SPEC-ja.md §8): each a sound channel; gdBus[i] its name, db, amp, mute and send
+		h("""
+			-- the buses of Godot's Audio panel, as the import left them in the gdBuses of this stack
+			on gdBusLoad
+			  global gdBus, gdBusCount
+			  put empty into gdBus
+			  put 0 into gdBusCount
+			  put the itemDelimiter into d
+			  set the itemDelimiter to tab
+			  repeat for each line l in the gdBuses of this stack
+			    put item 1 of l into gdBus[gdBusCount]["name"]
+			    put item 2 of l into gdBus[gdBusCount]["db"]
+			    put item 3 of l into gdBus[gdBusCount]["amp"]
+			    put item 4 of l into gdBus[gdBusCount]["mute"]
+			    put item 5 of l into gdBus[gdBusCount]["send"]
+			    add 1 to gdBusCount
+			  end repeat
+			  set the itemDelimiter to d
+			  if gdBusCount > 0 then exit gdBusLoad
+			  put "Master" into gdBus[0]["name"]
+			  put 0 into gdBus[0]["db"]
+			  put 0 into gdBus[0]["amp"]
+			  put false into gdBus[0]["mute"]
+			  put 1 into gdBusCount
+			end gdBusLoad""");
+		h("""
+			function gdBusCounted
+			  global gdBusCount
+			  if gdBusCount is empty then gdBusLoad
+			  return gdBusCount
+			end gdBusCounted""");
+		h("""
+			-- AudioServer.get_bus_index: -1 for none
+			function gdBusIndex n
+			  global gdBus
+			  repeat with i = 0 to gdBusCounted() - 1
+			    if gdBus[i]["name"] is n then return i
+			  end repeat
+			  return -1
+			end gdBusIndex""");
+		h("""
+			-- a bus's name, volume_db, mute, send; "linear": its volume as 0 to 1
+			function gdBusGet i, k
+			  global gdBus
+			  if gdBusCounted() <= i or i < 0 then return empty
+			  if k is "linear" then return 10 ^ (gdBus[i]["db"] / 20)
+			  return gdBus[i][k]
+			end gdBusGet""");
+		h("""
+			-- a bus's value set: the channels of it and of those that send to it as loud as they are now
+			on gdBusSet i, k, v
+			  global gdBus
+			  if gdBusCounted() <= i or i < 0 then exit gdBusSet
+			  if k is "linear" then
+			    if v > 0.0001 then put 20 * ln(v) / ln(10) into v
+			    else put -80 into v
+			    put "db" into k
+			  end if
+			  put v into gdBus[i][k]
+			  repeat with j = 0 to gdBusCounted() - 1
+			    put 0 into db
+			    put false into off
+			    put j into at
+			    repeat gdBusCounted()
+			      add gdBus[at]["db"] + gdBus[at]["amp"] to db
+			      if gdBus[at]["mute"] is true then put true into off
+			      if at is 0 then exit repeat
+			      put max(0, gdBusIndex(gdBus[at]["send"])) into at
+			    end repeat
+			    put gdBus[j]["name"] into n
+			    set the volume of soundChannel n to min(100, 100 * 10 ^ (db / 20))
+			    set the muted of soundChannel n to off
+			  end repeat
+			end gdBusSet""");
 		h("""
 			-- a sound's seconds (a stack sound's are not known here: 0)
 			function gdAudioLength s
@@ -1383,8 +1480,8 @@ final class GodotLogicHelpers {
 		h("""
 			function gdActHeld a
 			  repeat for each item k in gdActionKeys(a)
-			    if k is "mouse" then
-			      if the mouse is down then
+			    if char 1 to 5 of k is "mouse" then
+			      if the mouse is down and gdMouseFor(k) then
 			        return true
 			      end if
 			    else if keyHeld(k) then
@@ -1396,8 +1493,8 @@ final class GodotLogicHelpers {
 		h("""
 			function gdActPressed a
 			  repeat for each item k in gdActionKeys(a)
-			    if k is "mouse" then
-			      if gdMouseEdge(true) then
+			    if char 1 to 5 of k is "mouse" then
+			      if gdMouseEdge(true) and gdMouseFor(k) then
 			        return true
 			      end if
 			    else if keyPressed(k) then
@@ -1409,8 +1506,8 @@ final class GodotLogicHelpers {
 		h("""
 			function gdActReleased a
 			  repeat for each item k in gdActionKeys(a)
-			    if k is "mouse" then
-			      if gdMouseEdge(false) then
+			    if char 1 to 5 of k is "mouse" then
+			      if gdMouseEdge(false) and gdMouseFor(k) then
 			        return true
 			      end if
 			    else if keyReleased(k) then
@@ -1419,6 +1516,12 @@ final class GodotLogicHelpers {
 			  end repeat
 			  return false
 			end gdActReleased""");
+		h("""
+			-- Whether the button down is the one an action names: "mouse" the left one, "mouse2" the right one
+			function gdMouseFor k
+			  if k is "mouse2" then return gdMouseButton() = 2
+			  return gdMouseButton() = 1
+			end gdMouseFor""");
 		h("""
 			-- The mouse button gone down (or up) since the step before (an action given the mouse: InputMap.action_add_event)
 			function gdMouseEdge down
@@ -1469,8 +1572,12 @@ final class GodotLogicHelpers {
 			end gdImEvent""");
 		h("""
 			function gdEventAction e, a, down
-			  if e["kind"] is not "key" then return false
 			  if e["pressed"] is not down then return false
+			  if e["kind"] is "mousebutton" then
+			    if e["button_index"] is 2 then return "mouse2" is among the items of gdActionKeys(a)
+			    return "mouse" is among the items of gdActionKeys(a)
+			  end if
+			  if e["kind"] is not "key" then return false
 			  return e["key"] is among the items of gdActionKeys(a)
 			end gdEventAction""");
 		h("""
@@ -2157,6 +2264,7 @@ final class GodotLogicHelpers {
 			  else if word 1 of p is "shape" then set the visible of card shape id pid to v
 			  else if word 1 of p is "sprite" then set the visible of sprite id pid to v
 			  else if word 1 of p is "emitter2D" then set the visible of emitter2D id pid to v
+			  else if word 1 of p is "tileLayer2D" then set the visible of tileLayer2D id pid to v
 			  else set the visible of card button id pid to v
 			end gdPartShow""");
 		h("""
@@ -2184,6 +2292,7 @@ final class GodotLogicHelpers {
 			end gdPrint""");
 		GodotUiHelpers.register();
 		GodotSpaceHelpers.register();
+		GodotNavigation.register();
 	}
 
 	// ================================================================================================ constants
@@ -2191,6 +2300,7 @@ final class GodotLogicHelpers {
 	private static final Map<String, String> CONSTANTS = new HashMap<>();
 
 	static {
+		GodotNavigation.constants(CONSTANTS);
 		CONSTANTS.put("PI", "pi");
 		CONSTANTS.put("TAU", "(2 * pi)");
 		CONSTANTS.put("INF", "1e300");

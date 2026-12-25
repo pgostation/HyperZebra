@@ -259,6 +259,15 @@ final class EventManager68k implements VmHostListener {
 	}
 	private Event deferredUp,deferredDown,lastTrackedUp;private long deferredUpDeadline;private int deferredRetries;
 	private static final long DEFERRED_UP_NANOS=500_000_000L;
+	/** Event.menuId of a press in a menu bar the host tracks itself (no menu's ID: those are 16-bit), and of a click in the zoom
+	 *  box of a frame the host draws */
+	static final int MENU_BAR_PRESS=0x10000,ZOOM_PRESS=-3;
+	/** A real press in the player's menu bar: FindWindow answers inMenuBar for it and MenuSelect tracks the menus
+	 *  ({@link VmHost#trackMenuBar}); its mouse-up waits for that as a made-up click's does. */
+	@Override public void postMenuBarPress(int globalH,int globalV,int modifiers){
+		Event e=new Event(MOUSE_DOWN);e.menuId=MENU_BAR_PRESS;e.whereH=globalH;e.whereV=globalV;e.modifiers=modifiers;
+		Event up=new Event(MOUSE_UP);up.whereH=globalH;up.whereV=globalV;up.modifiers=modifiers|0x80;postTrackedClick(e,up);
+	}
 	/** A made-up click taken but never tracked is queued again this many times: HyperCard's event check during a running
 	 *  handler keeps a mouse-down for scripts ("the click") and drops a menu-bar or close-box one - a real Mac user whose
 	 *  menu did not open clicks again. */
@@ -398,7 +407,12 @@ final class EventManager68k implements VmHostListener {
 		postAppleEvent(p,0);
 		if(Mac68kApi.TRACE)System.err.println("[68K] Application Died event queued for process "+serial);
 	}
-	@Override public void postZoom(int window){}
+	/** A click in the zoom box of a frame the host draws (the player's): FindWindow answers inZoomIn or inZoomOut for it and
+	 *  TrackBox TRUE, and the program calls ZoomWindow. */
+	@Override public void postZoom(int window){
+		Event e=new Event(MOUSE_DOWN);e.window=window;e.menuId=ZOOM_PRESS;e.whereH=VmHost.MENU_EVENT_H+2;e.whereV=VmHost.MENU_EVENT_V;e.modifiers=0x80;
+		Event up=new Event(MOUSE_UP);up.whereH=e.whereH;up.whereV=e.whereV;up.modifiers=0x80;postTrackedClick(e,up);
+	}
 	@Override public void postOpenDocuments(final List<File> files){postOpenDocuments(files,false);}
 	/** The launch's Open Application/Documents event (MacApp68k, high-level-event-aware programs). */
 	void postLaunchDocuments(List<File> files){postOpenDocuments(files,true);}

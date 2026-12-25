@@ -32,6 +32,7 @@ class PaintFilter extends JDialog implements ActionListener {
 	
 	PaintFilter(PCARDFrame owner) {
 		super(owner, true);
+		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		this.owner = owner;
 		getContentPane().setLayout(new BorderLayout());
 		setTitle(PCARD.pc.intl.getDialogText("Filter"));
@@ -45,11 +46,35 @@ class PaintFilter extends JDialog implements ActionListener {
 		
 		//ダイアログ内を作る
 		makeDialog();
+		//閉じるボタンも「キャンセル」と同じ(見本を残さない)
+		addWindowListener(new java.awt.event.WindowAdapter() {
+			@Override public void windowClosing(java.awt.event.WindowEvent e) { cancel(); }
+		});
 		
-		setBounds(owner.getX()+owner.getWidth()/2-150,owner.getY()+20,300,200);
+		DialogPlace.top(this, owner, 300, 200);
 		
 		setResizable(false);
 		setVisible(true);
+	}
+
+	/** The filters, in the pop-up's order: the choice is its place there, not its text (two filters may be one word in a language) */
+	static final String[] FILTERS = {
+		"None", "Trace Edges", "Trace Edges 2", "Spread Edges Dark", "Spread Edges", "Spread Edges Light",
+		"Small Median", "Median", "Large Median", "Motion Blur", "Blur", "Sharpen", "Glass Tile", "Frosted Glass",
+		"Horizontal Wave", "Vertical Wave", "Noise", "Higher Contrast", "Lower Contrast", "Higher Saturation",
+		"Lower Saturation", "Grayscale", "Binarization", "Index Color"};
+
+	/** Their names as the catalogs see them (tools/i18n finds International.t calls): never called */
+	@SuppressWarnings("unused")
+	private static void labels(){
+		String[] all = {International.t("None"), International.t("Trace Edges"), International.t("Trace Edges 2"),
+			International.t("Spread Edges Dark"), International.t("Spread Edges"), International.t("Spread Edges Light"),
+			International.t("Small Median"), International.t("Median"), International.t("Large Median"),
+			International.t("Motion Blur"), International.t("Blur"), International.t("Sharpen"), International.t("Glass Tile"),
+			International.t("Frosted Glass"), International.t("Horizontal Wave"), International.t("Vertical Wave"),
+			International.t("Noise"), International.t("Higher Contrast"), International.t("Lower Contrast"),
+			International.t("Higher Saturation"), International.t("Lower Saturation"), International.t("Grayscale"),
+			International.t("Binarization"), International.t("Index Color")};
 	}
 
 	private void makeDialog()
@@ -73,31 +98,8 @@ class PaintFilter extends JDialog implements ActionListener {
 			panel.setBorder( new TitledBorder( aquaBorder, PCARD.pc.intl.getDialogText("Filter") ) );
 			getContentPane().add("Center", panel);
 			
-			String[] value = new String[]{
-					PCARD.pc.intl.getDialogText("None"),
-					PCARD.pc.intl.getDialogText("Trace Edges"),
-					PCARD.pc.intl.getDialogText("Trace Edges 2"),
-					PCARD.pc.intl.getDialogText("Spread Edges Dark"),
-					PCARD.pc.intl.getDialogText("Spread Edges"),
-					PCARD.pc.intl.getDialogText("Spread Edges Light"),
-					PCARD.pc.intl.getDialogText("Small Median"),
-					PCARD.pc.intl.getDialogText("Median"),
-					PCARD.pc.intl.getDialogText("Large Median"),
-					PCARD.pc.intl.getDialogText("Motion Blur"),
-					PCARD.pc.intl.getDialogText("Blur"),
-					PCARD.pc.intl.getDialogText("Sharpen"),
-					PCARD.pc.intl.getDialogText("Glass Tile"),
-					PCARD.pc.intl.getDialogText("Frosted Glass"),
-					PCARD.pc.intl.getDialogText("Horizontal Wave"),
-					PCARD.pc.intl.getDialogText("Vertical Wave"),
-					PCARD.pc.intl.getDialogText("Noise"),
-					PCARD.pc.intl.getDialogText("Higher Contrast"),
-					PCARD.pc.intl.getDialogText("Lower Contrast"),
-					PCARD.pc.intl.getDialogText("Higher Saturation"),
-					PCARD.pc.intl.getDialogText("Lower Saturation"),
-					PCARD.pc.intl.getDialogText("Grayscale"),
-					PCARD.pc.intl.getDialogText("Binarization"),
-					PCARD.pc.intl.getDialogText("Index Color")};
+			String[] value = new String[FILTERS.length];
+			for(int i=0; i<value.length; i++) value[i] = PCARD.pc.intl.getDialogText(FILTERS[i]);
 			filtercombo = new JComboBox<>(value);
 			filtercombo.setName("Filter");
 			filtercombo.setSelectedIndex(0);
@@ -137,6 +139,7 @@ class PaintFilter extends JDialog implements ActionListener {
 			button.setName("Cancel");
 			button.addActionListener(this);
 			panel.add(button);
+			DialogPlace.escape(this, button);
 			
 			button = new JButton(PCARD.pc.intl.getDialogText("OK"));
 			button.setName("OK");
@@ -145,14 +148,18 @@ class PaintFilter extends JDialog implements ActionListener {
 		}		
 	}
 
+	private void cancel(){
+		if(owner.floating!=null) owner.floating.replaceImage(save_bi);
+		dispose();
+		owner.mainPane.repaint();
+	}
+
 	@Override
 	public void actionPerformed(ActionEvent e) {
 		String name = ((JComponent)e.getSource()).getName();
-		String cmd = PCARD.pc.intl.getDialogEngText(name);
+		String cmd = name;
 		if(cmd!=null && cmd.equals("Cancel")){
-			if(owner.floating!=null) owner.floating.replaceImage(save_bi);
-			this.dispose();
-			owner.mainPane.repaint();
+			cancel();
 			return;
 		}
 		if(cmd!=null && cmd.equals("OK")){
@@ -160,14 +167,8 @@ class PaintFilter extends JDialog implements ActionListener {
 			return;
 		}
 		
-		String colorstr = (String)colorcombo.getSelectedItem();
-		int color = 0;
-		if(PCARD.pc.intl.getDialogEngText(colorstr).equals("Auto")){
-			color = -1;
-		}
-		else{
-			color = Integer.valueOf(colorstr);
-		}
+		//the first is Auto, the others are numbers
+		int color = colorcombo.getSelectedIndex()<=0 ? -1 : Integer.parseInt((String)colorcombo.getSelectedItem());
 		int dithermode = dithercombo.getSelectedIndex()-1;
 		
 		BufferedImage obi = save_bi;
@@ -186,8 +187,7 @@ class PaintFilter extends JDialog implements ActionListener {
 			colorcombo.setVisible(false);
 			dithercombo.setVisible(false);
 			
-			String str = (String)((JComboBox)e.getSource()).getSelectedItem();
-			String selectedFilter = PCARD.pc.intl.getDialogEngText(str);
+			String selectedFilter = FILTERS[Math.max(0, filtercombo.getSelectedIndex())];
 			if(selectedFilter.equals("None")){
 				newbi = srcbi;
 			} 
@@ -265,15 +265,13 @@ class PaintFilter extends JDialog implements ActionListener {
 			}
 		}
 		if(cmd!=null && cmd.equals("Colors")){
-			String str = (String)filtercombo.getSelectedItem();
-			String selectedFilter = PCARD.pc.intl.getDialogEngText(str);
+			String selectedFilter = FILTERS[Math.max(0, filtercombo.getSelectedIndex())];
 			if(selectedFilter.equals("Index Color")){
 				newbi = IndexColor(srcbi, color, dithermode);
 			}
 		}
 		if(cmd!=null && cmd.equals("Dither")){
-			String str = (String)filtercombo.getSelectedItem();
-			String selectedFilter = PCARD.pc.intl.getDialogEngText(str);
+			String selectedFilter = FILTERS[Math.max(0, filtercombo.getSelectedIndex())];
 			if(selectedFilter.equals("Binarization")){
 				newbi = BinarizationDither(srcbi, dithermode);
 			}

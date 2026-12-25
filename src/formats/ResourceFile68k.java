@@ -99,8 +99,24 @@ class ResourceFile68k {
 		byte[] originalData(){return original!=null?original:data();}
 		/** Whether the program changed a translated resource itself (its own change goes to its file). */
 		boolean translationChanged(){byte[] d=data();return original!=null&&d!=translation&&!java.util.Arrays.equals(d,translation);}
-		/** The bytes written to the file: the original while the translation is as it was laid, never the translation. */
-		byte[] fileData(){return original!=null&&!translationChanged()?original:data();}
+		/** The bytes as the file stores them (a compressed resource still compressed, a program's own packing still packed), from
+		 *  the fork it was read from or last written to; null for a resource no file holds yet. */
+		private byte[] stored;
+		/** The file keeps this resource as it stores it: the program has not changed it since it was read or written. As the
+		 *  Resource Manager writes only changed resources, the rest stays as it is - a System 7 compressed resource expanded in
+		 *  memory goes back compressed, with resCompressed, and the Finder, which reads its CODE pages from its own fork and
+		 *  expands them itself, still finds them so. */
+		boolean keepsStored(){return !changed&&stored!=null;}
+		/** The bytes written to the file: as stored while unchanged ({@link #keepsStored}), else the resource as it is now - the
+		 *  original while a translation is as it was laid, never the translation. */
+		byte[] fileData(){if(keepsStored())return stored;return original!=null&&!translationChanged()?original:data();}
+		/** The length of {@link #fileData}, without reading or expanding what has not been (map images only need consistent offsets). */
+		int fileDataLength(){if(keepsStored())return stored.length;if(original!=null&&!translationChanged())return original.length;return storedLength();}
+		/** The attributes the file's map gives {@code bytes}, written by {@link #fileData}: resCompressed while they are still compressed. */
+		int fileAttributes(byte[] bytes){
+			boolean compressed=keepsStored()?storedCompressed:(attributes&RES_COMPRESSED)!=0&&MacResourceDecompressor.isCompressed(bytes);
+			return attributes&~(RES_CHANGED|RES_COMPRESSED)|(compressed?RES_COMPRESSED:0);
+		}
 		/** The attributes as the map shows them (GetResAttrs): resCompressed stays set while the file holds the compressed form,
 		 *  resChanged while a change waits for UpdateResFile (AddResource/ChangedResource set it; THINK C 5 ORs its own bits into
 		 *  GetResAttrs of a resource it just added, and its project writer allocates space for the entries marked changed). */
@@ -198,17 +214,28 @@ class ResourceFile68k {
 					System.arraycopy(b,off+4,data,0,data.length);
 					String name=null;
 					if(nameOffset>=0){int at=nameListOffset+nameOffset;int n=b[at]&0xff;name=StackTextEncoding.ROMAN.decode(java.util.Arrays.copyOfRange(b,at+1,at+1+n));}
-					Resource r=new Resource(type,id,name,attrs&~RES_CHANGED,data);r.fileOffset=off-dataOffset;r.fileLength=data.length;
+					Resource r=new Resource(type,id,name,attrs&~RES_CHANGED,data);r.fileOffset=off-dataOffset;r.fileLength=data.length;r.stored=data;
 					r.storedCompressed=(attrs&RES_COMPRESSED)!=0&&MacResourceDecompressor.isCompressed(data);add(r);
 				}
 			}
 			forkHeader=java.util.Arrays.copyOf(b,16);
+			forkPrefix=java.util.Arrays.copyOf(b,Math.max(16,Math.min(dataOffset,b.length)));
+			forkDataLength=Math.max(0,Math.min(u4(b,8),b.length-dataOffset));
 			dirty=false;
 		}catch(IndexOutOfBoundsException e){throw new IOException("corrupt resource fork: "+e.getMessage());}
 	}
 
 	/** The first 16 bytes of the fork this file was parsed from (data/map offsets and lengths), or null. */
 	private byte[] forkHeader;
+	/** The fork's bytes before its data area (the header, then the system and application bytes the Resource Manager leaves alone), or null. */
+	private byte[] forkPrefix;
+	/** The length of the fork's data area as far as the fork holds it (a header claiming more does not make a write longer). */
+	private int forkDataLength;
+	/** Map attributes: mapCompact (compact the fork when it is next written) and mapChanged. */
+	static final int MAP_COMPACT=0x40,MAP_CHANGED=0x20;
+	/** A resource the file holds was taken out since the file was last written: the next write compacts the fork, as the
+	 *  Resource Manager does after RmveResource (mapCompact). */
+	private boolean compactPending;
 
 	void add(Resource resource){
 		Resource old=byKey.put(resource.key(),resource);
@@ -229,104 +256,170 @@ class ResourceFile68k {
 	/** Every resource in file order. */
 	List<Resource> all(){return new ArrayList<Resource>(ordered);}
 	List<Integer> types(){List<Integer> result=new ArrayList<Integer>();for(Resource r:ordered)if(!result.contains(r.type))result.add(r.type);return result;}
-	void remove(Resource resource){byKey.remove(resource.key());ordered.remove(resource);dirty=true;if(isCodeType(resource.type))codeRemoved=true;}
+	void remove(Resource resource){byKey.remove(resource.key());ordered.remove(resource);dirty=true;if(isCodeType(resource.type))codeRemoved=true;if(resource.fileOffset>=0)compactPending=true;}
 	Resource byHandle(int handle){if(handle==0)return null;for(Resource r:ordered)if(r.handle==handle)return r;return null;}
 	int uniqueId(int type){
 		int id=128;
 		for(;;){if(get(type,id)==null)return id;id++;}
 	}
 
+	/** The resource's bytes are the ones at its file offset: read from the file and not grown by a change since. */
+	private static boolean inFileLayout(Resource r){return r.fileOffset>=0&&(!r.changed||r.fileDataLength()<=r.fileLength);}
+	/** The fork's own layout is known (it was read or written here) and sane: its data area starts after the 16-byte header. */
+	private boolean ownLayout(){return forkHeader!=null&&u4(forkHeader,0)>=16&&u4(forkHeader,0)<=1<<24;}
+	/** Resources by type in map order (the order of the type list and of each type's references). */
+	private List<Resource> mapOrder(){
+		Map<Integer,List<Resource>> byType=new LinkedHashMap<Integer,List<Resource>>();
+		for(Resource r:ordered){List<Resource> list=byType.get(r.type);if(list==null){list=new ArrayList<Resource>();byType.put(r.type,list);}list.add(r);}
+		List<Resource> result=new ArrayList<Resource>();for(List<Resource> list:byType.values())result.addAll(list);return result;
+	}
+
+	/**
+	 * Where each resource's data goes in the data area (offsets from its start), {@code length} giving its length; the data
+	 * area's length in {@code end[0]}. With a layout of the file's own ({@link #ownLayout}) a resource the file holds stays
+	 * where it is (unchanged, or changed and no longer than its place) and the others (added, or changed and grown) go after
+	 * the file's data in {@link #ordered} order, as AddResource/ChangedResource place them: the Finder's segment loader reads a
+	 * CODE resource straight from the fork at header data offset + entry offset (RsrcMapEntry), and THINK C 5 rebuilds its
+	 * project's free-space list from the map's offsets and the lengths it reads from the fork. {@code compact} then packs them
+	 * all together in that order, as the Resource Manager compacts a fork. Without a layout of the file's own the resources go
+	 * one after another in map order.
+	 */
+	private Map<Resource,Integer> placement(List<Resource> mapOrder,java.util.function.ToIntFunction<Resource> length,boolean compact,int[] end){
+		Map<Resource,Integer> at=new java.util.IdentityHashMap<Resource,Integer>();
+		if(!ownLayout()){int next=0;for(Resource r:mapOrder){at.put(r,next);next+=4+length.applyAsInt(r);}end[0]=next;return at;}
+		int extent=forkDataLength;
+		for(Resource r:ordered)if(inFileLayout(r)){at.put(r,r.fileOffset);extent=Math.max(extent,r.fileOffset+4+Math.max(r.fileLength,length.applyAsInt(r)));}
+		int next=extent;
+		for(Resource r:ordered)if(!inFileLayout(r)){at.put(r,next);next+=4+length.applyAsInt(r);}
+		end[0]=next;
+		if(compact){
+			List<Resource> byPlace=new ArrayList<Resource>(ordered);byPlace.sort(java.util.Comparator.comparingInt(at::get));
+			int packed=0;for(Resource r:byPlace){at.put(r,packed);packed+=4+length.applyAsInt(r);}end[0]=packed;
+		}
+		return at;
+	}
+	/** Whether the fork is compacted when it is written ({@code bytes}: what each resource writes): after the removal of a
+	 *  resource the file held, a resource that grew out of its place, mapCompact set by the program, or two resources sharing
+	 *  their place in the file whose bytes now differ. */
+	private boolean compactionDue(Map<Resource,byte[]> bytes){
+		if(compactPending||(attributes&MAP_COMPACT)!=0)return true;
+		List<Resource> held=new ArrayList<Resource>();
+		for(Resource r:ordered){if(r.fileOffset>=0&&!inFileLayout(r))return true;if(inFileLayout(r))held.add(r);}
+		held.sort(java.util.Comparator.comparingInt(r->r.fileOffset));
+		Resource last=null;int reach=0;
+		for(Resource r:held){
+			if(last!=null&&r.fileOffset<reach&&!(r.fileOffset==last.fileOffset&&java.util.Arrays.equals(bytes.get(r),bytes.get(last))))return true;
+			int stop=r.fileOffset+4+bytes.get(r).length;if(stop>reach){reach=stop;last=r;}
+		}
+		return false;
+	}
+
 	/**
 	 * The map as the Resource Manager keeps it in memory (IM I-128): the on-disk map with mNext, mRefNum and the
 	 * handle field of every reference-list entry filled in. Programs that walk TopMapHndl themselves (some resource editors copy
 	 * and inspects a file's map straight after OpenResFile) read this image. Data offsets follow the layout
-	 * {@link #serialize} would write; the data is not touched. Records each resource's entry offset in {@link Resource#mapEntry}.
+	 * {@link #serialize} would write before any compaction ({@link #placement}); the data is not touched. Records each
+	 * resource's entry offset in {@link Resource#mapEntry}.
 	 */
-	/** The resource's bytes are the ones at its file offset: read from the file and not grown by a change since. */
-	private static boolean inFileLayout(Resource r){return r.fileOffset>=0&&(!r.changed||r.storedLength()<=r.fileLength);}
-
 	byte[] buildMap(int nextMap){
-		Map<Integer,List<Resource>> byType=new LinkedHashMap<Integer,List<Resource>>();
-		for(Resource r:ordered){List<Resource> list=byType.get(r.type);if(list==null){list=new ArrayList<Resource>();byType.put(r.type,list);}list.add(r);}
+		List<Resource> mapOrder=mapOrder();
 		ByteArrayOutputStream names=new ByteArrayOutputStream();
 		ByteArrayOutputStream refLists=new ByteArrayOutputStream();
 		ByteArrayOutputStream typeList=new ByteArrayOutputStream();
-		int typeListSize=2+8*byType.size();
-		writeShort(typeList,byType.size()-1);
-		int refOffset=typeListSize,dataSize=0;
-		// The file's own data offsets for every resource still where the file has it: the Finder's segment loader reads a CODE
-		// resource's length straight from the fork at header data offset + entry offset (RsrcMapEntry), and THINK C 5 rebuilds
-		// its project's free-space list from the map's offsets and the lengths it reads from the fork. Resources the file does
-		// not hold yet (added, or changed and grown) go after the file's data, as AddResource/ChangedResource place them; the
-		// header's data length and map offset follow. Without a parsed header the map describes serialize's layout.
-		boolean fileLayout=forkHeader!=null;
-		Map<Resource,Integer> appended=new java.util.HashMap<Resource,Integer>();int dataEnd=fileLayout?u4(forkHeader,8):0;
-		if(fileLayout)for(Resource r:ordered)if(!inFileLayout(r)){appended.put(r,dataEnd);
-			dataEnd+=4+r.storedLength();}
-		for(Map.Entry<Integer,List<Resource>> entry:byType.entrySet()){
-			writeInt(typeList,entry.getKey());writeShort(typeList,entry.getValue().size()-1);writeShort(typeList,refOffset);
-			for(Resource r:entry.getValue()){
+		int typeCount=typeCount(mapOrder);
+		int typeListSize=2+8*typeCount;
+		writeShort(typeList,typeCount-1);
+		int refOffset=typeListSize;
+		// the header's data length and map offset follow added and grown resources; without a layout of the file's own the
+		// map describes serialize's layout
+		boolean fileLayout=ownLayout();
+		int[] end=new int[1];Map<Resource,Integer> at=placement(mapOrder,Resource::fileDataLength,false,end);
+		boolean appended=false;if(fileLayout)for(Resource r:ordered)if(!inFileLayout(r)){appended=true;break;}
+		for(int i=0;i<mapOrder.size();){
+			int type=mapOrder.get(i).type,count=0;while(i+count<mapOrder.size()&&mapOrder.get(i+count).type==type)count++;
+			writeInt(typeList,type);writeShort(typeList,count-1);writeShort(typeList,refOffset);
+			for(int k=0;k<count;k++,i++){
+				Resource r=mapOrder.get(i);
 				r.mapEntry=28+refOffset;
-				int offset=!fileLayout?dataSize:appended.containsKey(r)?appended.get(r):r.fileOffset;
+				int offset=at.get(r);
 				writeShort(refLists,r.id);
 				if(r.name==null||r.name.isEmpty())writeShort(refLists,-1); // "" is no name: offset -1, as the Resource Manager writes it (MPW DeRez reads the map itself and printed a "" name, then garbage)
 				else{writeShort(refLists,names.size());byte[] n=StackTextEncoding.ROMAN.encodeReplacing(r.name);int len=Math.min(255,n.length);names.write(len);names.write(n,0,len);}
-				int length=r.storedLength();
 				refLists.write(r.mapAttributes()&0xff);refLists.write(offset>>>16);refLists.write(offset>>>8);refLists.write(offset);
 				writeInt(refLists,r.handle);
-				dataSize+=4+length;refOffset+=12;
+				refOffset+=12;
 			}
 		}
 		ByteArrayOutputStream map=new ByteArrayOutputStream();
 		int mapLength=28+typeListSize+refLists.size()+names.size();
-		byte[] header=new byte[16];putInt(header,0,256);putInt(header,4,256+dataSize);putInt(header,8,dataSize);putInt(header,12,mapLength);
-		if(fileLayout){header=forkHeader.clone();if(!appended.isEmpty()){int dataOffset=u4(header,0);putInt(header,4,dataOffset+dataEnd);putInt(header,8,dataEnd);putInt(header,12,mapLength);}}
+		byte[] header=new byte[16];putInt(header,0,256);putInt(header,4,256+end[0]);putInt(header,8,end[0]);putInt(header,12,mapLength);
+		if(fileLayout){header=forkHeader.clone();if(appended){int dataOffset=u4(header,0);putInt(header,4,dataOffset+end[0]);putInt(header,8,end[0]);putInt(header,12,mapLength);}}
 		map.write(header,0,16);writeInt(map,nextMap);writeShort(map,refNum);writeShort(map,attributes|(writable?0:0x80));
 		writeShort(map,28);writeShort(map,28+typeListSize+refLists.size());
 		map.write(typeList.toByteArray(),0,typeList.size());map.write(refLists.toByteArray(),0,refLists.size());map.write(names.toByteArray(),0,names.size());
 		return map.toByteArray();
 	}
+	/** The number of types among resources in map order. */
+	private static int typeCount(List<Resource> mapOrder){int n=0;for(int i=0;i<mapOrder.size();i++)if(i==0||mapOrder.get(i).type!=mapOrder.get(i-1).type)n++;return n;}
 
-	/** Where {@link #serialize} put each resource's data (offset in the data area, length), for {@link #write}. */
-	private final Map<Resource,int[]> lastLayout=new java.util.IdentityHashMap<Resource,int[]>();
+	/** Where {@link #serialize} put a resource: offset in the data area, the bytes, whether they are kept compressed. */
+	private static final class Placed{
+		final int offset;final byte[] bytes;final boolean compressed;
+		Placed(int offset,byte[] bytes,boolean compressed){this.offset=offset;this.bytes=bytes;this.compressed=compressed;}
+	}
+	/** Where {@link #serialize} put each resource, for {@link #write}. */
+	private final Map<Resource,Placed> lastLayout=new java.util.IdentityHashMap<Resource,Placed>();
+	/**
+	 * The fork as the Resource Manager writes it: what the program changed, and the rest as the file has it - a resource left
+	 * unchanged keeps its bytes (a compressed one stays compressed, with resCompressed) and, unless the fork is compacted
+	 * ({@link #compactionDue}), its place, and the bytes before the data area stay. A file without a layout of its own gets its
+	 * resources one after another in map order. No padding: the Resource Manager packs them, odd offsets included (Black &
+	 * Bleu checks its key file's fork size to the byte).
+	 */
 	byte[] serialize(){
-		ByteArrayOutputStream data=new ByteArrayOutputStream();lastLayout.clear();
-		Map<Integer,List<Resource>> byType=new LinkedHashMap<Integer,List<Resource>>();
-		for(Resource r:ordered){List<Resource> list=byType.get(r.type);if(list==null){list=new ArrayList<Resource>();byType.put(r.type,list);}list.add(r);}
-		int[] dataOffsets=new int[ordered.size()];
-		int index=0;
-		for(List<Resource> list:byType.values())for(Resource r:list){
-			dataOffsets[index++]=data.size();
-			byte[] bytes=r.fileData();lastLayout.put(r,new int[]{data.size(),bytes.length});
-			writeInt(data,bytes.length);data.write(bytes,0,bytes.length); // no padding: the Resource Manager packs them, odd offsets included (Black & Bleu checks its key file's fork size to the byte)
+		lastLayout.clear();
+		List<Resource> mapOrder=mapOrder();
+		Map<Resource,byte[]> bytes=new java.util.IdentityHashMap<Resource,byte[]>();for(Resource r:mapOrder)bytes.put(r,r.fileData());
+		boolean fileLayout=ownLayout();
+		int[] end=new int[1];Map<Resource,Integer> at=placement(mapOrder,r->bytes.get(r).length,fileLayout&&compactionDue(bytes),end);
+		byte[] data=new byte[end[0]];
+		for(Resource r:mapOrder){
+			byte[] b=bytes.get(r);int offset=at.get(r);
+			putInt(data,offset,b.length);System.arraycopy(b,0,data,offset+4,b.length);
+			lastLayout.put(r,new Placed(offset,b,(r.fileAttributes(b)&RES_COMPRESSED)!=0));
 		}
 		ByteArrayOutputStream names=new ByteArrayOutputStream();
 		ByteArrayOutputStream refLists=new ByteArrayOutputStream();
 		ByteArrayOutputStream typeList=new ByteArrayOutputStream();
-		int typeListSize=2+8*byType.size();
-		writeShort(typeList,byType.size()-1);
-		index=0;int refOffset=typeListSize;
-		for(Map.Entry<Integer,List<Resource>> entry:byType.entrySet()){
-			writeInt(typeList,entry.getKey());writeShort(typeList,entry.getValue().size()-1);writeShort(typeList,refOffset);
-			for(Resource r:entry.getValue()){
+		int typeCount=typeCount(mapOrder);
+		int typeListSize=2+8*typeCount;
+		writeShort(typeList,typeCount-1);
+		int refOffset=typeListSize;
+		for(int i=0;i<mapOrder.size();){
+			int type=mapOrder.get(i).type,count=0;while(i+count<mapOrder.size()&&mapOrder.get(i+count).type==type)count++;
+			writeInt(typeList,type);writeShort(typeList,count-1);writeShort(typeList,refOffset);
+			for(int k=0;k<count;k++,i++){
+				Resource r=mapOrder.get(i);
 				writeShort(refLists,r.id);
 				if(r.name==null||r.name.isEmpty())writeShort(refLists,-1); // "" is no name: offset -1, as the Resource Manager writes it (MPW DeRez reads the map itself and printed a "" name, then garbage)
 				else{writeShort(refLists,names.size());byte[] n=StackTextEncoding.ROMAN.encodeReplacing(r.name);int len=Math.min(255,n.length);names.write(len);names.write(n,0,len);}
-				int off=dataOffsets[index++];
-				refLists.write(r.attributes&~RES_CHANGED);refLists.write(off>>>16);refLists.write(off>>>8);refLists.write(off);
+				int off=at.get(r);
+				refLists.write(r.fileAttributes(bytes.get(r)));refLists.write(off>>>16);refLists.write(off>>>8);refLists.write(off);
 				writeInt(refLists,0);
 				refOffset+=12;
 			}
 		}
 		ByteArrayOutputStream map=new ByteArrayOutputStream();
 		int mapLength=28+typeListSize+refLists.size()+names.size();
-		int dataOffset=256,mapOffset=256+data.size();
-		byte[] header=new byte[16];putInt(header,0,dataOffset);putInt(header,4,mapOffset);putInt(header,8,data.size());putInt(header,12,mapLength);
-		map.write(header,0,16);writeInt(map,0);writeShort(map,0);writeShort(map,attributes);
+		int dataOffset=fileLayout?u4(forkHeader,0):256,mapOffset=dataOffset+data.length;
+		byte[] head=new byte[dataOffset];
+		if(fileLayout&&forkPrefix!=null)System.arraycopy(forkPrefix,0,head,0,Math.min(forkPrefix.length,dataOffset));
+		putInt(head,0,dataOffset);putInt(head,4,mapOffset);putInt(head,8,data.length);putInt(head,12,mapLength);
+		map.write(head,0,16);writeInt(map,0);writeShort(map,0);writeShort(map,attributes&~(MAP_CHANGED|MAP_COMPACT));
 		writeShort(map,28);writeShort(map,28+typeListSize+refLists.size());
 		map.write(typeList.toByteArray(),0,typeList.size());map.write(refLists.toByteArray(),0,refLists.size());map.write(names.toByteArray(),0,names.size());
 		ByteArrayOutputStream fork=new ByteArrayOutputStream();
-		fork.write(header,0,16);fork.write(new byte[240],0,240);fork.write(data.toByteArray(),0,data.size());fork.write(map.toByteArray(),0,map.size());
+		fork.write(head,0,head.length);fork.write(data,0,data.length);fork.write(map.toByteArray(),0,map.size());
 		return fork.toByteArray();
 	}
 
@@ -342,13 +435,16 @@ class ResourceFile68k {
 		if(backUp!=null)for(Resource r:ordered)if(r.translationChanged()){backUp.accept(this);break;} // the program changed a translated resource: its file gets that
 		byte[] fork=serialize();
 		writeForkBytes(file,fork,storage);
-		// the map keeps describing the fork as written from now on (serialize's layout), so later additions, removals and
-		// growth only move what changed - THINK C reads unloaded resources' lengths from the fork at the map's offsets
-		forkHeader=java.util.Arrays.copyOf(fork,16);
-		for(Resource r:ordered){int[] at=lastLayout.get(r);if(at!=null){r.fileOffset=at[0];r.fileLength=at[1];}else r.fileOffset=-1;r.storedCompressed=false;}
+		// the map keeps describing the fork as written from now on, so later additions, removals and growth only move what
+		// changed - THINK C reads unloaded resources' lengths from the fork at the map's offsets - and what was written is
+		// what the file stores
+		forkHeader=java.util.Arrays.copyOf(fork,16);forkPrefix=java.util.Arrays.copyOf(fork,u4(fork,0));forkDataLength=u4(fork,8);
+		for(Resource r:ordered){Placed p=lastLayout.get(r);
+			if(p!=null){r.fileOffset=p.offset;r.fileLength=p.bytes.length;r.stored=p.bytes;r.storedCompressed=p.compressed;}
+			else{r.fileOffset=-1;r.stored=null;r.storedCompressed=false;}}
 		if(storage==Storage.NONE)storage=detectStorage();
 		for(Resource r:ordered)r.changed=false;
-		dirty=false;codeRemoved=false;
+		dirty=false;codeRemoved=false;compactPending=false;attributes&=~(MAP_CHANGED|MAP_COMPACT);
 	}
 
 	private Storage detectStorage(){

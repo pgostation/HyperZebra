@@ -94,7 +94,7 @@ final class ActionWindow {
 			label.setForeground(sel ? l.getSelectionForeground() : own ? l.getForeground() : Color.GRAY);
 			return label;
 		});
-		list.addListSelectionListener(e -> { if(!e.getValueIsAdjusting()) showSelected(); });
+		list.addListSelectionListener(e -> { if(!e.getValueIsAdjusting() && !refreshing) rowChosen(); });
 
 		JPanel form = new JPanel(new GridBagLayout());
 		form.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
@@ -149,7 +149,7 @@ final class ActionWindow {
 		c.gridx = 1; c.weightx = 1;
 		form.add(f, c);
 		f.addActionListener(e -> apply());
-		f.addFocusListener(new java.awt.event.FocusAdapter(){ @Override public void focusLost(java.awt.event.FocusEvent e){ if(!e.isTemporary()) apply(); } });
+		f.addFocusListener(new java.awt.event.FocusAdapter(){ @Override public void focusLost(java.awt.event.FocusEvent e){ if(!e.isTemporary()) applyLeaving(); } });
 		return f;
 	}
 
@@ -180,14 +180,41 @@ final class ActionWindow {
 		if(window==null) return;
 		OStack st = stack();
 		String was = select != null ? select : list.getSelectedValue();
-		names.clear();
-		if(st != null) for(String k : InputActions.of(st).keySet()) names.addElement(k);
-		if(was != null && names.contains(was)) list.setSelectedValue(was, true);
-		else if(!names.isEmpty()) list.setSelectedIndex(0);
+		refreshing = true;
+		try {
+			names.clear();
+			if(st != null) for(String k : InputActions.of(st).keySet()) names.addElement(k);
+			if(was != null && names.contains(was)) list.setSelectedValue(was, true);
+			else if(!names.isEmpty()) list.setSelectedIndex(0);
+		} finally { refreshing = false; }
 		showSelected();
+	}
+	private static boolean refreshing;
+
+	/** Another action is chosen in the list: what was typed for the one shown goes to that one first */
+	private static void rowChosen(){
+		String key = list.getSelectedValue();
+		if(key == null || key.equals(shownKey)) return;
+		applyLeaving();
+		if(!key.equals(shownKey)) keepProblem(ActionWindow::showSelected);
+	}
+	/** The form is left (another field, another action): set, and the list keeps the row the user went to */
+	private static void applyLeaving(){
+		String going = list.getSelectedValue(), was = shownKey;
+		if(shownKey == null || formLine().equals(shownLine)) return;
+		apply();
+		if(going != null && !going.equals(was) && names.contains(going)) keepProblem(() -> refresh(going));
+	}
+	/** What was refused stays told while another action is shown */
+	private static void keepProblem(Runnable show){
+		String text = problem.getText();
+		show.run();
+		if(!text.isBlank()) problem.setText(text);
 	}
 
 	private static String shownKey;
+	/** The form as it was filled (what differs was typed) */
+	private static String shownLine = "";
 	private static void showSelected(){
 		OStack st = stack();
 		String key = list.getSelectedValue();
@@ -211,6 +238,7 @@ final class ActionWindow {
 			bindingsField.setText(mine != null ? mine : bindingsOf(a.line));
 			nameField.setEnabled(false); labelField.setEnabled(false);
 		}
+		shownLine = formLine();
 	}
 
 	/** The line the form makes */
@@ -228,11 +256,13 @@ final class ActionWindow {
 		InputActions.Action a = InputActions.of(st).get(shownKey);
 		if(a == null) return;
 		String line = formLine();
-		if(line.equals(a.line)) return;
+		if(line.equals(a.line)){ problem.setText(" "); return; }
 		if(nameField.getText().trim().isEmpty()){ problem.setText(t("An action needs a name")); return; }
 		java.util.List<String> lines = new java.util.ArrayList<>();
 		try {
 			String newKey = InputActions.key(nameField.getText());
+			// (another action's name: that one would be gone)
+			if(!newKey.equals(shownKey) && InputActions.of(st).containsKey(newKey)){ problem.setText(t("That action name is already used.")); return; }
 			for(java.util.Map.Entry<String, InputActions.Action> e : InputActions.parse(st.actions).entrySet())
 				if(!e.getKey().equals(shownKey) && !e.getKey().equals(newKey)) lines.add(e.getValue().line);
 			lines.add(line);

@@ -89,6 +89,7 @@ final class ImmersiveExport {
 		if(r==null){ problem[0]=String.valueOf(Renderer3D.gpuUnavailableReason()); return null; }
 		ONode3D chosen=camera(part,o.camera());
 		Emitters3D.exportAt(card,us/1e6,PARTICLES); // (its particles on the export's clock: PARTICLE-3D-SPEC-ja.md §7.5)
+		Scene3DPart.letPosesGo(); // (each frame its own poses)
 		Render3DScene scene=part.scene();
 		float[] pos=chosen==null?null:chosen.worldPosition(),rot=chosen==null?null:chosen.worldRotation();
 		if(chosen!=null){ scene.camera.fieldOfView=chosen.fieldOfView; scene.camera.near=chosen.near; scene.camera.far=chosen.far; }
@@ -353,6 +354,7 @@ final class ImmersiveExport {
 					Renderer3D r=Scene3DPart.renderer();
 					if(r==null){ problem[0]=String.valueOf(Renderer3D.gpuUnavailableReason()); return; }
 					Emitters3D.exportAt(card,us/1e6,particles);
+					Scene3DPart.letPosesGo();
 					Render3DScene scene=part.scene();
 					float[] pos=chosen==null?null:chosen.worldPosition(),rot=chosen==null?null:chosen.worldRotation();
 					if(chosen!=null){ scene.camera.fieldOfView=chosen.fieldOfView; scene.camera.near=chosen.near; scene.camera.far=chosen.far; }

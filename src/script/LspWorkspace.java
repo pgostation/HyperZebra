@@ -131,6 +131,12 @@ final class LspWorkspace {
 		try{ return read(f); }catch(IOException e){ return null; }
 	}
 
+	/** The lines of a script file, as it is being edited (none when it cannot be read) */
+	private List<String> linesOf(Path f){
+		String t = text(f);
+		return t==null ? new ArrayList<String>() : java.util.Arrays.asList(t.split("\n", -1));
+	}
+
 	/** The files known, in the order found */
 	List<Path> files(){ return new ArrayList<Path>(files.keySet()); }
 
@@ -264,7 +270,11 @@ final class LspWorkspace {
 		Map<String,Object> ext = LspJson.map(m.json, "externals");
 		for(Object o : LspJson.list(ext, "commands")) if(o instanceof String) names.commands.add(((String)o).toLowerCase(Locale.ROOT));
 		for(Object o : LspJson.list(ext, "functions")) if(o instanceof String) names.functions.add(((String)o).toLowerCase(Locale.ROOT));
+		names.dialogues = new HashSet<String>();
+		names.startedDialogues = new HashSet<String>();
+		for(Path p : neighbours(f, m)){ DialogueLint.names(linesOf(p), names.dialogues); DialogueLint.started(linesOf(p), names.startedDialogues); }
 		Map<String,Object> other = LspJson.map(m.json, "otherHandlers");
+		for(Object o : LspJson.list(other, "dialogues")) if(o instanceof String) names.dialogues.add(((String)o).toLowerCase(Locale.ROOT)); //(those of the stacks in use)
 		for(Object o : LspJson.list(other, "commands")) if(o instanceof String) names.commands.add(((String)o).toLowerCase(Locale.ROOT));
 		for(Object o : LspJson.list(other, "functions")) if(o instanceof String) names.functions.add(((String)o).toLowerCase(Locale.ROOT));
 		return names;
@@ -297,6 +307,9 @@ final class LspWorkspace {
 					break;
 				case "background":
 					for(Map<String,Object> b : m.backgrounds.values()) list.add(ref(b, "background"));
+					break;
+				case "dialogue":
+					for(Path p : others) for(DialogueScript d : DialogueScript.of(linesOf(p))) list.add(new ScriptCompletion.ObjectRef(d.name, null, label(p)));
 					break;
 				case "stack":
 					list.add(new ScriptCompletion.ObjectRef(String.valueOf(LspJson.str(m.json, "stackName")), "this stack", ""));

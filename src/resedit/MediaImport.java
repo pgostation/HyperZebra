@@ -38,6 +38,20 @@ final class MediaImport {
 		});
 	}
 
+	/** A cursor (crsr: stack cursors are drawn from crsr first) as PNG, with its hot spot (the point that clicks) */
+	static int addCursor(Rsrc resources, String name, BufferedImage decoded, int hotX, int hotY, int preferredId) throws IOException {
+		int id = store(resources, "crsr", name, ".png", Math.max(1, preferredId), target -> {
+			if (!ImageIO.write(decoded, "png", target)) throw new IOException("PNG encoder unavailable");
+		});
+		Rsrc.rsrcClass r = resources.rsrcIdMap.get("crsr" + id);
+		if (r != null) {
+			r.hotsporleft = Math.max(0, Math.min(decoded.getWidth() - 1, hotX));
+			r.hotsportop = Math.max(0, Math.min(decoded.getHeight() - 1, hotY));
+			resources.markChanged();
+		}
+		return id;
+	}
+
 	/** Encoded media storage, independent of its decoder/player. Does not imply playback support. */
 	static int addFile(Rsrc resources, File source, String type, int preferredId) throws IOException {
 		return addFile(resources, source, type, source.getName(), preferredId);

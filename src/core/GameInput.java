@@ -33,10 +33,15 @@ final class GameInput {
 	static void noteKeys(){
 		String now;
 		try{ now=heldNow(); }catch(RuntimeException e){ return; }
+		Dialogues.input(); // (a dialogue's ok, up, down: DIALOGUE-SPEC-ja.md §3.5)
 		synchronized(GameInput.class){
 			if(tapped==null||tapped.length!=now.length()){ tapped=now.toCharArray(); return; }
 			for(int i=0;i<tapped.length;i++)if(now.charAt(i)=='1')tapped[i]='1';
 		}
+	}
+	/** The keys held now, as KEYS_DOWN_QUERY bits, whether a tick is running or not */
+	static String keysNow(){
+		try{ return heldNow(); }catch(RuntimeException e){ return ""; }
 	}
 
 	/** A tick starts: first is the first step of the tick (later ones of a late loop see nothing pressed or released) */
@@ -50,16 +55,18 @@ final class GameInput {
 			}
 			tapped=null;
 			boolean down=mouseNow();
+			long p=UiHost.get().padButtonsNow();
+			float[] axes=UiHost.get().padAxesNow();
+			// (a card's first tick, keys null: what is held already is not pressed there, the controllers' buttons and sticks too)
 			keysBefore=keys==null?now:keys;
 			mouseBefore=keys==null?down:mouse;
+			padBefore=keys==null?p:pad;
+			padAxesBefore=keys==null?axes:padAxes;
 			keys=now;
 			mouse=down;
 			mouseLoc=input("mouseloc","0,0");
-			long p=UiHost.get().padButtonsNow();
-			padBefore=keys==null?p:pad;
 			pad=p;
-			padAxesBefore=padAxes;
-			padAxes=UiHost.get().padAxesNow();
+			padAxes=axes;
 		}else{
 			keysBefore=keys;
 			mouseBefore=mouse;
@@ -68,6 +75,7 @@ final class GameInput {
 		}
 		inTick=true;
 		TouchInput.take(first);
+		InputActions.released();
 		InputActions.noteDevice(keys,keysBefore,mouse,mouseBefore,pad,padBefore,padAxes,padAxesBefore);
 	}
 
@@ -106,6 +114,10 @@ final class GameInput {
 			case "gamepaused": return Boolean.toString(GameLoop.paused());
 			case "framecount": return Long.toString(GameLoop.frameCount());
 			case "gametime": return GameLoop.gameTime();
+			case "currentdialogue": return TTalk.spritesOn()?Dialogues.current():null; // (DIALOGUE-SPEC-ja.md §3.3)
+			case "dialogueauto": case "dialogueskip": case "dialoguelog": return TTalk.spritesOn()?Dialogues.property(name):null; // (§3.5)
+			case "tweens": return TTalk.spritesOn()?Tweens.list():null; // (TWEEN-SPEC-ja.md §3.3)
+			case "soundchannels": return TTalk.spritesOn()?SoundChannels.list():null; // (SOUND-MIXER-SPEC-ja.md §3.3)
 			case "touches": case "touchloc": return TouchInput.function(name,params);
 			case "actionheld": case "actionpressed": case "actionreleased": case "actionaxis": case "actionvector": case "actiondevice":
 				return InputActions.function(name,params);

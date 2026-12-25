@@ -1,0 +1,314 @@
+-- cellPath and cellReach (PATHFINDING-2D-SPEC-ja.md §3.5) against the searches our samples wrote by hand: Mosslight's
+-- searchRoute (8 ways) and its battles' bPath (4 ways, other units in the way, so many steps), copied here as they are:
+-- the same number of steps on random boards, the same cells within reach. And walk2D at the command line, while a handler
+-- waits. Run by test.sh, or with:
+--   hz test tests/hts/cell-path.test.hts --stack "tests/data/HyperTalk Probe.hzb"
+
+function listCount what
+  put 0 into n
+  repeat for each item in what
+    add 1 to n
+  end repeat
+  return n
+end listCount
+
+on testSearchRoute
+  put 24 into ww
+  put 14 into hh
+  put 0 into reached
+  repeat with board = 1 to 40
+    put empty into grid
+    put empty into map
+    repeat with y = 1 to hh
+      put empty into row
+      repeat with x = 1 to ww
+        put "0" into ch
+        if x is 1 or y is 1 or x is ww or y is hh or random(100) <= 32 then put "1" into ch
+        put ch after row
+      end repeat
+      put row after grid
+      put row & return after map
+    end repeat
+    repeat 6
+      put random(ww - 2) + 1 into sx
+      put random(hh - 2) + 1 into sy
+      put random(ww - 2) + 1 into gx
+      put random(hh - 2) + 1 into gy
+      if char ((sy - 1) * ww + sx) of grid is "1" or char ((gy - 1) * ww + gx) of grid is "1" then next repeat
+      put searchRoute(grid, ww, hh, sx, sy, gx, gy, false) into route
+      put cellPath(map, sx - 1, sy - 1, gx - 1, gy - 1, "1", 8) into cells
+      put sx & "," & sy && "to" && gx & "," & gy && "on" & return & map into what
+      if route is "none" then
+        assertEqual cells, empty, what
+      else
+        assertEqual the number of lines in cells - 1, listCount(route), what
+        assertEqual line 1 of cells, sx - 1 & "," & sy - 1, what
+        assertEqual the last line of cells, gx - 1 & "," & gy - 1, what
+        add 1 to reached
+      end if
+    end repeat
+  end repeat
+  assertTrue reached > 40, "boards with a way:" && reached
+end testSearchRoute
+
+on testBattlePath
+  global bUnits,bData,bReach
+  put 0 into reached
+  repeat with board = 1 to 30
+    put [] into rows
+    repeat with y = 1 to 9
+      put empty into row
+      repeat with x = 1 to 12
+        put any char of "00001234500000" after row
+      end repeat
+      put row into rows[y]
+    end repeat
+    put {} into bData
+    put rows into bData["rows"]
+    put [] into bUnits
+    repeat with j = 1 to 8
+      put {x:random(12), y:random(9), hp:100, rx:0, ry:0, homex:0, homey:0, path:[], mobility:99} into bUnits[j]
+    end repeat
+    put 3 + random(3) into most -- (then: how far it goes)
+    -- the same board as characters: lava and walls, and the others, are walls
+    put empty into map
+    repeat with y = 1 to 9
+      put rows[y] into row
+      repeat with j = 2 to 8
+        put bUnits[j] into body
+        if body["y"] is y then put "5" into char body["x"] of row
+      end repeat
+      put row & return after map
+    end repeat
+    put bUnits[1] into me1
+    put random(12) into gx
+    put random(9) into gy
+    put bPath(1, gx, gy, 0) into path
+    put cellPath(map, me1["x"] - 1, me1["y"] - 1, gx - 1, gy - 1, "45") into cells
+    put me1["x"] & "," & me1["y"] && "to" && gx & "," & gy && "on" & return & map into what
+    -- (bPath does not look at the cell it stands on; cellPath has no way from a wall)
+    if char me1["x"] of line me1["y"] of map is in "45" then next repeat
+    if listCount(path) is 0 and not (gx is me1["x"] and gy is me1["y"]) then
+      assertEqual cells, empty, what
+    else
+      assertEqual the number of lines in cells - 1, listCount(path), what
+      add 1 to reached
+    end if
+    put most into me1["mobility"]
+    put me1 into bUnits[1]
+    get bPath(1, gx, gy, -1)
+    put cellReach(map, me1["x"] - 1, me1["y"] - 1, most, "45") into around
+    put 0 into n
+    repeat for each key in bReach
+      add 1 to n
+      put (key - 1) mod 12 & "," & trunc((key - 1) / 12) & "," into spot
+      assertTrue spot is in around, spot && "within" && most && what
+    end repeat
+    assertEqual the number of lines in around, n, most && "steps" && what
+  end repeat
+  assertTrue reached > 8, "boards with a way:" && reached
+end testBattlePath
+
+on testWalkWhileAHandlerWaits
+  create sprite "Walker"
+  set the loc of sprite "Walker" to 40,40
+  walk2D sprite "Walker" to 100,40 at speed 200
+  assertEqual the result, empty
+  assertEqual the walking of sprite "Walker", true
+  wait until not the walking of sprite "Walker"
+  assertEqual the loc of sprite "Walker", "100,40"
+  assertEqual the walkDirection of sprite "Walker", "right"
+  delete sprite "Walker"
+end testWalkWhileAHandlerWaits
+
+-- (bPath asks whether the target is in sight; here the target is the cell itself)
+function bLine
+  return true
+end bLine
+
+-- tools/rpg-engine/motion.ht
+function searchRoute grid,ww,hh,sx,sy,gx,gy,interact
+  put grid into seen
+  put (sy-1)*ww+sx into startNode
+  put (gy-1)*ww+gx into goalNode
+  put "s" into char startNode of seen
+  put startNode into frontier
+  put 0 into found
+  put ww*hh into lastNode
+  repeat while found is 0 and frontier is not empty
+    put empty into nextFrontier
+    repeat with k=1 to the number of items of frontier
+      put item k of frontier into node
+      if interact then
+        put node-goalNode into gap
+        if (gap is 1 and node mod ww is not 1) or (gap is -1 and node mod ww is not 0) or gap is ww or gap is -ww then
+          put node into found
+          exit repeat
+        end if
+      else if node is goalNode then
+        put node into found
+        exit repeat
+      end if
+      put node mod ww into col
+      put col is not 0 into hasRight
+      put col is not 1 into hasLeft
+      put node+ww <= lastNode into hasDown
+      put node > ww into hasUp
+      put false into rightOpen
+      put false into leftOpen
+      put false into downOpen
+      put false into upOpen
+      if hasRight then
+        put char (node+1) of grid is "0" into rightOpen
+        if char (node+1) of seen is "0" then
+          put "a" into char (node+1) of seen
+          put node+1 & comma after nextFrontier
+        end if
+      end if
+      if hasDown then
+        put char (node+ww) of grid is "0" into downOpen
+        if char (node+ww) of seen is "0" then
+          put "b" into char (node+ww) of seen
+          put node+ww & comma after nextFrontier
+        end if
+      end if
+      if hasLeft then
+        put char (node-1) of grid is "0" into leftOpen
+        if char (node-1) of seen is "0" then
+          put "c" into char (node-1) of seen
+          put node-1 & comma after nextFrontier
+        end if
+      end if
+      if hasUp then
+        put char (node-ww) of grid is "0" into upOpen
+        if char (node-ww) of seen is "0" then
+          put "d" into char (node-ww) of seen
+          put node-ww & comma after nextFrontier
+        end if
+      end if
+      if rightOpen and downOpen then
+        if char (node+ww+1) of seen is "0" then
+          put "e" into char (node+ww+1) of seen
+          put node+ww+1 & comma after nextFrontier
+        end if
+      end if
+      if leftOpen and downOpen then
+        if char (node+ww-1) of seen is "0" then
+          put "f" into char (node+ww-1) of seen
+          put node+ww-1 & comma after nextFrontier
+        end if
+      end if
+      if rightOpen and upOpen then
+        if char (node-ww+1) of seen is "0" then
+          put "g" into char (node-ww+1) of seen
+          put node-ww+1 & comma after nextFrontier
+        end if
+      end if
+      if leftOpen and upOpen then
+        if char (node-ww-1) of seen is "0" then
+          put "h" into char (node-ww-1) of seen
+          put node-ww-1 & comma after nextFrontier
+        end if
+      end if
+    end repeat
+    put nextFrontier into frontier
+  end repeat
+  if found is 0 then return "none"
+  put 1 & comma & ww & comma & -1 & comma & -ww & comma & (ww+1) & comma & (ww-1) & comma & (1-ww) & comma & (-ww-1) into steps
+  put [] into route
+  put found into node
+  repeat while char node of seen is not "s"
+    put {x:((node-1) mod ww)+1,y:trunc((node-1)/ww)+1} before route
+    put item offset(char node of seen,"abcdefgh") of steps into delta
+    subtract delta from node
+  end repeat
+  return route
+end searchRoute
+
+-- tools/rpg-engine/battle.ht
+function bPath index,gx,gy,range
+  global bUnits,bReach,bData
+  put bData["rows"] into terrainRows
+  put {} into occupied
+  repeat with j=1 to 8
+    put bUnits[j] into body
+    if j is not index and body["hp"] > 0 then
+      put true into occupied[(body["y"]-1)*12+body["x"]]
+      if body["rx"] > 0 or body["homex"] > 0 then
+        if body["rx"] > 0 then put true into occupied[(body["ry"]-1)*12+body["rx"]]
+        repeat for each item in body["path"]
+          put it into reserved
+          put true into occupied[(reserved["y"]-1)*12+reserved["x"]]
+        end repeat
+      end if
+      if body["homex"] > 0 then put true into occupied[(body["homey"]-1)*12+body["homex"]]
+    end if
+  end repeat
+  put bUnits[index] into u
+  put (u["y"]-1)*12+u["x"] into first
+  put [first] into queue
+  put {} into seen
+  put first into seen[first]
+  put {} into depths
+  put 0 into depths[first]
+  put 1 into head
+  put 1 into tail
+  put 0 into found
+  repeat while head <= tail
+    put queue[head] into node
+    add 1 to head
+    put ((node-1) mod 12)+1 into xx
+    put trunc((node-1)/12)+1 into yy
+    if range >= 0 then
+      if abs(xx-gx)+abs(yy-gy) <= range then
+        if bLine(xx,yy,gx,gy) then
+          put node into found
+          exit repeat
+        end if
+      end if
+    end if
+    if depths[node] < u["mobility"] then
+    repeat with d=1 to 4
+      put xx into ax
+      put yy into ay
+      if d is 1 then add 1 to ax
+      if d is 2 then add 1 to ay
+      if d is 3 then subtract 1 from ax
+      if d is 4 then subtract 1 from ay
+      put (ay-1)*12+ax into nextNode
+      if ax >= 1 and ax <= 12 and ay >= 1 and ay <= 9 then
+        if seen[nextNode] is empty and occupied[nextNode] is not true then
+          put terrainRows[ay] into terrainRow
+          put char ax of terrainRow into terrain
+          if terrain is not "4" and terrain is not "5" then
+            put node into seen[nextNode]
+            put depths[node]+1 into depths[nextNode]
+            add 1 to tail
+            put nextNode into queue[tail]
+          end if
+        end if
+      end if
+    end repeat
+    end if
+  end repeat
+  put seen into bReach
+  put [] into path
+  if found is 0 and range > 0 and index > 4 then
+    put 999 into best
+    repeat for each key in seen
+      put ((key-1) mod 12)+1 into tx
+      put trunc((key-1)/12)+1 into ty
+      put abs(tx-gx)+abs(ty-gy) into dist
+      if dist < best then
+        put dist into best
+        put key into found
+      end if
+    end repeat
+  end if
+  if found is 0 then return path
+  repeat while found is not first
+    put {x:((found-1) mod 12)+1,y:trunc((found-1)/12)+1} before path
+    put seen[found] into found
+  end repeat
+  return path
+end bPath

@@ -23,6 +23,15 @@ final class FrameKey implements Gfx {
 	 * back (2-3 frames a second; MUSIC-VIDEO-SAMPLE-SPEC-ja.md 段階 5).
 	 */
 	void effect(VisualEffects effect, boolean own) { if (depth == 0) layered = true; if (afterWorld && !own) composeBlocked = true; mix(effect.text.hashCode()); mix(Float.floatToIntBits(effect.strength)); }
+	/** The stack's or a background's effects the page applies itself over the layers it composes (CardRenderer.pageApplies):
+	 *  only in the key, the layers drawn without them. A frame then drawn the usual way after all is drawn whole (the key
+	 *  does not tell how far the effects spread) */
+	boolean pageEffects;
+	void pageEffect(VisualEffects effect) { pageEffects = true; mix(effect.text.hashCode()); mix(Float.floatToIntBits(effect.strength)); }
+
+	/** The whole frame goes through the screenFilter (0: only the screenOverlay's picture over it): drawn whole, on one canvas
+	 *  with the 3D (its pixels depend on all under it), and the same frame is not drawn again */
+	void screenFilter(long script) { if (script != 0) layered = true; composeBlocked = true; mix(script); }
 
 	// ---------------------------------------------------------------- the card's 3D space (the page may compose it: PlayerLoop)
 

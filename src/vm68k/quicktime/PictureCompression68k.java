@@ -1,17 +1,9 @@
 import java.awt.Color;
 import java.awt.Graphics2D;
-import java.awt.Image;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.util.Iterator;
-
-import javax.imageio.IIOImage;
-import javax.imageio.ImageIO;
-import javax.imageio.ImageWriteParam;
-import javax.imageio.ImageWriter;
-import javax.imageio.stream.ImageOutputStream;
 
 /**
  * The still-picture half of the QuickTime 3/4 Image Compression Manager, natively: CompressPicture / CompressPictureFile and
@@ -69,10 +61,22 @@ class PictureCompression68k implements Components68k.Native {
 		double scale=Math.min(1.0,(double)THUMBNAIL_SIZE/Math.max(image.getWidth(),image.getHeight()));
 		int w=Math.max(1,(int)Math.round(image.getWidth()*scale)),h=Math.max(1,(int)Math.round(image.getHeight()*scale));
 		BufferedImage thumb=new BufferedImage(w,h,BufferedImage.TYPE_INT_RGB);
-		Graphics2D g=thumb.createGraphics();
-		g.setColor(Color.WHITE);g.fillRect(0,0,w,h);
-		g.drawImage(image.getScaledInstance(w,h,Image.SCALE_AREA_AVERAGING),0,0,null);g.dispose();
+		thumb.setRGB(0,0,w,h,averaged(image,w,h),0,w);
 		try{return HCResourceExport.pict(thumb);}catch(IOException e){return null;}
+	}
+
+	/** The picture on white at w x h: each pixel the mean of the area it stands for (Image.SCALE_AREA_AVERAGING, which the browser lacks). */
+	private static int[] averaged(BufferedImage image,int w,int h){
+		int iw=image.getWidth(),ih=image.getHeight();int[] from=image.getRGB(0,0,iw,ih,null,0,iw),to=new int[w*h];
+		double sx=(double)iw/w,sy=(double)ih/h;
+		for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+			double x0=x*sx,x1=Math.min(iw,x0+sx),y0=y*sy,y1=Math.min(ih,y0+sy),r=0,g=0,b=0,area=0;
+			for(int v=(int)y0;v<y1;v++)for(int u=(int)x0;u<x1;u++){
+				double part=(Math.min(u+1,x1)-Math.max(u,x0))*(Math.min(v+1,y1)-Math.max(v,y0));if(part<=0)continue;
+				int p=from[v*iw+u];double ink=(p>>>24)/255.0,paper=255*(1-ink);
+				r+=part*((p>>16&255)*ink+paper);g+=part*((p>>8&255)*ink+paper);b+=part*((p&255)*ink+paper);area+=part;}
+			to[y*w+x]=0xff000000|(int)Math.round(r/area)<<16|(int)Math.round(g/area)<<8|(int)Math.round(b/area);}
+		return to;
 	}
 
 	/**
@@ -131,17 +135,10 @@ class PictureCompression68k implements Components68k.Native {
 				return raw;
 			}
 			ByteArrayOutputStream out=new ByteArrayOutputStream();
-			if(codec==PNG){if(!ImageIO.write(image,"png",out))return null;return out.toByteArray();}
+			if(codec==PNG){if(!Toolbox68k.PARTS.writePng(image,out))return null;return out.toByteArray();}
 			BufferedImage rgb=image;
 			if(image.getType()!=BufferedImage.TYPE_INT_RGB){rgb=new BufferedImage(image.getWidth(),image.getHeight(),BufferedImage.TYPE_INT_RGB);Graphics2D g=rgb.createGraphics();g.setColor(Color.WHITE);g.fillRect(0,0,rgb.getWidth(),rgb.getHeight());g.drawImage(image,0,0,null);g.dispose();}
-			Iterator<ImageWriter> writers=ImageIO.getImageWritersByFormatName("jpeg");if(!writers.hasNext())return null;
-			ImageWriter writer=writers.next();
-			try(ImageOutputStream stream=ImageIO.createImageOutputStream(out)){
-				writer.setOutput(stream);
-				ImageWriteParam param=writer.getDefaultWriteParam();param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);param.setCompressionQuality(jpegQuality(quality));
-				writer.write(null,new IIOImage(rgb,null,null),param);
-			}finally{writer.dispose();}
-			return out.toByteArray();
+			return Toolbox68k.PARTS.jpeg(rgb,jpegQuality(quality));
 		}catch(IOException|RuntimeException e){return null;}
 	}
 	/** A CodecQ (codecMinQuality 0 ... codecMaxQuality $3FF, codecLosslessQuality $400) as an ImageIO JPEG quality. */

@@ -53,6 +53,29 @@ abstract class PpcCode {
 	static double fctiw(double v,int mode){return Double.longBitsToDouble(0xfff8000000000000L|(PpcCpu.toInt(v,mode)&0xffffffffL));}
 	static double mffs(int fpscr){return Double.longBitsToDouble(0xfff8000000000000L|(fpscr&0xffffffffL));}
 	static int fcmp(double x,double y){return Double.isNaN(x)||Double.isNaN(y)?1:x<y?8:x>y?4:2;}
+	/*
+	 * The floating-point arithmetic (A-form) of the interpreter and of compiled code, with the PowerPC's NaN: a NaN result is
+	 * frA's NaN, else frB's, else frC's (made quiet), else the default NaN 0x7ff8000000000000 (an invalid operation such as
+	 * 0/0). The host's own NaN is not used: from two NaNs it depends on the operand order the host's instruction gets (HotSpot
+	 * may swap a commutative one, so the same code gives another NaN once compiled), and its default NaN is negative on x86.
+	 */
+	static double fadd(double a,double b){double v=a+b;return v==v?v:nan(a,b,0);}
+	static double fsub(double a,double b){double v=a-b;return v==v?v:nan(a,b,0);}
+	static double fmul(double a,double c){double v=a*c;return v==v?v:nan(a,0,c);}
+	static double fdiv(double a,double b){double v=a/b;return v==v?v:nan(a,b,0);}
+	static double fsqrt(double b){double v=Math.sqrt(b);return v==v?v:nan(0,b,0);}
+	static double fres(double b){double v=1.0/b;return v==v?v:nan(0,b,0);}
+	static double frsqrte(double b){double v=1.0/Math.sqrt(b);return v==v?v:nan(0,b,0);}
+	/** fmadd: a*c+b with one rounding; fmsub: a*c-b; fnmadd and fnmsub negate the result, but not a NaN (as the hardware) */
+	static double fmadd(double a,double c,double b){double v=PpcHost.fma(a,c,b);return v==v?v:nan(a,b,c);}
+	static double fmsub(double a,double c,double b){double v=PpcHost.fma(a,c,-b);return v==v?v:nan(a,b,c);}
+	static double fnmadd(double a,double c,double b){double v=PpcHost.fma(a,c,b);return v==v?-v:nan(a,b,c);}
+	static double fnmsub(double a,double c,double b){double v=PpcHost.fma(a,c,-b);return v==v?-v:nan(a,b,c);}
+	/** The NaN result of an A-form instruction from its operands frA, frB, frC (0 for one it does not have) */
+	static double nan(double a,double b,double c){
+		long q=a!=a?Double.doubleToRawLongBits(a):b!=b?Double.doubleToRawLongBits(b):c!=c?Double.doubleToRawLongBits(c):0x7ff8000000000000L;
+		return Double.longBitsToDouble(q|0x0008000000000000L);
+	}
 	static int mtfsf(int fpscr,int fm,int v){for(int i=0;i<8;i++)if((fm&(0x80>>>i))!=0){int m=0xf0000000>>>(4*i);fpscr=(fpscr&~m)|(v&m);}return fpscr;}
 	/** FPSCR[FPRF] for the result {@code v} (PpcCpu.setFprf), when {@code pending}. */
 	static int fprfIf(int fpscr,int pending,double v){

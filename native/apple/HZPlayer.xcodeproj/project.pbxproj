@@ -1,0 +1,272 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A1000000000000000000B001 /* HZPlayerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F001 /* HZPlayerApp.swift */; };
+		A1000000000000000000B002 /* PlayerWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F002 /* PlayerWebView.swift */; };
+		A1000000000000000000B003 /* LocalServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F003 /* LocalServer.swift */; };
+		A1000000000000000000B004 /* Scene3DBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F004 /* Scene3DBridge.swift */; };
+		A1000000000000000000B005 /* Scene3DRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F005 /* Scene3DRenderer.swift */; };
+		A1000000000000000000B008 /* HandPad.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F008 /* HandPad.swift */; };
+		A1000000000000000000B009 /* ShaderLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F009 /* ShaderLibrary.swift */; };
+		A1000000000000000000B011 /* SpatialSound.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F011 /* SpatialSound.swift */; };
+		A1000000000000000000B010 /* HZShaders.usda in Resources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F010 /* HZShaders.usda */; };
+		A1000000000000000000B007 /* web in Resources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F007 /* web */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		A1000000000000000000F000 /* HZPlayer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HZPlayer.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1000000000000000000F001 /* HZPlayerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HZPlayerApp.swift; sourceTree = "<group>"; };
+		A1000000000000000000F002 /* PlayerWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerWebView.swift; sourceTree = "<group>"; };
+		A1000000000000000000F003 /* LocalServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalServer.swift; sourceTree = "<group>"; };
+		A1000000000000000000F004 /* Scene3DBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Scene3DBridge.swift; sourceTree = "<group>"; };
+		A1000000000000000000F005 /* Scene3DRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Scene3DRenderer.swift; sourceTree = "<group>"; };
+		A1000000000000000000F008 /* HandPad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HandPad.swift; sourceTree = "<group>"; };
+		A1000000000000000000F009 /* ShaderLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShaderLibrary.swift; sourceTree = "<group>"; };
+		A1000000000000000000F011 /* SpatialSound.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpatialSound.swift; sourceTree = "<group>"; };
+		A1000000000000000000F010 /* HZShaders.usda */ = {isa = PBXFileReference; lastKnownFileType = text; path = HZShaders.usda; sourceTree = "<group>"; };
+		A1000000000000000000F006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A1000000000000000000F007 /* web */ = {isa = PBXFileReference; lastKnownFileType = folder; path = web; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A1000000000000000000C001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A1000000000000000000D000 = {
+			isa = PBXGroup;
+			children = (
+				A1000000000000000000D001 /* HZPlayer */,
+				A1000000000000000000D002 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A1000000000000000000D001 /* HZPlayer */ = {
+			isa = PBXGroup;
+			children = (
+				A1000000000000000000F001 /* HZPlayerApp.swift */,
+				A1000000000000000000F002 /* PlayerWebView.swift */,
+				A1000000000000000000F003 /* LocalServer.swift */,
+				A1000000000000000000F004 /* Scene3DBridge.swift */,
+				A1000000000000000000F005 /* Scene3DRenderer.swift */,
+				A1000000000000000000F008 /* HandPad.swift */,
+				A1000000000000000000F009 /* ShaderLibrary.swift */,
+				A1000000000000000000F011 /* SpatialSound.swift */,
+				A1000000000000000000F010 /* HZShaders.usda */,
+				A1000000000000000000F006 /* Info.plist */,
+				A1000000000000000000F007 /* web */,
+			);
+			path = HZPlayer;
+			sourceTree = "<group>";
+		};
+		A1000000000000000000D002 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A1000000000000000000F000 /* HZPlayer.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A1000000000000000000E001 /* HZPlayer */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1000000000000000000A002 /* Build configuration list for PBXNativeTarget "HZPlayer" */;
+			buildPhases = (
+				A1000000000000000000C002 /* Sources */,
+				A1000000000000000000C001 /* Frameworks */,
+				A1000000000000000000C003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = HZPlayer;
+			productName = HZPlayer;
+			productReference = A1000000000000000000F000 /* HZPlayer.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A1000000000000000000E000 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2700;
+				LastUpgradeCheck = 2700;
+			};
+			buildConfigurationList = A1000000000000000000A001 /* Build configuration list for PBXProject "HZPlayer" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = ja;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				ja,
+				Base,
+			);
+			mainGroup = A1000000000000000000D000;
+			productRefGroup = A1000000000000000000D002 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A1000000000000000000E001 /* HZPlayer */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A1000000000000000000C003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A1000000000000000000B007 /* web in Resources */,
+				A1000000000000000000B010 /* HZShaders.usda in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A1000000000000000000C002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A1000000000000000000B001 /* HZPlayerApp.swift in Sources */,
+				A1000000000000000000B002 /* PlayerWebView.swift in Sources */,
+				A1000000000000000000B003 /* LocalServer.swift in Sources */,
+				A1000000000000000000B004 /* Scene3DBridge.swift in Sources */,
+				A1000000000000000000B005 /* Scene3DRenderer.swift in Sources */,
+				A1000000000000000000B008 /* HandPad.swift in Sources */,
+				A1000000000000000000B009 /* ShaderLibrary.swift in Sources */,
+				A1000000000000000000B011 /* SpatialSound.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		A1000000000000000000A011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		A1000000000000000000A012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		A1000000000000000000A021 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = HZPlayer/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "$(HZ_DISPLAY_NAME)";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_NSWorldSensingUsageDescription = "3D をあなたの周りに置くために使います。";
+				INFOPLIST_KEY_NSHandsTrackingUsageDescription = "手の形でゲームパッドを動かすために使います。";
+				HZ_DISPLAY_NAME = HZPlayer;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				XROS_DEPLOYMENT_TARGET = 2.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = net.hyperzebra.player;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = xros;
+				SUPPORTED_PLATFORMS = "xros xrsimulator iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = YES;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2,7";
+			};
+			name = Debug;
+		};
+		A1000000000000000000A022 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = HZPlayer/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "$(HZ_DISPLAY_NAME)";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_NSWorldSensingUsageDescription = "3D をあなたの周りに置くために使います。";
+				INFOPLIST_KEY_NSHandsTrackingUsageDescription = "手の形でゲームパッドを動かすために使います。";
+				HZ_DISPLAY_NAME = HZPlayer;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				XROS_DEPLOYMENT_TARGET = 2.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = net.hyperzebra.player;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = xros;
+				SUPPORTED_PLATFORMS = "xros xrsimulator iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = YES;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2,7";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A1000000000000000000A001 /* Build configuration list for PBXProject "HZPlayer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1000000000000000000A011 /* Debug */,
+				A1000000000000000000A012 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A1000000000000000000A002 /* Build configuration list for PBXNativeTarget "HZPlayer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1000000000000000000A021 /* Debug */,
+				A1000000000000000000A022 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A1000000000000000000E000 /* Project object */;
+}

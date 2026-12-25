@@ -12,6 +12,7 @@ import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JSlider;
 
 /**
@@ -20,14 +21,33 @@ import javax.swing.JSlider;
  * they choose none, bloom (bright parts glow), the paper the picture is laid on, two-colour dots. Every change is applied at once and the card's 3D drawn again, so the author sees the whole card while
  * moving a slider. Revert puts back the look the window opened with; Standard the defaults.
  */
-final class Look3DWindow extends JDialog {
+final class Look3DWindow extends JDialog implements IdeHostable {
+	// the single-window IDE (GIde) shows it in the strip below the card (the card it changes stays in view)
+	@Override public void setVisible(boolean visible){
+		if(visible&&GIde.showHosted(this))return;
+		if(!visible&&GIde.isHosted(this))GIde.unhost(this);
+		super.setVisible(visible);
+	}
+	@Override public void toFront(){ if(GIde.showHosted(this))return; super.toFront(); }
+	@Override public void superSetVisible(boolean visible){ super.setVisible(visible); }
+	@Override public void dispose(){ GIde.unhost(this); super.dispose(); }
+	@Override public boolean belongsTo(OStack s){ return s==stack; }
+	@Override public boolean dockable(){ return true; }
+	@Override public boolean dockFirst(){ return true; }
+	@Override public int dockHeight(){ return 300; }
+
 	private static Look3DWindow window;
 
 	static void open(){
 		if(PCARD.pc==null||PCARD.pc.stack==null)return;
+		if(window!=null&&window.isDisplayable()&&window.stack!=PCARD.pc.stack)window.dispose(); // (another stack's)
 		if(window==null||!window.isDisplayable()||window.stack!=PCARD.pc.stack)window=new Look3DWindow(PCARD.pc.stack);
 		window.setVisible(true);
 		window.toFront();
+	}
+	/** Edit ▸ Undo / Redo took the look back: the open window shows it */
+	static void lookRestored(){
+		if(window!=null&&window.isDisplayable()&&(window.isVisible()||GIde.isHosted(window)))window.refresh();
 	}
 
 	private final OStack stack;
@@ -35,7 +55,10 @@ final class Look3DWindow extends JDialog {
 	private boolean filling;
 	private final JComboBox<String> preset;
 	private final JPanel rows=new JPanel(new GridBagLayout());
-	private int row;
+	/** Its rows (label, control, value or null), laid out in as many columns as the width holds (the strip below the card is
+	 *  wide and short) */
+	private final java.util.List<JComponent[]> entries=new java.util.ArrayList<>();
+	private int columns,columnWidth;
 	private final java.util.List<Runnable> refreshers=new java.util.ArrayList<>();
 
 	private Look3DWindow(OStack st){
@@ -53,7 +76,7 @@ final class Look3DWindow extends JDialog {
 		preset.addActionListener(e->{
 			if(filling)return;
 			int i=preset.getSelectedIndex();
-			if(i>=0&&i<ids.length){ Scene3DLook.preset(stack,ids[i]); refresh(); }
+			if(i>=0&&i<ids.length)whole(()->Scene3DLook.preset(stack,ids[i]));
 		});
 		add(International.t("Look:"),preset,null);
 		slider(International.t("Exposure:"),"exposure",-3,3,0.05,International.t("Brighter or darker, in stops"));
@@ -87,7 +110,7 @@ final class Look3DWindow extends JDialog {
 		String[] paperNames=new String[papers.length];
 		for(int i=0;i<papers.length;i++)paperNames[i]=Look3DNames.paper(papers[i]);
 		JComboBox<String> paper=new JComboBox<>(paperNames);
-		paper.addActionListener(e->{ int i=paper.getSelectedIndex(); if(i>=0)setItem("paper",1,papers[i],new String[]{"0.5",papers[0]}); });
+		paper.addActionListener(e->{ int i=paper.getSelectedIndex(); if(i>=0)setItem("paper",1,papers[i],new String[]{"0.5",papers[0]},null); });
 		refreshers.add(()->{ String[] p=Scene3DLook.get(stack,"paper").split(","); paper.setSelectedIndex(Math.max(0,p.length>1?java.util.Arrays.asList(papers).indexOf(p[1].trim()):0)); });
 		add(International.t("Paper:"),paper,null);
 		// two-colour dots, as a card on a classic Mac
@@ -106,14 +129,27 @@ final class Look3DWindow extends JDialog {
 		JButton standard=new JButton(International.t("Standard")),revert=new JButton(International.t("Revert")),close=new JButton(International.t("Close"));
 		standard.setToolTipText(International.t("The look every new stack has"));
 		revert.setToolTipText(International.t("The look when this window opened"));
-		standard.addActionListener(e->{ Scene3DLook.preset(stack,"standard"); refresh(); });
-		revert.addActionListener(e->{ Scene3DLook.restore(stack,opened); refresh(); });
+		standard.addActionListener(e->whole(()->Scene3DLook.preset(stack,"standard")));
+		revert.addActionListener(e->whole(()->Scene3DLook.restore(stack,opened)));
 		close.addActionListener(e->dispose());
 		JPanel buttons=new JPanel(new FlowLayout(FlowLayout.RIGHT));
 		buttons.add(standard); buttons.add(revert); buttons.add(close);
 		getRootPane().setDefaultButton(close);
 
-		getContentPane().add(rows,BorderLayout.CENTER);
+		layOut(1);
+		columnWidth=rows.getPreferredSize().width;
+		JPanel top=new JPanel(new BorderLayout());
+		top.add(rows,BorderLayout.NORTH);
+		JScrollPane scroll=new JScrollPane(top,JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+		scroll.setBorder(null);
+		scroll.getVerticalScrollBar().setUnitIncrement(16);
+		scroll.getViewport().addComponentListener(new java.awt.event.ComponentAdapter(){
+			@Override public void componentResized(java.awt.event.ComponentEvent e){
+				int w=scroll.getViewport().getWidth();
+				if(w>0)layOut(Math.max(1,Math.min(3,w/Math.max(1,columnWidth))));
+			}
+		});
+		getContentPane().add(scroll,BorderLayout.CENTER);
 		getContentPane().add(buttons,BorderLayout.SOUTH);
 		refresh();
 		pack();
@@ -121,11 +157,55 @@ final class Look3DWindow extends JDialog {
 		setLocationRelativeTo(PCARD.pc);
 	}
 
-	private void change(String key,String value){
+	/** The rows in so many columns, top to bottom then the next column */
+	private void layOut(int cols){
+		if(cols==columns)return;
+		columns=cols;
+		rows.removeAll();
+		int per=(entries.size()+cols-1)/cols;
+		for(int i=0;i<entries.size();i++){
+			JComponent[] e=entries.get(i);
+			int col=i/per;
+			GridBagConstraints g=new GridBagConstraints();
+			g.gridy=i%per; g.insets=new Insets(3,col>0?16:4,3,4); g.anchor=GridBagConstraints.EAST;
+			g.gridx=col*3; rows.add(e[0],g);
+			g.insets=new Insets(3,4,3,4);
+			g.gridx=col*3+1; g.anchor=GridBagConstraints.WEST; g.fill=GridBagConstraints.HORIZONTAL; g.weightx=1;
+			rows.add(e[1],g);
+			if(e[2]!=null){ g.gridx=col*3+2; g.weightx=0; g.fill=GridBagConstraints.NONE; rows.add(e[2],g); }
+		}
+		rows.revalidate(); rows.repaint();
+	}
+
+	/** The look changed as a whole (a preset, Standard, Revert): one step to undo */
+	private void whole(Runnable r){
+		AuthoringUndo.Snapshot before=AuthoringUndo.capture();
+		r.run();
+		AuthoringUndo.commit(before);
+		refresh();
+	}
+	private void change(String key,String value){ change(key,value,null); }
+	/** One setting changed; a slider's moves in a row (control) are one step to undo, as typing in a field is */
+	private void change(String key,String value,Object control){
 		if(filling)return;
+		AuthoringUndo.Snapshot before=AuthoringUndo.capture();
 		String problem=Scene3DLook.change(stack,key,value);
 		if(problem!=null)java.awt.Toolkit.getDefaultToolkit().beep();
+		if(control!=null)AuthoringUndo.commitTyping(before,control); else AuthoringUndo.commit(before);
 		showPreset();
+	}
+	/** A slider's drag or arrow keys ended: its next move is a step of its own */
+	private static void endMoves(JSlider s){
+		s.addMouseListener(new java.awt.event.MouseAdapter(){ @Override public void mouseReleased(java.awt.event.MouseEvent e){ AuthoringUndo.endTyping(s); } });
+		s.addFocusListener(new java.awt.event.FocusAdapter(){ @Override public void focusLost(java.awt.event.FocusEvent e){ AuthoringUndo.endTyping(s); } });
+	}
+	/** The label a slider's value is shown in (as high as its text: an empty label measured 0 high and showed nothing) */
+	private static JLabel valueLabel(){
+		JLabel value=new JLabel("-00.00");
+		java.awt.Dimension d=value.getPreferredSize();
+		value.setPreferredSize(new java.awt.Dimension(d.width+4,d.height));
+		value.setText("");
+		return value;
 	}
 	private void showPreset(){
 		boolean was=filling; filling=true;
@@ -141,32 +221,27 @@ final class Look3DWindow extends JDialog {
 	}
 
 	private void add(String label,JComponent c,JComponent after){
-		GridBagConstraints g=new GridBagConstraints();
-		g.gridy=row++; g.insets=new Insets(3,4,3,4); g.anchor=GridBagConstraints.EAST;
-		g.gridx=0; rows.add(new JLabel(label),g);
-		g.gridx=1; g.anchor=GridBagConstraints.WEST; g.fill=GridBagConstraints.HORIZONTAL; g.weightx=1;
-		rows.add(c,g);
-		if(after!=null){ g.gridx=2; g.weightx=0; g.fill=GridBagConstraints.NONE; rows.add(after,g); }
+		entries.add(new JComponent[]{new JLabel(label),c,after});
 	}
 
 	/** A slider over min..max in so many steps, its value beside it */
 	private void slider(String label,String key,double min,double max,double step,String tip){
 		int steps=(int)Math.round((max-min)/step);
 		JSlider s=new JSlider(0,steps);
-		JLabel value=new JLabel();
-		value.setPreferredSize(new java.awt.Dimension(44,value.getPreferredSize().height));
+		JLabel value=valueLabel();
 		if(tip!=null)s.setToolTipText(tip);
 		s.getAccessibleContext().setAccessibleName(label.replace(":",""));
 		java.util.function.DoubleSupplier now=()->min+s.getValue()*step;
 		s.addChangeListener(e->{
 			value.setText(Look3D.num((float)(Math.round(now.getAsDouble()*100)/100.0)));
-			change(key,Look3D.num((float)(Math.round(now.getAsDouble()*1000)/1000.0)));
+			change(key,Look3D.num((float)(Math.round(now.getAsDouble()*1000)/1000.0)),s);
 		});
+		endMoves(s);
 		refreshers.add(()->{
 			double v;
 			try{ v=Double.parseDouble(Scene3DLook.get(stack,key)); }catch(NumberFormatException e){ v=min; }
 			s.setValue((int)Math.round((Math.max(min,Math.min(max,v))-min)/step));
-			value.setText(Scene3DLook.get(stack,key));
+			value.setText(Look3D.num((float)(Math.round(now.getAsDouble()*100)/100.0)));
 		});
 		add(label,s,value);
 	}
@@ -175,8 +250,7 @@ final class Look3DWindow extends JDialog {
 	private void part(String label,String key,int index,double min,double max,double step,double def,String tip){
 		int steps=(int)Math.round((max-min)/step);
 		JSlider s=new JSlider(0,steps);
-		JLabel value=new JLabel();
-		value.setPreferredSize(new java.awt.Dimension(44,value.getPreferredSize().height));
+		JLabel value=valueLabel();
 		if(tip!=null)s.setToolTipText(tip);
 		s.getAccessibleContext().setAccessibleName(label.replace(":",""));
 		s.addChangeListener(e->{
@@ -184,8 +258,9 @@ final class Look3DWindow extends JDialog {
 			double v=min+s.getValue()*step;
 			value.setText(Look3D.num((float)(Math.round(v*100)/100.0)));
 			String[] defaults=key.equals("bloom")?new String[]{"0.5","0.7","12"}:new String[]{"0.5","washi"};
-			setItem(key,index,Look3D.num((float)(Math.round(v*1000)/1000.0)),defaults);
+			setItem(key,index,Look3D.num((float)(Math.round(v*1000)/1000.0)),defaults,s);
 		});
+		endMoves(s);
 		refreshers.add(()->{
 			String[] p=Scene3DLook.get(stack,key).split(",");
 			double v=def;
@@ -196,12 +271,12 @@ final class Look3DWindow extends JDialog {
 		add(label,s,value);
 	}
 	/** Sets one item of a list value (the others as they are, or the defaults); a first item of 0 turns it off */
-	private void setItem(String key,int index,String item,String[] defaults){
+	private void setItem(String key,int index,String item,String[] defaults,Object control){
 		String now=Scene3DLook.get(stack,key);
 		String[] p=now.isEmpty()?defaults.clone():now.split(",");
 		if(p.length<defaults.length){ String[] q=defaults.clone(); System.arraycopy(p,0,q,0,p.length); p=q; }
 		p[index]=item;
-		change(key,index==0&&Double.parseDouble(item)==0?"":String.join(",",p));
+		change(key,index==0&&Double.parseDouble(item)==0?"":String.join(",",p),control);
 	}
 
 	private void colour(String label,String key){

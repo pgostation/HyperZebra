@@ -484,6 +484,7 @@ class GPreferencesDialog extends JDialog implements ActionListener {
 
 	private GPreferencesDialog(Frame owner, int mode) {
 		super(owner, dialogText(mode==VM ? "Mac Application Settings" : "Settings"), true);
+		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		getContentPane().setLayout(new BorderLayout());
 		settingsForm = mode==SETTINGS ? new SettingsForm(false) : null;
 		vmForm = mode==VM ? new VmForm(false) : null;
@@ -491,7 +492,7 @@ class GPreferencesDialog extends JDialog implements ActionListener {
 
 		JPanel btmPanel = new JPanel();
 		getContentPane().add("South", btmPanel);
-		JButton cancelBtn = new JButton("Cancel");
+		JButton cancelBtn = DialogPlace.cancelButton();
 		cancelBtn.addActionListener(this);
 		btmPanel.add(cancelBtn);
 		JButton okBtn = new JButton("OK");

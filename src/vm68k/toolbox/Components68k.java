@@ -65,10 +65,10 @@ class Components68k {
 	static final int CM_VERSION=8; // what QuickTime 4's own Component Manager patch reports (Gestalt 'cpnt', selector $19)
 
 	Components68k(Toolbox68k tb){this.tb=tb;memory=tb.memory;if(!tb.guestQuickTime)Toolbox68k.PARTS.quickTimeComponents(this,tb);}
-	/** The native QuickTime components (Toolbox68kDesktopParts: the desktop's VMs have them) */
-	/** The browser player's QuickTime: the movie controller and the base decompression sequences, without the graphics importers,
-	 *  compressors, music and movie import of the desktop's registerQuickTime */
+	/** The browser player's QuickTime for a stack's externals: the movie controller and the base decompression sequences, without the
+	 *  graphics importers, compressors, music and movie import of registerQuickTime */
 	void registerMovieController(){movieController();DecompressSequence68k.registerBase(this);}
+	/** The native QuickTime components (the desktop's VMs, and a program in the browser's player: ClassicParts) */
 	void registerQuickTime(){movieController();GraphicsImporter68k.register(this,tb);PictureCompression68k.register(this,tb);DecompressSequence68k.registerBase(this);QuickTimeMusic68k.register(this,tb);MovieImport68k.register(this,tb);}
 
 	/**
@@ -498,6 +498,7 @@ class Components68k {
 			if(c!=null){ // calls on a Component (not an instance): version/canDo, and routines a component answers without storage (DataHCanUseDataRef)
 				if(c.isNative())return what==SEL_CAN_DO?1:what==SEL_VERSION?nativeVersion(c):what<0?0:BAD_COMPONENT_SELECTOR;
 				return entry(c)==0?BAD_COMPONENT_SELECTOR:callWithoutInstance(c,params);}
+			if(tb.quickTime!=null&&tb.quickTime.isMediaHandler(ci))return tb.quickTime.mediaHandlerCall(ci,what,params+4);
 			return BAD_COMPONENT_INSTANCE;}
 		if(i.component.isNative()){
 			if(what==SEL_CAN_DO)return 1;if(what==SEL_VERSION)return nativeVersion(i.component);if(what<0)return 0;

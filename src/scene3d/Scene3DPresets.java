@@ -43,10 +43,10 @@ final class Scene3DPresets {
 			else if(n.texture.equals("preset"))n.texture="";
 		}
 		if(made.rig!=null&&r.kind.param("style")!=null){ // a figure's style: lowpoly faces; toon steps and an outline
-			boolean newStyle=old==null||!old.kind.id.equals(r.kind.id)||!old.text("style").equals(r.text("style"));
+			boolean newStyle=old==null||!old.kind.id.equals(r.kind.id)||!old.text("style").equals(r.text("style"))||Human3D.anime(old)!=Human3D.anime(r);
 			boolean toon=r.text("style").equals("toon");
-			if(newStyle){ n.flat=made.flat; n.toonSteps=toon?3:0; }
-			if(newStyle||toon&&!old.text("outline").equals(r.text("outline")))n.outline=toon&&r.number("outline")>0?ONode3D.num(r.number("outline"))+", 0,0,0":"";
+			if(newStyle){ n.flat=made.flat; n.toonSteps=toon?Human3D.toonSteps(r):0; }
+			if(newStyle||toon&&!old.text("outline").equals(r.text("outline")))n.outline=toon&&r.number("outline")>0?ONode3D.num(Human3D.outline(r))+", 0,0,0":"";
 		}
 		syncParts(n,made,old==null?null:Presets3D.made(old));
 		n.changed();
@@ -551,10 +551,7 @@ final class Scene3DPresets {
 		n.name=International.t(label(id));
 		apply(n,id);
 		if(info.layer.equals(Presets3D.BACKGROUND))n.position=new float[]{0,0,0};
-		else{
-			float[] b=worldBounds(n);
-			if(b!=null&&b[1]<0)n.position[1]+=-b[1]; // standing on the floor
-		}
+		else Scene3DWorld.standInView(owner,n); // (standing on the floor, seen whole: it is not the box newNode measured)
 		n.changed();
 		owner.changed=true;
 		return n;

@@ -280,6 +280,9 @@ final class PpcGameSprockets {
 		if(memory.readLong(t)==memory.readLong(d))return; // the same seed: the same colours
 		memory.load(t+8,memory.readBytes(d+8,8*(n+1)));memory.writeLong(t,memory.readLong(d));
 	}
+	/** Where the program draws: the back buffer, or the display itself in a context of one page, which has no other buffer -
+	 *  Weekend Warrior draws there and never calls SwapBuffers. */
+	private int drawnIn(Context c){return c.pageCount==1?c.window:c.back;}
 	/** The window shows the back buffer (the program's frame). */
 	private void present(Context c) throws M68kException {
 		if(c.window==0||c.back==0)return;
@@ -328,8 +331,8 @@ final class PpcGameSprockets {
 		waitFrame(c);
 		if(busyProc!=0)rt.cpu.call(busyProc,c.ref,refCon);
 		if(c.vblProc!=0)rt.cpu.call(c.vblProc,c.ref,c.vblRefCon);
-		if(c.state==STATE_ACTIVE){keepOnTop(c);present(c);}
-		if(c.underlay!=null)for(int[] r:c.invalid)copy(c.underlay.gworld,r,c.back,r,0);
+		if(c.state==STATE_ACTIVE){keepOnTop(c);if(c.pageCount>1)present(c);}
+		if(c.underlay!=null)for(int[] r:c.invalid)copy(c.underlay.gworld,r,drawnIn(c),r,0);
 		c.invalid.clear();
 		return NO_ERR;
 	}
@@ -339,8 +342,8 @@ final class PpcGameSprockets {
 	private int blit(int info) throws M68kException {
 		if(info==0)return PARAM_ERR;
 		int src=memory.readLong(info+12),dst=memory.readLong(info+32);
-		if(src==0){Context c=context(memory.readLong(info+8));if(c!=null)src=c.back;}
-		if(dst==0){Context c=context(memory.readLong(info+28));if(c!=null)dst=c.back;}
+		if(src==0){Context c=context(memory.readLong(info+8));if(c!=null)src=drawnIn(c);}
+		if(dst==0){Context c=context(memory.readLong(info+28));if(c!=null)dst=drawnIn(c);}
 		if(src==0||dst==0)return PARAM_ERR;
 		int[] sr=readRect(info+16),dr=readRect(info+36);int mode=memory.readLong(info+48),key=memory.readLong(info+24);
 		if((mode&BLIT_SRC_KEY)==0)copy(src,sr,dst,dr,0);
@@ -353,7 +356,7 @@ final class PpcGameSprockets {
 	private int keyColour(int port,int key) throws M68kCpuException {
 		int pm=pixMap(port);int depth=pm==0?1:memory.readWord(pm+32);
 		if(depth==32)return key&0xffffff;
-		if(depth==16)return ((key>>>10&31)*255/31)<<16|((key>>>5&31)*255/31)<<8|(key&31)*255/31;
+		if(depth==16)return ColorMatch.rgb555(key);
 		int t=colorTable(port);if(t==0||(key&0xff)>memory.readWord(t+6))return 0xffffff;
 		int e=t+8+8*(key&0xff);return (memory.readWord(e+2)>>>8)<<16|(memory.readWord(e+4)>>>8)<<8|memory.readWord(e+6)>>>8;
 	}
@@ -428,7 +431,7 @@ final class PpcGameSprockets {
 			disposeGWorld(a.gworld);memory.free(a.ref);ret(NO_ERR);});
 		l.register(lib,"DSpAltBuffer_InvalRect",(r,c)->{ // the program changed the underlay: the back buffers that show it get the area at once
 			AltBuffer a=altBuffers.get(arg(0));if(a==null||arg(1)==0){ret(PARAM_ERR);return;}
-			for(Context x:contexts.values())if(x.reserved&&x.underlay==a){int[] cr=clip(readRect(arg(1)),Math.min(a.width,x.width),Math.min(a.height,x.height));if(cr!=null)copy(a.gworld,cr,x.back,cr,0);}
+			for(Context x:contexts.values())if(x.reserved&&x.underlay==a){int[] cr=clip(readRect(arg(1)),Math.min(a.width,x.width),Math.min(a.height,x.height));if(cr!=null)copy(a.gworld,cr,drawnIn(x),cr,0);}
 			ret(NO_ERR);});
 		l.register(lib,"DSpAltBuffer_GetCGrafPtr",(r,c)->{ // (altBuffer, bufferKind, *port, *gdevice)
 			AltBuffer a=altBuffers.get(arg(0));if(a==null){out(arg(2),0);out(arg(3),0);ret(PARAM_ERR);return;}
@@ -477,7 +480,7 @@ final class PpcGameSprockets {
 		l.register(lib,"DSpContext_FadeGamma",(r,c)->ret(context(arg(0))==null&&arg(0)!=0?DSP_INVALID_CONTEXT:NO_ERR));
 		l.register(lib,"DSpContext_SwapBuffers",(r,c)->{Context x=context(arg(0));if(x==null){ret(DSP_INVALID_CONTEXT);return;}ret(swap(x,arg(1),arg(2)));});
 		l.register(lib,"DSpContext_GetBackBuffer",(r,c)->{Context x=context(arg(0));if(x==null){out(arg(2),0);ret(DSP_INVALID_CONTEXT);return;}
-			if(!x.reserved){out(arg(2),0);ret(DSP_NOT_RESERVED);return;}out(arg(2),x.back);ret(NO_ERR);});
+			if(!x.reserved){out(arg(2),0);ret(DSP_NOT_RESERVED);return;}if(x.pageCount==1)keepOnTop(x);out(arg(2),drawnIn(x));ret(NO_ERR);});
 		l.register(lib,"DSpContext_GetFrontBuffer",(r,c)->{Context x=context(arg(0));if(x==null){out(arg(1),0);ret(DSP_INVALID_CONTEXT);return;}
 			if(!x.reserved){out(arg(1),0);ret(DSP_NOT_RESERVED);return;}keepOnTop(x);out(arg(1),x.window);ret(NO_ERR);});
 		l.register(lib,"DSpContext_SetCLUTEntries",(r,c)->{ // (context, ColorSpec entries[], first, last)
@@ -527,8 +530,10 @@ final class PpcGameSprockets {
 		int state;int[] movement={AXIS_MIDDLE,AXIS_MIDDLE,PAD_IDLE};
 		final ArrayDeque<int[]> events=new ArrayDeque<int[]>();
 		/** Binding: one key (buttons, asymmetric axes), two (low, high: symmetric axes), four (up, down, left, right: pads,
-		 *  movement), mouse button (mouse), mouse delta axis 1 = x, 2 = y (delta). */
+		 *  movement), mouse button (mouse), mouse delta axis 1 = x, 2 = y, 3 = y with down positive (delta). */
 		int[] keys;boolean mouseButton;int mouseAxis;
+		/** A button with a key that the mouse button presses as well (the fire need of a game turned with the mouse) */
+		boolean mouseToo;
 		Element(int ref,int dataSize){this.ref=ref;this.dataSize=dataSize;}
 		int device(){return mouseButton||mouseAxis!=0?mouseDevice:keys!=null?keyboardDevice:0;}
 	}
@@ -590,7 +595,7 @@ final class PpcGameSprockets {
 		// the labelled needs first, so a generic button never takes the key a known label asks for
 		for(int pass=0;pass<2;pass++)for(int i=0;i<es.length;i++){
 			Element e=es[i];if(e==null)continue;
-			if(pass==0){e.keys=null;e.mouseButton=false;e.mouseAxis=0;}
+			if(pass==0){e.keys=null;e.mouseButton=e.mouseToo=false;e.mouseAxis=0;}
 			if(i<given.length){if(pass==0){int k=keyCode(given[i]);if(k>=0){e.keys=e.kind==KIND_DPAD||e.kind==KIND_MOVEMENT?new int[]{KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT}:new int[]{k};used.add(k);}}continue;}
 			if(pass==0){
 				int k=labelKey(e.label);
@@ -603,6 +608,9 @@ final class PpcGameSprockets {
 					case KIND_DELTA:
 						if(e.label==0x78646c74||e.label==0x63757278||e.label==0x7279646c)e.mouseAxis=1;       // xdlt, curx, rydl (yaw)
 						else if(e.label==0x79646c74||e.label==0x63757279||e.label==0x7278646c)e.mouseAxis=2; // ydlt, cury, rxdl (pitch)
+						// a movement with an axis's label (Quake's "Turn" and "Look"; its pitch grows as the view goes down)
+						else if(e.label==0x78617869||e.label==0x72796178)e.mouseAxis=1;                        // xaxi, ryax
+						else if(e.label==0x79617869)e.mouseAxis=2;else if(e.label==0x72786178)e.mouseAxis=3;    // yaxi; rxax
 						break;
 					default:
 						if(e.label==0x6d6f7531)e.mouseButton=true; // mou1
@@ -617,11 +625,19 @@ final class PpcGameSprockets {
 				}
 			}
 		}
+		// a game turned with the mouse that asks for no mouse button itself fires with it (Quake)
+		boolean turns=false,ownButton=false;Element fire=null;
+		for(Element e:es)if(e!=null){turns|=e.mouseAxis!=0;ownButton|=e.mouseButton;if(fire==null&&e.label==0x66697265&&e.keys!=null&&e.keys.length==1&&e.kind!=KIND_AXIS)fire=e;}
+		if(turns&&!ownButton&&fire!=null)fire.mouseToo=true;
+		// an axis nobody moves rests in its middle, with its device turned off too: at its lowest value Quake, which turns the
+		// keyboard off and reads the axes all the same, went round and round
+		for(Element e:es)if(e!=null&&e.kind==KIND_AXIS&&e.state==AXIS_MIN&&(e.keys==null||e.keys.length==2)&&(e.flags&0x20000000)==0)e.state=AXIS_MIDDLE;
 		mouseBound=false;for(Element e:elements.values())if(e.mouseButton||e.mouseAxis!=0)mouseBound=true;
 		StringBuilder sb=new StringBuilder();
 		for(Element e:es){if(e==null)continue;if(sb.length()>0)sb.append(", ");sb.append('"').append(MacJapaneseDecoder.decode(e.name)).append("\" ").append(fourCC(e.kind)).append('/').append(fourCC(e.label)).append(" = ");
 			if(e.mouseButton)sb.append("mouse button");else if(e.mouseAxis!=0)sb.append(e.mouseAxis==1?"mouse x":"mouse y");
-			else if(e.keys==null)sb.append("-");else for(int j=0;j<e.keys.length;j++)sb.append(j>0?"/":"").append(keyName(e.keys[j]));}
+			else if(e.keys==null)sb.append("-");else for(int j=0;j<e.keys.length;j++)sb.append(j>0?"/":"").append(keyName(e.keys[j]));
+			if(e.mouseToo)sb.append(" or mouse button");}
 		return sb.toString();
 	}
 	private static int nextFree(java.util.Set<Integer> used){for(int k:KEY_POOL)if(!used.contains(k))return k;return -1;}
@@ -669,7 +685,8 @@ final class PpcGameSprockets {
 				lastWarpSerial=w1==w2?w1:-1;lastMouseX=p.x;lastMouseY=p.y;button=host.isMouseDown();}
 			for(Element e:elements.values()){
 				if(e.mouseButton){if(mouseActive)update(e,button?1:0,now);continue;}
-				if(e.mouseAxis!=0){if(mouseActive){int d=e.mouseAxis==1?dx:-dy;if(d!=0){d*=MOUSE_SCALE;e.state+=d;event(e,d,now);}}continue;}
+				if(e.mouseAxis!=0){if(mouseActive){int d=e.mouseAxis==1?dx:e.mouseAxis==2?-dy:dy;if(d!=0){d*=MOUSE_SCALE;e.state+=d;event(e,d,now);}}continue;}
+				if(e.mouseToo&&mouseActive){update(e,button||keyboardActive&&down(e.keys[0])?1:0,now);continue;}
 				if(e.keys==null||!keyboardActive)continue;
 				int[] k=e.keys;
 				switch(e.kind){

@@ -29,7 +29,13 @@ final class CliSession {
 	/** The time limit of one script, in milliseconds (0: none) */
 	long timeoutMillis = 60_000;
 	private Path workDir;
+	/** the work folder's canonical path (where the copies are) */
+	private volatile String workCanonical;
 	private final java.util.Map<String, File> copies = new java.util.HashMap<>();
+	/** each copy made (its canonical path) and the user's stack it is of */
+	private final java.util.Map<String, File> originals = new java.util.concurrent.ConcurrentHashMap<>();
+	/** the user's stack (canonical path) as it was when copied: its size and time (stampOf) */
+	private final java.util.Map<String, String> stamps = new java.util.HashMap<>();
 
 	/** A script error where it happened: the statement's object and line (0-based), and the handlers running then */
 	static final class ScriptError {
@@ -46,6 +52,21 @@ final class CliSession {
 
 	private volatile ScriptError firstError;
 	private volatile boolean timedOut;
+
+	/** The error as TTalk.scriptErrorListener tells it, with the handlers running then (on the script thread); also the live
+	 *  link's runs in the app (LiveRun) */
+	static ScriptError scriptError(xTalkException e, OObject object, ArrayList<String> script, int line, boolean timedOut) {
+		ScriptError s = new ScriptError();
+		s.message = e.getMessage() == null ? "" : e.getMessage();
+		s.cause = e;
+		s.object = object;
+		s.script = script;
+		s.line = line;
+		if (script != null && line >= 0 && line < script.size()) s.statement = script.get(line).trim();
+		s.frames = ScriptDebugger.frameSnapshot();
+		s.timedOut = timedOut;
+		return s;
+	}
 
 	CliSession(boolean verbose) {
 		this.out = new PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, StandardCharsets.UTF_8);
@@ -71,22 +92,20 @@ final class CliSession {
 		MenuNodes.set(new PlainMenus());
 		BuiltInExtensions.installAll();
 		ui.installDesktop();
+		// the stacks the scripts go to, open or use are read from copies as well (HeadlessStacks.opening; scripts see them as
+		// the user's stacks: CliUiHost.originals), and what a stack left changed is kept for the session as HyperCard keeps it
+		// (PlayerSaving.keptInSession): nothing of the user's is written, nothing is written beside the user's stacks
+		HeadlessStacks.opening = this::copyForScripts;
+		PlayerSaving.keptInSession = true;
+		ui.originals = this::originalOf;
 		HZ.setIntl(new International(lang));
 		TTalk.errorDialogForTest = () -> TTalk.ERROR_CANCEL;
 		TTalk.lockErrorDialogs = true;
 		TTalk.scriptErrorListener = (e, object, script, line) -> {
 			if (firstError != null) return;
-			ScriptError s = new ScriptError();
-			s.message = e.getMessage() == null ? "" : e.getMessage();
-			s.cause = e;
-			s.object = object;
-			s.script = script;
-			s.line = line;
-			if (script != null && line >= 0 && line < script.size()) s.statement = script.get(line).trim();
-			s.frames = ScriptDebugger.frameSnapshot();
-			s.timedOut = timedOut;
-			firstError = s;
+			firstError = scriptError(e, object, script, line, timedOut);
 		};
+		Dialogues.atOnce = true; // (a dialogue waits for advance dialogue, not for its letters or its ! wait: no time goes by here)
 		TalkPump.start();
 		Runtime.getRuntime().addShutdownHook(new Thread(this::removeWorkDir, "hz: work folder"));
 		// the save data the scripts write (savedValue, save game: SaveData) goes to this run's work folder, as the stack is a
@@ -96,13 +115,74 @@ final class CliSession {
 
 	/** This run's work folder (the copies, the save data), made when first needed; removed when the process ends */
 	private Path workDir() throws IOException {
-		if (workDir == null) workDir = Files.createTempDirectory("hz-cli-");
+		if (workDir == null) {
+			workDir = Files.createTempDirectory("hz-cli-");
+			workCanonical = workDir.toFile().getCanonicalPath();
+		}
 		return workDir;
+	}
+
+	/** The copy a stack the scripts open is read from (HeadlessStacks.opening): this run's copy of it, made the first time;
+	 *  a stack in the work folder (a copy already) as it is. A stack that cannot be copied is not opened (not the user's file). */
+	private synchronized File copyForScripts(File f) {
+		File g = f.getAbsoluteFile();
+		if (g.getName().equals("_stack.xml") && g.getParentFile() != null) g = g.getParentFile();
+		if (!g.exists() || inWorkDir(g)) return f;
+		try {
+			// the copy made before, unless the user's stack has changed since (another copy then, as the file has it now: hz mcp's
+			// save_stack wrote it, or the user did; what the session kept of it is then not read, being of the stack before)
+			String key = g.getCanonicalPath();
+			File known = copies.get(key);
+			if (known != null && stampOf(g).equals(stamps.get(key))) return known;
+			return copyOf(g, true);
+		} catch (IOException | RuntimeException e) {
+			err.println("hz: could not copy the stack " + g + " to open it: " + e.getMessage());
+			return new File(workCanonical == null ? g.getPath() + ".not-copied" : workCanonical + File.separator + "not-copied");
+		}
+	}
+
+	private boolean inWorkDir(File f) {
+		String w = workCanonical;
+		if (w == null) return false;
+		String p = canonicalPath(f);
+		return p.equals(w) || p.startsWith(w + File.separator);
+	}
+
+	private static String canonicalPath(File f) {
+		try { return f.getCanonicalPath(); } catch (IOException | RuntimeException e) { return f.getAbsolutePath(); }
+	}
+
+	/** A stack's file as it is: its size and time (a folder's: its stack file's, which every save writes) */
+	private static String stampOf(File f) {
+		if (f.isFile()) return f.length() + "@" + f.lastModified();
+		StringBuilder b = new StringBuilder("dir");
+		for (String n : new String[] {"_stack.xml", "stack.xml", StackText.MARKER}) {
+			File m = new File(f, n);
+			if (m.isFile()) b.append(' ').append(n).append(m.length()).append('@').append(m.lastModified());
+		}
+		return b.toString();
+	}
+
+	/** The user's stack a path in one of this run's copies stands for (the copy, a file in it, hz mcp's folder it is read
+	 *  through: …/_unpacked/X.hzb), or null for any other path */
+	File originalOf(File f) {
+		String w = workCanonical;
+		if (f == null || w == null || originals.isEmpty()) return null;
+		File g = f.getAbsoluteFile();
+		File packed = HeadlessStacks.packedOf(g);
+		if (packed != null) g = packed;
+		String p = canonicalPath(g);
+		if (!p.startsWith(w + File.separator)) return null;
+		for (File d = new File(p); d != null && !d.getPath().equals(w); d = d.getParentFile()) {
+			File o = originals.get(d.getPath());
+			if (o != null) return o;
+		}
+		return null;
 	}
 
 	/** A copy of the stack (an .hzb folder or file, or a HyperZebra stack's _stack.xml) in this run's work folder: opened
 	 *  instead of the file, so that what the scripts change stays there. One copy per stack and run (fresh: new copy). */
-	File copyOf(File stack, boolean fresh) throws IOException {
+	synchronized File copyOf(File stack, boolean fresh) throws IOException {
 		File f = stack.getAbsoluteFile();
 		if (f.getName().equals("_stack.xml") && f.getParentFile() != null) f = f.getParentFile();
 		if (!f.exists()) throw new IOException("No such stack: " + stack.getPath());
@@ -115,7 +195,16 @@ final class CliSession {
 		copyTree(f.toPath(), to);
 		File copy = to.toFile();
 		copies.put(key, copy);
+		originals.put(canonicalPath(copy), f);
+		stamps.put(key, stampOf(f));
 		return copy;
+	}
+
+	/** A new empty folder named name in this run's work folder (hz mcp's new_stack writes the stack there before packing it) */
+	File scratchFolder(String name) throws IOException {
+		Path into = workDir().resolve("new-" + System.nanoTime()).resolve(name);
+		Files.createDirectories(into);
+		return into.toFile();
 	}
 
 	/** A new empty stack (one background, one card, 512 x 342) in the work folder, for tests that need no stack of their own */
@@ -125,33 +214,11 @@ final class CliSession {
 		File hzb = workDir().resolve("blank-" + System.nanoTime()).resolve("Untitled.hzb").toFile();
 		hzb.mkdirs();
 		OStack keep = HZ.stack();
-		OStack stack = new OStack();
-		stack.file = new File(hzb, "_stack.xml");
-		stack.name = "Untitled";
-		stack.rsrc = new Rsrc(stack);
-		stack.scriptList = new ArrayList<String>();
-		stack.width = 512;
-		stack.height = 342;
-		stack.userLevel = 5;
-		stack.createdByVersion = HZ.longVersion;
-		stack.lastCompactedVersion = HZ.longVersion;
-		stack.firstEditedVersion = HZ.longVersion;
-		for (int i = 0; i < stack.Pattern.length; i++) stack.Pattern[i] = ""; // (HyperCard's own patterns)
-		HZ.setStack(stack);
 		try {
-			OBackground bg = new OBackground(stack);
-			bg.id = 2305;
-			bg.bitmapName = "";
-			stack.AddNewBg(bg);
-			stack.firstBg = bg.id;
-			OCard card = new OCard(stack);
-			card.id = 3001;
-			card.bgid = bg.id;
-			card.bg = bg;
-			card.parent = bg;
-			card.bitmapName = "";
-			stack.AddNewCard(card.id);
-			stack.firstCard = card.id;
+			OStack stack = NewStack.make(null, new File(hzb, "_stack.xml"), 512, 342, 3001, 2305, 0, null);
+			HZ.setStack(stack);
+			stack.name = "Untitled";
+			for (int i = 0; i < stack.Pattern.length; i++) stack.Pattern[i] = ""; // (HyperCard's own patterns)
 			if (!XMLwrite.withoutAutosave(stack).saveStackNow()) throw new IOException("Cannot make an empty stack in " + hzb);
 		} finally {
 			HZ.setStack(keep);
@@ -178,6 +245,7 @@ final class CliSession {
 	 *  messages (startUp, openStack, openBackground, openCard) run, as when HyperCard opens it. */
 	OStack open(File copy, boolean startUp) throws IOException {
 		synchronized (TTalk.messageList) { TTalk.messageList.clear(); }
+		PlayerSaving.forgetKept(); // (a new start: the stacks the scripts left before open as their copies have them)
 		OStack stack = new OStack();
 		stack.rsrc = new Rsrc(stack);
 		HZ.setStack(stack);
@@ -194,7 +262,45 @@ final class CliSession {
 		String value = "";
 		ScriptError error;
 		boolean timedOut;
-		boolean ok() { return error == null && !timedOut; }
+		/** stopped by cancel() (hz mcp: the client's notifications/cancelled) */
+		boolean cancelled;
+		boolean ok() { return error == null && !timedOut && !cancelled; }
+	}
+
+	/** set by cancel(), until the next run starts */
+	private volatile boolean cancelled;
+	/** While play runs: told how much of the stack's clock has played (nanos), at each turn (hz mcp's progress) */
+	volatile java.util.function.LongConsumer playProgress;
+
+	/**
+	 * What happens at times of play's clock (hz mcp: keys pressed and let go, the pointer moving with its mouseEnter and
+	 * mouseLeave, a click, a frame filmed: HzMcpPlay). On the script thread, between the messages.
+	 */
+	interface PlayHook {
+		/** at each turn of the loop, before idle: the clock has played this far (nanos) */
+		void at(long played);
+		/** the time it wants its next turn at (nanos of the clock), or -1 */
+		long next(long played);
+		/** just before each idle message (mouseWithin goes with it, as the player sends it) */
+		default void idle() {}
+		/** the play has ended at this time (the last frame) */
+		default void end(long played) {}
+	}
+	/** While play runs: its PlayHook, or null */
+	volatile PlayHook playHook;
+
+	/** Stops the run going on now, as Command-period does (any thread): its outcome says it was cancelled */
+	void cancel() {
+		cancelled = true;
+		TTalk.stop = true;
+		TTalk.requestUserAbort();
+	}
+	/** The end of a run: a cancel() during it in its outcome */
+	private void ended(Outcome o) {
+		if (!cancelled) return;
+		o.cancelled = true;
+		if (o.error == null) { o.error = new ScriptError(); o.error.message = "Cancelled"; }
+		cancelled = false;
 	}
 
 	/**
@@ -206,7 +312,9 @@ final class CliSession {
 		Outcome o = new Outcome();
 		firstError = null;
 		timedOut = false;
+		cancelled = false;
 		TTalk.stop = false;
+		TTalk.resumeIdleMessages(); // (an earlier run's time limit or cancel held them back: no click comes here to undo it)
 		Thread watchdog = startWatchdog();
 		try {
 			String[] value = {""};
@@ -220,7 +328,7 @@ final class CliSession {
 			}, true);
 			// in rounds, so that a handler that keeps queueing messages (send … to me, without a delay) still stops at the limit
 			while (TalkPump.drain(1000) > 0) {
-				if (timedOut) { synchronized (TTalk.messageList) { TTalk.messageList.clear(); } break; }
+				if (timedOut || cancelled) { synchronized (TTalk.messageList) { TTalk.messageList.clear(); } break; }
 			}
 			o.value = value[0] == null ? "" : value[0];
 			o.error = firstError;
@@ -241,9 +349,21 @@ final class CliSession {
 				o.error.timedOut = true;
 				o.error.message = "Timed out after " + seconds(timeoutMillis) + " (--timeout)";
 			}
+			ended(o);
 			TTalk.stop = false;
 		}
 		return o;
+	}
+
+	/** Works run one after another as runScript runs one, what each queued run before the next (keys typed in turn); stops at
+	 *  the first that fails. The last one's outcome. */
+	Outcome runInTurn(List<ScriptWork> works) {
+		Outcome last = null;
+		for (ScriptWork w : works) {
+			last = runScript(w);
+			if (!last.ok()) return last;
+		}
+		return last == null ? runQueued() : last;
 	}
 
 	/** A run of the messages queued now (the opening messages of a stack), as runScript. */
@@ -260,16 +380,34 @@ final class CliSession {
 		Outcome o = new Outcome();
 		firstError = null;
 		timedOut = false;
+		cancelled = false;
 		TTalk.stop = false;
+		TTalk.resumeIdleMessages(); // (an earlier run's time limit or cancel held them back: no click comes here to undo it)
 		Thread watchdog = startWatchdog();
+		Dialogues.atOnce = false; // (here time goes by: their letters and waits take it)
 		try {
 			Platform p = Platform.get();
 			long played = 0, lastIdle = Long.MIN_VALUE / 2, idleHandlerAt = Long.MIN_VALUE / 2;
+			long[] playedNow = {0};
+			ui.playClock = () -> playedNow[0]; // (the sounds' times on the play's clock, as its inputs')
 			// the ticks run (the frameCount counts them per card: a step that goes to another card starts it again)
 			long frames = 0, counted = GameLoop.frameCount();
 			while (true) {
 				TalkPump.drain(1000);
-				if (timedOut || firstError != null) break;
+				if (timedOut || cancelled || firstError != null) break;
+				// hz mcp's touch: the fingers where the clock puts them, their messages (as the player's loop: PlayerLoop)
+				boolean touching = HeadlessTouch.active();
+				if (touching && HZ.stack() != null && HeadlessTouch.turn(HZ.stack().curCard)) {
+					TalkPump.drain(1000);
+					if (timedOut || cancelled || firstError != null) break;
+				}
+				// hz mcp's timed inputs, the pointer and the frames filmed (HzMcpPlay)
+				PlayHook hook = playHook;
+				if (hook != null) {
+					hook.at(played);
+					TalkPump.drain(1000);
+					if (timedOut || cancelled || firstError != null) break;
+				}
 				OStack st = HZ.stack();
 				OCard cd = st == null ? null : st.curCard;
 				long now = p.nanoTime();
@@ -277,6 +415,7 @@ final class CliSession {
 				if (cd != null && TTalk.messageList.isEmpty() && now - lastIdle >= period) {
 					lastIdle = now;
 					long handled = TTalk.idleHandlerAt;
+					if (hook != null) hook.idle();
 					TTalk.CallMessage("idle", "", cd, true, false);
 					TalkPump.drain(1000);
 					if (TTalk.idleHandlerAt != handled) idleHandlerAt = now;
@@ -285,7 +424,7 @@ final class CliSession {
 				TalkPump.drain(1000);
 				boolean animating = st != null && st.animations.tick();
 				if (Scene3DPart.animateTick()) animating = true;
-				if (timedOut || firstError != null) break;
+				if (timedOut || cancelled || firstError != null) break;
 				long count = GameLoop.frameCount();
 				frames += count >= counted ? count - counted : count;
 				counted = count;
@@ -295,14 +434,25 @@ final class CliSession {
 				long due = TTalk.nanosToFirstDue();
 				if (due > 0) next = Math.min(next, due);
 				else if (due == 0) next = 1_000_000L; // (one due now: at the next turn, the clock moved a little so nothing spins)
-				if (animating || st != null && st.animations.showsRunning()) next = Math.min(next, 16_666_667L);
+				if (animating || touching || st != null && st.animations.showsRunning()) next = Math.min(next, 16_666_667L);
+				if (hook != null) {
+					long wanted = hook.next(played);
+					if (wanted >= 0) next = Math.min(next, Math.max(1, wanted - played));
+				}
 				next = Math.max(1, Math.min(next, nanos - played));
 				p.parkNanos(next);
 				played += next;
+				playedNow[0] = Math.min(played, nanos);
+				java.util.function.LongConsumer told = playProgress;
+				if (told != null) told.accept(Math.min(played, nanos));
 			}
 			framesRun[0] = frames;
+			PlayHook hook = playHook;
+			if (hook != null) hook.end(Math.min(played, nanos));
 			o.error = firstError;
 		} finally {
+			Dialogues.atOnce = true;
+			ui.playClock = null;
 			watchdog.interrupt();
 			o.timedOut = timedOut;
 			if (timedOut) {
@@ -310,6 +460,7 @@ final class CliSession {
 				o.error.timedOut = true;
 				o.error.message = "Timed out after " + seconds(timeoutMillis) + " (--timeout)";
 			}
+			ended(o);
 			TTalk.stop = false;
 		}
 		return o;
@@ -321,7 +472,16 @@ final class CliSession {
 		long limit = timeoutMillis;
 		Thread t = new Thread(() -> {
 			if (limit <= 0) return;
-			try { Thread.sleep(limit); } catch (InterruptedException e) { return; }
+			// (the time a run waits at a pause of hz mcp's debugger does not count: held)
+			long left = limit * 1_000_000L, before = System.nanoTime();
+			try {
+				while (left > 0) {
+					Thread.sleep(Math.max(1, Math.min(100, left / 1_000_000L)));
+					long now = System.nanoTime();
+					if (!held) left -= now - before;
+					before = now;
+				}
+			} catch (InterruptedException e) { return; }
 			timedOut = true;
 			TTalk.stop = true;
 			TTalk.requestUserAbort();
@@ -335,6 +495,8 @@ final class CliSession {
 		t.start();
 		return t;
 	}
+	/** The run waits at a pause of hz mcp's debugger (HzMcpPause): the time limit does not count meanwhile */
+	volatile boolean held;
 	/** What to do before the process ends at a hard time-out (the test runner writes its report) */
 	volatile Runnable onHardTimeout;
 

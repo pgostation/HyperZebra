@@ -41,15 +41,8 @@ final class Scene3DStepper {
 		long now=GameClock.now();
 		if(now-handlesAt>500_000_000L||now<handlesAt){ HANDLES.clear(); handlesAt=now; }
 		long soonest=-1;
-		List<Scene3DPart> shown=new ArrayList<>(),all=new ArrayList<>();
-		for(OCardBase owner:new OCardBase[]{cd,cd.bg}){
-			if(owner==null||owner.shapeList==null)continue;
-			for(OShape s:owner.shapeList)if(s.scene3d!=null&&s.getVisible()){ all.add(s.scene3d); if(s.scene3d.stepRate>0)shown.add(s.scene3d); }
-		}
-		// the card's 3D space (with its background's nodes): 3D-BASIC-SPEC-ja.md §7, 0.5
-		// (its steps are the card's game steps: GameLoop sends them, with the 2D card's, SPRITE-GAMELOOP-SPEC-ja.md §5)
-		Scene3DPart world=Scene3DWorld.shown(cd);
-		if(world!=null&&!world.shownNodes().isEmpty())all.add(world);
+		List<Scene3DPart> all=shown(cd),shown=new ArrayList<>();
+		for(Scene3DPart p:all)if(!p.world&&p.stepRate>0)shown.add(p);
 		DUE.keySet().retainAll(shown);
 		// the triggers: enters and exits since the last poll (Scene3DTriggers)
 		Scene3DTriggers.forgetAllBut(all);
@@ -65,6 +58,9 @@ final class Scene3DStepper {
 		// the walkers (walk … to, Walk3D): where their walks have taken them, walkEnd3D at the end
 		long walks=Walk3D.poll(all);
 		if(walks>=0)soonest=soonest<0?walks:Math.min(soonest,walks);
+		// the cameras that follow, after what they follow has been put where it is now (FOLLOW-CAMERA-3D-SPEC-ja.md §4.1)
+		long follows=Follow3D.poll(all);
+		if(follows>=0)soonest=soonest<0?follows:Math.min(soonest,follows);
 		// sounds played from nodes: their gains as the nodes and the camera move (Scene3DSound)
 		long sound=Scene3DSound.poll(all);
 		if(sound>=0)soonest=soonest<0?sound:Math.min(soonest,sound);
@@ -89,6 +85,23 @@ final class Scene3DStepper {
 			soonest=soonest<0?left:Math.min(soonest,left);
 		}
 		return soonest;
+	}
+
+	/**
+	 * The 3D scenes shown on a card: its scene3D parts and its background's that are visible, then the card's 3D space (with its
+	 * background's nodes: 3D-BASIC-SPEC-ja.md §7, 0.5) when it shows any. (The 3D space's steps are the card's game steps:
+	 * GameLoop sends them, with the 2D card's, SPRITE-GAMELOOP-SPEC-ja.md §5)
+	 */
+	static List<Scene3DPart> shown(OCard cd){
+		List<Scene3DPart> all=new ArrayList<>();
+		if(cd==null)return all;
+		for(OCardBase owner:new OCardBase[]{cd,cd.bg}){
+			if(owner==null||owner.shapeList==null)continue;
+			for(OShape s:owner.shapeList)if(s.scene3d!=null&&s.getVisible())all.add(s.scene3d);
+		}
+		Scene3DPart world=Scene3DWorld.shown(cd);
+		if(world!=null&&!world.shownNodes().isEmpty())all.add(world);
+		return all;
 	}
 
 	/** A scene's stepRate: a card's 3D space takes its background's unless it has its own */

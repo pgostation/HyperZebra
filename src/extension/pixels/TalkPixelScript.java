@@ -124,6 +124,18 @@ final class TalkPixelScript implements Pixels.Program {
 		return out;
 	}
 
+	/** The same on raw ARGB buffers, one row after another (the core's: the browser player has one thread) */
+	public void runImage(int[] in, int sw, int sh, int[] out, int outW, int outH, double scale, java.util.function.BooleanSupplier stop) throws xTalkException {
+		Ctx c = new Ctx(slots, in, sw, sh);
+		for(int y=0; y<outH; y++) {
+			if(stop.getAsBoolean()) throw new xTalkException("The image script was interrupted");
+			for(int x=0; x<outW; x++) {
+				try { out[y*outW+x] = pixel(c,x,y,outW,outH,scale,0,0,1); }
+				catch(Stop s) { throw new xTalkException("The image script runs too long at the pixel {0},{1}", x, y); }
+			}
+		}
+	}
+
     /** Bounded, deterministic evaluation on raw ARGB buffers for portable effects. */
     public void runEffect(int[] input, int[] next, int[] output, int width, int height, double scale,
             double time, double progress, double strength, double[] parameters,
@@ -716,7 +728,7 @@ final class TalkPixelScript implements Pixels.Program {
 				case "atan": return c -> Math.atan(e.v(c));
 				case "exp": return c -> Math.exp(e.v(c));
 				case "ln": return c -> Math.log(e.v(c));
-				case "log2": return c -> Math.log(e.v(c)) / Math.log(2);
+				case "log2": return c -> SaneMath.log2(e.v(c));
 				case "round": return c -> Math.rint(e.v(c));//HyperCard's round: halves to even
 				case "trunc": return c -> (double)(long)e.v(c);
 				default: throw wrong();

@@ -111,6 +111,17 @@ public class ResEdit {
 	static String text(String english){ return ResSession.text(english); }
 	static String dialogText(String english){ return ResSession.dialogText(english); }
 
+	/** Why a number typed cannot be a resource's ID (null: it can): the resource file has two bytes for it, and 0 means none
+	 *  (no icon, nothing chosen). Null is what was no number at all. */
+	static String idProblem(Integer id){
+		if(id==null) return dialogText("Please enter a valid numeric ID.");
+		return id==0 || id<Short.MIN_VALUE || id>Short.MAX_VALUE ? International.t("An ID is a number from -32768 to 32767, except 0.") : null;
+	}
+	/** The number in the text, null when it holds none */
+	static Integer typedId(String text){
+		try{ return Integer.valueOf(text.trim()); }catch(NumberFormatException e){ return null; }
+	}
+
 	//ファイルを複製する(リソースファイルのコピー・複製・ペースト用)
 	static void copyFile(File from, File to) throws IOException {
 		try(FileChannel src = new FileInputStream(from).getChannel();
@@ -460,14 +471,14 @@ class ResTypeEditor extends JFrame implements IdeHostable {
 
 	//リソース情報(Cmd-I): IDと名前を変える
 	void showResourceInfo(){
-		int id = primarySelectedId();
-		Rsrc.rsrcClass r = id==0 ? null : rsrc.getResource1(id, type);
+		Rsrc.rsrcClass r = selection.isEmpty() ? null : rsrc.getResource1(primarySelectedId(), type); //(an imported one may have ID 0)
 		if(r==null) return;
 		new ResourceInfoDialog(this, r.type, r.id, r.name);
 	}
 
 	//リソース情報で選んだIDと名前が使えないわけ(使えればnull)
 	String infoProblem(int oldId, int newId, String newName){
+		if(newId!=oldId && ResEdit.idProblem(newId)!=null) return ResEdit.idProblem(newId);
 		if(newId!=oldId && rsrc.getResource1(newId, type)!=null) return ResEdit.dialogText("A resource with this ID already exists.");
 		return null;
 	}
@@ -687,7 +698,7 @@ class IconTypeEditor extends ResTypeEditor {
 		panel.add(new JLabel(International.t("File path:")), BorderLayout.NORTH);
 		panel.add(entry, BorderLayout.CENTER);
 		panel.add(new JLabel(International.t("Relative paths start in the folder containing the stack.")), BorderLayout.SOUTH);
-		while (JOptionPane.showConfirmDialog(this, panel, International.t("Link Image File…"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
+		while (JOptionPane.showConfirmDialog(DialogPlace.over(this), panel, International.t("Link Image File…"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
 			try { selectLinkedPicture(path.getText()); return; }
 			catch (IOException | RuntimeException e) { showFileError(path.getText()); }
 		}
@@ -704,7 +715,7 @@ class IconTypeEditor extends ResTypeEditor {
 
 	private void showFileError(String path) {
 		String text = ResSession.dialogText("Can't open the file '%1'.");
-		JOptionPane.showMessageDialog(this, text.replace("%1", path), International.t("Link Image File…"), JOptionPane.ERROR_MESSAGE);
+		JOptionPane.showMessageDialog(DialogPlace.over(this), text.replace("%1", path), International.t("Link Image File…"), JOptionPane.ERROR_MESSAGE);
 	}
 
 	//矢印キーで選択を隣へ移す(Shiftで範囲を広げる)
@@ -904,7 +915,7 @@ class IconTypeEditor extends ResTypeEditor {
 			new IconEditor(editor, rsrc, type, id);
 		}else{
 			//このスタックのリソースでない場合はコピーを作るか尋ねる
-			new GDialog(editor, PCARD.pc.intl.getDialogText("This resource is not in this stack. Make a copy?"), null, "Cancel", "OK", null);
+			new GDialog(editor, PCARD.pc.intl.getDialogText("This resource is not in this stack. Make a copy?"), null, ResEdit.dialogText("Cancel"), "OK", null);
 			if(GDialog.clicked.equals("OK")){
 				Rsrc.rsrcClass r = rsrc.getResourceAll(id, type);
 				if(r!=null){
@@ -1509,13 +1520,14 @@ class ExternalTypeEditor extends TableTypeEditor {
 	}
 
 	@Override void showResourceInfo(){
-		Rsrc.xcmdClass x = rsrc.getExternal(type, primarySelectedId());
+		Rsrc.xcmdClass x = selection.isEmpty() ? null : rsrc.getExternal(type, primarySelectedId());
 		if(x==null) return;
 		new ResourceInfoDialog(this, type, x.id, x.name);
 	}
 
 	@Override String infoProblem(int oldId, int newId, String newName){
 		Rsrc.xcmdClass x = rsrc.getExternal(type, oldId);
+		if(newId!=oldId && ResEdit.idProblem(newId)!=null) return ResEdit.idProblem(newId);
 		if(newId!=oldId && rsrc.getExternal(type, newId)!=null) return ResEdit.dialogText("A resource with this ID already exists.");
 		if(newName.trim().isEmpty()) return ResEdit.dialogText("An external command needs a name.");
 		Rsrc.xcmdClass named = rsrc.getExternalNamed(type, newName);
@@ -1564,7 +1576,7 @@ class HexDumpWindow extends JFrame {
 		mb.add(m);
 		setJMenuBar(mb);
 		setSize(560, 400);
-		setLocationRelativeTo(owner);
+		setLocationRelativeTo(DialogPlace.over(owner));
 		if(owner.session!=null) owner.session.attach(this);
 		setVisible(true);
 	}
@@ -1614,17 +1626,12 @@ class ResourceInfoDialog extends JDialog {
 		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
 		JButton cancel = new JButton(ResEdit.dialogText("Cancel"));
 		cancel.addActionListener(e -> dispose());
+		DialogPlace.escape(this, cancel);
 		JButton ok = new JButton("OK");
 		ok.addActionListener(e -> {
-			int newId;
-			try {
-				newId = Integer.parseInt(idField.getText().trim());
-			} catch(NumberFormatException error) {
-				new GDialog(owner, ResEdit.dialogText("Please enter a valid numeric ID."), null, "OK", null, null);
-				return;
-			}
+			Integer newId = ResEdit.typedId(idField.getText());
 			String newName = nameField.getText();
-			String problem = owner.infoProblem(id, newId, newName);
+			String problem = newId==null ? ResEdit.idProblem(null) : owner.infoProblem(id, newId, newName);
 			if(problem!=null){
 				new GDialog(owner, problem, null, "OK", null, null);
 				return;
@@ -1640,7 +1647,7 @@ class ResourceInfoDialog extends JDialog {
 		getContentPane().add(buttons, BorderLayout.SOUTH);
 		getRootPane().setDefaultButton(ok);
 		pack();
-		setLocationRelativeTo(owner);
+		setLocationRelativeTo(DialogPlace.over(owner));
 		setVisible(true);
 	}
 }

@@ -133,7 +133,7 @@ final class MaterialPresets3D {
 	}
 	/**
 	 * A look made from a colour: "skin r,g,b", "fabric r,g,b", "cloth r,g,b" (thicker), "leather r,g,b", "hair r,g,b",
-	 * "fur r,g,b", "plain r,g,b" (an iris, a beak); a figure's own pieces (figure/eye …, toon/outline); null when it is none
+	 * "fur r,g,b", "plain r,g,b" (an iris, a beak), "figure/iris r,g,b", "figure/brow r,g,b", "figure/skin r,g,b"; a figure's own pieces (figure/eye …, toon/outline); null when it is none
 	 */
 	private static Look made(String key){
 		synchronized(MADE){
@@ -151,6 +151,9 @@ final class MaterialPresets3D {
 				case "hair": rough=0.6f; break;
 				case "fur": rough=0.9f; break;
 				case "plain": rough=0.35f; break;
+				case "figure/iris": rough=0.12f; break; // (as "plain" and "hair", without an outline)
+				case "figure/brow": rough=0.8f; break;
+				case "figure/skin": rough=0.55f; break;
 				default: return null;
 			}
 			String[] c=key.substring(sp+1).replace(" ","").split(",");

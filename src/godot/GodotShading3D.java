@@ -236,7 +236,7 @@ final class GodotShading3D {
 	/** The layout's numbers (Shading3DGlsl.sources) */
 	static String numbers(String s) {
 		return s.replace("%FRAME%", String.valueOf(Shading3DWgsl.FRAME_VEC4S)).replace("%DRAW%", String.valueOf(Shading3DWgsl.DRAW_VEC4S))
-			.replace("%SA%", String.valueOf(Shading3DWgsl.SHADOW_AT)).replace("%SP%", String.valueOf(Shading3DWgsl.SHADOW_PARAMS))
+			.replace("%ML%", String.valueOf(Shading3DWgsl.MAX_LIGHTS)).replace("%SA%", String.valueOf(Shading3DWgsl.SHADOW_AT)).replace("%SP%", String.valueOf(Shading3DWgsl.SHADOW_PARAMS))
 			.replace("%VP%", String.valueOf(Shading3DWgsl.VIEW_PARAMS)).replace("%LK%", String.valueOf(Shading3DWgsl.LOOK_AT));
 	}
 

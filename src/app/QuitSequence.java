@@ -67,6 +67,11 @@ final class QuitSequence {
 				String outcome = quit(app);
 				if(outcome!=null){ stop(outcome); return; }
 			}
+			//並んで動いているスタック(StackSpaces)を1つずつ閉じる。どれかが閉じるのをやめたら、残りは開いたまま終了をやめる
+			for(StackSpaces.Space s: StackSpaces.extras()){
+				String why = s.quit();
+				if(why!=null){ stop(why); return; }
+			}
 			//スタックは最後に: プログラムが終了を取り消したときに、閉じかけのスタックを残さない
 			if(!closeStack()){
 				stop(text("The stack could not be saved, so HyperZebra did not quit."));
@@ -83,6 +88,25 @@ final class QuitSequence {
 		}
 	}
 
+	/** An extra space's part of the quit (StackSpace.quit): its programs, then its stacks, which close for good. Null when done. */
+	static String closeSpace(){
+		userCancelled = false;
+		if(!running.compareAndSet(false, true)) return text("You stopped quitting HyperZebra.");
+		try{
+			for(MacApp68k app = nextProgram(); app!=null; app = nextProgram()){
+				String outcome = quit(app);
+				if(outcome!=null) return outcome;
+			}
+			if(!closeStack()) return text("The stack could not be saved, so HyperZebra did not quit.");
+			for(MacApp68k app: MacApp68k.runningApplications()) if(!app.finished && app.service) quitService(app);
+			TTalk.closeAllOpenFiles();
+			return null;
+		}finally{
+			closeWindow();
+			running.set(false);
+		}
+	}
+
 	/**
 	 * The open stack: its close messages run on the script thread, then its changes are written; false when a write
 	 * failed and the user kept the stack open. A script thread busy with a long-running script for 10 seconds does not
@@ -95,7 +119,8 @@ final class QuitSequence {
 		final AtomicBoolean started = new AtomicBoolean();
 		TTalk.runOnScriptThread(new Runnable(){ public void run(){
 			if(!started.compareAndSet(false, true)) return; //間に合わなかった: こちら側で保存済み
-			try{ done.complete(PCARD.closeParkedStacksForQuit() && PCARD.prepareStackClose(StackSaving.Purpose.QUIT)); }
+			try{ done.complete(PCARD.closeParkedStacksForQuit()
+				&& (StackSpace.EXTRA ? PCARD.closeNow(StackSaving.Purpose.QUIT, false) : PCARD.prepareStackClose(StackSaving.Purpose.QUIT))); }
 			catch(Throwable e){ e.printStackTrace(); done.complete(StackSaving.ensureSaved(pc.stack, StackSaving.Purpose.QUIT)); }
 		}});
 		try{

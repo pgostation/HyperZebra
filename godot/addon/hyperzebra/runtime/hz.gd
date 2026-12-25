@@ -31,12 +31,16 @@ var props := {"itemdelimiter": ",", "numberformat": "0.######", "lockscreen": fa
 	"language": "English", "usermodify": false, "suspended": false, "stacksinuse": "",
 	# (HyperZebra's TUtil.compatibilityProperties: HyperCard's defaults)
 	"printmargins": "0,0,0,0", "printtextalign": "left", "printtextfont": "Geneva", "printtextheight": 16, "printtextsize": 10,
-	"printtextstyle": "plain", "soundchannel": 1, "dialingtime": 30, "dialingvolume": 3, "textalign": "left", "textheight": 16,
+	"printtextstyle": "plain", "soundchannel": 1, "playloudness": 100, "dialingtime": 30, "dialingvolume": 3, "textalign": "left", "textheight": 16,
 	"environment": "development", "scriptinglanguage": "HyperTalk", "debugger": false, "reporttemplates": "",
 	"scripteditor": false, "tracedelay": 0, "randomseed": "0"}
 var result: Variant = ""
 
 var _busy := 0
+## The handlers running now: each one's object and its message, one after the other (_dispatch)
+var _running: Array = []
+## Deleted while a handler of theirs ran: freed when it has ended (free_node)
+var _leaving: Array[Node] = []
 var _queue: Array = []
 var _frame_start := 0
 ## the frame a loop that only computes began (tick): nothing on the screen has changed since
@@ -51,7 +55,6 @@ var _frozen: TextureRect
 var _msg: PanelContainer
 var _headless := DisplayServer.get_name() == "headless"
 var _msg_line: LineEdit
-var _player: AudioStreamPlayer
 var _rng := HZRandom.new()
 var _warned := {}
 var _ja := false
@@ -70,18 +73,30 @@ var _windows := {}
 var game: HZGame
 ## the fingers and the touch controls (INPUT-TOUCH-PWA-SPEC-ja.md §4)
 var touch: HZTouch
+## The numbers of the game over the card (the stack's showStats)
+var stats: HZStats
 ## The sprite layer of the card shown (it draws the sprites, tile layers and particles)
 var _view: HZSpriteView
 ## The card's 3D (its background's space and its own, over the background's picture: GODOT-INTEROP-SPEC-ja.md §6)
 var view3d: HZView3D
 ## The stack's look of its 3D (look3D, exposure3D …: HZLook3D)
 var look3d := HZLook3D.new()
+## The sound channels and what plays on them (play, HZChannels: SOUND-MIXER-SPEC-ja.md)
+var channels: HZChannels
 ## The sounds played at 3D nodes (play … at model3D …)
 var sound3d: HZSound3D
 ## The 3D physics of the card shown (Godot's bodies for the nodes, the triggers)
 var physics3d: HZPhysics3D
 ## The stack's timelines and card animations (HZTimelines: GODOT-INTEROP-SPEC-ja.md §5.6)
 var timelines: HZTimelines
+## The tweens going on (tween the loc of … to … in … seconds: TWEEN-SPEC-ja.md)
+var tweens: HZTweens
+## The sprites that walk by themselves (walk2D: PATHFINDING-2D-SPEC-ja.md)
+var walks: HZWalk2D
+## The objects' state machines (STATE-MACHINE-SPEC-ja.md §7)
+var states: HZStates
+## The dialogue going on (start dialogue "Gate": DIALOGUE-SPEC-ja.md)
+var dialogue: HZDialogue
 ## The 3D look as a timeline playing has it now (EXPOSURE3D …), or null: the stack's own (look3d)
 var drawn_look3d: HZLook3D = null
 ## The display effects drawn on the card shown (HZEffects: the effects properties, a timeline's amounts)
@@ -91,6 +106,10 @@ var drawn_effects: HZEffects
 func _ready() -> void:
 	talk = HZTalk.new(self)
 	timelines = HZTimelines.new(self)
+	tweens = HZTweens.new(self)
+	walks = HZWalk2D.new(self)
+	states = HZStates.new(self)
+	dialogue = HZDialogue.new(self)
 	drawn_effects = HZEffects.new(self)
 	files = HZFiles.new(self)
 	changes = HZChanges.new(self)
@@ -98,7 +117,10 @@ func _ready() -> void:
 	add_child(game)
 	_view = HZSpriteView.new()
 	view3d = HZView3D.new()
-	sound3d = HZSound3D.new()
+	channels = HZChannels.new(self)
+	channels.name = "SoundChannels"
+	add_child(channels)
+	sound3d = HZSound3D.new(self)
 	add_child(sound3d)
 	physics3d = HZPhysics3D.new()
 	physics3d.name = "Physics3D"
@@ -109,25 +131,33 @@ func _ready() -> void:
 	add_child(_layer)
 	touch = HZTouch.new(self)
 	_layer.add_child(touch)
-	_player = AudioStreamPlayer.new()
-	add_child(_player)
+	stats = HZStats.new(self)
+	_layer.add_child(stats)
 
 
 ## The cards and backgrounds not shown (out of the tree, kept for going back to them) go with the stack
 func _exit_tree() -> void:
 	if changes != null and stack != null and is_instance_valid(stack):
+		dialogue.leave()
+		# (the tweens are over, at their last values, before the stack's changes are kept: TWEEN-SPEC-ja.md §5)
+		tweens.leave(null)
+		walks.leave(null, true)
 		changes.save()
 	if files != null:
 		files.close_all()
 	for n in cards.values() + shared_bg.values():
 		if n != null and is_instance_valid(n) and not n.is_inside_tree():
 			n.free()
+	for n in _leaving:
+		n.free()
+	_leaving.clear()
 	# (the sprite layer when no card holds it: no stack opened, or the cards freed above took it with them)
 	if _view != null and is_instance_valid(_view) and _view.get_parent() == null:
 		_view.free()
 	if view3d != null and is_instance_valid(view3d) and view3d.get_parent() == null:
 		view3d.free()
 	HZWalk3D.clear()
+	HZFollow3D.clear()
 	# (the 3D models' scenes kept to copy: out of the tree, they would be left at exit)
 	HZGlb3D.clear()
 	HZPresets3D.clear()
@@ -139,10 +169,19 @@ func _exit_tree() -> void:
 
 ## The game is put away or quits: the changes are written now
 func _notification(what: int) -> void:
+	if game != null:
+		# (the stack's pauseWhenInactive: HZGame.still)
+		if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+			game.in_back = true
+		elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_APPLICATION_RESUMED:
+			game.in_back = false
 	if what in [NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT,
 			NOTIFICATION_WM_GO_BACK_REQUEST]:
 		if changes != null and stack != null and this_card != null and _busy == 0:
-			changes.save()
+			if tweens.none() and walks.none():
+				changes.save()
+			else:
+				walks.at_rest(func() -> void: tweens.at_rest(changes.save))
 
 
 func _process(_delta: float) -> void:
@@ -154,6 +193,7 @@ func _process(_delta: float) -> void:
 		_cool_poll()
 	if view3d != null:
 		HZWalk3D.poll(view3d)
+		HZFollow3D.poll(view3d) # (the cameras that follow, after what they follow: FOLLOW-CAMERA-3D-SPEC-ja.md §4.1)
 		HZParticles3D.poll(view3d)
 	if sound3d != null and view3d != null:
 		sound3d.poll(view3d)
@@ -161,6 +201,11 @@ func _process(_delta: float) -> void:
 		# (the timelines' clocks go on while a handler runs, as HyperZebra's animation timer does)
 		timelines.tick()
 		drawn_effects.tick()
+		if dialogue.now != null:
+			if halted or _dialogs > 0:
+				dialogue.reset_keys() # (what is typed there is not for it)
+			else:
+				dialogue.look()
 	if stack == null or this_card == null or _busy > 0 or halted:
 		return
 	changes.tick(_handles(this_card, &"idle"))
@@ -169,10 +214,18 @@ func _process(_delta: float) -> void:
 		# (a timeline's cue is dropped when its run was stopped or sought, or the card changed, by now: post_cue)
 		if q.size() > 3 and not q[3].call():
 			continue
-		if q[0] == null:
+		if q[0] == null and q[1] == &"tweens":
+			# (what tweens had to send while a handler ran: HZTweens._post)
+			tweens.run_posted(q[2][0])
+		elif q[0] == null and q[1] == &"walks":
+			# (what those that walk by themselves had to send while a handler ran: HZWalk2D._post)
+			walks.run_posted(q[2][0])
+		elif q[0] == null:
 			_run_cue(q[2][0])
 		else:
-			post(q[0], q[1], q[2])
+			post(q[0], q[1], q[2], true)
+		return
+	if dialogue.poll():
 		return
 	touch.sync(this_card)
 	if touch.poll(this_card):
@@ -297,16 +350,45 @@ func _unown(n: Node) -> void:
 ## This card's values of the background's parts that are not shared, kept from the background node
 func _keep_values(bg: HZBackground, values: Dictionary) -> void:
 	for p in bg.get_children():
+		# (the window of a dialogue that goes on: its texts are not the card's)
 		if p is HZField and not p.shared_text:
-			values[p.hz_id] = p.text
+			var kept: Dictionary = dialogue.kept(p)
+			values[p.hz_id] = kept.get("text", p.text)
+			_keep_look(values, p.hz_id, kept.get("runs", p.runs), kept.get("rubies", p.rubies))
 		elif p is HZButton and not p.shared_hilite:
-			values["h%d" % p.hz_id] = p.hilite
+			values["h%d" % p.hz_id] = dialogue.kept(p).get("hilite", p.hilite)
+
+
+## The styles and readings of a background field's text on a card ("r" and the field's id), once it has had any
+static func _keep_look(values: Dictionary, id: int, runs: Array, rubies: Array) -> void:
+	var key := "r%d" % id
+	if values.has(key) or not runs.is_empty() or not rubies.is_empty():
+		values[key] = [runs.duplicate(true), rubies.duplicate(true)]
+
+
+## What a script does (what: a call on the field) to a background field's text, styles and readings on a card not shown
+func _on_card_field(obj: Dictionary, what: Callable) -> void:
+	var values := values_of_card(int(obj.card))
+	var id: int = obj.part.hz_id
+	var f := HZField.new()
+	var look: Array = values.get("r%d" % id, [[], []])
+	f.set_all(str(values.get(id, "")), look[0], look[1])
+	what.call(f)
+	values[id] = f.text
+	_keep_look(values, id, f.runs, f.rubies)
+	f.free()
+
+
+## Is an object a background field on a card not shown (its text is the card's, not the node's)?
+static func _is_card_field(obj: Variant) -> bool:
+	return obj is Dictionary and obj.has("part") and obj.part is HZField and not obj.part.shared_text
 
 
 func _give_values(bg: HZBackground, values: Dictionary) -> void:
 	for p in bg.get_children():
 		if p is HZField and not p.shared_text:
-			p.text = str(values.get(p.hz_id, ""))
+			var look: Array = values.get("r%d" % p.hz_id, [[], []])
+			p.set_all(str(values.get(p.hz_id, "")), look[0], look[1])
 		elif p is HZButton and not p.shared_hilite:
 			p.hilite = bool(values.get("h%d" % p.hz_id, false))
 
@@ -325,8 +407,14 @@ func _show(i: int, remember: bool) -> void:
 	if this_card != null:
 		var old_id: int = stack.data.card_ids[card_index]
 		var old_bg = shared_bg.get(stack.data.card_backgrounds[card_index])
+		# (a dialogue's window is put back before the card is kept; whether it goes on there is looked at later: HZDialogue)
+		dialogue.leave_card()
 		# (the card's animations stop where they are; its parts get their own places back before they are written)
 		timelines.leave_card()
+		# (its tweens end at their last value, kept with it; those of a background the next card has go on)
+		tweens.leave(old_bg if stack.data.card_backgrounds[card_index] == stack.data.card_backgrounds[i] else null)
+		# (its sprites that walk stay where they are, and go on when it is shown again)
+		walks.leave(old_bg if stack.data.card_backgrounds[card_index] == stack.data.card_backgrounds[i] else null, false)
 		# (HyperCard writes the stack's changes when it leaves a card)
 		changes.save()
 		if old_bg != null and old_bg.get_parent() == this_card:
@@ -760,10 +848,21 @@ func _dispatch(m: HZMessage, path: Array, fname: String) -> Variant:
 			props.itemdelimiter = ","
 		var t: Variant = _script_text(o)
 		var r: Variant = null
+		_running.append(o)
+		_running.append(hm)
 		if t != null:
 			r = await talk.run_script_handler(hm, t, fname)
 		else:
 			r = await o.call(fname, hm)
+		if is_same(_running.back(), hm):
+			_running.resize(_running.size() - 2)
+		else:
+			# (another handler that waits began after this one)
+			var at := _running.rfind(hm)
+			_running.remove_at(at)
+			_running.remove_at(at - 1)
+		if not _leaving.is_empty():
+			_free_left()
 		if own_delimiter:
 			props.itemdelimiter = caller_delimiter
 		_busy -= 1
@@ -774,6 +873,37 @@ func _dispatch(m: HZMessage, path: Array, fname: String) -> Variant:
 			continue
 		return r
 	return _UNHANDLED
+
+
+## Frees a node a script deleted, out of the tree already. While a handler of it (or of something in it) runs, or one it is the
+## target of, it waits for that handler's end: Godot never goes on with a function of a freed object, and whoever waits for it
+## (the click that ran it) would wait for ever
+func free_node(n: Node) -> void:
+	if _in_handler(n):
+		if not _leaving.has(n):
+			_leaving.append(n)
+	else:
+		n.queue_free()
+
+
+## Whether a script deleted it (it is freed at the frame's end, or when its handler has ended)
+func is_leaving(n: Node) -> bool:
+	return n.is_queued_for_deletion() or _leaving.has(n)
+
+
+func _in_handler(n: Node) -> bool:
+	for x in _running:
+		for o in [x.me, x.target] if x is HZMessage else [x]:
+			if o == n or o is Node and n.is_ancestor_of(o):
+				return true
+	return false
+
+
+func _free_left() -> void:
+	for n in _leaving.duplicate():
+		if not _in_handler(n):
+			_leaving.erase(n)
+			n.queue_free()
 
 
 ## The stack _oxt_is was read of (_dispatch: whether the stack is of OpenXTalk origin, read once)
@@ -847,8 +977,12 @@ func _send_due() -> void:
 
 
 ## A message from the player (a click, a key): waits while a handler runs, as HyperCard does
-func post(target: Object, name: StringName, args: Array = []) -> void:
+## (again: it waited in the queue)
+func post(target: Object, name: StringName, args: Array = [], again: bool = false) -> void:
 	if target == null or not is_instance_valid(target):
+		return
+	# (a click while a dialogue's window shows)
+	if not again and dialogue.takes(target, name):
 		return
 	if _busy > 0:
 		if name != &"idle" and name != &"mouseWithin" and name != &"mouseStillDown":
@@ -1606,12 +1740,23 @@ func _call_function(m: HZMessage, name: StringName, args: Array) -> Variant:
 		return game_fn(m, str(name).to_lower(), args)
 	if is_same(r, _UNHANDLED) and HZWords3D.handles(str(name).to_lower()):
 		return words3d_fn(m, str(name).to_lower(), args)
+	if is_same(r, _UNHANDLED) and HZData.handles(str(name).to_lower()):
+		return _data_fn(m, str(name).to_lower(), args)
 	if is_same(r, _UNHANDLED):
 		_error(m, _t("No such function: ", "その関数はありません: ") + str(name))
 		return ""
 	# (a function handler leaves the result empty, as HyperCard)
 	result = ""
 	return r if r != null else ""
+
+
+## One of the functions for data (HZData)
+func _data_fn(m: HZMessage, lower: String, args: Array) -> Variant:
+	var v = HZData.run(self, lower, args)
+	if v == null:
+		_error(m, _t(HZData.err[0], HZData.err[1]))
+		return ""
+	return v
 
 
 ## send "name values" to an object (the values: numbers, quoted texts, words)
@@ -1768,6 +1913,8 @@ func mouse_event(obj: Control, event: InputEvent) -> void:
 	if event is InputEventMouseMotion and _oxt():
 		_mouse_move(obj)
 	if event is InputEventMouseMotion and (obj is HZCard or obj is HZBackground):
+		if this_card != null and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			HZFollow3D.look_drag(this_card.get_local_mouse_position()) # (a camera that follows turned by the drag: §3.3)
 		_hover_3d()
 		return
 	if not (event is InputEventMouseButton) or event.button_index != MOUSE_BUTTON_LEFT:
@@ -1787,6 +1934,12 @@ func mouse_event(obj: Control, event: InputEvent) -> void:
 		if not h.is_empty():
 			to = h.part if h.has("part") else h.node
 			board_loc = h.get("loc")
+	if not b.pressed and this_card != null and HZFollow3D.look_release(this_card.get_local_mouse_position()):
+		_down_on = null # (a drag that turned a camera that follows: no mouseUp, FOLLOW-CAMERA-3D-SPEC-ja.md §3.3)
+		obj.accept_event()
+		return
+	if b.pressed and this_card != null and (to is HZNode3D or to is HZCard or to is HZBackground):
+		HZFollow3D.look_press(this_card.get_local_mouse_position()) # (a drag may turn a camera that follows: §3.3)
 	if b.pressed:
 		_down_on = to
 		_click = board_loc if board_loc != null else (this_card.get_local_mouse_position() if this_card != null else b.position)
@@ -1800,7 +1953,7 @@ func mouse_event(obj: Control, event: InputEvent) -> void:
 		if _down_on == to:
 			post(to, &"mouseUp")
 		_down_on = null
-	elif (obj is HZCard or obj is HZBackground) and _down_on is HZPart and is_instance_valid(_down_on) and HZPlace3D.of(_down_on) != null:
+	elif (obj is HZCard or obj is HZBackground) and is_instance_valid(_down_on) and _down_on is HZPart and HZPlace3D.of(_down_on) != null:
 		# (a part on a board: let go over it is the ray hitting it again)
 		_let_go(_down_on, to == _down_on)
 		_down_on = null
@@ -1878,7 +2031,7 @@ func _hover_3d() -> void:
 		return
 	var h := _pick3d(this_card.get_local_mouse_position())
 	var n: Node = h.get("part", h.get("node"))
-	var was_3d := _hover is HZNode3D or (_hover is HZPart and is_instance_valid(_hover) and HZPlace3D.of(_hover) != null)
+	var was_3d := is_instance_valid(_hover) and (_hover is HZNode3D or (_hover is HZPart and HZPlace3D.of(_hover) != null))
 	if n == _hover or not (n != null or was_3d):
 		return
 	if was_3d and is_instance_valid(_hover):
@@ -1919,6 +2072,9 @@ func key_event(event: InputEvent) -> void:
 		_:
 			if k.unicode >= 32:
 				name = &"keyDown"; args = [char(k.unicode)]
+	if dialogue.takes_key(k):
+		get_viewport().set_input_as_handled()
+		return
 	if name == &"":
 		return
 	get_viewport().set_input_as_handled()
@@ -2864,6 +3020,10 @@ func put_element(m: HZMessage, base: Variant, keys: Array, value: Variant, prep:
 		if m.stopped:
 			return null
 		v = str_of(cur) + v if prep == "after" else v + str_of(cur)
+	if ks.size() == 1:
+		var written = HZCollection.write(b, ks[0], v)
+		if written != null:
+			return written
 	var chain: Array = [HZCollection.for_update(b)]
 	for i in ks.size() - 1:
 		var existing = HZCollection.get_element(chain[i], ks[i])
@@ -3096,7 +3256,14 @@ static func _format_real(f: float, conv: String, prec: int, sharp: bool) -> Stri
 
 
 ## matchText(t, p, v1, …) / matchChunk(t, p, s1, e1, …): [true or false, the values for the variables in order]
+## binaryDecode(format, data, v1, …): [how many were converted, the values (null: that variable stays as it is)]
 func regex_vars(m: HZMessage, name: StringName, args: Array) -> Array:
+	if name == &"binarydecode":
+		var got = HZData.binary_decode(self, str_of(args[0]), str_of(args[1]), args.size() - 2)
+		if got == null:
+			_error(m, _t(HZData.err[0], HZData.err[1]))
+			return [""]
+		return got
 	var count := args.size() - 2
 	var found = HZRegex.match_text(str_of(args[0]), str_of(args[1])) if name == &"matchtext" else HZRegex.match_chunk(str_of(args[0]), str_of(args[1]))
 	if found == null:
@@ -3276,19 +3443,20 @@ func text_of(m: HZMessage, obj: Variant) -> String:
 	return str_of(value_of(m, obj))
 
 
-func set_text(m: HZMessage, obj: Variant, v: Variant) -> void:
+## The text of a field, button, menu…; partly: only a chunk of it was put into, or something before or after it (a field's
+## styles and readings stay with what is left; a put into all of it takes them away, as HyperCard)
+func set_text(m: HZMessage, obj: Variant, v: Variant, partly: bool = false) -> void:
 	if m.stopped or obj == null:
 		return
 	v = HZCollection.display(v)
 	_put_into_field(node_of(obj))
+	if _is_card_field(obj):
+		_on_card_field(obj, _give_text.bind(str_of(v), partly))
+		return
 	if obj is Dictionary and obj.has("part"):
-		var n = obj.part
-		if n is HZField and not n.shared_text:
-			values_of_card(int(obj.card))[n.hz_id] = str_of(v)
-			return
-		obj = n
+		obj = obj.part
 	if obj is HZField:
-		obj.text = str_of(v)
+		_give_text(obj, str_of(v), partly)
 	elif obj is HZButton:
 		obj.contents = str_of(v)
 	elif obj is Dictionary and obj.has("hzitem"):
@@ -3297,6 +3465,15 @@ func set_text(m: HZMessage, obj: Variant, v: Variant) -> void:
 		HZMenus.put_items(obj.hzmenu, str_of(v), "into", null)
 	else:
 		_error(m, _t("Can't put into that", "そこには入れられません"))
+
+
+static func _give_text(f: HZField, s: String, partly: bool) -> void:
+	if partly or (f.runs.is_empty() and f.rubies.is_empty()):
+		f.text = s
+	elif f.text == s:
+		f.runs = []  # (the readings follow the text: the same text keeps them, HyperZebra's OField.setText)
+	else:
+		f.set_all(s)
 
 
 ## create menu: a new menu at the end of the bar (an error when there is one of that name)
@@ -3343,10 +3520,29 @@ func style_text(v: Variant) -> String:
 func set_chunk_prop(m: HZMessage, obj: Variant, from: int, to: int, prop: StringName, v: Variant) -> void:
 	if m.stopped:
 		return
+	if _is_card_field(obj):
+		_on_card_field(obj, func(on: HZField) -> void: set_chunk_prop(m, on, from, to, prop, v))
+		return
 	var f = node_of(obj)
 	if not (f is HZField):
 		return
 	match prop:
+		&"textruby":
+			# (the reading over the chunk, empty: none; TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.3)
+			var base: String = f.text.substr(from, to - from)
+			if base.contains("\n") or base.contains("\r"):
+				_error(m, _t("A ruby cannot go over a line break", "ルビは改行をまたげません"))
+				return
+			f.set_ruby(from, to, str_of(v))
+		&"color", &"textcolor", &"forecolor", &"foregroundcolor":
+			var pc = null
+			if str_of(v).strip_edges() != "":
+				pc = _part_color(m, v)
+				if pc == null:
+					return
+			f.set_run(from, to, "color", null if pc == null else "#" + pc.to_html(false).to_upper())
+		&"backcolor", &"backgroundcolor":
+			pass # (a chunk's back colour is not drawn, HyperZebra's own fields neither)
 		&"textstyle":
 			f.set_run(from, maxi(to, from + 1) if to <= from else to, "style", style_text(v))
 		&"textfont":
@@ -3359,12 +3555,24 @@ func set_chunk_prop(m: HZMessage, obj: Variant, from: int, to: int, prop: String
 
 ## the textStyle (textFont, textSize) of a chunk of a field: one value, or "mixed" when its characters differ
 func chunk_prop(m: HZMessage, obj: Variant, from: int, to: int, prop: StringName) -> Variant:
+	if _is_card_field(obj) and prop != &"formattedtop":
+		var got: Array = []
+		_on_card_field(obj, func(on: HZField) -> void:
+			on.text_font = obj.part.text_font
+			on.text_size = obj.part.text_size
+			on.text_style = obj.part.text_style
+			on.fore_color = obj.part.fore_color
+			got.append(chunk_prop(m, on, from, to, prop)))
+		return got[0]
 	var f = node_of(obj)
 	if not (f is HZField):
 		return ""
+	if prop == &"textruby":
+		return f.ruby_over(from, maxi(to, from + 1))
 	if prop == &"formattedtop":
 		return _formatted_top_at(f, from)
-	var key: String = {&"textstyle": "style", &"textfont": "font", &"textsize": "size"}.get(prop, "")
+	var key: String = {&"textstyle": "style", &"textfont": "font", &"textsize": "size", &"color": "color", &"textcolor": "color",
+		&"forecolor": "color", &"foregroundcolor": "color"}.get(prop, "")
 	if key == "":
 		return get_prop(m, obj, prop)
 	var own: Variant = get_prop(m, obj, prop)
@@ -3373,6 +3581,9 @@ func chunk_prop(m: HZMessage, obj: Variant, from: int, to: int, prop: StringName
 		var here: Variant = f.run_at(i, key)
 		if here == null:
 			here = own
+		elif key == "color":
+			var pc := Color.from_string(str(here), Color.BLACK)
+			here = "%d,%d,%d" % [pc.r8, pc.g8, pc.b8]
 		if seen == null:
 			seen = here
 		elif str(seen) != str(here):
@@ -3393,6 +3604,8 @@ func values_of_card(id: int) -> Dictionary:
 
 func _type_word(obj: Variant) -> String:
 	obj = node_of(obj)
+	if obj is HZChannels.Channel:
+		return "soundChannel"
 	if _oxt() and (obj is HZPart or obj is HZPanel):
 		# (OpenXTalk: button id 5 of card id 7, no card or bkgnd word; a graphic with a picture is an image: OObject.typeName)
 		if obj is HZButton:
@@ -3425,6 +3638,7 @@ func _type_word(obj: Variant) -> String:
 func _formatted_size(f: HZField, height: bool) -> String:
 	var font := f.hz_font()
 	var size := maxi(1, f.text_size)
+	var high := HZDraw.metrics(f.text_font, font, size)
 	var wraps := not f.dont_wrap
 	var room := maxi(1, int(f.size.x) - 8)
 	var lines := 0
@@ -3433,7 +3647,7 @@ func _formatted_size(f: HZField, height: bool) -> String:
 		var w := int(font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x)
 		widest = maxi(widest, mini(w, room) if wraps else w)
 		lines += maxi(1, (w + room - 1) / room) if wraps else 1
-	return str(lines * int(ceil(font.get_height(size))) + 4) if height else str(widest + 8)
+	return str(lines * int(high.x + high.y) + 4) if height else str(widest + 8)
 
 
 ## OpenXTalk's formattedTop of a char of a field (TUtil.formattedTopAt): the top of the line it is on, the text wrapped to the
@@ -3441,6 +3655,7 @@ func _formatted_size(f: HZField, height: bool) -> String:
 func _formatted_top_at(f: HZField, pos: int) -> String:
 	var font := HZDraw.font(f.text_font, "")
 	var size := maxi(1, f.text_size)
+	var high := HZDraw.metrics(f.text_font, font, size)
 	var text := HZChunks.normalize_lines(f.text)
 	var room := maxi(1, int(f.size.x) - 8)
 	var line := 0
@@ -3483,7 +3698,7 @@ func _formatted_top_at(f: HZField, pos: int) -> String:
 			line += used / room
 			used = used % room
 		i = j
-	return str(line * int(ceil(font.get_height(size))) + 2)
+	return str(line * int(high.x + high.y) + 2)
 
 
 ## OObject.getLongId: the object's type and id, of its owner's long id (a background's part: of the card shown), up to the
@@ -3531,6 +3746,8 @@ func _id_of(obj: Variant) -> int:
 
 ## the [short | long] name of an object, as HyperCard gives it
 func _name_of(obj: Variant, adj: String) -> String:
+	if obj is HZChannels.Channel:
+		return "soundChannel \"" + obj.name + "\"" if obj.named() else "soundChannel " + obj.name
 	var short := _short_name(obj)
 	if obj is HZStack:
 		return short if adj == "short" else "stack \"" + short + "\""
@@ -3570,18 +3787,32 @@ func _sprite_prop(m: HZMessage, sp: HZSprite, prop: StringName, adj: StringName)
 			return script_of(sp)
 		&"owner":
 			return _name_of(o, "")
+	# (a property of the author's, else its own; one nobody set is empty: TUtil.getProperty)
+	var up: Dictionary = _user_props_of(sp)
+	if up.has(str(prop)):
+		return up[str(prop)]
 	var v: Variant = sp.property(str(prop))
-	if v == null:
-		_error(m, _t("Sprites have no property %s", "スプライトに %s というプロパティはありません") % str(prop))
-		return ""
-	return v
+	return "" if v == null else v
 
 
 ## the prop of an object
 func get_prop(m: HZMessage, obj: Variant, prop: StringName, adj: StringName = &"") -> Variant:
 	if m.stopped or obj == null:
 		return ""
+	if adj == &"" and HZStates.is_word(str(prop)) and states.takes(obj, str(prop)):
+		# (state, stateTime, previousState, states, stateSpeed: STATE-MACHINE-SPEC-ja.md §3.1)
+		return states.get_word(obj, str(prop))
 	name_form = 1 if adj == &"short" else (2 if adj == &"long" else 0)
+	if prop == &"tweening":
+		# (whether one of its properties is on its way: TWEEN-SPEC-ja.md §3.3)
+		return tweens.tweening(obj)
+	if obj is HZChannels.Channel:
+		var cv: Variant = channels.property(obj, str(prop).to_lower()) if adj in [&"", &"short"] else null
+		if cv == null:
+			var asked := str(prop) if adj == &"" else ("abbreviated" if adj == &"abbr" else str(adj)) + " " + str(prop)
+			_error(m, _t("Unknown property %s of soundChannel" % asked, "soundChannel に %s というプロパティはない" % asked))
+			return ""
+		return cv
 	if obj is HZSprite:
 		return _sprite_prop(m, obj, prop, adj)
 	if obj is HZNode3D:
@@ -3595,6 +3826,8 @@ func get_prop(m: HZMessage, obj: Variant, prop: StringName, adj: StringName = &"
 			return wv
 	if obj is HZStack and HZLook3D.is_property(str(prop)):
 		return look3d.property(str(prop))
+	if obj is HZStack and STACK_SETTINGS.has(prop):
+		return stack_setting(prop)
 	if prop in EFFECT_PROPS:
 		var fxn := _script_node(obj)
 		if fxn is HZPart or fxn is HZLayer or fxn is HZStack or fxn is HZPanel:
@@ -3629,6 +3862,8 @@ func get_prop(m: HZMessage, obj: Variant, prop: StringName, adj: StringName = &"
 		return timelines.get_anim(pn, str(prop).to_lower())
 	if obj is HZNode3D.Material3D:
 		# (a slot of a model's: OMaterial3D.property)
+		if prop == &"name":
+			return (obj as HZNode3D.Material3D).short_name() # (the short name of the target: OMaterial3D.getShortName)
 		var mv: Variant = (obj as HZNode3D.Material3D).property(str(prop))
 		if mv == null:
 			_error(m, _t("Unknown property %s of material3D" % str(prop), "material3D に %s というプロパティはない" % str(prop)))
@@ -3639,12 +3874,9 @@ func get_prop(m: HZMessage, obj: Variant, prop: StringName, adj: StringName = &"
 		var up: Dictionary = _user_props_of(obj)
 		if up.has(str(prop)):
 			return up[str(prop)]
+		# (one nobody set is empty: TUtil.getProperty)
 		var tv: Variant = obj.property(str(prop))
-		if tv == null:
-			var what := "tileLayer2D" if obj is HZTileLayer else "tileset2D"
-			_error(m, _t("Unknown property %s of %s" % [str(prop), what], "%s に %s というプロパティはない" % [what, str(prop)]))
-			return ""
-		return tv
+		return "" if tv == null else tv
 	if obj is Dictionary and obj.has("tilecell"):
 		var cv: Variant = _cell_prop(obj, str(prop))
 		if cv == null:
@@ -3655,11 +3887,12 @@ func get_prop(m: HZMessage, obj: Variant, prop: StringName, adj: StringName = &"
 		return (obj.tileof as HZTileset).tile_ref_property(obj.n, str(prop))
 	if obj is HZPictureLayer2D:
 		# (a picture layer's: OPictureLayer.property; TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §5.3)
+		var pup: Dictionary = _user_props_of(obj)
+		if pup.has(str(prop)):
+			return pup[str(prop)]
+		# (one nobody set is empty, as a sprite's)
 		var lv: Variant = (obj as HZPictureLayer2D).property(str(prop))
-		if lv == null:
-			_error(m, _t("Unknown property %s of pictureLayer2D" % str(prop), "pictureLayer2D に %s というプロパティはない" % str(prop)))
-			return ""
-		return lv
+		return "" if lv == null else lv
 	if obj is HZEmitter2D:
 		# (an emitter's settings as text: OEmitter.property; TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §4.2)
 		(obj as HZEmitter2D).read_settings()
@@ -3786,6 +4019,9 @@ func get_prop(m: HZMessage, obj: Variant, prop: StringName, adj: StringName = &"
 		if sv != null:
 			return sv
 	match prop:
+		&"obstacle", &"walkable": # (walk2D; a script's own property of that name is that: WalkParts.get)
+			if _walk_prop(c, prop):
+				return c.obstacle if prop == &"obstacle" else c.walkable
 		&"visible":
 			return shown
 		&"rect", &"rectangle":
@@ -3853,13 +4089,10 @@ func get_prop(m: HZMessage, obj: Variant, prop: StringName, adj: StringName = &"
 		&"htmltext":
 			# (OpenXTalk's: the text as HTML paragraphs, TUtil.htmlOfText)
 			if obj is HZField:
-				return HZField.html_of_text(obj.text)
+				return obj.html_text()
 		&"rubytext":
-			# (the rubies as the notation set them while the text is the same; else the text in the notation)
-			if not (obj is HZField):
-				return ""
-			var nt = obj.get_meta(&"hz_ruby", null)
-			return nt if nt != null and HZField.ruby_base(nt) == obj.text else HZField.ruby_escape(obj.text)
+			# (the text with its readings in the Aozora notation: |漢字《かんじ》)
+			return obj.ruby_text() if obj is HZField else ""
 		&"revealing":
 			return obj.revealing() if obj is HZField else false
 		&"revealspeed":
@@ -3939,7 +4172,7 @@ func get_prop(m: HZMessage, obj: Variant, prop: StringName, adj: StringName = &"
 				return popup_selected(m, obj, prop == &"selectedtext")
 		&"scroll":
 			if obj is HZField:
-				return obj.get_meta(&"hz_scroll", 0)
+				return obj.scroll_now()
 	return c.get_meta("hz_" + str(prop), PROP_DEFAULTS.get(prop, ""))
 
 
@@ -3967,6 +4200,20 @@ func _numbers(v: Variant) -> PackedFloat64Array:
 func set_prop(m: HZMessage, obj: Variant, prop: StringName, v: Variant) -> void:
 	if m.stopped or obj == null:
 		return
+	if HZStates.is_word(str(prop)) and states.takes(obj, str(prop)):
+		# (a state set where nothing waits: no exitState or enterState; a script's goes to set_prop_async)
+		states.set_now(m, obj, str(prop), v)
+		return
+	if not tweens.none():
+		# (a tween of it ends here, unless it is the one setting it: TWEEN-SPEC-ja.md §5)
+		tweens.was_set(obj, str(prop))
+	if obj is HZChannels.Channel:
+		if not channels.set_property(m, obj, str(prop).to_lower(), v):
+			_error(m, _t("Can't set the %s of a soundChannel" % str(prop), "soundChannel の %s は変えられません" % str(prop)))
+		return
+	if obj is HZSprite:
+		# (a place or a speed given to a sprite that walks ends its walk: PATHFINDING-2D-SPEC-ja.md §5)
+		walks.was_set(obj, str(prop))
 	if node_of(obj) is HZShape and node_of(obj).is_scene3d():
 		# (a scene3D window's settings: Scene3DPart.setProperty, before the shape's own)
 		var we: Variant = (node_of(obj) as HZShape).window_world().set_window_property(str(prop).to_lower(), str_of(v))
@@ -3994,15 +4241,6 @@ func set_prop(m: HZMessage, obj: Variant, prop: StringName, v: Variant) -> void:
 			changes.dirty = true
 			return
 	var pn: Variant = node_of(obj)
-	if pn is HZPart and pn.panel_id != 0 and prop in PANEL_MOVES and not pn.has_meta(&"hz_moving_panel") and not _oxt():
-		# (a part of a panel moved: the panel's other parts go with it, OCardBase.movePanelPeers; in a stack from OpenXTalk a
-		# control of a group moves alone)
-		var was := _own_topleft(pn)
-		pn.set_meta(&"hz_moving_panel", true)
-		set_prop(m, obj, prop, v)
-		pn.remove_meta(&"hz_moving_panel")
-		move_panel_peers(m, pn, _own_topleft(pn) - was)
-		return
 	if pn is HZButton and str(prop).to_lower() in HZTimelines.ANIMATION_PROPERTIES:
 		# (animationLoc, animationOpacity, animationDuration, animationReset: AnimationProperties.set)
 		if not timelines.set_anim(pn, str(prop).to_lower(), str_of(v)):
@@ -4017,6 +4255,52 @@ func set_prop(m: HZMessage, obj: Variant, prop: StringName, v: Variant) -> void:
 	_set_prop(m, obj, prop, v)
 	if pn is HZPart and timelines.has_any():
 		timelines.after_set(pn, str(prop))
+
+
+## The stack's settings of its game, as scripts name them: how many things spawn may make, whether the game stands still
+## while its window is in the back, whether its numbers are shown (SPRITE-GAMELOOP-SPEC-ja.md §4.1 and §5.3,
+## SAVE-INSPECT-SPEC-ja.md §4.3)
+const STACK_SETTINGS := {&"spawnlimit": "spawnLimit", &"pausewheninactive": "pauseWhenInactive", &"showstats": "showStats"}
+
+
+## One of them: what a script set (kept with the stack's changes), else the stack's own
+func stack_setting(prop: StringName) -> Variant:
+	if stack != null and stack.has_meta("hz_" + str(prop)):
+		var v: Variant = stack.get_meta("hz_" + str(prop))
+		return clampi(int(v), 1, 1000000) if prop == &"spawnlimit" else str(v).to_lower() == "true"
+	var d: HZStackData = stack.data if stack != null else null
+	match prop:
+		&"spawnlimit":
+			return d.spawn_limit if d != null and d.spawn_limit > 0 else HZGame.MAX_SPAWNED
+		&"pausewheninactive":
+			return d == null or d.pause_when_inactive
+	return d != null and d.show_stats
+
+
+func _set_stack_setting(m: HZMessage, prop: StringName, v: String) -> void:
+	var nm: String = STACK_SETTINGS[prop]
+	if prop == &"spawnlimit":
+		if not v.strip_edges().is_valid_float():
+			_error(m, _t("Specify a number for %s", "%sには数値を指定してください") % nm)
+			return
+		var n := int(v.strip_edges().to_float())
+		if n < 1 or n > 1000000:
+			_error(m, _t("spawnLimit is 1 to 1000000", "spawnLimit は 1〜1000000 です"))
+			return
+		stack.set_meta(&"hz_spawnlimit", n)
+	elif v.to_lower() in ["true", "false"]:
+		stack.set_meta("hz_" + str(prop), v.to_lower() == "true")
+	else:
+		_error(m, _t("%s requires true or false", "%sにはtrueまたはfalseを指定してください") % nm)
+		return
+	changes.dirty = true
+
+
+## Whether the obstacle or walkable of an object is walk2D's (PATHFINDING-2D-SPEC-ja.md §3.2)
+func _walk_prop(c: Variant, prop: StringName) -> bool:
+	if not c is HZPart or c.has_meta("hz_" + str(prop)):
+		return false
+	return not (c is HZShape and c.is_scene3d()) and (prop == &"obstacle" or c is HZShape)
 
 
 func _set_prop(m: HZMessage, obj: Variant, prop: StringName, v: Variant) -> void:
@@ -4036,6 +4320,9 @@ func _set_prop(m: HZMessage, obj: Variant, prop: StringName, v: Variant) -> void
 		var pr: Variant = HZPlace3D.set_property(view3d, placed, str(prop).to_lower(), str_of(v))
 		if pr is String and pr != "":
 			_error(m, pr)
+		return
+	if obj is HZStack and STACK_SETTINGS.has(prop):
+		_set_stack_setting(m, prop, str_of(v))
 		return
 	if obj is HZStack and HZLook3D.is_property(str(prop)):
 		var lr: Variant = look3d.set_property(str(prop), str_of(v))
@@ -4131,9 +4418,14 @@ func _set_prop(m: HZMessage, obj: Variant, prop: StringName, v: Variant) -> void
 			_error(m, tw)
 		return
 	if obj is HZPictureLayer2D:
-		var pwhy: Variant = (obj as HZPictureLayer2D).set_property(str(prop), str_of(v))
+		var pup: Dictionary = _user_props_of(obj)
+		var pwhy: Variant = null if pup.has(str(prop)) else (obj as HZPictureLayer2D).set_property(str(prop), str_of(v))
 		if pwhy == null:
-			_error(m, _t("Can't set the %s of a %s" % [str(prop), "pictureLayer2D"], "pictureLayer2D の %s は変えられません" % str(prop)))
+			# (a property of the author's: TUtil.setProperty)
+			if str(prop) != "id" and HZTileset._custom_name(str(prop)) and not HZPictureLayer2D.PROPERTIES.has(str(prop)):
+				pup[str(prop)] = str_of(v)
+			else:
+				_error(m, _t("Can't set the %s of a %s" % [str(prop), "pictureLayer2D"], "pictureLayer2D の %s は変えられません" % str(prop)))
 		elif pwhy != "":
 			_error(m, pwhy)
 		else:
@@ -4154,9 +4446,14 @@ func _set_prop(m: HZMessage, obj: Variant, prop: StringName, v: Variant) -> void
 		if prop == &"script":
 			set_script_text(obj, str_of(v))
 			return
-		var e: Variant = (obj as HZSprite).set_property(str(prop), str_of(v))
+		var sup: Dictionary = _user_props_of(obj)
+		var e: Variant = null if sup.has(str(prop)) else (obj as HZSprite).set_property(str(prop), str_of(v))
 		if e == null:
-			_error(m, _t("Can't set the %s of a sprite", "スプライトの %s は設定できません") % str(prop))
+			# (a property of the author's, the uHome of a ghost: TUtil.setProperty)
+			if str(prop) != "id" and HZTileset._custom_name(str(prop)):
+				sup[str(prop)] = str_of(v)
+			else:
+				_error(m, _t("Can't set the %s of a sprite", "スプライトの %s は設定できません") % str(prop))
 		elif e != "":
 			_error(m, e)
 		else:
@@ -4219,6 +4516,16 @@ func _set_prop(m: HZMessage, obj: Variant, prop: StringName, v: Variant) -> void
 	if obj is HZShape and _set_shape_prop(m, obj, str(prop).to_lower(), str_of(v)):
 		return
 	match prop:
+		&"obstacle", &"walkable":
+			if _walk_prop(c, prop):
+				var t := str_of(v).strip_edges().to_lower()
+				if t != "true" and t != "false":
+					_error(m, _t("%s requires true or false", "%sにはtrueまたはfalseを指定してください") % str(prop))
+				elif prop == &"obstacle":
+					c.obstacle = t == "true"
+				else:
+					c.walkable = t == "true"
+				return
 		&"visible":
 			c.visible = truth(m, v)
 			return
@@ -4250,12 +4557,14 @@ func _set_prop(m: HZMessage, obj: Variant, prop: StringName, v: Variant) -> void
 			return
 		&"width":
 			var w := float(to_num(m, v))
-			c.position.x = r.get_center().x - floor(w / 2.0)
+			if not obj is HZShape: # (a shape grows to the right and down: its top left stays, OShape.setSize)
+				c.position.x = r.position.x + floor(r.size.x / 2.0) - floor(w / 2.0) # (the middle in whole numbers: no drift)
 			c.size.x = w
 			return
 		&"height":
 			var h := float(to_num(m, v))
-			c.position.y = r.get_center().y - floor(h / 2.0)
+			if not obj is HZShape:
+				c.position.y = r.position.y + floor(r.size.y / 2.0) - floor(h / 2.0) # (the middle in whole numbers: no drift)
 			c.size.y = h
 			return
 		&"topleft":
@@ -4270,6 +4579,9 @@ func _set_prop(m: HZMessage, obj: Variant, prop: StringName, v: Variant) -> void
 				c.position = Vector2(n[0], n[1]) - c.size
 			return
 	if obj is HZPart:
+		# (a field's own font, size or style is all its characters': OField.clearRunAttribute)
+		if obj is HZField and prop in [&"textfont", &"textsize", &"textstyle"] and not obj.runs.is_empty():
+			obj.set_run(0, obj.text.length(), {&"textfont": "font", &"textsize": "size", &"textstyle": "style"}[prop], null)
 		match prop:
 			&"textfont":
 				obj.text_font = str_of(v)
@@ -4277,6 +4589,8 @@ func _set_prop(m: HZMessage, obj: Variant, prop: StringName, v: Variant) -> void
 			&"textsize":
 				# (0 and empty are 1: HyperZebra, HyperCard J-2.3)
 				obj.text_size = maxi(1, int(to_num(m, v)) if str_of(v).strip_edges() != "" else 1)
+				if obj is HZField:
+					obj.text_height = obj.text_size + obj.text_size / 3  # (the new size's own: HyperCard)
 				return
 			&"textstyle":
 				obj.text_style = str_of(v)
@@ -4377,13 +4691,13 @@ func _set_prop(m: HZMessage, obj: Variant, prop: StringName, v: Variant) -> void
 				return
 			&"htmltext":
 				# (OpenXTalk's: the text of the HTML, its tags dropped, its paragraphs and breaks as lines: TUtil.textOfHtml)
-				set_text(m, obj, HZField.text_of_html(str_of(v)))
+				set_text(m, obj, "")
+				obj.set_html(str_of(v))
 				return
 			&"rubytext":
-				# the text the Aozora notation gives (|漢字《かんじ》): the rubies are not drawn yet (GODOT-INTEROP-SPEC-ja.md §5.5)
-				var nt := str_of(v)
-				set_text(m, obj, HZField.ruby_base(nt))
-				obj.set_meta(&"hz_ruby", nt)
+				# the text the Aozora notation gives (|漢字《かんじ》), and its readings
+				set_text(m, obj, "")
+				obj.set_ruby_text(str_of(v))
 				return
 			&"shownchars":
 				var n := float(to_num(m, v))
@@ -4441,6 +4755,8 @@ func _set_prop(m: HZMessage, obj: Variant, prop: StringName, v: Variant) -> void
 				return
 			&"showlines":
 				obj.show_lines = truth(m, v)
+				if obj.show_lines:
+					obj.fixed_line_height = true  # (off leaves it on: HyperCard J-2.3)
 				return
 			&"widemargins":
 				obj.wide_margins = truth(m, v)
@@ -4455,10 +4771,10 @@ func _set_prop(m: HZMessage, obj: Variant, prop: StringName, v: Variant) -> void
 				obj.set_meta("hz_" + str(prop), truth(m, v))
 				return
 			&"scroll":
-				obj.set_meta(&"hz_scroll", integer(m, v))
+				obj.set_scroll(integer(m, v))
 				return
 			&"text":
-				obj.text = str_of(v)
+				set_text(m, obj, v)
 				return
 	c.set_meta("hz_" + str(prop), v)
 
@@ -4509,6 +4825,8 @@ func set_global(name: StringName, v: Variant) -> void:
 func get_global_prop(m: HZMessage, prop: StringName) -> Variant:
 	if prop == &"clipboard" or prop in [&"clicknode3d", &"clickpoint3d", &"clicknormal3d", &"presets3d", &"shaders3d"]:
 		return fn(m, prop, [])
+	if prop in [&"currentdialogue", &"dialogueauto", &"dialogueskip", &"dialoguelog"]:
+		return dialogue.property(str(prop))
 	# (the id alone: HyperCard's, its creator, as HyperZebra gives it)
 	if prop in [&"id", &"shortid", &"longid"]:
 		return "WILD"
@@ -4519,6 +4837,9 @@ func set_global_prop(m: HZMessage, prop: StringName, v: Variant) -> void:
 	if m.stopped:
 		return
 	match prop:
+		&"dialogueauto", &"dialogueskip", &"dialoguelog":
+			dialogue.set_property(m, str(prop), v)
+			return
 		&"lockscreen":
 			if truth(m, v):
 				if _locks == 0:
@@ -4550,9 +4871,19 @@ func set_global_prop(m: HZMessage, prop: StringName, v: Variant) -> void:
 			props.polysides = sides if sides == 0 else clampi(sides, 3, 50)
 			return
 		&"soundchannel":
-			# (a channel below 1 is ignored, no error: HyperCard J-2.3)
-			if integer(m, v) >= 1:
+			# (a name: SOUND-MIXER-SPEC-ja.md §3.1; a channel below 1 is ignored, no error: HyperCard J-2.3)
+			var named := channels.choose(str_of(v))
+			if named != "":
+				props.soundchannel = named
+			elif integer(m, v) >= 1:
 				props.soundchannel = integer(m, v)
+			return
+		&"playloudness":
+			# (0 to 100; empty is no number here: TUtil)
+			if str_of(v).strip_edges() == "" or not _is_number_loose(str_of(v).strip_edges()):
+				_error(m, _t("Specify a number for playLoudness", "playLoudnessには数値を指定してください"))
+				return
+			props.playloudness = clampi(integer(m, v), 0, 100)
 			return
 	props[str(prop)] = v
 
@@ -4683,7 +5014,7 @@ func f_exp(m: HZMessage, v: Variant) -> Variant:
 func f_exp1(m: HZMessage, v: Variant) -> Variant:
 	if m.stopped:
 		return ""
-	return exp(float(to_num(m, v))) - 1.0
+	return _expm1(float(to_num(m, v)))
 
 
 func f_exp2(m: HZMessage, v: Variant) -> Variant:
@@ -4701,19 +5032,73 @@ func f_ln(m: HZMessage, v: Variant) -> Variant:
 func f_ln1(m: HZMessage, v: Variant) -> Variant:
 	if m.stopped:
 		return ""
-	return log(1.0 + float(to_num(m, v)))
+	return _log1p(float(to_num(m, v)))
 
 
 func f_log2(m: HZMessage, v: Variant) -> Variant:
 	if m.stopped:
 		return ""
-	return log(float(to_num(m, v))) / log(2.0)
+	return _log2(float(to_num(m, v)))
 
 
 func f_log10(m: HZMessage, v: Variant) -> Variant:
 	if m.stopped:
 		return ""
 	return log(float(to_num(m, v))) / log(10.0)
+
+
+## e^x - 1 and ln(1 + x) without the digits a 1 takes from a small x (Godot has no expm1 and log1p): what the rounding of
+## e^x and 1 + x did to x is taken back by the quotient
+static func _expm1(x: float) -> float:
+	var u := exp(x)
+	if u == 1.0:
+		return x
+	if u == INF or u - 1.0 == -1.0:
+		return u - 1.0
+	return (u - 1.0) * x / log(u)
+
+
+static func _log1p(x: float) -> float:
+	var u := 1.0 + x
+	if u == 1.0:
+		return x
+	return log(u) if u == INF or u <= 0.0 else log(u) * x / (u - 1.0)
+
+
+## log2 by the exponent and the rest, so a power of two gives a whole number (SaneMath.log2)
+static func _log2(x: float) -> float:
+	if not (x > 0.0 and x < INF):
+		return log(x)
+	var e := clampf(roundf(log(x) / log(2.0)), -1022.0, 1023.0)
+	return e + log(x / pow(2.0, e)) / log(2.0)
+
+
+## HyperTalk's compound and annuity, which are SANE's (SaneMath.compound, SaneMath.annuity)
+static func _compound(rate: float, periods: float) -> float:
+	if is_nan(rate) or is_nan(periods) or rate < -1.0:
+		return NAN
+	if is_inf(periods):
+		return NAN if rate == 0.0 else INF if (rate > 0.0) == (periods > 0.0) else 0.0
+	var base := 1.0 + rate
+	var added := base - 1.0
+	var lost := (1.0 - (base - added)) + (rate - added)
+	if lost == 0.0 or is_inf(rate):
+		return pow(base, periods)
+	var rest := periods * (lost / base)
+	return pow(base, periods) * exp(rest) if absf(rest) < 1.0 else exp(periods * _log1p(rate))
+
+
+static func _annuity(rate: float, periods: float) -> float:
+	if is_nan(rate) or is_nan(periods) or rate < -1.0:
+		return NAN
+	if rate == 0.0:
+		return periods
+	if periods == 0.0:
+		return 0.0
+	if rate == INF:
+		return 0.0 if periods > 0.0 else -INF
+	var power := -periods * _log1p(rate)
+	return (-_expm1(power) if absf(power) < 1.0 else 1.0 - _compound(rate, -periods)) / rate
 
 
 ## audioLevel([track]), audioOnset([track]), audioBands(n [, track]) of the timeline playing (TimelineWords.function)
@@ -4753,6 +5138,8 @@ func fn(m: HZMessage, name: StringName, args: Array) -> Variant:
 		return game_fn(m, str(name), args)
 	if HZWords3D.handles(str(name)):
 		return words3d_fn(m, str(name), args)
+	if HZData.handles(str(name)):
+		return _data_fn(m, str(name), args)
 	var a0: Variant = args[0] if args.size() > 0 else ""
 	match name:
 		&"audiolevel", &"audioonset", &"audiobands":
@@ -4940,10 +5327,10 @@ func fn(m: HZMessage, name: StringName, args: Array) -> Variant:
 		&"annuity":
 			var rate := float(to_num(m, a0))
 			var n := float(to_num(m, args[1] if args.size() > 1 else 0))
-			return (1.0 - 1.0 / pow(1.0 + rate, n)) / rate
+			return _annuity(rate, n)
 		&"compound":
 			var rate := float(to_num(m, a0))
-			return pow(1.0 + rate, float(to_num(m, args[1] if args.size() > 1 else 0)))
+			return _compound(rate, float(to_num(m, args[1] if args.size() > 1 else 0)))
 		&"localizedtext":
 			# (the stack's own translation into the language in use, {1}, {2}… replaced by the values: HZLanguages)
 			if args.is_empty():
@@ -4996,9 +5383,10 @@ func fn(m: HZMessage, name: StringName, args: Array) -> Variant:
 		&"space":
 			return " ".repeat(maxi(0, integer(m, a0))) if args.size() > 0 else " "
 		&"urlencode":
-			return str_of(a0).uri_encode()
+			# (as Java's URLEncoder: a space is +, * stays)
+			return str_of(a0).uri_encode().replace("%20", "+").replace("~", "%7E").replace("%2A", "*")
 		&"urldecode":
-			return str_of(a0).uri_decode()
+			return str_of(a0).replace("+", " ").uri_decode()
 		&"numtobyte":
 			return byte_char(int(floor(float(to_num(m, a0)))) & 255)
 		&"bytetonum":
@@ -5026,9 +5414,9 @@ func fn(m: HZMessage, name: StringName, args: Array) -> Variant:
 				return ""
 			return t
 		&"md5digest":
-			return str_of(a0).md5_text()
+			return HZData.digest(self, str_of(a0), "MD5")
 		&"sha1digest":
-			return str_of(a0).sha1_text()
+			return HZData.digest(self, str_of(a0), "SHA-1")
 		&"replace":
 			return str_of(a0).replace(str_of(args[1] if args.size() > 1 else ""), str_of(args[2] if args.size() > 2 else ""))
 		&"replacetext":
@@ -5078,7 +5466,9 @@ func fn(m: HZMessage, name: StringName, args: Array) -> Variant:
 			for n in window_names():
 				out += n + "\n"
 			return out
-		&"version", &"shortversion":
+		&"interpreter", &"xionname":
+			return "HyperZebra"
+		&"version", &"shortversion", &"xionversion":
 			return stack.data.hz_version if stack != null else "3.0"
 		&"longversion":
 			return stack.data.hz_long_version if stack != null else "03008000"
@@ -5118,7 +5508,7 @@ func fn(m: HZMessage, name: StringName, args: Array) -> Variant:
 				rects.append("%d,%d,%d,%d" % [r.position.x, r.position.y, r.end.x, r.end.y])
 			return "\n".join(rects)
 		&"sound":
-			return str(_player.get_meta("name", "done")) if _player.playing else "done"
+			return channels.sound(channels.current())
 		&"key", &"keys":
 			# (the keys of v: a collection's keys; the keys alone: none pressed)
 			if args.size() > 0 and name == &"keys":
@@ -5137,6 +5527,10 @@ func fn(m: HZMessage, name: StringName, args: Array) -> Variant:
 
 # ---------------------------------------------------------------------------------------------- dialogs, the message box, errors
 
+## The answer and ask dialogs open now
+var _dialogs := 0
+
+
 func answer(m: HZMessage, prompt: Variant, buttons: Array = []) -> String:
 	if m.stopped:
 		return ""
@@ -5150,7 +5544,9 @@ func answer(m: HZMessage, prompt: Variant, buttons: Array = []) -> String:
 		return names[-1]
 	var d := HZDialog.make(shown_lines(str_of(prompt)), names, null, names.map(shown_name))
 	_layer.add_child(d)
+	_dialogs += 1
 	var r: String = await d.closed
+	_dialogs -= 1
 	d.queue_free()
 	result = ""
 	return r
@@ -5166,7 +5562,9 @@ func ask(m: HZMessage, prompt: Variant, default_text: Variant = "") -> String:
 		return str_of(default_text)
 	var d := HZDialog.make(shown_lines(str_of(prompt)), ["OK", _t("Cancel", "キャンセル")], str_of(default_text))
 	_layer.add_child(d)
+	_dialogs += 1
 	var r: String = await d.closed
+	_dialogs -= 1
 	d.queue_free()
 	if r == HZDialog.CANCELLED:
 		result = "Cancel"
@@ -5218,6 +5616,10 @@ func show_message(m: HZMessage, show: bool) -> void:
 
 
 ## An error of a script: everything stops, as on HyperCard
+## The script errors told so far (HZTweens: whether a handler it called ended in one)
+var error_count := 0
+
+
 func _error(m: HZMessage, text: String) -> void:
 	if _trapping > 0:
 		# (inside an OpenXTalk try: the catch part runs, no dialog; the first error is the one it gets)
@@ -5234,6 +5636,7 @@ func _error(m: HZMessage, text: String) -> void:
 		if m.stopped:
 			return
 		m.stopped = true
+	error_count += 1
 	if props.get("lockerrordialogs", false) and not _in_error_dialog:
 		# (HyperCard 2: no dialog, the message errorDialog with the text goes to the card, once the handlers have ended)
 		_post_later.call_deferred(this_card, &"errorDialog", [text])
@@ -5606,100 +6009,129 @@ func _sound(name: String) -> AudioStream:
 	return load(path) as AudioStream
 
 
-## A sound of the stack played as play plays it; quiet when there is none (a field's revealSound)
+## A sound of the stack played as play plays it, on the soundChannel; quiet when there is none (a field's revealSound)
 func play_sound(name: String) -> void:
-	var stream := _sound(name)
-	if stream == null:
-		return
-	_player.set_meta("name", name)
-	_player.stream = stream
-	_player.pitch_scale = 1.0
-	_player.play()
+	if _sound(name) != null:
+		channels.play(channels.current(), name)
 
 
-## play: a sound of the stack, or its notes (c d e, c#4q, rests r) played with it
-func play(m: HZMessage, sound: Variant, notes: Variant = "", tempo: Variant = 0) -> void:
+## The sound channel a play line names (on soundChannel "Music", a number), or the soundChannel; null after an error
+func _channel(m: HZMessage, on: Variant) -> HZChannels.Channel:
+	if on == null:
+		return channels.current()
+	return channels.of(m, on)
+
+
+## The seconds of "with fade 2 seconds": the time in its unit (1: seconds, 1/60: ticks, 0.001: milliseconds)
+func fade_seconds(m: HZMessage, time: Variant, unit: float) -> float:
+	var s := str_of(time).strip_edges()
+	if m.stopped:
+		return HZChannels.NO_FADE
+	if not s.is_valid_float() or not is_finite(s.to_float()) or s.to_float() < 0:
+		_error(m, _t("with fade needs a number", "with fade には数が要ります"))
+		return HZChannels.NO_FADE
+	return s.to_float() * unit
+
+
+## play: a sound of the stack or sound data, or its notes (c d e, c#4q, rests r) played with it, on a sound channel (none
+## named: the soundChannel). Sound data is "data" to the sound (HzSound.DATA_NAME), and the result tells of one it cannot play
+func play(m: HZMessage, sound: Variant, notes: Variant = "", tempo: Variant = 0, on: Variant = null, fade: float = -1.0) -> void:
 	if m.stopped:
 		return
-	var name := str_of(sound)
-	var stream := _sound(name)
-	if stream == null:
-		if name.to_lower() == "boing" or name.to_lower() == "harpsichord" or name.to_lower() == "flute":
-			stream = _tone()
-		else:
-			_warn("sound " + name, _t("No sound \"%s\" in the stack", "スタックに音「%s」がありません") % name)
-			return
-	_player.set_meta("name", name)
-	var n := str_of(notes).strip_edges()
-	if n == "":
-		_player.stream = stream
-		_player.pitch_scale = 1.0
-		_player.play()
+	var c := _channel(m, on)
+	var speed := int(to_num(m, tempo)) if str_of(tempo) != "0" else 120
+	if not m.stopped:
+		result = channels.play(c, str_of(sound), str_of(notes).strip_edges(), speed, fade)
+
+
+## play stop: the sounds of the channel (a numbered one's: those from the 3D nodes too)
+func play_stop(m: HZMessage, on: Variant = null, fade: float = -1.0) -> void:
+	if m.stopped:
 		return
-	_notes(stream, n, int(to_num(m, tempo)) if str_of(tempo) != "0" else 120, int(stack.data.sound_notes.get(name.to_lower(), 60)))
+	var c := _channel(m, on)
+	if not m.stopped:
+		channels.stop(c, fade)
 
 
-func play_stop(m: HZMessage) -> void:
-	_player.stop()
-	sound3d.stop_all()
-	_player.set_meta("notes", false)
+## play <sound> looping: the sound over and over beside what play gives the channel, in place of the one looping before
+## (SoundChannels.loop); a sound of the stack, or the bytes of a WAV or Ogg Vorbis file. The result tells one it cannot play
+func play_looping(m: HZMessage, sound: Variant, on: Variant = null, fade: float = -1.0) -> void:
+	if m.stopped:
+		return
+	var c := _channel(m, on)
+	if not m.stopped:
+		result = channels.play_looping(c, str_of(sound), fade)
 
 
-## (base: the note the sound was recorded at, HZStackData.sound_notes: c4 plays it as it is when that is 60)
-func _notes(stream: AudioStream, notes: String, tempo: int, base: int = 60) -> void:
-	_player.set_meta("notes", true)
-	var quarter := 60.0 / maxf(1.0, tempo)
-	var octave := 4
-	var dur := quarter
-	for word in notes.split(" ", false):
-		if not bool(_player.get_meta("notes", false)):
-			return
-		var w := word.to_lower()
-		var k := 0
-		var midi := -1
-		if w[0] in "abcdefg":
-			midi = {"c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11}[w[0]]
-			k = 1
-			while k < w.length() and (w[k] == "#" or w[k] == "b"):
-				midi += 1 if w[k] == "#" else -1
-				k += 1
-		elif w[0] == "r":
-			k = 1
-		else:
-			continue
-		var digits := ""
-		while k < w.length() and w[k] >= "0" and w[k] <= "9":
-			digits += w[k]
-			k += 1
-		if digits != "":
-			octave = int(digits)
-		if k < w.length():
-			match w[k]:
-				"w":
-					dur = quarter * 4
-				"h":
-					dur = quarter * 2
-				"q":
-					dur = quarter
-				"e":
-					dur = quarter / 2
-				"s":
-					dur = quarter / 4
-				"t":
-					dur = quarter / 8
-				"x":
-					dur = quarter / 16
-			k += 1
-			if k < w.length() and w[k] == ".":
-				dur *= 1.5
-			elif k < w.length() and w[k] == "3":
-				dur *= 2.0 / 3.0
-		if midi >= 0:
-			_player.stream = stream
-			_player.pitch_scale = clampf(pow(2.0, ((octave + 1) * 12 + midi - base) / 12.0), 0.05, 16.0)
-			_player.play()
-		await get_tree().create_timer(dur).timeout
-	_player.set_meta("notes", false)
+## play stop looping: only the looping sound
+func play_stop_looping(m: HZMessage, on: Variant = null, fade: float = -1.0) -> void:
+	if m.stopped:
+		return
+	var c := _channel(m, on)
+	if not m.stopped:
+		channels.stop_looping(c, fade)
+
+
+## play <sound> at <3D node> [looping]: from where the node is (HZSound3D)
+func play_at(m: HZMessage, sound: Variant, node: HZNode3D, looping: bool, on: Variant = null, fade: float = -1.0) -> void:
+	if m.stopped:
+		return
+	var c := _channel(m, on)
+	if m.stopped:
+		return
+	var named := str_of(sound)
+	if not c.named():
+		sound3d.stop(node, fade) # (on a channel with a name the one before goes on when there is no such sound)
+	var stream := _playable(named)
+	if stream == null:
+		result = HZChannels.NONE
+		return
+	sound3d.play(node, named, looping, stream, c, fade)
+	result = ""
+
+
+## The whole sound round after round with no gap (a copy: the sound itself plays once when play gives it)
+static func _looped(stream: AudioStream) -> AudioStream:
+	var s := stream.duplicate() as AudioStream
+	if s is AudioStreamWAV:
+		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		s.loop_begin = 0
+		s.loop_end = roundi(s.get_length() * s.mix_rate)
+	elif s is AudioStreamOggVorbis or s is AudioStreamMP3:
+		s.loop = true
+		s.loop_offset = 0.0
+	return s
+
+
+## What play plays by that name: the bytes of a WAV or Ogg Vorbis file, a sound of the stack, one of HyperCard's own; null, with
+## a warning, when there is none
+func _playable(name: String) -> AudioStream:
+	if _is_sound_data(name):
+		var made := _sound_of_data(name)
+		if made == null:
+			_warn("sound data", _t("Sound data Godot cannot play (only WAV and Ogg Vorbis)", "Godot で鳴らせない音のデータです(WAV と Ogg Vorbis だけ)"))
+		return made
+	var stream := _sound(name)
+	if stream == null and name.to_lower() in ["boing", "harpsichord", "flute"]:
+		stream = _tone()
+	if stream == null:
+		_warn("sound " + name, _t("No sound \"%s\" in the stack", "スタックに音「%s」がありません") % name)
+	return stream
+
+
+## Whether a text begins as a WAV, AIFF or Ogg file does: sound data in place of a sound's name (HzSound.isData)
+static func _is_sound_data(s: String) -> bool:
+	return s.length() >= 12 and (s.begins_with("RIFF") and s.substr(8, 4) == "WAVE"
+		or s.begins_with("FORM") and s.substr(8, 4) in ["AIFF", "AIFC"] or s.begins_with("OggS"))
+
+
+## The sound in a WAV or Ogg Vorbis file's bytes, null when Godot does not read them (an AIFF file's)
+static func _sound_of_data(s: String) -> AudioStream:
+	if s.begins_with("RIFF"):
+		return AudioStreamWAV.load_from_buffer(bytes_of(s))
+	if s.begins_with("OggS"):
+		return AudioStreamOggVorbis.load_from_buffer(bytes_of(s))
+	return null
 
 
 var _tone_stream: AudioStreamWAV
@@ -6093,6 +6525,17 @@ func _find(m: HZMessage, type: String, layer: String, by: String, key: Variant, 
 			return _find_node3d(m, ["model3d", "camera3d", "light3d", "emitter3d"].find(type), layer, by, key, parent)
 		"scene3d":
 			return _find_scene3d(layer, by, key, parent)
+		"soundchannel":
+			return channels.of(m, key)
+		"template2d":
+			# (the stack's template2Ds: by name, id or number among them; SpriteLayer.template)
+			var t2d: Variant
+			if by == "ord":
+				t2d = _nth(game.templates2d(), str(key))
+				t2d = null if t2d == null else t2d.id
+			else:
+				t2d = game.template_id_of(("id " if by == "id" else "") + str_of(key))
+			return null if t2d == null or t2d == 0 else game.template2d_object(t2d)
 		"template3d":
 			# (the stack's template3Ds: by name, id or number among them; Scene3DTemplates.find)
 			if by == "ord":
@@ -6110,19 +6553,24 @@ func _find(m: HZMessage, type: String, layer: String, by: String, key: Variant, 
 
 # ---------------------------------------------------------------------------------------------- 3D (G4)
 
-## A template3D's name, id, number and script (OBehavior's properties)
+## A template2D's or template3D's name, id, number and script (OBehavior's properties)
 func _template_prop(m: HZMessage, t: HZTemplate, prop: StringName) -> Variant:
+	var word := _template_word(t)
 	match prop:
 		&"name":
-			return t.hz_name if name_form == 1 else "template3D \"" + t.hz_name + "\""
+			return t.hz_name if name_form == 1 else word + " \"" + t.hz_name + "\""
 		&"id":
 			return t.hz_id
 		&"number":
-			return game.templates3d().find(t) + 1
+			return game.templates3d().find(t) + 1 if t.prototype != null else game.template2d_number(t)
 		&"script":
 			return script_of(t)
-	_error(m, _t("Unknown property %s of template3D" % str(prop), "template3D に %s というプロパティはない" % str(prop)))
+	_error(m, _t("Unknown property %s of %s" % [str(prop), word], "%s に %s というプロパティはない" % [word, str(prop)]))
 	return ""
+
+
+func _template_word(t: HZTemplate) -> String:
+	return "template3D" if t.prototype != null else ("behavior" if game.template2d_number(t) == 0 else "template2D")
 
 
 func _set_template_prop(m: HZMessage, t: HZTemplate, prop: StringName, v: Variant) -> void:
@@ -6132,16 +6580,16 @@ func _set_template_prop(m: HZMessage, t: HZTemplate, prop: StringName, v: Varian
 			return
 		&"name":
 			var n := str_of(v).strip_edges()
-			if n.is_empty():
-				_error(m, _t("A behavior needs a name", "ビヘイビアには名前が必要です"))
-				return
-			for o in game.templates3d():
-				if o != t and o.hz_name.to_lower() == n.to_lower():
-					_error(m, _t("There is already a behavior named %s" % n, "%s という名前のビヘイビアは既にあります" % n))
-					return
-			t.hz_name = n
+			var why := game.behavior_name_refused(n, t)
+			if why != "":
+				_error(m, why)
+			elif game.template2d_number(t) > 0:
+				game.rename_template2d(t, n)
+			else:
+				t.hz_name = n
 			return
-	_error(m, _t("Can't set the %s of a template3D" % str(prop), "template3D の %s は設定できません" % str(prop)))
+	var word := _template_word(t)
+	_error(m, _t("Can't set the %s of a %s" % [str(prop), word], "%s の %s は設定できません" % [word, str(prop)]))
 
 
 ## duplicate model3D …: a copy beside it, with copies of the nodes in it, new ids, the same script and changes
@@ -6368,6 +6816,8 @@ func _node3d_prop(m: HZMessage, n: HZNode3D, prop: StringName, adj: StringName) 
 			return 0 if nw == null else nw.number_of(n)
 		&"script":
 			return script_of(n)
+		&"sound3d":
+			return sound3d.sound_of(n)
 		&"owner":
 			var oo := _node_owner(n)
 			if oo is HZShape:
@@ -7165,8 +7615,6 @@ func _part_by(m: HZMessage, list: Array, by: String, key: Variant) -> Variant:
 # ---------------------------------------------------------------------------------------------- display effects
 
 const EFFECT_PROPS := [&"effects", &"effectstrength", &"pictureeffects", &"pictureeffectstrength"]
-## What moves a part to another place (OButton.setTopLeft and the like: its panel's other parts go with it)
-const PANEL_MOVES := [&"loc", &"location", &"topleft", &"left", &"top", &"right", &"bottom"]
 
 
 ## the effects, effectStrength, pictureEffects or pictureEffectStrength of an object (EffectProperties.get)
@@ -7265,7 +7713,7 @@ func panel_rect(pn: HZPanel) -> Rect2i:
 	return r
 
 
-## Moves a panel's parts together so the rectangle round them starts at x, y (OPanel.setTopLeft)
+## Moves a panel's parts together so the rectangle round them starts at x, y (OPanel.setTopLeft); a part moved itself leaves the others
 func move_panel(m: HZMessage, pn: HZPanel, x: int, y: int) -> void:
 	var r := panel_rect(pn)
 	var d := Vector2i(x, y) - r.position
@@ -7273,23 +7721,7 @@ func move_panel(m: HZMessage, pn: HZPanel, x: int, y: int) -> void:
 		return
 	for p in panel_members(pn):
 		var at := _own_topleft(p)
-		p.set_meta(&"hz_moving_panel", true)
 		set_prop(m, p, &"topleft", "%d,%d" % [at.x + d.x, at.y + d.y])
-		p.remove_meta(&"hz_moving_panel")
-
-
-## A part was moved by dx, dy (its loc, topLeft, left …): the other parts of its panel go with it (OCardBase.movePanelPeers)
-func move_panel_peers(m: HZMessage, anchor: HZPart, d: Vector2i) -> void:
-	var pn := panel_of(anchor)
-	if pn == null or d == Vector2i.ZERO:
-		return
-	for p in panel_members(pn):
-		if p == anchor:
-			continue
-		var at := _own_topleft(p)
-		p.set_meta(&"hz_moving_panel", true)
-		set_prop(m, p, &"topleft", "%d,%d" % [at.x + d.x, at.y + d.y])
-		p.remove_meta(&"hz_moving_panel")
 
 
 ## A part's top left at its own place (a timeline's pose aside)
@@ -7675,12 +8107,14 @@ func delete_object(m: HZMessage, obj: Variant) -> void:
 		obj.queue_free()
 		return
 	if obj is HZTileset:
-		# (not while a layer of the card shown uses it: TileLayers.deleteTileset)
-		for l in game.tile_layers_shown(this_card):
-			if l.tileset_id == obj.id:
-				_error(m, _t("%s is used by %s", "%s は %s が使っている") % [obj.short_name(), l.short_name()])
-				return
-		game.tilesets().erase(obj)
+		var used: String = game.delete_tileset(obj)
+		if used != "":
+			_error(m, used)
+		return
+	if obj is HZTemplate and game.template2d_number(obj) > 0:
+		var kept: String = game.delete_template2d(obj)
+		if kept != "":
+			_error(m, kept)
 		return
 	if obj is HZPictureLayer2D:
 		(obj as HZPictureLayer2D).dead = true
@@ -7709,7 +8143,7 @@ func delete_object(m: HZMessage, obj: Variant) -> void:
 			if k is HZPart and k.panel_id == n.hz_id and (k is HZButton or k is HZField or k is HZShape):
 				members.append(k)
 		holder.remove_child(n)
-		n.queue_free()
+		free_node(n)
 		for k in members:
 			if _oxt():
 				await delete_object(m, k)
@@ -7722,10 +8156,98 @@ func delete_object(m: HZMessage, obj: Variant) -> void:
 			await _system(n, &"deleteButton" if n is HZButton else &"deleteField", [])
 			if not is_instance_valid(n) or n.get_parent() == null:
 				return
+		if n.spawned:
+			game.remove_part(n)
+			return
 		n.get_parent().remove_child(n)
-		n.queue_free()
+		free_node(n)
 		return
 	_error(m, _t("Not in Godot yet: deleting this", "Godot ではまだ消せません: ") + _name_of(obj, ""))
+
+
+## The id of a new part of a card or background: past every part's and shape's and past the last one made here, which a
+## deleted part does not give back (OCardBase.newPartId)
+func new_part_id(holder: Node) -> int:
+	var id: int = maxi(1, int(holder.get_meta(&"hz_next_part_id", 0)))
+	for k in holder.get_children():
+		if k is HZPart:
+			id = maxi(id, (k as HZPart).hz_id + 1)
+	holder.set_meta(&"hz_next_part_id", id + 1)
+	return id
+
+
+## A new button (standard, autoHilite, 128 by 32), field (rectangle, 128 by 128) in the middle of the card, or shape
+## (OShape.create's rectangle: 40,40 and 160 by 100, white with a black line 2 wide) over the other parts, with no name
+func new_part(holder: Node, type: String) -> HZPart:
+	var id := new_part_id(holder)
+	var p: HZPart
+	if type == "shape":
+		var sh := HZShape.new()
+		sh.kind = "rectangle"
+		sh.fill = Color.WHITE
+		sh.stroke = Color.BLACK
+		sh.stroke_width = 2.0
+		sh.position = Vector2(40, 40)
+		sh.size = Vector2(160, 100)
+		sh.name = "shape" + str(id)
+		p = sh
+	else:
+		var button := type == "button"
+		p = HZButton.new() if button else HZField.new()
+		p.hz_style = "standard" if button else "rectangle"
+		if button:
+			p.auto_hilite = true
+		var cs: Vector2i = stack.data.card_size if stack != null else Vector2i(512, 342)
+		var sz := Vector2i(128, 32 if button else 128)
+		p.position = Vector2(cs.x / 2 - sz.x / 2, cs.y / 2 - sz.y / 2)
+		p.size = Vector2(sz)
+		p.name = ("Button " if button else "Field ") + str(id)
+	p.hz_id = id
+	holder.add_child(p, true)
+	return p
+
+
+## spawn button, field or shape (SpriteLayer.spawnPart, spawnNewPart): a copy of a part, with its contents and script (else a
+## new one), on the card shown over its parts, in no panel; it is not kept and goes when the card is left. Null: too many
+func spawn_part(m: HZMessage, type: String, src: Variant, part_name: String) -> HZPart:
+	var cd := this_card
+	game.follow(cd)
+	if game.spawned_now().size() >= game.spawn_limit():
+		return null
+	var p: HZPart
+	if src == null:
+		p = new_part(cd, type)
+	else:
+		var from: HZPart = node_of(src)
+		var id := new_part_id(cd)
+		p = from.duplicate()
+		HZStates.copied(from, p) # (its state and states as they are now, its time from 0)
+		# (its behavior's object is each part's own)
+		if p.has_meta(&"behavior_code"):
+			p.remove_meta(&"behavior_code")
+		p.hz_id = id
+		p.panel_id = 0
+		p.name = type + str(id)
+		if from.hz_own != null:
+			# (a part a timeline moves: its own place and look, not what the timeline gives it now)
+			p.hz_own = from.hz_own.duplicate()
+			timelines.unpose(p)
+		# (what the export does not store, duplicate leaves out)
+		if p is HZButton:
+			p.contents = from.contents
+			p.selected_line = from.selected_line
+		elif p is HZField:
+			p.text = text_of(m, src)
+			p.runs = from.runs.duplicate(true)
+			p.rubies = from.rubies.duplicate(true)
+		cd.add_child(p, true)
+	p.spawned = true
+	if part_name != "":
+		p.hz_name = part_name
+	game.note_spawned(p)
+	# (the sprite layer among the card's parts as before)
+	game.place_view(cd)
+	return p
 
 
 ## copy panel (OpenXTalk's copy of a group, OPanel.copyTo): a new panel on that card or background with copies of the members,
@@ -7784,6 +8306,10 @@ func get_prop_async(m: HZMessage, obj: Variant, prop: StringName, adj: StringNam
 
 
 func set_prop_async(m: HZMessage, obj: Variant, prop: StringName, v: Variant) -> void:
+	if not m.stopped and obj != null and HZStates.is_word(str(prop)) and states.takes(obj, str(prop)):
+		# (a state set sends exitState and enterState before the next line: STATE-MACHINE-SPEC-ja.md §4.1)
+		await states.set_word(m, obj, str(prop), v)
+		return
 	set_prop(m, obj, prop, v)
 
 
@@ -7844,7 +8370,7 @@ func put_selection(m: HZMessage, v: Variant, prep: String) -> void:
 		b = a
 	var keep := _open_field
 	var sel := _sel
-	set_text(m, _sel.obj, text.substr(0, a) + val + text.substr(b))
+	set_text(m, _sel.obj, text.substr(0, a) + val + text.substr(b), true)
 	_open_field = keep
 	_sel = sel
 	_sel.from = a + val.length()
@@ -8330,13 +8856,13 @@ func click_at(m: HZMessage, at: Variant, mods: Array) -> void:
 				_click = h.loc
 	_note_click(hit)
 	if hit is HZNode3D:
-		await _system(hit, &"mouseDown")
-		await _system(hit, &"mouseUp")
+		await _click_message(hit, &"mouseDown")
+		await _click_message(hit, &"mouseUp")
 		return
 	if hit == null:
 		await close_open_field(true, true)
-		await _system(this_card, &"mouseDown")
-		await _system(this_card, &"mouseUp")
+		await _click_message(this_card, &"mouseDown")
+		await _click_message(this_card, &"mouseUp")
 		return
 	if hit is HZField and not hit.lock_text:
 		# an unlocked field: the insertion point goes there and it opens (openField), no mouse messages (HyperZebra's
@@ -8353,10 +8879,19 @@ func click_at(m: HZMessage, at: Variant, mods: Array) -> void:
 		return
 	if not (hit is HZField) and not (hit is HZButton and not hit.auto_hilite and hit.family == 0):
 		await close_open_field(true, true)
-	await _system(hit, &"mouseDown")
+	await _click_message(hit, &"mouseDown")
 	if hit is HZButton:
 		_click_hilite(hit)
-	await _system(hit, &"mouseUp")
+	await _click_message(hit, &"mouseUp")
+
+
+## A message of click at, unless a dialogue's window takes it: then the handler goes on when the dialogue waits again
+func _click_message(to: Object, name: StringName) -> void:
+	if dialogue.takes(to, name):
+		if dialogue.now != null:
+			await dialogue.at_rest(dialogue.now)
+	else:
+		await _system(to, name)
 
 
 ## What a click at leaves on a button (HyperZebra's TTalk.clickHilite, HyperCard J-2.3): a button of a family becomes the
@@ -8537,6 +9072,8 @@ func type_text(m: HZMessage, text: Variant, mods: Array) -> void:
 	for ch in str_of(text):
 		# (keyDown goes to the field with the insertion point, else the card)
 		var to: Object = node_of(_sel.obj) if not _sel.is_empty() and node_of(_sel.obj) is HZField else this_card
+		if to == this_card and dialogue.typed(ch):
+			continue
 		var r = await _dispatch(HZMessage.new(&"keyDown", [ch], to, to), _path(to), "on_keydown")
 		if m.stopped:
 			return

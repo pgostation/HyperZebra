@@ -1,0 +1,542 @@
+--@name 番人の間
+--@area 3
+--@at 5,2
+-- The warden's hall. The Stone Warden sleeps here on the star that fell. When the girl steps down from the ledge the
+-- gate shuts behind her and he wakes: he walks at her and swings his staff, leaps and slams the floor (a wave runs along
+-- it both ways: jump it, or stand on a plank), and shakes rocks from the roof (their shadows show where they fall).
+-- After three moves he kneels to rest. Below half his strength he is quicker. Beaten, he crumbles and leaves the
+-- star; touching it ends the game.
+--
+-- The warden's state is the state of model3D "Warden" (one of its states: sleep, wake, walk, wind, slash, crouch, leap,
+-- roar, rest, tired, rise, dying, star, end, gone) and its stateTime the seconds in it (STATE-MACHINE-SPEC-ja.md); what he
+-- does as he comes into a state is in enterState, with how long he stays in those that end by themselves (stateTimeout). wX, wY (his feet), wDir (-1 left, 1 right), wHP of wMax, wActs (moves so
+-- far), wFast (below half).
+
+on roomBuilt
+  create model3D "Warden" from preset "figure/human" with "height 2.4, heads 6, age 0.5, build 0.5, muscle 1, shoulders 1, chest 0.9, hips 0.3, legs 0.45, hands 1, neck 0.2, eyes 0.2, skin 150,138,116, eyecolor 255,190,80, hair none, top none, bottom none, shoes none, style lowpoly, outline 0.02, seed 11"
+  set the scale of model3D "Warden" to 1.25
+  set the pickable of model3D "Warden" to false
+  set the states of model3D "Warden" to "sleep,wake,walk,wind,slash,crouch,leap,roar,rest,tired,rise,dying,star,end,gone"
+  create model3D "Warden Staff" from preset "prop/staff"
+  set the scale of model3D "Warden Staff" to 2
+  set the pickable of model3D "Warden Staff" to false
+  attach3D model3D "Warden Staff" to model3D "Warden" at "rightHand"
+  create model3D "Warden Core" from preset "shape/gem" with "radius 0.2, height 0.46, facets 6"
+  set the color of model3D "Warden Core" to 255,200,120
+  set the emissive of model3D "Warden Core" to 255,140,40
+  set the pickable of model3D "Warden Core" to false
+  attach3D model3D "Warden Core" to model3D "Warden" at "upperChest"
+  set the position of model3D "Warden Core" to 0, 0, 0.2
+  create light3D "Core Light"
+  set the lightType of light3D "Core Light" to "point"
+  set the color of light3D "Core Light" to 255,150,70
+  set the intensity of light3D "Core Light" to 2
+  set the range of light3D "Core Light" to 7
+  -- the rocks that fall and their shadows, the floor waves
+  repeat with i = 1 to 5
+    create model3D ("Fall" && i) from preset "nature/rock" with "seed" && i + 40
+    set the scale of model3D ("Fall" && i) to 0.55
+    set the pickable of model3D ("Fall" && i) to false
+    set the visible of model3D ("Fall" && i) to false
+    create model3D ("Shadow" && i)
+    set the primitive of model3D ("Shadow" && i) to "cylinder 0.6,0.03,20"
+    set the unlit of model3D ("Shadow" && i) to true
+    set the color of model3D ("Shadow" && i) to 20,10,10
+    set the alpha of model3D ("Shadow" && i) to 0.5
+    set the castsShadow of model3D ("Shadow" && i) to false
+    set the pickable of model3D ("Shadow" && i) to false
+    set the visible of model3D ("Shadow" && i) to false
+  end repeat
+  repeat with i = 1 to 2
+    create model3D ("Wave" && i)
+    set the primitive of model3D ("Wave" && i) to "box 0.25,0.45,1.2"
+    set the unlit of model3D ("Wave" && i) to true
+    set the color of model3D ("Wave" && i) to 255,170,90
+    set the alpha of model3D ("Wave" && i) to 0.75
+    set the castsShadow of model3D ("Wave" && i) to false
+    set the pickable of model3D ("Wave" && i) to false
+    set the visible of model3D ("Wave" && i) to false
+  end repeat
+  -- the star
+  create model3D "Star" from preset "shape/star" with "radius 0.55, inner 0.24, thickness 0.14"
+  set the color of model3D "Star" to 255,246,200
+  set the emissive of model3D "Star" to 255,210,110
+  set the pickable of model3D "Star" to false
+  set the visible of model3D "Star" to false
+  create light3D "Star Light"
+  set the lightType of light3D "Star Light" to "point"
+  set the color of light3D "Star Light" to 255,230,160
+  set the intensity of light3D "Star Light" to 0
+  set the range of light3D "Star Light" to 12
+end roomBuilt
+
+on roomEnter
+  global gWarden, wX, wY, wDir, wHP, wMax, wActs, wFast, wAnim, wRocks, wWaves
+  repeat with i = 1 to 9
+    if there is not a model3D ("Gate" && i) then exit repeat
+    set the visible of model3D ("Gate" && i) to false
+  end repeat
+  repeat with i = 1 to 5
+    set the visible of model3D ("Fall" && i) to false
+    set the visible of model3D ("Shadow" && i) to false
+  end repeat
+  repeat with i = 1 to 2
+    set the visible of model3D ("Wave" && i) to false
+  end repeat
+  set the visible of model3D "Star" to false
+  set the intensity of light3D "Star Light" to 0
+  put empty into wRocks
+  put empty into wWaves
+  put empty into wAnim
+  if gWarden is true then
+    -- (beaten: the hall is empty)
+    set the state of model3D "Warden" to "gone"
+    set the visible of model3D "Warden" to false
+    set the intensity of light3D "Core Light" to 0
+    exit roomEnter
+  end if
+  set the state of model3D "Warden" to "sleep"
+  put 20.5 into wX
+  put 3 into wY
+  put -1 into wDir
+  put 20 into wMax
+  put wMax into wHP
+  put 0 into wActs
+  put false into wFast
+  set the visible of model3D "Warden" to true
+  set the emissive of model3D "Warden" to 0,0,0
+  set the emissive of model3D "Warden Core" to 120,60,20
+  set the intensity of light3D "Core Light" to 0.6
+  wardenAnim "sit"
+  placeWarden
+end roomEnter
+
+on roomTick dt
+  global wX, wY, wDir, wHP, wMax, wFast, wLeap, gPX, gPY, gCamFix, gBossBox, gInv
+  set the stateSpeed of model3D "Warden" to 1 -- (the game goes on: so does the time in his state)
+  put the state of model3D "Warden" into s
+  put the stateTime of model3D "Warden" into t
+  if s is "gone" then exit roomTick
+  if s is "sleep" then
+    if gPX > 5.6 then wakeWarden
+    exit roomTick
+  end if
+  rocksTick dt
+  wavesTick dt
+  if s is "star" or s is "end" then
+    starTick dt
+    exit roomTick
+  end if
+  if s is "dying" then
+    dyingTick
+    exit roomTick
+  end if
+  -- the camera keeps both in sight
+  put round((gPX + wX) / 2, 2) & ",7" into gCamFix
+  put 1 into sp
+  if wFast then put 1.45 into sp
+  switch s
+  case "wake"
+    if t > 1.8 then nextMove
+    break
+  case "walk"
+    if gPX > wX then put 1 into wDir
+    else put -1 into wDir
+    put max(5.9, min(26.1, wX + wDir * 2.1 * sp * dt)) into wX
+    if abs(gPX - wX) < 2.8 and abs(gPY - wY) < 3 then
+      set the state of model3D "Warden" to "wind"
+    else if t > 2.6 / sp then
+      nextMove
+    end if
+    break
+  case "slash"
+    -- the staff's reach in front of him
+    if gInv <= 0 then
+      if wDir > 0 then
+        if gPX + 0.3 > wX and gPX - 0.3 < wX + 3.3 and gPY < wY + 3.2 then
+          hurtHero 1, wX
+        end if
+      else
+        if gPX - 0.3 < wX and gPX + 0.3 > wX - 3.3 and gPY < wY + 3.2 then hurtHero 1, wX
+      end if
+    end if
+    break
+  case "leap"
+    put 0.85 / sp into lt
+    put min(1, t / lt) into k
+    put item 1 of wLeap into a
+    put item 2 of wLeap into b
+    put a + (b - a) * k into wX
+    put 3 + 6.5 * 4 * k * (1 - k) into wY
+    if k >= 1 then
+      put 3 into wY
+      slam
+    end if
+    break
+  case "roar"
+    if t > 0.7 then
+      dropRocks
+      set the state of model3D "Warden" to "rest"
+    end if
+    break
+  case "rest"
+    if t > 0.8 / sp then nextMove
+    break
+  end switch
+  placeWarden
+  -- his body: the sword's target and it hurts to touch
+  put the state of model3D "Warden" into s
+  put wX & "," & wY + 1.5 & ",0.85,1.5" into gBossBox
+  if gInv <= 0 and s is not "tired" and s is not "rise" and abs(gPX - wX) < 0.9 and gPY < wY + 2.8 and gPY + 1.4 > wY then hurtHero 1, wX
+end roomTick
+
+-- the game holds this step (a hit stop, the map, a panel: Depths' stepFrame): so does the time in his state
+on roomHold dt
+  set the stateSpeed of model3D "Warden" to 0
+end roomHold
+
+-- what he does as he comes into a state, and how long he stays in those that end by themselves (their stateTimeout)
+on enterState s
+  global wX, wLeap, gPX, wFast
+  put 1 into sp
+  if wFast is true then put 1.45 into sp
+  switch s
+  case "wake"
+    wardenAnim "idle"
+    play "Roar"
+    shakeScreen 0.8
+    break
+  case "wind"
+    wardenAnim "swing", true
+    set the emissive of model3D "Warden Core" to 255,230,160
+    set the stateTimeout of model3D "Warden" to 0.5 / sp & ",slash"
+    break
+  case "slash"
+    play "Slash"
+    set the stateTimeout of model3D "Warden" to "0.22,rest"
+    break
+  case "rest"
+    set the emissive of model3D "Warden Core" to coreGlow()
+    break
+  case "crouch"
+    wardenAnim "idle"
+    set the stateTimeout of model3D "Warden" to 0.4 / sp & ",leap"
+    break
+  case "leap"
+    play "Jump"
+    put wX & "," & max(6.5, min(25.5, gPX)) into wLeap
+    wardenAnim "jump", true
+    break
+  case "roar"
+    wardenAnim "wave", true
+    play "Roar"
+    shakeScreen 0.5
+    break
+  case "tired"
+    wardenAnim "sit"
+    play "Rumble"
+    set the stateTimeout of model3D "Warden" to "2.2,rise"
+    break
+  case "rise"
+    -- (getting up: a moment before his body hurts again, to step back)
+    wardenAnim "idle"
+    set the stateTimeout of model3D "Warden" to "0.5,walk"
+    break
+  case "dying"
+    wardenAnim "idle"
+    play "Kill"
+    break
+  end switch
+end enterState
+
+-- what he does next, in turn: a leap, the rocks, a walk at her, a rest
+on nextMove
+  global wActs, wFast
+  add 1 to wActs
+  if wActs mod 4 = 0 then
+    set the state of model3D "Warden" to "tired"
+    exit nextMove
+  end if
+  get wActs mod 4
+  if it = 1 then
+    set the state of model3D "Warden" to "crouch"
+  else if it = 2 then
+    set the state of model3D "Warden" to "roar"
+  else
+    set the state of model3D "Warden" to "walk"
+  end if
+  if wFast and it is not 2 and random(3) = 1 then dropRocks
+end nextMove
+
+on wakeWarden
+  setGate true
+  set the state of model3D "Warden" to "wake"
+  set the emissive of model3D "Warden Core" to coreGlow()
+  set the intensity of light3D "Core Light" to 2
+  tune "Warden"
+  put localizedText("石の番人") into bg field "Boss Name"
+  show bg shape "Boss Bar Back"
+  show bg shape "Boss Bar"
+  show bg field "Boss Name"
+  showBossBar
+  toast localizedText("石の番人が目を覚ました!"), 1.6
+end wakeWarden
+
+function coreGlow
+  global wFast
+  if wFast then return "255,60,40"
+  return "255,140,40"
+end coreGlow
+
+on showBossBar
+  global wHP, wMax
+  set the rect of bg shape "Boss Bar" to 343, 663, 343 + max(2, round(594 * max(0, wHP) / wMax)), 675
+end showBossBar
+
+on shakeScreen secs
+  global gShake
+  put max(gShake, secs) into gShake
+end shakeScreen
+
+on wardenAnim clip, once
+  global wAnim
+  if clip is wAnim then exit wardenAnim
+  put clip into wAnim
+  if once is true then play animation clip of model3D "Warden"
+  else play animation clip of model3D "Warden" looping
+end wardenAnim
+
+on placeWarden
+  global wX, wY, wDir
+  put the state of model3D "Warden" into s
+  set the position of model3D "Warden" to round(wX, 3), round(wY, 3), -0.2
+  if s is "sleep" then set the rotation of model3D "Warden" to 0, -60, 0
+  else set the rotation of model3D "Warden" to 0, 90 * wDir * 0.7, 0
+  set the position of light3D "Core Light" to round(wX, 2), round(wY + 2.2, 2), 1.4
+  if s is "walk" then wardenAnim "walk speed 2.4"
+end placeWarden
+
+-- he lands: the floor shakes and a wave runs out each way
+on slam
+  global wX, wY, wWaves, wFast
+  play "Slam"
+  shakeScreen 0.6
+  burst "dust", wX - 1 & ",3.1,0.3", 190, 170, 140
+  burst "dust", wX + 1 & ",3.1,0.3", 190, 170, 140
+  put wX - 0.8 & ",-1" & return & wX + 0.8 & ",1" into wWaves
+  set the visible of model3D "Wave 1" to true
+  set the visible of model3D "Wave 2" to true
+  wardenAnim "idle"
+  set the state of model3D "Warden" to "rest"
+  if wFast then dropRocks
+end slam
+
+on wavesTick dt
+  global wWaves, gPX, gPY, gInv, wFast
+  if wWaves is empty then exit wavesTick
+  put empty into keep
+  put 0 into i
+  repeat for each line w in wWaves
+    add 1 to i
+    if w is empty then
+      put return after keep
+      next repeat
+    end if
+    put item 1 of w into x
+    put item 2 of w into d
+    if wFast then put x + d * 11 * dt into x
+    else put x + d * 9 * dt into x
+    if x < 5.3 or x > 26.7 then
+      set the visible of model3D ("Wave" && i) to false
+      put return after keep
+      next repeat
+    end if
+    set the position of model3D ("Wave" && i) to round(x, 3), 3.45, -0.2
+    if gInv <= 0 and abs(x - gPX) < 0.55 and gPY < 3.85 then hurtHero 1, x - d
+    put x & "," & d & return after keep
+  end repeat
+  if keep contains "," then put keep into wWaves
+  else put empty into wWaves
+end wavesTick
+
+-- rocks shaken from the roof: one over the girl, the rest anywhere; each shows its shadow first
+on dropRocks
+  global wRocks, gPX, wFast
+  put 3 into n
+  if wFast then put 5 into n
+  put empty into wRocks
+  repeat with i = 1 to n
+    if i = 1 then put max(6, min(26, gPX)) into x
+    else put 6 + random(200) / 10 into x
+    -- (rock, x, y, time to fall)
+    put x & ",13.6," & -0.25 * (i - 1) & return after wRocks
+    set the position of model3D ("Shadow" && i) to round(x, 2), 3.03, -0.2
+    set the scale of model3D ("Shadow" && i) to 0.3
+    set the visible of model3D ("Shadow" && i) to true
+  end repeat
+  play "Rumble"
+  shakeScreen 0.5
+end dropRocks
+
+on rocksTick dt
+  global wRocks, gPX, gPY, gInv
+  if wRocks is empty then exit rocksTick
+  put empty into keep
+  put 0 into i
+  put false into any
+  repeat for each line r in wRocks
+    add 1 to i
+    if r is empty then
+      put return after keep
+      next repeat
+    end if
+    put item 1 of r into x
+    put item 2 of r into y
+    put item 3 of r + dt into t
+    if t < 0.75 then
+      -- (the warning: the shadow grows)
+      if t > 0 then
+        set the scale of model3D ("Shadow" && i) to round(0.3 + t, 2)
+      end if
+    else
+      put 13.6 - 20 * (t - 0.75) * (t - 0.75) into y
+      set the position of model3D ("Fall" && i) to round(x, 3), round(y, 3), -0.2
+      if not the visible of model3D ("Fall" && i) then set the visible of model3D ("Fall" && i) to true
+      if gInv <= 0 and abs(x - gPX) < 0.7 and y < gPY + 1.5 and y + 0.8 > gPY then hurtHero 1, x
+      if y <= 3.2 then
+        set the visible of model3D ("Fall" && i) to false
+        set the visible of model3D ("Shadow" && i) to false
+        burst "dust", x & ",3.2,0", 170, 150, 120
+        play "Break"
+        put return after keep
+        next repeat
+      end if
+    end if
+    put true into any
+    put x & "," & y & "," & t & return after keep
+  end repeat
+  if any then put keep into wRocks
+  else put empty into wRocks
+end rocksTick
+
+-- the sword hit him
+on bossHit n
+  global wHP, wMax, wFast, gStopT, gFace, wX, wY
+  if the state of model3D "Warden" is among the items of "sleep,gone,dying,star,end" then exit bossHit
+  subtract n from wHP
+  play "Hit"
+  burst "hit", wX - gFace * 0.4 & "," & wY + 1.6 & ",0.6", 255, 220, 160
+  put 0.06 into gStopT
+  set the emissive of model3D "Warden" to 120,110,90
+  send "unflash" to me in 0.1 seconds
+  showBossBar
+  if wHP <= 0 then
+    wardenDown
+  else if not wFast and wHP <= wMax / 2 then
+    put true into wFast
+    set the emissive of model3D "Warden Core" to coreGlow()
+    set the color of light3D "Core Light" to 255,90,60
+    play "Roar"
+    shakeScreen 0.6
+  end if
+end bossHit
+
+on unflash
+  if the state of model3D "Warden" is not "gone" then set the emissive of model3D "Warden" to 0,0,0
+end unflash
+
+-- beaten: he shakes, breaks apart, and the star is left where he stood
+on wardenDown
+  global gBossBox, wRocks, wWaves
+  put empty into gBossBox
+  set the state of model3D "Warden" to "dying"
+  play stop on soundChannel "Music" with fade 1 second
+  put empty into wWaves
+  set the visible of model3D "Wave 1" to false
+  set the visible of model3D "Wave 2" to false
+  repeat with i = 1 to 5
+    set the visible of model3D ("Fall" && i) to false
+    set the visible of model3D ("Shadow" && i) to false
+  end repeat
+  put empty into wRocks
+end wardenDown
+
+on dyingTick
+  global wX, wY, wLastPop, gCamFix
+  put the stateTime of model3D "Warden" into t
+  put round(wX, 2) & ",6" into gCamFix
+  set the position of model3D "Warden" to round(wX + (random(20) - 10) / 100, 3), wY, -0.2
+  if trunc(t * 4) is not wLastPop then
+    put trunc(t * 4) into wLastPop
+    burst "smoke", wX + (random(20) - 10) / 10 & "," & wY + random(30) / 10 & ",0.4", 150, 130, 110
+    play "Break"
+    shakeScreen 0.25
+  end if
+  if t > 2.4 then
+    set the visible of model3D "Warden" to false
+    set the intensity of light3D "Core Light" to 0
+    burst "explosion", wX & "," & wY + 1.5 & ",0.4", 255, 210, 140
+    burst "magic", wX & "," & wY + 1.5 & ",0.4", 255, 236, 170
+    play "Slam"
+    shakeScreen 0.6
+    hide bg shape "Boss Bar Back"
+    hide bg shape "Boss Bar"
+    hide bg field "Boss Name"
+    set the visible of model3D "Star" to true
+    set the intensity of light3D "Star Light" to 3
+    setGate false
+    set the state of model3D "Warden" to "star"
+    put empty into gCamFix
+    toast localizedText("星が残された"), 2
+  end if
+end dyingTick
+
+-- the star floats where he stood; touching it ends the journey
+on starTick dt
+  global wX, gPX, gPY
+  put the stateTime of model3D "Warden" into t
+  if the state of model3D "Warden" is "star" then
+    put 3.9 + sin(t * 2.2) * 0.2 into y
+    set the position of model3D "Star" to round(wX, 2), round(y, 3), 0
+    set the rotation of model3D "Star" to 0, round(t * 80, 1), 0
+    set the position of light3D "Star Light" to round(wX, 2), round(y, 3), 1.2
+    if abs(wX - gPX) < 0.9 and gPY < y + 0.5 and gPY + 1.6 > y then
+      set the state of model3D "Warden" to "end"
+      set the state of this stack to "scene"
+      heroAnim "idle"
+      play "Star"
+      burst "confetti", wX & "," & y & ",0.3", 255, 236, 170
+      wardenBeaten
+    end if
+  else
+    -- (the star rises up and away)
+    put 3.9 + t * t * 3 into y
+    set the position of model3D "Star" to round(wX, 2), round(y, 3), 0
+    set the rotation of model3D "Star" to 0, round(t * 300, 1), 0
+    set the position of light3D "Star Light" to round(wX, 2), round(y, 3), 1.2
+    set the intensity of light3D "Star Light" to 3 + t * 2
+    if t > 2.2 then
+      set the state of this stack to "away"
+      lock screen
+      go card "エンディング"
+      unlock screen with visual effect dissolve slowly
+    end if
+  end if
+end starTick
+-- (the room's tiles: the legend is at the top of the background script)
+--|############################
+--|############################
+--|..|........................#
+--|..|........................#
+--|..|........................#
+--|#####......................#
+--|#####......................#
+--|#####......................#
+--|#####......................#
+--|#####....====...====.......#
+--|#####......................#
+--|#####......................#
+--|#####.t.............@....t.#
+--|############################
+--|############################
+--|############################

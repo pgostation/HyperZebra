@@ -4,8 +4,6 @@ import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.util.Locale;
-import java.util.Map;
 
 /**
  * Whole-image operations for scripts: imageFilter (a pixel script, TalkPixelScript), imageCombine, imageCreate, imageSize,
@@ -17,8 +15,8 @@ import java.util.Map;
 final class TalkImage {
 	private TalkImage() {}
 
-	static final int MAX_SIDE = 16384;
-	static final long MAX_PIXELS = 50_000_000L;
+	static final int MAX_SIDE = ImageWords.MAX_SIDE;
+	static final long MAX_PIXELS = ImageWords.MAX_PIXELS;
 
 	// ---- data <-> pictures ----
 
@@ -111,7 +109,7 @@ final class TalkImage {
 		TalkPixelScript script = TalkPixelScript.compile(params[1]);
 		int w = src.getWidth(), h = src.getHeight();
 		if(params.length == 4) {
-			w = whole(params[2], "imageFilter"); h = whole(params[3], "imageFilter");
+			w = ImageWords.whole(params[2], "imageFilter"); h = ImageWords.whole(params[3], "imageFilter");
 			if(w < 1 || h < 1 || w > MAX_SIDE || h > MAX_SIDE || (long)w*h > MAX_PIXELS) throw new xTalkException("imageCreate: the image is too large or empty: {0} x {1}", w, h);
 		}
 		return data(script.run(src, w, h, 1));
@@ -119,35 +117,18 @@ final class TalkImage {
 
 	/** imageCombine(base, top [, x, y | "x,y" [, mode [, opacity]]]): top drawn on base with its top left at x,y */
 	static String imageCombine(String[] params) throws xTalkException {
-		String usage = "imageCombine(base, top [, x, y [, \"multiply\" [, 50]]])";
-		if(params == null || params.length < 2 || params.length > 6) throw new xTalkException("Wrong number of arguments for {0}: {1}", "imageCombine", usage);
+		if(params == null || params.length < 2 || params.length > 6) throw new xTalkException("Wrong number of arguments for {0}: {1}", "imageCombine", ImageWords.COMBINE_USAGE);
 		BufferedImage base = image(params[0], "imageCombine"), top = image(params[1], "imageCombine");
-		int i = 2, x = 0, y = 0;
-		if(i < params.length) {
-			if(params[i].contains(",")) {
-				String[] p = params[i].split(",");
-				if(p.length != 2) throw new xTalkException("Wrong number of arguments for {0}: {1}", "imageCombine", usage);
-				x = whole(p[0], "imageCombine"); y = whole(p[1], "imageCombine");
-				i++;
-			}else {
-				if(i+1 >= params.length) throw new xTalkException("Wrong number of arguments for {0}: {1}", "imageCombine", usage);
-				x = whole(params[i], "imageCombine"); y = whole(params[i+1], "imageCombine");
-				i += 2;
-			}
-		}
-		String mode = i < params.length ? params[i++].trim() : "normal";
-		int opacity = i < params.length ? clamp(whole(params[i], "imageCombine"), 0, 100) : 100;
-		return data(combine(base, top, x, y, mode, opacity));
+		int[] place = new int[4];
+		int blend = ImageWords.combineArguments(params, place);
+		return data(combine(base, top, place[0], place[1], blend, place[2]));
 	}
 
-	static BufferedImage combine(BufferedImage base, BufferedImage top, int x, int y, String mode, int opacity) throws xTalkException {
-		int blend = mode.isEmpty() || mode.equalsIgnoreCase("normal") ? MyPanel.blendMode.Copy : PaintLayer.parseBlend(mode);
-		if(blend < 0 || mode.equalsIgnoreCase("blend")) throw new xTalkException("imageCombine: unknown mode {0} (normal, add, subtract, multiply, screen, darken, lighten, difference, hue, color, saturation, luminosity)", mode);
+	static BufferedImage combine(BufferedImage base, BufferedImage top, int x, int y, int blend, int opacity) {
 		BufferedImage out = copy(base);
 		BufferedImage layer = blank(base.getWidth(), base.getHeight());
-		Graphics2D g = layer.createGraphics();
-		g.drawImage(top, x, y, null);
-		g.dispose();
+		// (its pixels as they are: drawImage rounds the colour of half-clear ones, and the browser player has no Graphics2D)
+		ImageWords.place(pixels(top), top.getWidth(), top.getHeight(), pixels(layer), layer.getWidth(), layer.getHeight(), x, y);
 		PaintLayers.blendOnto(out, layer, blend, opacity, null);
 		return out;
 	}
@@ -165,10 +146,10 @@ final class TalkImage {
 
 	static String imageCreate(String[] params) throws xTalkException {
 		if(params == null || params.length < 2 || params.length > 3) throw new xTalkException("Wrong number of arguments for {0}: {1}", "imageCreate", "imageCreate(width, height [, \"#FF0000\"])");
-		int w = whole(params[0], "imageCreate"), h = whole(params[1], "imageCreate");
+		int w = ImageWords.whole(params[0], "imageCreate"), h = ImageWords.whole(params[1], "imageCreate");
 		if(w < 1 || h < 1 || w > MAX_SIDE || h > MAX_SIDE || (long)w*h > MAX_PIXELS) throw new xTalkException("imageCreate: the image is too large or empty: {0} x {1}", w, h);
 		BufferedImage out = blank(w, h);
-		if(params.length > 2 && !params[2].trim().isEmpty()) java.util.Arrays.fill(pixels(out), color(params[2].trim()));
+		if(params.length > 2 && !params[2].trim().isEmpty()) java.util.Arrays.fill(pixels(out), ImageWords.color(params[2].trim()));
 		return data(out);
 	}
 
@@ -176,46 +157,6 @@ final class TalkImage {
 	static String imageSize(String data) throws xTalkException {
 		BufferedImage img = image(data, "imageSize");
 		return img.getWidth() + "," + img.getHeight();
-	}
-
-	private static int whole(String s, String function) throws xTalkException {
-		try { return (int)Math.round(Double.parseDouble(s.trim())); }
-		catch(NumberFormatException e){ throw new xTalkException("{0}: a number is required here: {1}", function, s); }
-	}
-
-	private static int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
-	private static int c255(double v) { return v <= 0 ? 0 : v >= 255 ? 255 : (int)(v + 0.5); }
-
-	// ---- colours ----
-
-	private static final Map<String,Integer> NAMES = Map.ofEntries(
-		Map.entry("black", 0xFF000000), Map.entry("white", 0xFFFFFFFF), Map.entry("red", 0xFFFF0000), Map.entry("green", 0xFF00FF00),
-		Map.entry("blue", 0xFF0000FF), Map.entry("yellow", 0xFFFFFF00), Map.entry("cyan", 0xFF00FFFF), Map.entry("magenta", 0xFFFF00FF),
-		Map.entry("gray", 0xFF808080), Map.entry("grey", 0xFF808080), Map.entry("orange", 0xFFFF8000), Map.entry("purple", 0xFF800080),
-		Map.entry("pink", 0xFFFFC0CB), Map.entry("brown", 0xFF8B4513), Map.entry("transparent", 0x00000000), Map.entry("clear", 0x00000000));
-
-	/** #RGB, #RRGGBB, #RRGGBBAA, a name, or "r,g,b[,a]" (0-255) as ARGB */
-	static int color(String s) throws xTalkException {
-		String t = s.trim().toLowerCase(Locale.ROOT);
-		Integer named = NAMES.get(t);
-		if(named != null) return named;
-		if(t.startsWith("#")) {
-			String h = t.substring(1);
-			try {
-				if(h.length() == 3) { int v = Integer.parseInt(h, 16); return 0xFF000000 | ((v>>8&15)*17)<<16 | ((v>>4&15)*17)<<8 | (v&15)*17; }
-				if(h.length() == 6) return 0xFF000000 | Integer.parseInt(h, 16);
-				if(h.length() == 8) { long v = Long.parseLong(h, 16); return (int)((v & 0xFF) << 24 | v >>> 8); }
-			}catch(NumberFormatException e){ /* below */ }
-		}
-		String[] p = t.split(",");
-		if(p.length == 3 || p.length == 4) {
-			try {
-				int r = c255(Double.parseDouble(p[0].trim())), g = c255(Double.parseDouble(p[1].trim())), b = c255(Double.parseDouble(p[2].trim()));
-				int a = p.length == 4 ? c255(Double.parseDouble(p[3].trim())) : 255;
-				return a<<24 | r<<16 | g<<8 | b;
-			}catch(NumberFormatException e){ /* below */ }
-		}
-		throw new xTalkException("Not a colour: {0} (a name, #RRGGBB or r,g,b)", s);
 	}
 
 	// ---- screen effects ----

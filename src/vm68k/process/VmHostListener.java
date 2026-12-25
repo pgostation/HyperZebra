@@ -7,6 +7,9 @@ interface VmHostListener {
 	void postMouse(boolean down,int globalH,int globalV,int modifiers,long when);
 	void postKey(int what,int keyCode,int charCode,int modifiers);
 	void postMenuSelection(int menuId,int item);
+	/** A press in the menu bar of a host that tracks the menus itself (VmHost.tracksMenuBar): the program gets the mouse-down
+	 *  there, and the menus open in the MenuSelect it calls for it */
+	default void postMenuBarPress(int globalH,int globalV,int modifiers){}
 	void postMenuKey(int menuId,int item,int charCode,int modifiers);
 	/** The user opened menu {@code menuId} of the host bar: the program may update it first (its MBarHook, see
 	 *  MenuManager68k.prepareOpening); true when it did so within {@code timeoutMillis}. */

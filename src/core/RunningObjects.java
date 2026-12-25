@@ -54,7 +54,7 @@ final class RunningObjects {
 	/** The properties the pane follows for an object (its kind's, then its custom ones) */
 	static List<String> propertyNames(OObject o) {
 		List<String> out = new ArrayList<>();
-		if (o instanceof OSprite) out.addAll(List.of("name", "id", "loc", "velocity", "rotation", "scale", "opacity", "visible", "depth", "animation", "frame", "group", "spawned", "template"));
+		if (o instanceof OSprite) out.addAll(List.of("name", "id", "loc", "velocity", "walking", "rotation", "scale", "opacity", "visible", "depth", "animation", "frame", "group", "spawned", "template"));
 		else if (o instanceof ONode3D n && n.kind == ONode3D.EMITTER) out.addAll(List.of("name", "id", "position", "particleCount", "emitting", "emitRate", "preset", "visible"));
 		else if (o instanceof ONode3D) out.addAll(List.of("name", "id", "position", "rotation", "scale", "visible"));
 		else if (o instanceof OTileLayer) out.addAll(List.of("name", "id", "tileset", "size", "origin", "depth", "visible", "opacity", "tileCount"));
@@ -66,6 +66,8 @@ final class RunningObjects {
 		else if (o instanceof OCard) out.addAll(List.of("name", "id", "number"));
 		else if (o instanceof OBackground) out.addAll(List.of("name", "id"));
 		else out.addAll(List.of("name", "id"));
+		// its state machine (STATE-MACHINE-SPEC-ja.md §8): a value typed in sets it as a script does (exitState, enterState)
+		if (o != null && o.stateRec != null && TTalk.spritesOn()) out.addAll(List.of("state", "stateTime", "previousState", "stateSpeed", "stateTimeout"));
 		if (o != null && o.userProps != null) for (String k : o.userProps.keySet()) if (!k.startsWith("hz")) out.add(k);
 		return out;
 	}
@@ -79,6 +81,7 @@ final class RunningObjects {
 		if (o instanceof OTileCell c) return alive(c.layer) && c.c1 < c.layer.cols && c.r1 < c.layer.rows;
 		if (o instanceof OCard || o instanceof OBackground) return true;
 		OObject parent = o == null ? null : o.parent;
+		if (o instanceof OShape && parent instanceof OCardBase cb) { java.util.List<OShape> shapes = cb.shapeList; return shapes != null && shapes.contains(o); }
 		return parent instanceof OCardBase cb && cb.partsList.contains(o);
 	}
 
@@ -178,8 +181,8 @@ final class RunningObjects {
 		for (int i = shown.size() - 1; i >= 0; i--) {
 			OSprite s = shown.get(i);
 			if (!s.getVisible()) continue;
-			double w = s.width() / 2, h = s.height() / 2;
-			if (x >= s.x - w && x < s.x + w && y >= s.y - h && y < s.y + h) return s;
+			double w = s.width() / 2, h = s.height() / 2, sx = x / cd.spriteZoom + cd.spriteScrollX, sy = y / cd.spriteZoom + cd.spriteScrollY;
+			if (sx >= s.x - w && sx < s.x + w && sy >= s.y - h && sy < s.y + h) return s;
 		}
 		return null;
 	}
@@ -187,7 +190,11 @@ final class RunningObjects {
 	/** Where an object is on the card (card coordinates): {left, top, width, height}, or null */
 	static double[] bounds(OObject o) {
 		if (!alive(o)) return null;
-		if (o instanceof OSprite s) return new double[]{s.x - s.width() / 2, s.y - s.height() / 2, s.width(), s.height()};
+		if (o instanceof OSprite s) {
+			OCard cd = s.stack() == null ? null : s.stack().curCard;
+			double z = cd == null ? 1 : cd.spriteZoom, sx = cd == null ? 0 : cd.spriteScrollX, sy = cd == null ? 0 : cd.spriteScrollY;
+			return new double[]{(s.x - s.width() / 2 - sx) * z, (s.y - s.height() / 2 - sy) * z, s.width() * z, s.height() * z};
+		}
 		if (o instanceof OButton || o instanceof OField || o instanceof OShape) return new double[]{o.left, o.top, o.width, o.height};
 		if (o instanceof OTileCell c && c.layer.stack() != null && c.layer.stack().curCard != null) {
 			OCard cd = c.layer.stack().curCard;

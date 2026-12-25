@@ -182,7 +182,7 @@ final class PpcRave {
 		l.register(lib,"QABigMemoryDelete",(r,c)->{if(arg(0)!=0)tb("DisposePtr",arg(0));});
 	}
 	private int notificationRefNum,currentEngineRefCon;
-	private void deleteImage(int ref){RaveRenderer.Texture t=textures.remove(ref);if(t!=null){noCopy.remove(t);textureFrame.remove(t);if(Gpu3d.current!=null)Gpu3d.current.forget(t);}free(ref);}
+	private void deleteImage(int ref){RaveRenderer.Texture t=textures.remove(ref);if(t!=null){noCopy.remove(t);textureFrame.remove(t);Gpu3d g=Gpu3d.cardOfThread();if(g!=null)g.forget(t);}free(ref);}
 	private static final int NOT_OURS=Integer.MIN_VALUE;
 	/** Calls a registered engine's texture/bitmap method {@code tag} with {@code object}; NOT_OURS when the engine is ours. */
 	private int foreign(int engineRef,int tag,int object) throws M68kException {
@@ -476,6 +476,7 @@ final class PpcRave {
 			for(int y=0;y<h;y++){int o=y*rb,i=y*w;for(int xx=0;xx<w;xx++,o+=4){int v=c[i+xx];b[o]=(byte)(v>>>24);b[o+1]=(byte)(v>>>16);b[o+2]=(byte)(v>>>8);b[o+3]=(byte)v;}}
 		}
 		memory.load(x.bufferBase,b,0,rb*h);
+		Stereo68k.frame(r.stereoTarget(),x.bufferBase,0,0,w,h); // (where the frame is now: a headset's right eye follows it on)
 	}
 	private byte[] rowBytes=new byte[0];
 	/** Reads the guest image back into the colour buffer (after the program drew into it). */
@@ -534,6 +535,7 @@ final class PpcRave {
 		// the part of the context's rectangle inside the pixmap
 		int x0=Math.max(0,-x.left),x1=Math.min(r.width,x.memWidth-x.left),y0=Math.max(0,-x.top),y1=Math.min(r.height,x.memHeight-x.top),w=x1-x0;
 		if(w<=0||y1<=y0||x.memBase==0)return;
+		Stereo68k.frame(r.stereoTarget(),x.memBase,x.left,x.top,r.width,r.height);
 		byte[] row=rowBytes=rowBytes.length>=w*bpp?rowBytes:new byte[w*bpp];
 		int[] colour=r.pixels();
 		for(int y=y0;y<y1;y++){

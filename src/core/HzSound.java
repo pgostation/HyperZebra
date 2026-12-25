@@ -38,6 +38,30 @@ final class HzSound {
 			|| s.startsWith("OggS");
 	}
 
+	/**
+	 * How much of the decoded sounds is kept for the next play (the player's page and the desktop: SOUND-MIXER-SPEC-ja.md §17),
+	 * in samples (frames times channels). A sound of LONG_SAMPLES or more (12 s of 44.1 kHz mono: music) counts, and of those
+	 * not playing the ones played longest ago go when all together are over KEPT_SAMPLES: 96 MB as the page has them (floats),
+	 * 48 MB as the desktop does - six pieces of a minute (stereo, 32 kHz): the one playing, the one before it and four read
+	 * ahead. Shorter ones stay.
+	 */
+	static final int LONG_SAMPLES = 1 << 19, KEPT_SAMPLES = 24 << 20;
+
+	int samples() { return stereo() ? frames() * 2 : frames(); }
+
+	/** Room for a sound of so many samples among those kept (the one played longest ago first): drop lets go of one, or says
+	 *  false when it has to stay */
+	static <K, V> void makeRoom(java.util.Map<K, V> kept, java.util.function.ToIntFunction<V> samples, int coming, java.util.function.Predicate<java.util.Map.Entry<K, V>> drop) {
+		if (coming < LONG_SAMPLES) return;
+		long all = coming;
+		for (V v : kept.values()) { int n = samples.applyAsInt(v); if (n >= LONG_SAMPLES) all += n; }
+		for (java.util.Iterator<java.util.Map.Entry<K, V>> i = kept.entrySet().iterator(); all > KEPT_SAMPLES && i.hasNext(); ) {
+			java.util.Map.Entry<K, V> e = i.next();
+			int n = samples.applyAsInt(e.getValue());
+			if (n >= LONG_SAMPLES && drop.test(e)) { i.remove(); all -= n; }
+		}
+	}
+
 	HzSound(short[] left, short[] right, double rate) { this.left = left; this.right = right == null ? left : right; this.rate = rate; }
 
 	int frames() { return left.length; }

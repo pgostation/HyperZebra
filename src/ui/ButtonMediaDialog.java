@@ -46,7 +46,8 @@ final class ButtonMediaDialog extends JDialog {
     static void open(IconTypeEditor icons,OButton button,File file){
         for(Window child:icons.getOwnedWindows()){
             if(child instanceof ButtonMediaDialog dialog&&dialog.isDisplayable()){
-                if(file!=null&&!dialog.busy)dialog.selectFile(file);
+                if(dialog.button!=button&&!dialog.busy){dialog.dispose();continue;} // (another button's: this one's is wanted)
+                if(file!=null&&!dialog.busy&&dialog.button==button)dialog.selectFile(file);
                 dialog.toFront();
                 return;
             }
@@ -159,7 +160,7 @@ final class ButtonMediaDialog extends JDialog {
     private void control(String action){OCard cd=card();if(cd!=null){stack.animations.control(button,cd,action);AnimationDesktop.changed(stack);refresh();}}
     private void refresh(){
         if(busy)return;
-        if(stack!=HZ.stack()||stack.curCard==null){dispose();return;}
+        if(stack!=HZ.stack()||stack.curCard==null||!AuthoringUndo.attached(button)){dispose();return;} // (the button deleted too)
         OCard cd=card();if(cd==null)return;
         if(!button.media.active()){status.setText(International.t("No media assigned"));return;}
         String error=stack.animations.mediaError(button,cd);
@@ -173,7 +174,7 @@ final class ButtonMediaDialog extends JDialog {
         icons.refreshButtonIcon();
     }
     private void apply(){
-        if(busy||stack!=HZ.stack())return;
+        if(busy||stack!=HZ.stack()||!AuthoringUndo.attached(button))return;
         final ButtonMedia old=button.media;
         final Boolean kindNow=draftVideo();
         if(kindNow==null){JOptionPane.showMessageDialog(this,International.t("Choose a GIF or MP4 file."),International.t("GIF / MP4…"),JOptionPane.ERROR_MESSAGE);return;}
@@ -200,7 +201,7 @@ final class ButtonMediaDialog extends JDialog {
                     return new Object[]{info,image};
                 }
                 protected void done(){try{
-                    Object[] result=get();if(!isDisplayable()||stack!=HZ.stack())return;
+                    Object[] result=get();if(!isDisplayable()||stack!=HZ.stack()||!AuthoringUndo.attached(button))return;
                     Rsrc resources=icons.session.work;
                     int id=keep?old.resource:link?0:video?MediaImport.addFile(resources,file,"VIDE",16000):MediaImport.addAnimation(resources,file.getName(),(byte[])result[0],16000);
                     String uri=link?MediaFiles.reference(stack,file).toString():"";

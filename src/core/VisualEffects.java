@@ -24,6 +24,12 @@ final class VisualEffects {
         return false;
     }
     boolean pixelScript() { return pixel!=null; }
+    /** The same with the pixel filter's new name, when it is the one that had that name (Pixel Effects…, its name changed) */
+    VisualEffects pixelRenamed(String from,String to) {
+        if (pixel==null || !PixelEffects.sameName(pixel.name(),from)) return this;
+        int comma=text.indexOf(',');
+        return new VisualEffects("pixel "+to+(comma<0?"":text.substring(comma)),strength,filter,new PixelEffects.Selection(to,pixel.parameters()));
+    }
     /** Whether the effects blur by a card pixel or more (SvgFilter.softens): a picture of them at the card's own pixels shows
      *  all there is, so a magnified or Retina screen may work them out at that size and draw them larger (EffectsPainter) */
     boolean softens() { return pixel==null && strength>=100 && filter.softens(); }
@@ -193,6 +199,27 @@ final class VisualEffects {
         return output;
     }
     int padding(){return filter.padding();}
+    /**
+     * The effects as an SVG filter the browser's page applies itself over the layers it composes with the card's 3D space
+     * (PlayerHost.presentComposed): null when the browser would not draw them as drawRegion does - none, a pixel filter, a
+     * screen effect (HyperZebra's own steps). Worked out on the colours' own values (sRGB, as SvgFilter does) over the
+     * layers' area only, its sizes scale times card pixels (the canvas's pixels), and the strength mixed in as the last step:
+     * an arithmetic composite of the result and the layers, their premultiplied values in and out by the strength, as blend.
+     */
+    String pageFilter(double scale) {
+        if (!active() || pixel!=null || !filter.browserDrawn()) return null;
+        Object[] kept=pageSvg;
+        if (kept!=null && (Double)kept[0]==scale) return (String)kept[1];
+        StringBuilder svg=new StringBuilder(filter.scaled(scale).toSvg(" color-interpolation-filters=\"sRGB\" x=\"0\" y=\"0\" width=\"1\" height=\"1\""));
+        if (strength<100) {
+            float t=strength/100;
+            svg.insert(svg.lastIndexOf("</filter>"),"<feComposite in2=\"SourceGraphic\" operator=\"arithmetic\" k1=\"0\" k2=\""+t+"\" k3=\""+(1-t)+"\" k4=\"0\"/>\n");
+        }
+        pageSvg=new Object[]{scale,svg.toString()};
+        return svg.toString();
+    }
+    /** the last pageFilter: its scale and markup (a cache: the effects stay immutable) */
+    private volatile Object[] pageSvg;
     /** Whole scene or card layer (its painter may use width/height). */
     void draw(Gfx target,Consumer<Gfx> painter) { draw(target,null,painter); }
     void draw(Gfx target,OCard card,Consumer<Gfx> painter) {

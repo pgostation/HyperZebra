@@ -250,11 +250,14 @@ final class Scene3DPart {
 	 *  it elsewhere - a card's own values of a background's scene - never reach another node) */
 	int lastNodeId;
 
-	/** A new node id: one more than any the scene has given */
+	/** A new node id: one more than any the scene has given (or, while hz mcp does a 3D change again, the id it gave the
+	 *  first time: GivenIds, when that one is above them) */
 	int newNodeId(){
 		int max=lastNodeId;
 		for(ONode3D n:nodes)max=Math.max(max,n.id);
-		lastNodeId=max+1;
+		Integer again=GivenIds.nodeAgain();
+		lastNodeId=again!=null&&again>max?again:max+1;
+		GivenIds.gaveNode(lastNodeId);
 		return lastNodeId;
 	}
 
@@ -450,7 +453,54 @@ final class Scene3DPart {
 		Scene3DPart bg=backgroundWorld();
 		int key=bg==null?revision:revision*31+bg.revisionNow();
 		int live=Camera3DTrack.liveKey(this); // (a timeline moving the camera: VR-SPEC-ja.md §8.4)
-		return live==0?key:key*31+live;
+		if(live!=0)key=key*31+live;
+		CameraBlend3D.Blend bl=blend;
+		if(bl!=null)key=key*31+Double.hashCode(bl.k);
+		double[] sh=shakeNow();
+		return sh==null?key:key*31+java.util.Arrays.hashCode(sh);
+	}
+
+	/** tween the camera (CameraBlend3D, FOLLOW-CAMERA-3D-SPEC-ja.md §3.4): the change of camera the picture is on its way through */
+	volatile CameraBlend3D.Blend blend;
+	/** The camera the picture is drawn from now, before a timeline's, the viewOffset and a shake (what a change of camera starts
+	 *  from: worked out now, not the last picture drawn, which the screen may have drawn or not since a script moved the camera);
+	 *  null: no camera node */
+	Render3DScene.Camera picture(){
+		ONode3D cam=camera();
+		if(cam==null)return null;
+		Render3DScene.Camera c=CameraBlend3D.pose(cam);
+		CameraBlend3D.mix(blend,c);
+		return c;
+	}
+
+	/** shake camera now (FOLLOW-CAMERA-3D-SPEC-ja.md §3.6): the offset of the card's sprite layer (x, y pixels and a turn) when
+	 *  this is the 3D space the current card shows, else null */
+	private double[] shakeNow(){
+		if(!world)return null;
+		OStack st=HZ.stack();
+		OCard cd=st==null?null:st.curCard;
+		if(cd==null||Scene3DWorld.shown(cd)!=this)return null;
+		return CameraShake.offset(cd,false);
+	}
+	/**
+	 * The camera turned a little so that the middle of the picture moves by the shake's x, y (card pixels, of a picture height
+	 * pixels high) and turns by its degrees, as the sprites do: turned, not moved, so it never goes into a wall and leaves no
+	 * edge bare (an orthographic camera moves across, as its picture does not change with a turn)
+	 */
+	static void shake(Render3DScene.Camera c,double[] o,double height){
+		if(height<=0)return;
+		float[] q=c.rotation;
+		if(c.projection==Render3DScene.Camera.ORTHOGRAPHIC){
+			double k=c.height/height;
+			float[] right=Math3D.rotate(q,new float[]{1,0,0}),up=Math3D.rotate(q,new float[]{0,1,0});
+			for(int i=0;i<3;i++)c.position[i]+=(float)(-right[i]*o[0]*k+up[i]*o[1]*k);
+			c.position=c.position.clone();
+			c.rotation=Math3D.quatNormalize(Math3D.quatMul(q,Math3D.quatFromEuler(0,0,(float)o[2])));
+			return;
+		}
+		double f=height/2/Math.tan(Math.toRadians(c.fieldOfView)/2); // (pixels from the eye to the picture)
+		float down=(float)Math.toDegrees(Math.atan(o[1]/f)),left=(float)Math.toDegrees(Math.atan(o[0]/f));
+		c.rotation=Math3D.quatNormalize(Math3D.quatMul(q,Math3D.quatFromEuler(down,left,(float)o[2])));
 	}
 
 	// ================================================================== the sky (3D-MODELER-SPEC-ja.md §3.1)
@@ -534,7 +584,11 @@ final class Scene3DPart {
 			c.position=cam.worldPosition(); c.rotation=cam.worldRotation();
 			c.projection=cam.orthographic?Render3DScene.Camera.ORTHOGRAPHIC:Render3DScene.Camera.PERSPECTIVE;
 			c.fieldOfView=cam.fieldOfView; c.near=cam.near; c.far=cam.far; c.height=cam.orthoHeight;
+			CameraBlend3D.mix(blend,c); // (a change of camera on its way: §3.4)
 			Camera3DTrack.live(this,cam,c);
+			CameraBlend3D.offset(cam,c); // (viewOffset: the picture only, §3.5)
+			double[] sh=shakeNow();
+			if(sh!=null)shake(c,sh,shape.height);
 		}else{
 			float[][] v=defaultView();
 			c.position=v[0]; c.rotation=Math3D.quatLookAt(v[0],v[1]);
@@ -574,7 +628,7 @@ final class Scene3DPart {
 				if(!n.recipe.isEmpty()&&n.parentNode()==null&&n.recipe.startsWith("building/shop"))Scene3DPresets.followBoards(n); // (its sign: a button)
 				n.updateMaterial();
 				Render3DScene.Node r=n.renderNode;
-				n.toRender(r); r.world=n.world(); r.visible=n.isShown(); r.id=n.id;
+				n.toRender(r); r.world=n.world(); r.visible=n.isShown()&&!Follow3D.hidden(n,cam); r.id=n.id; // (a camera that follows too near it: not drawn, FOLLOW-CAMERA-3D-SPEC-ja.md §4.2)
 				r.castsShadow=n.castsShadow;
 				s.nodes.add(r);
 			}else if(n.kind==ONode3D.EMITTER){
@@ -737,6 +791,28 @@ final class Scene3DPart {
 	}
 
 	/**
+	 * The time (GameClock) the models' poses are taken at. A frame has one for all there is of it: the pointer's look for what is
+	 * under it (hitNow) and then the picture with each of its views (holdPoses … letPosesGo). Each took the clock's own before, and
+	 * every figure was posed again for each - twice a frame in the browser's player, most of its work in a wood full of people.
+	 * The clock's now otherwise, and where no picture was drawn lately (a headless run).
+	 */
+	static synchronized long poseTime(){
+		long now=GameClock.now();
+		return posesHeld&&now-posesAt>=0&&now-posesAt<=POSES_KEPT?posesAt:now;
+	}
+	private static final long POSES_KEPT=50_000_000L;
+	private static long posesAt,picturedAt;
+	private static boolean posesHeld,pictured;
+	/** The poses of the next frame are those of now, when they are not held already */
+	private static synchronized void holdPoses(boolean drawing){
+		long now=GameClock.now();
+		if(posesHeld&&now-posesAt>=0&&now-posesAt<=POSES_KEPT)return;
+		posesAt=now; posesHeld=drawing||pictured&&now-picturedAt>=0&&now-picturedAt<=POSES_KEPT;
+	}
+	/** The frame was drawn: the next one's poses are later ones (a recording makes its frames with scene(), each at its time) */
+	static synchronized void letPosesGo(){ posesHeld=false; pictured=true; picturedAt=GameClock.now(); }
+
+	/**
 	 * Called at each frame (the desktop's card frames, the player's loop): the scenes whose models move are drawn again. True
 	 * while any of them plays. (The pose itself comes from the clock when the scene is drawn or clicked, so a headless run
 	 * sees the same pose for the same time.)
@@ -782,6 +858,7 @@ final class Scene3DPart {
 		int[] px=((DataBufferInt)img.getRaster().getDataBuffer()).getData();
 		long started=System.nanoTime();
 		Render3DScene drawn;
+		holdPoses(true);
 		try{
 			java.util.List<ONode3D> views=views();
 			if(views.size()==1&&(views.get(0)==null||views.get(0).viewRect==null))r.render(drawn=scene(),w,h,px);
@@ -789,7 +866,7 @@ final class Scene3DPart {
 		}catch(RuntimeException e){
 			rendererProblem=problemOf(e);
 			return null;
-		}
+		}finally{ letPosesGo(); }
 		int perCardPixel=Math.max(1,(int)Math.round(w/(double)Math.max(1,shape.width)));
 		if(Post3D.any(drawn.look))Post3D.apply(drawn.look,px,w,h,perCardPixel); // (bloom3D, paper3D: in card pixels, the same for every renderer)
 		if(drawn.look.dither!=Dither3D.NONE){ // (two-colour dots in whole card pixels: the same for every renderer)
@@ -819,6 +896,7 @@ final class Scene3DPart {
 		long started=System.nanoTime();
 		long tris=0,pixels=0;
 		double ps=Math.max(1,Math.min(4,scale));
+		holdPoses(true);
 		try{
 			java.util.List<ONode3D> views=views();
 			built().views.keySet().retainAll(views);
@@ -836,7 +914,7 @@ final class Scene3DPart {
 		}catch(RuntimeException e){
 			rendererProblem=problemOf(e);
 			return false;
-		}
+		}finally{ letPosesGo(); }
 		drawStats=tris+","+pixels+","+millis(System.nanoTime()-started);
 		return true;
 	}
@@ -880,6 +958,7 @@ final class Scene3DPart {
 		c.position=cam.worldPosition(); c.rotation=cam.worldRotation();
 		c.projection=cam.orthographic?Render3DScene.Camera.ORTHOGRAPHIC:Render3DScene.Camera.PERSPECTIVE;
 		c.fieldOfView=cam.fieldOfView; c.near=cam.near; c.far=cam.far; c.height=cam.orthoHeight;
+		CameraBlend3D.offset(cam,c); // (its viewOffset: §3.5)
 		// the sky round this camera, not the main one
 		Built bt=built();
 		int si=v.nodes.indexOf(bt.sky);
@@ -1074,6 +1153,7 @@ final class Scene3DPart {
 		return hitNow(x,y);
 	}
 	private Pick3D.Hit hitNow(double x,double y){
+		holdPoses(false);
 		Render3DScene s=scene();
 		Pick3D.Ray ray=pointerRay; // (a VR pointer's, else through the point)
 		if(ray==null&&world){

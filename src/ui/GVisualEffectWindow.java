@@ -261,7 +261,7 @@ public class GVisualEffectWindow extends JFrame {
 		else if(to!=0){
 			target = new BufferedImage(w, h, BufferedImage.TYPE_INT_BGR);
 			Graphics2D tg = target.createGraphics();
-			VEffect.fillPlain(tg, to, w, h);
+			VEffect.fillPlain(tg, to, w, h, new java.awt.Dimension(w, h));
 			tg.dispose();
 		}
 		preview.show(a);
@@ -272,7 +272,7 @@ public class GVisualEffectWindow extends JFrame {
 		if(g==null) return;
 		try{
 			long start = System.currentTimeMillis();
-			VEffect.playFrames(effect, g, from, target, start, start+VEffect.effectDuration(effect, speed));
+			VEffect.playFrames(effect, g, from, target, new java.awt.Dimension(w, h), start, start+VEffect.effectDuration(effect, speed));
 			g.setPaintMode();
 			g.drawImage(target, 0, 0, null);
 			Toolkit.getDefaultToolkit().sync();

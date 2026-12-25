@@ -38,6 +38,11 @@ final class ScriptTasks {
 	static int maxBytes() { return intProperty("hz.task.maxBytes", 16 * 1024 * 1024, 1, 256 * 1024 * 1024); }
 	/** the time a fetch may take, connection and body together, in milliseconds */
 	static int timeoutMillis() { return intProperty("hz.task.timeoutMs", 30000, 1, 3_600_000); }
+	/** the same for a request that sends data (post …, start task … sending): many services work on it before they answer */
+	static int sendTimeoutMillis() { return intProperty("hz.task.sendTimeoutMs", 120000, 1, 3_600_000); }
+	static int timeoutMillis(WebRequest request) { return request.body != null ? sendTimeoutMillis() : timeoutMillis(); }
+	/** the most data a request sends, in bytes */
+	static int maxSend() { return intProperty("hz.task.maxSend", 16 * 1024 * 1024, 1, 256 * 1024 * 1024); }
 
 	private static int intProperty(String name, int byDefault, int min, int max) {
 		String v = System.getProperty(name);
@@ -70,23 +75,33 @@ final class ScriptTasks {
 		/** start task function: the function as it was when the task started, and a copy of its numbers (else null) */
 		final TaskFunction function;
 		final double[] numbers;
+		/** fetchURL: what to ask for (its URL is the input), and whether the extension that started it may not use this host */
+		final WebRequest request;
+		final boolean refused;
 		/** the compiled code while it runs (its cancel word: TalkWasm.Code.signal) */
 		volatile Object running;
-		Work(long serial, String kind, String input, int maxBytes, int timeoutMillis) {
-			this(serial, kind, input, maxBytes, timeoutMillis, null, null);
+		/** fetchURL */
+		Work(long serial, WebRequest request) {
+			this(serial, FETCH_URL, request.url, ScriptTasks.maxBytes(), ScriptTasks.timeoutMillis(request), null, null, request);
 		}
 		Work(long serial, String kind, String input, int maxBytes, int timeoutMillis, TaskFunction function, double[] numbers) {
+			this(serial, kind, input, maxBytes, timeoutMillis, function, numbers, null);
+		}
+		private Work(long serial, String kind, String input, int maxBytes, int timeoutMillis, TaskFunction function, double[] numbers, WebRequest request) {
+			this.request = request;
+			this.refused = request != null && Boolean.FALSE.equals(StackExtensions.permits("network", hostOf(request.url)));
 			this.serial = serial; this.kind = kind; this.input = input; this.maxBytes = maxBytes; this.timeoutMillis = timeoutMillis;
 			this.function = function; this.numbers = numbers;
 		}
 	}
 
-	/** How the work ended: a value, or a failure's code and text. */
+	/** How the work ended: a value, or a failure's code and text, and what the server answered with it (httpError; else empty). */
 	static final class Outcome {
-		final String value, code, text;
-		private Outcome(String value, String code, String text) { this.value = value; this.code = code; this.text = text; }
-		static Outcome done(String value) { return new Outcome(value == null ? "" : value, null, null); }
-		static Outcome failed(String code, String text) { return new Outcome(null, code, text == null ? "" : text); }
+		final String value, code, text, body;
+		private Outcome(String value, String code, String text, String body) { this.value = value; this.code = code; this.text = text; this.body = body; }
+		static Outcome done(String value) { return new Outcome(value == null ? "" : value, null, null, ""); }
+		static Outcome failed(String code, String text) { return failed(code, text, ""); }
+		static Outcome failed(String code, String text, String body) { return new Outcome(null, code, text == null ? "" : text, body == null ? "" : body); }
 		boolean ok() { return code == null; }
 	}
 
@@ -95,7 +110,10 @@ final class ScriptTasks {
 		private static final long serialVersionUID = 1L;
 		final String code;
 		final xTalkException error;
-		Failure(String code, xTalkException error) { super(error.getMessage()); this.code = code; this.error = error; }
+		/** httpError: what the server answered, as text */
+		final String body;
+		Failure(String code, xTalkException error) { this(code, error, ""); }
+		Failure(String code, xTalkException error, String body) { super(error.getMessage()); this.code = code; this.error = error; this.body = body; }
 	}
 
 	private enum State { WAITING, RUNNING }
@@ -142,17 +160,19 @@ final class ScriptTasks {
 	// ---------------------------------------------------------------- start task
 
 	/**
-	 * start task <kind> with <input> [notifying <object>] [for this card]: checks it all and begins it; returns its id (it).
-	 * {@code me} is the object whose handler runs, {@code notify} the object named (null: me).
+	 * start task <kind> with <input> [sending <data>] [using <method>] [with headers <headers>] [notifying <object>] [for this
+	 * card]: checks it all and begins it; returns its id (it). {@code me} is the object whose handler runs, {@code notify} the
+	 * object named (null: me); data, method and headers are null when not given.
 	 */
-	static String start(String kind, String input, OObject me, OObject notify, boolean forThisCard) throws xTalkException {
+	static String start(String kind, String input, String data, String method, String headers, OObject me, OObject notify, boolean forThisCard) throws xTalkException {
 		String name = kindName(kind);
 		if (name == null) throw new xTalkException("Unknown task kind: {0}", kind);
 		if (input == null) input = "";
 		if (input.length() > maxInput()) throw new xTalkException("The input of the task is too large ({0} characters at most)", maxInput());
 		String url = input.trim();
 		if (!httpUrl(url)) throw new xTalkException("fetchURL needs an HTTP or HTTPS URL: {0}", shortText(url));
-		return begin(name, me, notify, forThisCard, serial -> new Work(serial, name, url, maxBytes(), timeoutMillis()));
+		WebRequest request = data == null && method == null && headers == null ? WebRequest.get(url) : WebRequest.make(url, method, headers, data, maxSend());
+		return begin(name, me, notify, forThisCard, serial -> new Work(serial, request));
 	}
 
 	/**
@@ -225,6 +245,15 @@ final class ScriptTasks {
 		return !host.isEmpty() && !host.equals("[") && authority.matches("(\\[[0-9A-Fa-f:.]+\\]|[^:\\[\\]]+)(:[0-9]{0,5})?");
 	}
 
+	/** The host of an http(s) URL as a permission names it (no port), or empty */
+	static String hostOf(String url) {
+		int start = url.indexOf("://");
+		if (start < 0) return "";
+		int end = start += 3;
+		while (end < url.length() && "/?#".indexOf(url.charAt(end)) < 0) end++;
+		return url.substring(start, end).replaceFirst(":[0-9]*$", "");
+	}
+
 	private static String shortText(String s) { return s.length() > 80 ? s.substring(0, 80) + "…" : s; }
 
 	private static Backend backend() {
@@ -234,6 +263,10 @@ final class ScriptTasks {
 
 	private static void run(Task task, Backend backend) {
 		task.state = State.RUNNING;
+		if (task.work.refused) { // (an extension without the permission: refused with no question, in the browser too)
+			report(task.work, Outcome.failed(PERMISSION_DENIED, new xTalkException("URL access was denied: {0}", hostOf(task.work.input)).getMessage()));
+			return;
+		}
 		try { backend.start(task.work); }
 		catch (RuntimeException e) { report(task.work, Outcome.failed(NETWORK_ERROR, String.valueOf(e.getMessage()))); }
 	}
@@ -304,7 +337,7 @@ final class ScriptTasks {
 			if (task.suspendedKey != null) { hold(task, outcome); continue; }
 			if (task.loadUrl != null) { loaded(task, outcome); continue; }
 			if (outcome.ok()) deliver(task, COMPLETED, new String[] {task.id, task.name, outcome.value});
-			else deliver(task, FAILED, new String[] {task.id, task.name, outcome.code, outcome.text});
+			else deliver(task, FAILED, new String[] {task.id, task.name, outcome.code, outcome.text, outcome.body});
 		}
 	}
 
@@ -377,7 +410,7 @@ final class ScriptTasks {
 	private static void hold(Task task, Outcome outcome) {
 		if (task.loadUrl != null) { loaded(task, outcome); return; } // (the cache is the player's: the messages need the stack)
 		task.heldMessage = outcome.ok() ? COMPLETED : FAILED;
-		task.heldParams = outcome.ok() ? new String[] {task.id, task.name, outcome.value} : new String[] {task.id, task.name, outcome.code, outcome.text};
+		task.heldParams = outcome.ok() ? new String[] {task.id, task.name, outcome.value} : new String[] {task.id, task.name, outcome.code, outcome.text, outcome.body};
 		held.add(task);
 	}
 
@@ -454,7 +487,7 @@ final class ScriptTasks {
 			TTalk.runOnScriptThread(() -> callback(target, m, u), true);
 			return;
 		}
-		String id = begin(FETCH_URL, me, null, false, serial -> new Work(serial, FETCH_URL, u, maxBytes(), timeoutMillis()));
+		String id = begin(FETCH_URL, me, null, false, serial -> new Work(serial, WebRequest.get(u)));
 		Task t = tasks.get(id);
 		e = new UrlEntry();
 		e.status = "loading";
@@ -661,6 +694,12 @@ final class ScriptTasks {
 			if (declared) throw new Failure(DECODE_ERROR, new xTalkException("Cannot read URL content as text"));
 			return TalkBinary.string(bytes);
 		}
+	}
+
+	/** What a server answered with an error, as text (an API says the reason there); nothing when it cannot be read */
+	static String errorBody(byte[] bytes, String contentType) {
+		try { return decode(bytes, contentType); }
+		catch (Failure e) { return ""; }
 	}
 
 	/** taskFailed's text for responseTooLarge (as get URL says it at its own limit) */

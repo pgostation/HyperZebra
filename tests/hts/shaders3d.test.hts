@@ -1,0 +1,59 @@
+-- The shaders of a room from HyperZebraTalk (SHADER-SPEC-ja.md §9, H1): the floor water, a sign hologram, a flag wave, a
+-- crate dissolving as the card's stepFrame moves its progress. Run by Shader3DRoomTest, or with:
+--   hz test tests/hts/shaders3d.test.hts --stack "tests/data/HyperTalk Probe.hzb"
+-- (hz test runs no game loop: these send the card its stepFrame as the loop would. Shader3DRoomTest runs the loop itself,
+-- looks at the pictures and saves the room.)
+
+on setUp
+  create model3D "Floor"
+  set the primitive of model3D "Floor" to "plane 3,3,4,4,8"
+  set the shader of model3D "Floor" to "water"
+  create model3D "Sign"
+  set the primitive of model3D "Sign" to "box 0.6,0.3,0.02"
+  set the shader of model3D "Sign" to "hologram"
+  create model3D "Flag"
+  set the primitive of model3D "Flag" to "plane 0.6,0.4,1,1,16"
+  set the shader of model3D "Flag" to "wave"
+  create model3D "Crate"
+  set the primitive of model3D "Crate" to "box 0.3"
+  set the shader of model3D "Crate" to "dissolve"
+  set the shaderParam "progress" of model3D "Crate" to 0
+  put quote & "progress" & quote && "of model3D" && quote & "Crate" & quote into p
+  put "on stepFrame dt" & return into s
+  put "  set the shaderParam" && p && "to min(1, the shaderParam" && p && "+ dt * 0.5)" & return after s
+  put "end stepFrame" after s
+  set the script of this card to s
+end setUp
+
+on testTheRoomsShaders
+  assertEqual the shader of model3D "Floor", "water"
+  assertEqual the shader of model3D "Sign", "hologram"
+  assertEqual the shader of model3D "Flag", "wave"
+  assertEqual the shaderParam "opacity" of model3D "Floor", 0.8, "water's own default"
+  set the shaderParam "speed" of model3D "Floor" to 1.5
+  assertContains the shaderParams of model3D "Floor", "speed=1.5"
+  set the shaderParam "color" of model3D "Sign" to "255,0,0"
+  assertEqual the shaderColor of model3D "Sign", "255,0,0"
+  set the shaderParam "amplitude" of model3D "Flag" to 0.08
+  assertEqual the shaderParam "amplitude" of model3D "Flag", 0.08
+  assertError "set the shaderParam" && quote & "lines" & quote && "of model3D" && quote & "Flag" & quote && "to 3", "no parameter"
+end testTheRoomsShaders
+
+on testDissolveMovesWithStepFrame
+  assertEqual the shaderParam "progress" of model3D "Crate", 0
+  repeat 10 times
+    send "stepFrame 0.1" to this card
+  end repeat
+  assertEqual the shaderParam "progress" of model3D "Crate", 0.5, "half gone after half a second"
+  repeat 20 times
+    send "stepFrame 0.1" to this card
+  end repeat
+  assertEqual the shaderParam "progress" of model3D "Crate", 1, "gone"
+end testDissolveMovesWithStepFrame
+
+on testASlotsOwnShader
+  set the shader of material3D 1 of model3D "Crate" to "glow"
+  set the shaderParam "strength" of material3D 1 of model3D "Crate" to 2
+  assertEqual the shaderParam "strength" of material3D 1 of model3D "Crate", 2
+  assertEqual the shaderParam "progress" of model3D "Crate", 0, "the model's own stays"
+end testASlotsOwnShader

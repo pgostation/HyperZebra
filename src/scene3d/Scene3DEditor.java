@@ -9,7 +9,11 @@
  * <li>Move (W): drag an arrow to move along that axis, the square in the middle to move over the floor's plane.
  * Turn (E): drag a ring to turn about that axis. Size (R): drag an axis's box to size along it, the middle one for all.
  * Shift snaps: 0.1 m, 15°, 0.1.</li>
- * <li>Right drag or Option drag orbits, Shift with it pans, the wheel zooms; F frames the chosen thing.</li>
+ * <li>Right drag or Option drag orbits, Shift with it pans, the wheel zooms; F frames the chosen thing. Seeing through the
+ * scene's camera, each of them first takes the editor's own camera from where that one is.</li>
+ * <li>A camera that follows (chosen, or the card's with the scene chosen; FOLLOW-CAMERA-3D-SPEC-ja.md §9): the point it looks
+ * at when it has come to rest, the arm from there to where it stands then, and its followBounds box, whose faces have
+ * handles to drag (an open side's, hollow, gives it an edge there; none along an axis open both ways). Shift snaps 0.1 m.</li>
  * <li>Drawing a path ({@link #startPath}: a road's, a fence's…, 3D-MODELER-SPEC-ja.md §6.1): each click on the ground adds a
  * point; a click on the last point, Return or Esc ends it. The path is the model's path3D, its points laid on the ground.</li>
  * </ul>
@@ -58,25 +62,53 @@ final class Scene3DEditor {
 	float yaw=0,pitch=15,distance=6;
 	private final Render3DScene.Camera cam=new Render3DScene.Camera();
 
-	/** Seeing through the scene's camera (what the card shows) instead of the editor's; orbiting turns it off */
+	/** Seeing through the scene's camera (what the card shows) instead of the editor's; orbiting, F and the wheel turn it off */
 	boolean throughCamera;
-	/** Told when orbiting turned the camera view off */
+	/** Told when the camera view turned off (orbiting, F, the wheel) or on again (View Through Card Camera) */
 	Runnable onThroughCamera;
+	/** Told when a drag of a handle or a path's drawing begins (the host keeps what was before it: one step to undo) */
+	Runnable onBeginChange;
 
 	Scene3DEditor(Scene3DPart part){
 		this.part=part;
 		// start where the scene's camera looks from
 		ONode3D c=part.camera();
-		if(c!=null){
-			float[] f=Math3D.rotate(c.rotation,new float[]{0,0,-1});
-			float d=Math.max(1,(float)Math.sqrt(c.position[0]*c.position[0]+c.position[1]*c.position[1]+c.position[2]*c.position[2]));
-			float t=Math.max(1,-(c.position[0]*f[0]+c.position[1]*f[1]+c.position[2]*f[2]));
-			target=new float[]{c.position[0]+f[0]*t,c.position[1]+f[1]*t,c.position[2]+f[2]*t};
-			distance=t;
-			yaw=(float)Math.toDegrees(Math.atan2(-f[0],-f[2]));
-			pitch=(float)Math.toDegrees(Math.asin(Math.max(-1,Math.min(1,-f[1]))));
-			if(d<0.01f)distance=6;
-		}
+		if(c!=null)orbitFrom(c.position,c.rotation);
+	}
+
+	/** The editor's orbit put where a camera at pos, turned rot, is: what it looks at along its view, as far as it is */
+	private void orbitFrom(float[] pos,float[] rot){
+		float[] f=Math3D.rotate(rot,new float[]{0,0,-1});
+		float d=Math.max(1,(float)Math.sqrt(pos[0]*pos[0]+pos[1]*pos[1]+pos[2]*pos[2]));
+		float t=Math.max(1,-(pos[0]*f[0]+pos[1]*f[1]+pos[2]*f[2]));
+		target=new float[]{pos[0]+f[0]*t,pos[1]+f[1]*t,pos[2]+f[2]*t};
+		distance=t;
+		yaw=(float)Math.toDegrees(Math.atan2(-f[0],-f[2]));
+		pitch=(float)Math.toDegrees(Math.asin(Math.max(-1,Math.min(1,-f[1]))));
+		if(d<0.01f)distance=6;
+	}
+
+	/**
+	 * From the scene's camera to the editor's own, which starts where that camera is (the view does not jump): orbiting, F and
+	 * the wheel move the editor's camera, and while the view was the scene's they changed nothing to be seen (F, the wheel).
+	 */
+	void leaveCameraView(){
+		if(!throughCamera)return;
+		Render3DScene.Camera c=camera();
+		orbitFrom(c.position.clone(),c.rotation.clone());
+		throughCamera=false;
+		if(onThroughCamera!=null)onThroughCamera.run();
+	}
+
+	/**
+	 * Objects ▸ View Through Card Camera: on, back to what the card shows (after orbiting, F or the wheel); off, the editor's
+	 * own camera from there. The scene's camera is not moved either way.
+	 */
+	void setCameraView(boolean on){
+		if(on==throughCamera)return;
+		if(on){ throughCamera=true; if(onThroughCamera!=null)onThroughCamera.run(); }
+		else leaveCameraView();
+		repaint.run();
 	}
 
 	void setMode(int m){ mode=m; if(onMode!=null)onMode.run(); repaint.run(); }
@@ -94,11 +126,16 @@ final class Scene3DEditor {
 		}
 		return false;
 	}
-	/** The wheel: closer or further */
-	void wheel(double rotation){ distance=(float)Math.max(0.2,Math.min(10000,distance*Math.pow(1.1,rotation))); repaint.run(); }
+	/** The wheel: closer or further (the editor's camera: the scene's is left as it is) */
+	void wheel(double rotation){
+		leaveCameraView();
+		distance=(float)Math.max(0.2,Math.min(10000,distance*Math.pow(1.1,rotation)));
+		repaint.run();
+	}
 
 	/** The editor's camera looks at the chosen thing (or the middle) */
 	void frameChosen(){
+		leaveCameraView();
 		if(chosen!=null){
 			target=chosen.worldPosition();
 			Render3DScene.Mesh m=chosen.mesh();
@@ -171,14 +208,46 @@ final class Scene3DEditor {
 			g.color(0x96000000); g.fillRect(4,4,g.textWidth(hint,12)+8,g.textHeight(12)+6); g.color(0xffffffff);
 			g.text(hint,8,4+g.textHeight(12),12);
 		}
-		else if(chosen!=null){ drawBox(g,chosen); drawHandles(g); }
+		else{
+			drawFollow(g);
+			if(chosen!=null){ drawBox(g,chosen); drawHandles(g); }
+		}
 		String hint=throughCamera&&part.camera()!=null?International.t("Through the scene's camera: what the card shows")
 			:International.t("Right-drag: orbit   Shift: pan   Wheel: zoom   W/E/R: move/turn/size   F: frame");
-		if(overCard)hint=onOpen!=null?International.t("3D: W/E/R move/turn/size · Option-drag: view · double-click: info · Esc: done")
-			:International.t("3D: W/E/R move/turn/size · Option-drag: view · Esc: done");
-		if(overCard){ g.color(0x96000000); g.fillRect(4,height-8-g.textHeight(11)-1,g.textWidth(hint,11)+8,g.textHeight(11)+4); g.color(0xe6ffffff); }
-		else g.color(0xaaffffff);
+		if(overCard){
+			hint=onOpen!=null?International.t("3D: W/E/R move/turn/size · Option-drag: view (with Shift: pan) · wheel: closer · F: frame · double-click: info · Esc: done")
+				:International.t("3D: W/E/R move/turn/size · Option-drag: view (with Shift: pan) · wheel: closer · F: frame · Esc: done");
+			// as many lines as the card needs, broken between the keys (a 400 px card cut it before "Esc: done")
+			java.util.List<String> lines=hintLines(g,hint,11,width-24);
+			int lh=g.textHeight(11)+2,w=0;
+			for(String l:lines)w=Math.max(w,g.textWidth(l,11));
+			g.color(0x96000000); g.fillRect(4,height-8-g.textHeight(11)-1-(lines.size()-1)*lh,w+8,g.textHeight(11)+4+(lines.size()-1)*lh);
+			g.color(0xe6ffffff);
+			for(int i=0;i<lines.size();i++)g.text(lines.get(i),8,height-8-(lines.size()-1-i)*lh,11);
+			return;
+		}
+		g.color(0xaaffffff);
 		g.text(hint,8,height-8,11);
+	}
+	/** A hint's keys as lines no wider than {@code most}, broken where its " · " or " / " separate them */
+	static java.util.List<String> hintLines(Painter g,String hint,float size,int most){
+		java.util.List<String> lines=new java.util.ArrayList<>();
+		String sep=hint.contains(" · ")?" · ":" / ";
+		java.util.List<String> pieces=new java.util.ArrayList<>();
+		for(int from=0;;){ // (no regular expression: the browser's core draws this too)
+			int at=hint.indexOf(sep,from);
+			pieces.add(hint.substring(from,at<0?hint.length():at));
+			if(at<0)break;
+			from=at+sep.length();
+		}
+		String line="";
+		for(String piece:pieces){
+			String with=line.isEmpty()?piece:line+sep+piece;
+			if(!line.isEmpty()&&g.textWidth(with,size)>most){ lines.add(line); line=piece; }
+			else line=with;
+		}
+		if(!line.isEmpty())lines.add(line);
+		return lines;
 	}
 
 	/** A world point on screen (view pixels), or null behind the camera */
@@ -199,7 +268,10 @@ final class Scene3DEditor {
 		}
 	}
 
-	/** Cameras, lights and emitters as marks with their names */
+	/** The camera the card looks through (a background's space: as the current card sees it), or null */
+	private ONode3D cardCamera(){ Scene3DPart seen=Scene3DPart.seenIn(part); return seen!=null?seen.camera():null; }
+
+	/** Cameras, lights and emitters as marks with their names; the card's camera says so */
 	private void drawMarks(Painter g){
 		for(ONode3D n:part.nodes){
 			if(n.kind==ONode3D.MODEL)continue;
@@ -219,7 +291,7 @@ final class Scene3DEditor {
 			float[] d=Math3D.rotate(n.worldRotation(),new float[]{0,0,-1});
 			float len=Math.max(0.3f,distance*0.08f);
 			line(g,wp,new float[]{wp[0]+d[0]*len,wp[1]+d[1]*len,wp[2]+d[2]*len});
-			g.text(n.name,x+12,y+14,11);
+			g.text(n==cardCamera()?n.name+" · "+International.t("the card's camera"):n.name,x+12,y+14,11);
 		}
 	}
 
@@ -234,6 +306,135 @@ final class Scene3DEditor {
 		g.stroke(1,true);
 		int[][] edges={{0,1},{2,3},{4,5},{6,7},{0,2},{1,3},{4,6},{5,7},{0,4},{1,5},{2,6},{3,7}};
 		for(int[] e:edges)line(g,c[e[0]],c[e[1]]);
+	}
+
+	// ================================================================== a camera that follows (FOLLOW-CAMERA-3D-SPEC-ja.md §9)
+
+	private static final int FOLLOW_COLOUR=0xffff7ad8;
+	/** The handles of followBounds' faces: FACE + axis * 2 + (0 the low side, 1 the high) */
+	private static final int FACE=10;
+
+	/** The camera whose guides are drawn: the chosen one when it follows, the card's when the scene is chosen; else null */
+	ONode3D guided(){
+		ONode3D c=chosen!=null?chosen:part.camera();
+		return c!=null&&c.kind==ONode3D.CAMERA&&!c.followTarget.isEmpty()?c:null;
+	}
+
+	/** Its followBounds as drawn: an open side a little beyond the point it looks at (both open: at it, flat) */
+	private static float[] boundsDrawn(float[] b,double[] look){
+		float[] d=new float[6];
+		for(int a=0;a<3;a++){
+			float lo=b[a],hi=b[a+3],at=(float)look[a];
+			if(!Float.isNaN(lo)&&!Float.isNaN(hi)&&lo>hi){ float t=lo; lo=hi; hi=t; }
+			d[a]=!Float.isNaN(lo)?lo:Float.isNaN(hi)?at:Math.min(at,hi)-2;
+			d[a+3]=!Float.isNaN(hi)?hi:Float.isNaN(lo)?at:Math.max(at,lo)+2;
+		}
+		return d;
+	}
+	/** Whether a followBounds face is open (no edge that way) */
+	private static boolean open(float[] b,int a,int side){ return Float.isNaN(b[a+3*side]); } // (both set when they are the other way round)
+	/** Open both ways along an axis: drawn flat at the point it looks at, with no handles (they would be on that point) */
+	private static boolean flat(float[] b,int a){ return open(b,a,0)&&open(b,a,1); }
+	/** The middle of a face of the drawn box */
+	private static float[] faceMiddle(float[] d,int a,int side){
+		float[] m={(d[0]+d[3])/2,(d[1]+d[4])/2,(d[2]+d[5])/2};
+		m[a]=d[a+3*side];
+		return m;
+	}
+
+	private void drawFollow(Painter g){
+		ONode3D cam=guided();
+		if(cam==null)return;
+		double[] at=new double[3];
+		FollowView3D v=Follow3D.resting(cam,at);
+		if(v==null)return;
+		camera();
+		float[] t={(float)at[0],(float)at[1],(float)at[2]},look={(float)v.look[0],(float)v.look[1],(float)v.look[2]};
+		double[] p=v.position();
+		float[] stand={(float)p[0],(float)p[1],(float)p[2]};
+		g.color(0x96ff7ad8); g.stroke(1,false);
+		line(g,t,look); // (followOffset)
+		g.color(FOLLOW_COLOUR); g.stroke(1.5f,true);
+		line(g,look,stand); // the arm
+		float[] s=screen(look[0],look[1],look[2]);
+		if(s!=null){ // the point it looks at: a cross in a ring
+			int x=Math.round(s[0]),y=Math.round(s[1]);
+			g.stroke(2,false); g.oval(x-6,y-6,12,12); g.line(x-9,y,x+9,y); g.line(x,y-9,x,y+9);
+		}
+		float[] e=screen(stand[0],stand[1],stand[2]);
+		if(e!=null){ g.stroke(1.5f,false); g.oval(Math.round(e[0])-4,Math.round(e[1])-4,8,8); }
+		if(cam.followBounds==null)return;
+		float[] b=cam.followBounds,d=boundsDrawn(b,v.look);
+		float[][] c=new float[8][];
+		for(int i=0;i<8;i++)c[i]=new float[]{d[(i&1)==0?0:3],d[(i&2)==0?1:4],d[(i&4)==0?2:5]};
+		int[][] edges={{0,1},{2,3},{4,5},{6,7},{0,2},{1,3},{4,6},{5,7},{0,4},{1,5},{2,6},{3,7}};
+		for(int[] ed:edges){
+			// an edge on an open face is dashed: nothing stops the point there
+			boolean onOpen=false;
+			for(int a=0;a<3;a++)for(int side=0;side<2;side++){
+				float f=d[a+3*side];
+				if(c[ed[0]][a]==f&&c[ed[1]][a]==f&&open(b,a,side)&&d[a]!=d[a+3])onOpen=true;
+			}
+			g.color(onOpen?0x78ff7ad8:0xc8ff7ad8); g.stroke(onOpen?1:1.5f,onOpen);
+			line(g,c[ed[0]],c[ed[1]]);
+		}
+		for(int a=0;a<3;a++)for(int side=0;side<2;side++){
+			if(flat(b,a))continue;
+			float[] m=faceMiddle(d,a,side);
+			float[] q=screen(m[0],m[1],m[2]);
+			if(q==null)continue;
+			int h=FACE+a*2+side;
+			g.color(hot==h?0xffffffff:FOLLOW_COLOUR); g.stroke(hot==h?2.5f:1.5f,false);
+			if(open(b,a,side))g.rect(Math.round(q[0])-4,Math.round(q[1])-4,8,8);
+			else g.fillRect(Math.round(q[0])-4,Math.round(q[1])-4,9,9);
+		}
+	}
+
+	/** The followBounds face handle at a view point (FACE…), or -1 */
+	private int faceAt(int x,int y){
+		ONode3D cam=guided();
+		if(cam==null||cam.followBounds==null)return -1;
+		FollowView3D v=Follow3D.resting(cam,null);
+		if(v==null)return -1;
+		camera();
+		float[] b=cam.followBounds,d=boundsDrawn(b,v.look);
+		int best=-1; double bestD=7;
+		for(int a=0;a<3;a++)for(int side=0;side<2;side++){
+			if(flat(b,a))continue;
+			float[] m=faceMiddle(d,a,side);
+			float[] q=screen(m[0],m[1],m[2]);
+			if(q==null)continue;
+			double dd=Math.hypot(q[0]-x,q[1]-y);
+			if(dd<bestD){ bestD=dd; best=FACE+a*2+side; }
+		}
+		return best;
+	}
+
+	// a face being dragged: its camera, its followBounds before, the face's middle and value then
+	private ONode3D faceCam;
+	private float[] faceBounds,faceFrom;
+	private float faceValue;
+
+	private void startFace(int h){
+		faceCam=guided();
+		FollowView3D v=Follow3D.resting(faceCam,null);
+		faceBounds=faceCam.followBounds.clone();
+		float[] d=boundsDrawn(faceBounds,v!=null?v.look:new double[3]);
+		int a=(h-FACE)/2,side=(h-FACE)%2;
+		faceFrom=faceMiddle(d,a,side);
+		faceValue=d[a+3*side];
+		startAlong=alongLine(faceFrom,AXES[a],startX,startY);
+	}
+	private void dragFace(int x,int y,boolean shift){
+		int a=(dragging-FACE)/2,side=(dragging-FACE)%2;
+		float value=faceValue+alongLine(faceFrom,AXES[a],x,y)-startAlong;
+		if(shift)value=Math.round(value*10)/10f;
+		float[] b=faceBounds.clone();
+		// (the low side's value is in the first three, unless the author wrote them the other way round)
+		boolean swapped=!Float.isNaN(b[a])&&!Float.isNaN(b[a+3])&&b[a]>b[a+3];
+		b[a+3*(side^(swapped?1:0))]=value;
+		try{ if(faceCam.setProperty("followbounds",ONode3D.boundsText(b)))changed=true; }catch(xTalkException e){}
+		repaint.run();
 	}
 
 	// ================================================================== handles
@@ -252,8 +453,16 @@ final class Scene3DEditor {
 		return (float)Math.max(0.05,Math.sqrt(dx*dx+dy*dy+dz*dz)*0.18);
 	}
 	private float[] axisEnd(int a,float len){
-		float[] o=chosen.worldPosition();
-		return new float[]{o[0]+AXES[a][0]*len,o[1]+AXES[a][1]*len,o[2]+AXES[a][2]*len};
+		float[] o=chosen.worldPosition(),d=axisDir(a);
+		return new float[]{o[0]+d[0]*len,o[1]+d[1]*len,o[2]+d[2]*len};
+	}
+	/**
+	 * A handle's direction in the world: the world's axes to move and turn; the chosen node's own to size, as its scale is
+	 * along them (a box turned 90° grew in depth when its red handle, drawn along the world's X, was pulled)
+	 */
+	private float[] axisDir(int a){
+		if(mode!=SIZE||chosen==null)return AXES[a];
+		return Math3D.rotate(dragging>=0&&startRot!=null?startRot:chosen.worldRotation(),AXES[a]);
 	}
 	/** A ring about an axis, as world points */
 	private float[][] ring(int a,float r){
@@ -301,6 +510,8 @@ final class Scene3DEditor {
 
 	/** Which handle is at a view point (-1: none) */
 	int handleAt(int x,int y){
+		int face=faceAt(x,y);
+		if(face>=0)return face;
 		if(chosen==null)return -1;
 		camera();
 		float len=handleLength();
@@ -337,7 +548,7 @@ final class Scene3DEditor {
 
 	// ================================================================== the pointer
 
-	private int dragging=-1; // the handle, or 4 orbiting, 5 panning
+	private int dragging=-1; // the handle, or 4 orbiting, 5 panning, FACE… a followBounds face
 	private int lastX,lastY,startX,startY;
 	private float[] startPos,startRot,startScale;
 	private float startAlong;
@@ -358,6 +569,7 @@ final class Scene3DEditor {
 	/** Starts drawing a path for a model (a road, rail, fence, wall or river preset) */
 	void startPath(ONode3D n){
 		pathOf=n; pathPoints.clear(); chosen=n; hot=-1; dragging=-1;
+		if(onBeginChange!=null)onBeginChange.run();
 		repaint.run();
 	}
 	/** Ends it (the path stays as drawn; one point is not a path) */
@@ -399,11 +611,18 @@ final class Scene3DEditor {
 		lastX=startX=x; lastY=startY=y; changed=false;
 		if(pathOf!=null&&!orbit){ pathClick(x,y); return; }
 		if(orbit){
-			if(throughCamera){ throughCamera=false; if(onThroughCamera!=null)onThroughCamera.run(); }
+			leaveCameraView();
 			dragging=shift?5:4; return;
 		}
 		int h=handleAt(x,y);
+		if(h>=FACE){
+			if(onBeginChange!=null)onBeginChange.run();
+			dragging=h; hot=h;
+			startFace(h);
+			return;
+		}
 		if(h>=0){
+			if(onBeginChange!=null)onBeginChange.run();
 			dragging=h; hot=h;
 			startPos=chosen.worldPosition(); startRot=chosen.worldRotation(); startScale=chosen.scale.clone();
 			startAlong=h<3?along(h,x,y):0;
@@ -421,13 +640,32 @@ final class Scene3DEditor {
 		if(pick==null){
 			Render3DScene scene=part.scene();
 			Pick3D.Hit hit=Pick3D.cast(scene,Pick3D.rayThrough(cam,x+0.5f,y+0.5f,Math.max(1,width),Math.max(1,height)),null);
-			pick=part.nodeOf(hit);
+			pick=clicked(part.nodeOf(hit),chosen);
 		}
 		chosen=pick;
 		hot=-1;
 		dragging=-1;
 		if(onChoose!=null)onChoose.accept(pick);
 		repaint.run();
+	}
+
+	/**
+	 * What a click on a model chooses (the model the ray hit): the outermost model it is placed in, the whole house and not
+	 * its "2nd floor" or a wall, which moved off on its own; a click again on what is chosen, one model further in toward the
+	 * one hit; with a model inside chosen, a click on another one at that level (beside it in the same model) that one.
+	 * (Not out of a camera or light: a model held by one, a weapon on a camera, is chosen up to it.)
+	 */
+	static ONode3D clicked(ONode3D hit,ONode3D chosen){
+		if(hit==null)return null;
+		java.util.ArrayList<ONode3D> path=new java.util.ArrayList<>();
+		for(ONode3D q=hit;q!=null&&q.kind==ONode3D.MODEL&&path.size()<64;q=q.parentNode())path.add(0,q);
+		if(path.isEmpty())return hit;
+		if(chosen!=null){
+			int i=path.indexOf(chosen);
+			if(i>=0)return path.get(Math.min(i+1,path.size()-1));
+			for(ONode3D q:path)if(q.parentId==chosen.parentId&&q.part()==chosen.part())return q;
+		}
+		return path.get(0);
 	}
 
 	void drag(int x,int y,boolean shift){
@@ -442,6 +680,7 @@ final class Scene3DEditor {
 			repaint.run();
 			return;
 		}
+		if(dragging>=FACE){ camera(); dragFace(x,y,shift); return; }
 		if(dragging<0||chosen==null)return;
 		camera();
 		if(mode==MOVE){
@@ -498,11 +737,11 @@ final class Scene3DEditor {
 		repaint.run();
 	}
 
-	/** Where along an axis through the chosen node's start the pointer's ray passes nearest (world units from its start) */
-	private float along(int axis,int x,int y){
+	/** Where along a handle's axis through the chosen node's start the pointer's ray passes nearest (world units from its start) */
+	private float along(int axis,int x,int y){ return alongLine(startPos,axisDir(axis),x,y); }
+	/** Where along the line through o, the way a goes (a unit), the pointer's ray passes nearest (world units from o) */
+	private float alongLine(float[] o,float[] a,int x,int y){
 		Pick3D.Ray r=Pick3D.rayThrough(cam,x+0.5f,y+0.5f,Math.max(1,width),Math.max(1,height));
-		float[] a=AXES[axis];
-		float[] o=startPos;
 		float wx=o[0]-r.ox,wy=o[1]-r.oy,wz=o[2]-r.oz;
 		float b=a[0]*r.dx+a[1]*r.dy+a[2]*r.dz,d=a[0]*wx+a[1]*wy+a[2]*wz,e=r.dx*wx+r.dy*wy+r.dz*wz;
 		float den=1-b*b;

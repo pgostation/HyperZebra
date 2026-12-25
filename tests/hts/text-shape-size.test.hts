@@ -1,0 +1,47 @@
+-- A text shape takes its lettering's size when its text, textSize or textStyle is set (fitText), measured from the
+-- glyphs as the desktop measures them (UiHost.shapeTextSize): before, the core (hz run, the player, the browser, movie
+-- export) guessed 0.6 em a letter, so "WWWW" and "iiii" came out the same width. Run by test.sh, or with:
+--   hz test tests/hts/text-shape-size.test.hts
+-- (a script cannot make a text shape: the title of Prism Isles' map card is one; its 3D is left alone, startup off)
+-- @stack ../../samples/Prism Isles.hzb
+-- @card id 1000
+-- @startup off
+
+on setUp
+  set the textFont of card shape "Title" to "SansSerif"
+  set the textSize of card shape "Title" to 40
+  set the textStyle of card shape "Title" to "plain"
+end setUp
+
+on testWideAndNarrowLetters
+  set the text of card shape "Title" to "WWWW"
+  put the width of card shape "Title" into wide
+  set the text of card shape "Title" to "iiii"
+  put the width of card shape "Title" into narrow
+  assert wide > narrow * 2, "WWWW " & wide & " against iiii " & narrow
+end testWideAndNarrowLetters
+
+on testInkHeight
+  -- the ink of lower-case letters without ascenders is lower than that of capitals
+  set the text of card shape "Title" to "HH"
+  put the height of card shape "Title" into tall
+  set the text of card shape "Title" to "oo"
+  assert the height of card shape "Title" < tall, "oo " & the height of card shape "Title" & " against HH " & tall
+end testInkHeight
+
+on testSizeAndStyle
+  set the text of card shape "Title" to "Prism"
+  put the width of card shape "Title" into plain40
+  set the textStyle of card shape "Title" to "bold"
+  assert the width of card shape "Title" > plain40, "bold " & the width of card shape "Title" & " against plain " & plain40
+  set the textSize of card shape "Title" to 80
+  assert the width of card shape "Title" > plain40 * 1.8, "80 bold " & the width of card shape "Title" & " against 40 plain " & plain40
+end testSizeAndStyle
+
+on testBlankText
+  set the text of card shape "Title" to space
+  put the rect of card shape "Title" into rectBefore
+  assertEqual 1, the width of card shape "Title" -- (no ink: 1 by 1, as on the desktop)
+  set the textSize of card shape "Title" to 50
+  assertEqual rectBefore, the rect of card shape "Title" -- (no ink: textSize leaves the size, as on the desktop)
+end testBlankText

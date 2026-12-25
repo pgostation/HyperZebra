@@ -21,7 +21,8 @@ import java.util.Map;
  * thread, the player's loop), at once by save game, on another slot, and when the stack closes or the page is hidden. A slot
  * is JSON: {"format":1,"version":n,"saved":seconds,"values":{name:value}}; a value that is an array is kept as JSON too. Where:
  * the host (UiHost.readSaveSlot…): files under HyperZebra's own folder (written aside and renamed, the one before kept as
- * .bak), the browser's IndexedDB in the web player.
+ * .bak), the browser's IndexedDB in the web player. Beside the slots, under a name no slot can have, the lines of dialogues
+ * read so far ({@link #read}, for the dialogueSkip: DIALOGUE-SPEC-ja.md §7).
  */
 final class SaveData {
 	private SaveData(){}
@@ -44,23 +45,32 @@ final class SaveData {
 	/** The stack's save id: its own, else one made from its name (the same whenever the name is; kept in the stack from then on) */
 	static String saveId(OStack st) {
 		if (st.saveId != null && !st.saveId.isEmpty()) return st.saveId;
-		String name = st.name == null ? "" : st.name.trim();
-		StringBuilder b = new StringBuilder();
-		for (char c : name.toCharArray()) if (Character.isLetterOrDigit(c) && c < 128) b.append(Character.toLowerCase(c));
-		String id = (b.length() == 0 ? "stack" : b.length() > 24 ? b.substring(0, 24) : b.toString()) + "-" + Integer.toHexString(name.hashCode());
+		String id = idOf(st);
 		st.saveId = id;
 		st.changed = true; // (kept when the stack is written: the author may rename the stack later)
 		return id;
 	}
-	private static final java.util.regex.Pattern WORDS = java.util.regex.Pattern.compile("(?i)\\b(savedValue|saveData|saveSlots?)\\b|\\bsave\\s+game\\b");
+	/** The save id saveId gives, not kept in the stack (a look from outside: hz mcp's save data tools) */
+	static String idOf(OStack st) {
+		if (st.saveId != null && !st.saveId.isEmpty()) return st.saveId;
+		String name = st.name == null ? "" : st.name.trim();
+		StringBuilder b = new StringBuilder();
+		for (char c : name.toCharArray()) if (Character.isLetterOrDigit(c) && c < 128) b.append(Character.toLowerCase(c));
+		return (b.length() == 0 ? "stack" : b.length() > 24 ? b.substring(0, 24) : b.toString()) + "-" + Integer.toHexString(name.hashCode());
+	}
+	/** The slot the stack's scripts use now ("1" until they choose one) */
+	static synchronized String slotOf(OStack st) { return owner == st ? slot : "1"; }
+	private static final java.util.regex.Pattern WORDS = java.util.regex.Pattern.compile("(?i)\\b(savedValue|saveData|saveSlots?|dialogueSkip)\\b|\\bsave\\s+game\\b|\\[\\s*once\\s*\\]");
+	private static final java.util.regex.Pattern SKIPS = java.util.regex.Pattern.compile("(?i)\\bdialogueSkip\\b");
 	/** Whether the stack's scripts use the save data (the cards read so far, their parts, the backgrounds, templates) */
-	static boolean usedBy(OStack st) {
+	static boolean usedBy(OStack st) { return says(st, WORDS); }
+	private static boolean says(OStack st, java.util.regex.Pattern words) {
 		List<OObject> all = new ArrayList<>();
 		all.add(st);
 		if (st.bgCacheList != null) for (OBackground bg : st.bgCacheList) { all.add(bg); all.addAll(bg.partsList); all.addAll(bg.sprites); }
 		if (st.cdCacheList != null) for (OCard cd : st.cdCacheList) { all.add(cd); all.addAll(cd.partsList); all.addAll(cd.sprites); }
 		all.addAll(st.behaviors);
-		for (OObject o : all) if (o != null && o.scriptList != null && WORDS.matcher(String.join("\n", o.scriptList)).find()) return true;
+		for (OObject o : all) if (o != null && o.scriptList != null && words.matcher(String.join("\n", o.scriptList)).find()) return true;
 		return false;
 	}
 	/** Its saveId fixed in the stack (an export: the copy keeps the same saves even if its file is named otherwise) */
@@ -80,7 +90,7 @@ final class SaveData {
 		owner = st;
 		slot = "1";
 		load();
-		UiHost.get().saveDataUsed(saveId(st)); // (the page's Save button, §3.3)
+		UiHost.get().saveDataUsed(saveId(st)); // (the page's Save Data panel, §3.3)
 	}
 
 	private static void load() {
@@ -130,16 +140,75 @@ final class SaveData {
 	}
 	/** A second after the last change, written (the autosave's beat) */
 	static synchronized void flushIfDue() {
+		if (readDirty && keepsRead && System.currentTimeMillis() - readAt >= 1000) flushRead();
 		if (dirty && System.currentTimeMillis() - dirtyAt >= 1000) flush();
 	}
 	/** The stack closes (or the page is hidden): written, and forgotten when it is that stack */
 	static synchronized void closing(OStack st) {
+		if (readOwner != null && (st == null || readOwner == st)) {
+			if (readDirty && (keepsRead || says(readOwner, SKIPS))) { keepsRead = true; flushRead(); }
+			if (st != null) readOwner = null;
+		}
 		if (owner == null || st != null && owner != st) return;
 		flush();
 		if (st != null) owner = null;
 	}
 
 	private static void changed() { if (!dirty) dirtyAt = System.currentTimeMillis(); dirty = true; }
+
+	// ================================================================== the lines of dialogues read (DIALOGUE-SPEC-ja.md §7)
+
+	/** The name they are kept under beside the slots (no slot's: slotName) */
+	private static final String READ = ".read";
+	/** The most lines kept */
+	private static final int MOST_READ = 80_000;
+	private static OStack readOwner;
+	/** The lines (DialogueScript.print), in the order they were read */
+	private static final java.util.LinkedHashSet<String> read = new java.util.LinkedHashSet<>();
+	private static boolean readDirty;
+	/** Something asks for them: a stack whose scripts never say dialogueSkip leaves no file */
+	private static boolean keepsRead;
+	private static long readAt;
+
+	private static void ensureRead() {
+		OStack st = HZ.stack();
+		if (st == readOwner) return;
+		if (readOwner != null && readDirty && keepsRead) flushRead();
+		readOwner = st;
+		read.clear();
+		readDirty = false;
+		keepsRead = st != null && says(st, SKIPS);
+		if (st == null) return;
+		String json = UiHost.get().readSaveSlot(idOf(st), READ);
+		if (json == null || json.isEmpty()) return;
+		try {
+			if (Json.parse(json) instanceof Map<?, ?> m && m.get("read") instanceof String all)
+				for (int i = 0; i + 11 <= all.length(); i += 11) read.add(all.substring(i, i + 11));
+		} catch (RuntimeException e) { /* (they are marked again as they are read) */ }
+	}
+	private static void flushRead() {
+		StringBuilder b = new StringBuilder("{\"format\":").append(FORMAT).append(",\"read\":\"");
+		for (String r : read) b.append(r);
+		if (UiHost.get().writeSaveSlot(idOf(readOwner), READ, b.append("\"}").toString())) readDirty = false;
+		else readAt = System.currentTimeMillis() + 60_000; // (no room: not every second)
+	}
+	/** Whether the line was read, in any slot and any run of the game */
+	static synchronized boolean wasRead(String print) { ensureRead(); return read.contains(print); }
+	static synchronized void read(String print) {
+		ensureRead();
+		if (readOwner == null || read.size() >= MOST_READ || !read.add(print)) return;
+		if (!readDirty) readAt = System.currentTimeMillis();
+		readDirty = true;
+	}
+	/** The dialogueSkip is asked for or set: what was read is kept from now on */
+	static synchronized void keepRead() { ensureRead(); keepsRead = true; }
+
+	/** The slots a save id has */
+	private static List<String> slots(String id) {
+		List<String> names = new ArrayList<>();
+		for (String s : UiHost.get().saveSlotNames(id)) if (!s.startsWith(".")) names.add(s);
+		return names;
+	}
 
 	// ================================================================== the words
 
@@ -163,7 +232,7 @@ final class SaveData {
 				ensure();
 				flush(); // (the one in use is in the list with its time)
 				List<String[]> rows = new ArrayList<>();
-				for (String s : UiHost.get().saveSlotNames(saveId(owner))) {
+				for (String s : slots(saveId(owner))) {
 					String json = UiHost.get().readSaveSlot(saveId(owner), s);
 					long saved = 0; int version = 1;
 					try {
@@ -252,7 +321,7 @@ final class SaveData {
 	static List<String[]> slotsOf(String id) {
 		flushOwner(id);
 		List<String[]> rows = new ArrayList<>();
-		for (String s : UiHost.get().saveSlotNames(id)) {
+		for (String s : slots(id)) {
 			String json = UiHost.get().readSaveSlot(id, s);
 			long saved = 0; int version = 1;
 			try {
@@ -299,7 +368,7 @@ final class SaveData {
 	static String currentSaveId() { OStack st = HZ.stack(); return st == null ? null : saveId(st); }
 
 	/** Forget the stack's save in memory (tests) */
-	static synchronized void reset() { owner = null; slot = "1"; values = new LinkedHashMap<>(); dirty = false; }
+	static synchronized void reset() { readOwner = null; read.clear(); readDirty = false; owner = null; slot = "1"; values = new LinkedHashMap<>(); dirty = false; }
 
 	// ================================================================== the files (the desktop's and the headless player's)
 

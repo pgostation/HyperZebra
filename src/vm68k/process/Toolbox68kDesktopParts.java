@@ -6,14 +6,14 @@ final class Toolbox68kDesktopParts extends Toolbox68kParts {
 	@Override StandardFile68k standardFile(Toolbox68k tb) { return new StandardFile68k(tb); }
 	@Override EditionManager68k editions(Toolbox68k tb) { return new EditionManager68k(tb); }
 	@Override SoundDriver68k soundDriver(Toolbox68k tb) { return new SoundDriver68k(tb); }
-	@Override MacTCP68k macTcp(Toolbox68k tb) { return new MacTCP68k(tb); }
-	@Override AppleTalk68k appleTalk(Toolbox68k tb) { return new AppleTalk68k(tb); }
+	@Override MacTcpCore macTcp(Toolbox68k tb) { return new MacTCP68k(tb); }
+	@Override AppleTalk68k appleTalk(Toolbox68k tb) { if (AppleTalk68k.outside == null) AppleTalk68k.outside = new AppleTalkLan68k(); return new AppleTalk68k(tb); }
 	@Override DeskAccessories68k desk(Toolbox68k tb) { return new DeskAccessories68k(tb); }
 	@Override QuickTime68k quickTime(Toolbox68k tb) { return new QuickTime68k(tb); }
 	@Override ImageCompression68k imageCompression(Toolbox68k tb) { return new ImageCompression68k(tb); }
 	@Override Extensions68k extensions(Toolbox68k tb) { return new Extensions68k(tb); }
 	@Override HelpManager68k help(Toolbox68k tb) { return new HelpManagerDesktop68k(tb); }
-	@Override PrintManager68k print(Toolbox68k tb) { return new PrintManager68k(tb); }
+	@Override PrintManager68k print(Toolbox68k tb) { return new PrintManager68k(tb, new PrintDeviceHost68k()); }
 	@Override DragManager68k drag(Toolbox68k tb) { return new DragManager68k(tb); }
 	@Override AdbManager68k adb(Toolbox68k tb) { return new AdbManager68k(tb); }
 	@Override TextServices68k textServices(Toolbox68k tb) { return new TextServices68k(tb); }
@@ -35,8 +35,53 @@ final class Toolbox68kDesktopParts extends Toolbox68kParts {
 	@Override MovieSound68k movieSound(MovieData data, OStack owner) { return MovieSoundHost68k.of(data, owner); }
 	@Override int movieToMidiFile(MovieData data, java.io.File movie, java.io.File output) { return MovieSoundHost68k.writeMidi(data, movie, output); }
 
+	@Override void midi(int status, int channel, int data1, int data2) { MidiHost68k.sendNote(status, channel, data1, data2); }
+	@Override int pickInstrument(Toolbox68k tb, String message, java.util.List<String> instruments, int selected) {
+		if (java.awt.GraphicsEnvironment.isHeadless()) return selected;
+		javax.swing.JComboBox<String> box = new javax.swing.JComboBox<String>(instruments.toArray(new String[0]));
+		box.setSelectedIndex(selected); box.setMaximumRowCount(20);
+		java.awt.Component parent = tb.app == null ? (java.awt.Component) UiHost.get().cardWindowFrame() : null; // an external's dialog over the card window
+		// the external's prompt is the title; the list holds instrument names only; the buttons are HyperZebra's own Cancel/OK
+		// (JOptionPane's OK_CANCEL_OPTION labels them with the JDK's texts, 取消 in Japanese), OK the default as on a Mac
+		String cancel = International.t("Cancel"), ok = "OK";
+		int answer = javax.swing.JOptionPane.showOptionDialog(parent, box, message, javax.swing.JOptionPane.DEFAULT_OPTION, javax.swing.JOptionPane.PLAIN_MESSAGE, null, new Object[] {cancel, ok}, ok);
+		return answer == 1 ? Math.max(0, box.getSelectedIndex()) : -1;
+	}
+	@Override int[] compressionSettings(Toolbox68k tb, String[] compressors, int compressor, int quality) {
+		if (java.awt.GraphicsEnvironment.isHeadless()) return super.compressionSettings(tb, compressors, compressor, quality);
+		javax.swing.JComboBox<String> codecs = new javax.swing.JComboBox<String>(compressors); codecs.setSelectedIndex(Math.max(0, compressor));
+		javax.swing.JSlider slider = new javax.swing.JSlider(0, 100, quality);
+		slider.setMajorTickSpacing(25); slider.setPaintTicks(true);
+		javax.swing.JPanel panel = new javax.swing.JPanel(new java.awt.GridLayout(2, 2, 8, 8));
+		panel.add(new javax.swing.JLabel(International.t("Compressor:"))); panel.add(codecs);
+		panel.add(new javax.swing.JLabel(International.t("Quality:"))); panel.add(slider);
+		java.awt.Component parent = tb.app == null ? (java.awt.Component) UiHost.get().cardWindowFrame() : null; // an external's dialog over the card window
+		int answer = javax.swing.JOptionPane.showConfirmDialog(parent, panel, International.t("Compression Settings"), javax.swing.JOptionPane.OK_CANCEL_OPTION, javax.swing.JOptionPane.PLAIN_MESSAGE);
+		return answer == javax.swing.JOptionPane.OK_OPTION ? new int[] {Math.max(0, codecs.getSelectedIndex()), slider.getValue()} : null;
+	}
+
+	@Override boolean editionDialogs(Toolbox68k tb) { return !tb.standardFile.panelUnavailable(); }
+	@Override java.io.File editionPublish(Toolbox68k tb, java.io.File folder, String name, int previewFormat, byte[] preview) {
+		return tb.host().ask(() -> EditionDialogs.publish(tb.host().anyWindow(), folder, name, previewFormat, preview, tb.encoding));
+	}
+	@Override java.io.File editionSubscribe(Toolbox68k tb, java.io.File folder, java.io.File selected, int mask) {
+		return tb.host().ask(() -> EditionDialogs.subscribe(tb.host().anyWindow(), folder, selected, mask, tb.files.fileManager::shownType, tb.encoding));
+	}
+	@Override EditionManager68k.Options editionOptions(Toolbox68k tb, boolean publisher, String where, int mode, long editionTime, boolean editionThere) {
+		return tb.host().ask(() -> EditionDialogs.options(tb.host().anyWindow(), publisher, where, mode, editionTime, editionThere));
+	}
+
 	// ---- the host's files and process
-	@Override FileLock68k lock(java.io.RandomAccessFile f) throws java.io.IOException { java.nio.channels.FileLock l = f.getChannel().lock(); return l::close; }
+	@Override FileLock68k lock(java.io.RandomAccessFile f) throws java.io.IOException {
+		// another stack that runs beside this one (StackSpaces) holds it in this process: Java refuses instead of waiting
+		for (int tries = 0; ; tries++) {
+			try { java.nio.channels.FileLock l = f.getChannel().lock(); return l::close; }
+			catch (java.nio.channels.OverlappingFileLockException e) {
+				if (tries >= 500) throw new java.io.IOException("The file is locked", e);
+				try { Thread.sleep(10); } catch (InterruptedException x) { Thread.currentThread().interrupt(); throw new java.io.IOException(x); }
+			}
+		}
+	}
 	@Override boolean emptiesReadWriteOpen() { return false; }	@Override void sync(java.io.RandomAccessFile f) throws java.io.IOException { f.getFD().sync(); }
 	@Override long pid() { return ProcessHandle.current().pid(); }
 	@Override boolean alive(long pid) { return ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false); }
@@ -90,6 +135,7 @@ final class Toolbox68kDesktopParts extends Toolbox68kParts {
 		try{
 			javax.swing.SwingUtilities.invokeAndWait(new Runnable(){@Override public void run(){
 				final javax.swing.JDialog dialog=new javax.swing.JDialog((java.awt.Frame)null,"Record",true);
+				dialog.setDefaultCloseOperation(javax.swing.JDialog.DISPOSE_ON_CLOSE);
 				final javax.swing.JLabel status=new javax.swing.JLabel("Click Record to start.");
 				javax.swing.JButton record=new javax.swing.JButton("Record"),stopButton=new javax.swing.JButton("Stop"),save=new javax.swing.JButton("Save"),cancel=new javax.swing.JButton("Cancel");
 				stopButton.setEnabled(false);save.setEnabled(false);
@@ -160,6 +206,21 @@ final class Toolbox68kDesktopParts extends Toolbox68kParts {
 	}
 	@Override java.awt.image.BufferedImage readImage(java.io.File file) throws java.io.IOException { return javax.imageio.ImageIO.read(file); }
 	@Override boolean writePng(java.awt.image.BufferedImage image, java.io.File file) throws java.io.IOException { return javax.imageio.ImageIO.write(image, "png", file); }
+	@Override byte[] jpeg(java.awt.image.BufferedImage image, float quality) {
+		java.util.Iterator<javax.imageio.ImageWriter> writers = javax.imageio.ImageIO.getImageWritersByFormatName("jpeg");
+		if (!writers.hasNext()) return null;
+		javax.imageio.ImageWriter writer = writers.next();
+		java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+		try (javax.imageio.stream.ImageOutputStream stream = javax.imageio.ImageIO.createImageOutputStream(out)) {
+			writer.setOutput(stream);
+			javax.imageio.ImageWriteParam param = writer.getDefaultWriteParam();
+			param.setCompressionMode(javax.imageio.ImageWriteParam.MODE_EXPLICIT);
+			param.setCompressionQuality(quality);
+			writer.write(null, new javax.imageio.IIOImage(image, null, null), param);
+		} catch (java.io.IOException e) { return null; }
+		finally { writer.dispose(); }
+		return out.toByteArray();
+	}
 	@Override void parallelRows(int top, int bottom, java.util.function.IntConsumer work) { java.util.stream.IntStream.rangeClosed(top, bottom).parallel().forEach(work); }
 	@Override void spinWait() { Thread.onSpinWait(); }
 	@Override void atQuit(Runnable work, String name) { Runtime.getRuntime().addShutdownHook(new Thread(work, name)); }

@@ -133,6 +133,7 @@ final class HyperTalkReference {
 		new Category("coll","Collections, JSON, web"),
 		new Category("bin","Binary data & images"),
 		new Category("3d","3D space"),
+		new Category("rtc","Calls and network play"),
 		new Category("physics","Physics"));
 
 	static Category category(String id){
@@ -351,10 +352,20 @@ final class HyperTalkReference {
 *create template2D || create template2D [<name>] from sprite <sprite> || Makes a sprite template: the sprite's look and its script, which runs for every sprite made from it
 *create tileset2D || create tileset2D [<name>] [from picture <icon>] [with size <w,h>]  create [card|bkgnd] tileLayer2D [<name>] [with tileset2D <tileset>] [size <columns,rows>]  spawn tileset2D [<name>] [from picture <icon>] [with size <w,h>]  spawn [card|bkgnd] tileLayer2D [<name>] [with tileset2D <tileset>] [size <columns,rows>] || Makes a tileset of the stack (a picture cut into tiles numbered from 1) or a tile layer of the card or background, drawn among its sprites; it is the new one
 *create pictureLayer2D || create [card|bkgnd] pictureLayer2D [<name>] [from picture <picture>] || Makes a picture layer of the card or background: one picture drawn among its sprites by depth, repeated or not; it is the new one
-*shake || shake camera|card [<strength>] [for <time> seconds] [with frequency <n>] [and rotation <degrees>]  stop shaking camera|card || Shakes the sprite layer (camera) or the whole card (card), from the strength (pixels, 8) down to 0 over the time (0.3 seconds). Only the drawing moves; the player can turn shakes off
+*shake || shake camera|card [<strength>] [for <time> seconds] [with frequency <n>] [and rotation <degrees>]  stop shaking camera|card || Shakes the sprite layer and the card's 3D space (camera) or the whole card (card), from the strength (pixels, 8) down to 0 over the time (0.3 seconds). Only the drawing moves; the player can turn shakes off
 *create emitter2D || create [card|bkgnd] emitter2D [<name>] [from preset <preset>]  spawn emitter2D [<name>] from preset <preset> [at <x,y>]  create [card|bkgnd] emitter3D [<name>] from preset <preset>  spawn emitter3D [<name>] from preset <preset> [at <x,y,z>] [on <node>] || Makes a particle emitter on the card or background, kept with it; spawn makes one while playing, gone when the card is left (or after its last particle with deleteWhenDone); it is the new one || 3d
 *emit || emit <number> from <emitter> [at <x,y>]  emit <number> from emitter3D <emitter> [at <x,y,z>]  start|stop emitter2D|emitter3D <emitter>  stop emitter3D <emitter> now || Sends a number of particles out at once (at most maxParticles; the result is how many came); start and stop send them at the emitRate (the ones out live out their lifetime) || 3d
 *reveal || reveal <field> [at <n> chars per second] [from <n>] || Shows the field's characters one after another, a typewriter (the revealSpeed when no speed is given), waiting after punctuation (revealPause); revealDone goes to the field when all show. The player can have text shown at once
+*start dialogue || start dialogue <name> [with <value>, …] [in panel <panel>|in <field>] || Shows a dialogue written in a script (dialogue … end dialogue) in the card's panel "Dialogue", after the running handlers have ended. The script goes on: what comes next is written in the dialogue or in on dialogueDone
+>! start dialogue "Gate" with the short name of me
+*stop dialogue || stop dialogue || Ends the dialogue at once and hides its window; no dialogueDone is sent
+*advance dialogue || advance dialogue [with choice <n>|<text>] || Does what the player's click does: shows the rest of the line, or goes on to the next; with choice, takes that choice of those shown (its number or its words)
+*create dialogue window || create dialogue window ["<name>"] || Makes the panel a dialogue is shown in: the fields Text and Name, the mark Next, the buttons Choice 1 to Choice 4 and the button Face, which shows the icon named as the speaker, or speaker and face (Objects > New Dialogue Window); copy a button for Choice 5 to 8 || prop.panel
+*tween || tween the <property> of <object> [from <value>] to|by <value> in <time> seconds|ticks|milliseconds [with easing <curve>] [after <time> seconds] [looping [<n> times]] [back and forth] [as <name>]  tween <name> from <value> to|by <value> in <time> seconds || Changes a property (numbers, a place, a colour, a 3D turn) from its value now to another over a time; the script goes on. The second form changes a value of its own, sent as tweenStep. At the end tweenDone goes to the object. A set of the property, another tween of it or leaving the card ends it. Curves: linear, ease, easeIn, easeOut, overshoot, bounce, elastic (ease when none is given)
+> tween the loc of card button "OK" to 320,200 in 0.5 seconds with easing "easeOut"
+*stop tween || stop tween <name>  stop tweens [of <object>]  stop tweens at end || Stops the tweens of that name, of an object, or all of the card where they are now; with at end, at the value they were going to. No tweenDone is sent
+*walk2D || walk2D <sprite> to <x,y>|cell <column,row> [of <tileLayer2D>]|<sprite> [within <pixels>] [at speed <pixels a second>]  stop walk2D <sprite> || Walks a sprite round the walls to a point of the stage, a cell or another sprite, which it follows as it moves. The walls are the solid and platform tiles of the card's tile layers, tiles with a walkCost of 0 and sprites and parts with obstacle; with a walkable shape on the card it stays inside the walkable shapes. Its hit box goes through where it fits. It gets walkEnd2D at the end. The result is unreachable when it can only get near. Setting its place or velocity, a tween of its place or stop walk2D ends the walk
+>! walk2D sprite "Cat" to stageLoc(the clickLoc) at speed 120
 put || put <expr> [into|after|before <container>] || Puts a value into a container (the message box if omitted)
 > put "Hello" into greeting
 > put " world" after greeting
@@ -512,6 +523,10 @@ play stop || play stop || Stops the sound
 *play data || play <variable> || Plays sound data: the bytes of a WAV, AIFF or Ogg file in a variable (URL "binfile:…", binaryEncode)
 *play looping || play <sound> looping || Plays a sound over and over beside the other sounds (music); a new one takes its place
 *play stop looping || play stop looping || Stops only the looping sound
+*play on soundChannel || play <sound> on soundChannel <name> [looping] [with fade <time> seconds|ticks|milliseconds]  play stop on soundChannel <name> [with fade <time> seconds]  play stop looping on soundChannel <name> || Plays at once on a channel of sounds with a name, over the ones playing there. looping: the channel's tune, in place of the one before; the same tune again just goes on. with fade: the new one comes in as the old one goes out, over that time
+>! play "Coin" on soundChannel "Effects"
+>! play "Cave" on soundChannel "Music" looping with fade 2 seconds
+>! play stop on soundChannel "Music" with fade 1 second
 speak || speak <text> [with [voice] <voice>] || Says the text with the computer's speech engine (empty text stops it)
 >! speak "Hello"
 print card || print card  print all|marked cards  print <n> cards || Prints cards
@@ -687,12 +702,21 @@ shiftKey || the shiftKey|optionKey|commandKey|cmdKey|controlKey || A modifier ke
 *keyHeld || keyHeld(<key>)  keyPressed(<key>)  keyReleased(<key>) || In a game step: whether the key is held, or was pressed or released since the step before. A key is a letter, a digit, a name (left, space, return, escape…) or its code
 *mouseHeld || mouseHeld()  mousePressed()  mouseReleased()  the frameMouseLoc || In a game step: the mouse button and the pointer, taken once at the start of the step
 *actionHeld || actionHeld(<action>)  actionPressed(<action>)  actionReleased(<action>) || Whether an action name (jump, ok, cancel, left…) is held, or was pressed or released in this game step, by any key, controller button or touch control bound to it (the actions of the stack)
-*actionAxis || actionAxis(<action>)  actionVector(<action>) || An axis action (move x) from -1 to 1, and two of them (move x and move y) as x,y no longer than 1
+*actionAxis || actionAxis(<action>)  actionVector(<action>) || An axis action (move x; look x and look y: the right stick) from -1 to 1, and two of them (move x and move y) as x,y no longer than 1
 *touches || the touches  touchLoc(<finger>) || The fingers on the card, a line each: number,h,v (on the desktop the mouse while it is held is finger 1); one finger's place
 *savedValue || the savedValue of <name>  set the savedValue of <name> to <value> || A value of the save data's slot in use, kept apart from the stack (new versions of the stack, its place, a new web export keep it); an array is kept too
 *saveData || the saveData  the saveSlot  the saveSlots || The slot's values as an array; the slot in use (1 unless set: set the saveSlot to <name>); the slots there are, a line each: name,saved (as the seconds gives a time),version
 *actionDevice || the actionDevice || The kind of input used last: keyboard, pad, mouse or touch
 *padHeld || padHeld(<button>)  padPressed(<button>)  padReleased(<button>)  padAxis(<axis>) || In a game step: a game controller's button (1-32, or up, down, left, right of its hat) held, pressed or released, and an axis (x, y, z, rx, ry, rz, lt, rt) from -1 to 1
+*currentDialogue || the currentDialogue || The name of the dialogue going on, or empty
+*dialogueAuto || the dialogueAuto  set the dialogueAuto to <seconds>|empty || A dialogue goes on by itself so many seconds after a line is all out and its voice has ended; it waits at choices. Empty: the player goes on
+> set the dialogueAuto to 2
+*dialogueSkip || the dialogueSkip  set the dialogueSkip to true|false || While true, a dialogue goes quickly over the lines read before (in any save slot). It turns false at a line not read yet, at choices, and when the player presses ok
+> set the dialogueSkip to false
+*dialogueLog || the dialogueLog  set the rubyText of <field> to the dialogueLog || The lines the dialogues have shown, the last 200, a line each: name: words, in ruby notation; set it to empty to start anew
+> put the number of lines in the dialogueLog
+= 0
+*tweens || the tweens  the number of lines in the tweens || The tweens going on, a line each: name,property,object
 *frameCount || the frameCount|gameTime|gamePaused || The game steps on this card so far, their time in seconds, and whether pause game stopped them
 *spritesAt || spritesAt(<h>, <v> [, <group>])  spritesIn(<left>, <top>, <right>, <bottom> [, <group>])  spritesOf(<group>)  nearestSprite(<h>, <v>, <group> [, <most>]) || The sprites at a point, in a rectangle, of a group, or the nearest of a group: their long ids, the front one first, one a line. spritesAt takes a point of the card (as the clickLoc) and finds sprites that are not pickable too; spritesIn and nearestSprite take points of the stage (stageLoc)
 *number of sprites || the number of [card|bkgnd] sprites || The sprites of the card and its background together, or of one of them; sprite <n> counts the card's first, then the background's || func
@@ -700,10 +724,20 @@ shiftKey || the shiftKey|optionKey|commandKey|cmdKey|controlKey || A modifier ke
 *region || the region|tint of <sprite> || The part of its picture drawn (left,top,right,bottom in the picture's pixels; empty: all of it), as one frame of a sprite sheet, and a colour the picture is multiplied by (r,g,b or a name; empty: none)
 *keyColor || the keyColor|keyTolerance|keyFeather of <sprite> || Colours taken out of its picture (r,g,b or a name, one a line, up to 8), as a sheet's plain or checked background; a pixel as near as keyTolerance (0-255) to one goes, and comes back over keyFeather (0-255) more
 *tileCollide || the tileCollide|tileContacts of <sprite> || solid: the game loop stops the sprite at solid tiles and lands it on platform tiles from above; tileContacts is the sides it touched (left, right, top, bottom)
+*walkWays || the walkSpeed|walkWays|walking|walkDirection|obstacle of <sprite> || For walk2D: pixels a second (100); free (any angle), 8 or 4 (from the middle of a cell to the next, with walkStep2D at each); whether it walks now (false stops it); the way it faces: up, down, left or right, kept when it stands; whether others walk round it (a door, a rock)
+*walkable of shape || the walkable of <shape>  the obstacle of <button>|<field>|<shape> || For walk2D: sprites stay inside the walkable shapes of the card and its background (a floor drawn over a picture; hidden ones count too); they go round the parts with obstacle while those are shown
+*walkAnimation of sprite || the walkAnimation|idleAnimation of <sprite> || For walk2D: the animations a sprite shows while it walks and when it stands; a * in the name is the way it faces, as hero-walk-* for hero-walk-left (a way there is no animation for shows the side it went to last). With no idleAnimation it stands on the first frame. They are set when it sets off, turns and stops
 *spriteHits || spriteHits(<sprite> [, <group>])  spritesTouch(<sprite>, <sprite>)  the clickSprite || The sprites whose hit box meets the sprite's now, or whether two meet (name a sprite by its long id); the sprite the last click went to
 *tileAt || tileAt(<h>, <v> [, <layer>])  tileTypeAt(<h>, <v>)  solidAt(<h>, <v>) || The tile number at a stage point (0: none), the type of the front tile there that has one, and whether a solid tile is there
 *cellAt || cellAt(<h>, <v> [, <layer>])  cellRect(<column>, <row> [, <layer>]) || The cell of a tile layer at a stage point (column,row from 0), and a cell's stage rectangle
 *tileMapFromText || tileMapFromText(<text>, <key>) || A text map as a tile layer's cells: a character a cell, the key (#=1,-=2) says which tile each one is (others 0)
+*walkPath2D || walkPath2D(<sprite>, <x>, <y>)  walkPoint2D(<x>, <y> [, <width>, <height>]) || Where walk2D would turn on the way to a point, a line each from where the sprite is (empty: it cannot get there; name the sprite by its long id), and the point nearest to one where a box so big can stand
+*cellPath || cellPath(<map>, <column>, <row>, <to column>, <to row> [, <walls> [, 4|8]])  cellReach(<map>, <column>, <row>, <steps> [, <walls> [, 4|8]]) || A way with the fewest steps on a map of characters (a line a row, a character a cell, numbered from 0): its cells, a line each, the first included (empty: there is none); and the cells within so many steps, column,row,steps each. The walls are the characters given (#); steps go 4 ways or 8, not round a wall's corner
+> put cellPath("..#" & return & "...", 0, 0, 2, 1)
+= 0,0
+= 0,1
+= 1,1
+= 2,1
 *stageLoc || stageLoc(<h>, <v>)  cardLoc(<x>, <y> [, <parallax>]) || Where a point of the card is on the stage (the scroll and zoom undone), and where a stage point shows on the card (for a layer with a parallax, give it)
 foundText || the foundText|foundLine|foundChunk|foundField || What find found and where || chunk
 selectedText || the selectedText [of <field>] || The selected text || prop.field, chunk
@@ -733,6 +767,13 @@ systemVersion || the systemVersion || The system version
 diskSpace || the diskSpace [of disk <name>] || Free disk space
 heapSpace || the heapSpace|stackSpace || Free memory (for compatibility)
 *systemName || the systemName || The operating system's name
+*interpreter || the [name of the] interpreter  the version of the interpreter  the xionName|xionVersion || What runs the script: "HyperZebra", and its version. Other xTalks answer their own name (LibreXTalk: "libreXTalk"), so a script shared with them can tell where it runs
+> put the interpreter
+= HyperZebra
+> put the name of the interpreter
+= HyperZebra
+> put the version of the interpreter is the version
+= true
 *displayLanguage || the displayLanguage || HyperZebra's display language as a tag (ja, en, pt-BR…): the language localizedText and the stack's Languages/<tag>.po use
 *javaVersion || the javaVersion|javaVMVersion || The Java version
 *matchText || matchText(<text>, <pattern> [, <var>, …]) || Whether a Java regular expression matches ((?i) ignores case); each group's text into a variable || chunk
@@ -803,6 +844,8 @@ heapSpace || the heapSpace|stackSpace || Free memory (for compatibility)
 @defaultFolder || the files|folders|detailedFiles  the defaultFolder  set the defaultFolder to <folder> || The names of the files or the folders in the defaultFolder, a line each (hidden ones left out; detailedFiles gives the names too); the defaultFolder is the stack's own folder until set || prop.global
 @openStacks || the openStacks  the defaultStack || The name of the stack on show (HyperZebra shows one at a time); the stack scripts talk to (setting another is an error) || prop.global
 *clickNode3D || the clickNode3D|clickPoint3D|clickNormal3D || What the last click on 3D hit: the node's long id, the world point (x,y,z) and the face's normal there; empty when it hit nothing || 3d
+*cameraVector3D || cameraVector3D(<x>,<y> [,<speed>] [,<scene>]) || A way on the card (x right, y down, as actionVector gives it) as a way along the ground as the camera sees it (x,0,z), times the speed (1) || 3d
+>! set the walk of model3D "Hero" to cameraVector3D(actionVector("move"), 4)
 *screenLoc3D || screenLoc3D(<x>,<y>,<z> [,<scene>])  ray3D(<h>,<v> [,<scene>]) || Where a world point shows on the card (h,v; empty behind the camera), and the ray through a card point (ox,oy,oz,dx,dy,dz); scene: a scene3D's name or number, else the card's 3D space || 3d
 *rayCast3D || rayCast3D(<ox>,<oy>,<oz>,<dx>,<dy>,<dz> [,<scene>]) || What a ray hits first: x,y,z,distance,long id of the node (empty: nothing); only pickable nodes count || 3d
 *rayCastBody3D || rayCastBody3D(<ox>,<oy>,<oz>,<dx>,<dy>,<dz> [,<scene> [,<groups>]])  sphereCastBody3D(<radius>,<ox>,<oy>,<oz>,<dx>,<dy>,<dz> [,<scene> [,<groups>]]) || The first 3D physics body a line, or a ball moving along it, touches (dx,dy,dz is how far too): x,y,z,distance,nx,ny,nz,long id (empty: none); groups: only bodies in those collision groups || 3d, physics
@@ -820,6 +863,18 @@ heapSpace || the heapSpace|stackSpace || Free memory (for compatibility)
 ## ctrl
 on || on <message> [<param>, …] ¶ ¶ end <message> || Message handler
 function || function <name> [<param>, …] ¶ return <value> ¶ end <name> || Function handler (called as name(…))
+*dialogue || dialogue "<name>" [<param>, …] ¶ <speaker>: <words> ¶ end dialogue || A dialogue, written beside the handlers. Its lines: name: words, name (face): words, : words without a speaker, & more of the line, choose with choices - words and end choose, ! a statement, => another dialogue. {…} in the words is worked out; [if …] at the end shows a line or a choice only then, [enabled if …] greys a choice, [once] shows a line once, or a choice until it was taken (the save data keeps it), [cancel] makes a choice the one the cancel key takes, [voice "name"] plays a sound with the line
+>! dialogue "Gate" who
+>!   Guard (Worried): Halt. Who are you, {who}?
+>!   choose
+>!     - Show the key [if gKeys > 0]
+>!       ! subtract 1 from gKeys
+>!       Guard: You may pass.
+>!       Guard: Go on. [voice "guard-2"]
+>!     - Who are you? [once]
+>!       Guard: The guard.
+>!   end choose
+>! end dialogue
 if || if <condition> then <statement> [else <statement>] || One-line if
 > if 3 > 2 then put "yes" else put "no"
 = yes
@@ -909,6 +964,24 @@ repeat until || repeat until <condition> ¶ ¶ end repeat || Repeats until a con
 > end switch
 = second
 *break || break || Leaves the switch
+@try || try ¶ ¶ catch <var> ¶ ¶ end try || Runs the lines; an error in them, or in a handler they call, runs the lines after catch with its text in the variable instead of showing it. Lines after finally (before end try) run in either case
+> try
+>   get fld "Nowhere"
+>   put "not reached"
+> catch e
+>   put "no such field"
+> finally
+>   put "done"
+> end try
+= no such field
+= done
+@throw || throw <text> || Makes a script error of your own with this text: the catch of the nearest try, here or in a handler that called this one, gets it; without a try it is shown as any script error
+> try
+>   throw "Choose a file first."
+> catch e
+>   put e
+> end try
+= Choose a file first.
 *command || command <name> [<param>, …] ¶ ¶ end <name> || Command handler (the same as on)
 *private || private command|function <name> [<param>, …] ¶ ¶ end <name> || A handler for this script (HyperZebra does not restrict who can call it)
 *local || local <var> [= <value>] [, <var>] || In a handler: variables of its own. Before the first handler: variables shared by this script's handlers
@@ -1138,6 +1211,7 @@ card field || card field <n> || A card field (cd fld)
 *emitter2D || [card|bkgnd] emitter2D <n>  the emitRate|duration|cycle|warmUp|lifetime|speed|direction|spread|gravity|drag|size|color|opacity|spin|angle|particle|tint|blend|emitShape|attachTo|offset|space|maxParticles|seed|emitting|preset|particleCount|properties of <emitter> || A particle emitter (number, "name" or id <n>) from a preset: fire, smoke, explosion, sparkle, rain, snow, dust, confetti, trail, bubbles, magic or hit. Two numbers are min,max or start,end; size, opacity and color take up to 8 values (colours r,g,b) spread evenly over a particle's life; angle is the turn they come out at; tint colours a picture particle; cycle starts its duration again every so many seconds (bursts); warmUp is the seconds it has already run when the card opens; blend is normal or add; particleCount is how many are out; properties are lines of name: value
 *parallax || the parallax of <tile layer>|<picture layer> || How much a layer moves with the scroll: 0 stands still (a sky), 0.5 far, 1 with the sprites, 1.5 near; one number or x,y
 *tileset2D || tileset2D <n>  the solid|platform|type|frames|rate of tile <n> of <tileset>  the terrains of <tileset>  the picture|tileSize|spacing|margin|tileCount|columns of <tileset> || A tileset of the stack: tiles numbered from 1, each with solid, platform, type (told by spriteHitTile), frames and rate (an animated tile) and the author's own properties; terrains lists its autotile terrains, a line each: name|16 or 47|tiles
+*walkCost || the walkCost of tile <n> of <tileset> || How dear the tile is for walk2D: 1 as usual, 3 as three times as far, 0 not to be walked on (water, a hole; it is no wall, shots fly over it)
 part || part <n> || Buttons and fields numbered together
 card || card <n> || A card (cd) by number, name or id
 this card || this|next|prev|first|last|any card || Cards by position
@@ -1153,6 +1227,8 @@ window || window "<name>"  card window || A window || prop.window
 menu || menu "<name>"  menuItem <n> of menu "<name>" || A menu or menu item || prop.menu
 movie || movie <n>|"<name>" || A movie window || prop.window
 number of objects || the number of [card|bg] buttons|fields|shapes|cards|backgrounds || How many objects
+""";
+	private static final String DATA2="""
 ## msg
 *animationMarker || on animationMarker <animation>, <marker>, <milliseconds> ¶ ¶ end animationMarker || Sent to the card when a playing timeline crosses a marker. The time is relative to the cycle.
 *animationBeat || on animationBeat <animation>, <bar>, <beat> ¶ ¶ end animationBeat || Sent on each beat of a playing timeline with a tempo (to the stack for a stack timeline, else the card), only when a handler is there
@@ -1165,15 +1241,29 @@ openCard || on openCard|closeCard || A card opens or closes
 openBackground || on openBackground|closeBackground || A background opens or closes
 openStack || on openStack|closeStack || A stack opens or closes
 *taskCompleted || on taskCompleted taskID, taskName, taskValue ¶ ¶ end taskCompleted || A task ended: taskValue is what it got (fetchURL: the response body as text)
+*dialogueLine || on dialogueLine speaker, face, words ¶ ¶ end dialogueLine || A dialogue is about to show a line: who speaks, the face written in ( ) after the name, and the words. Sent to the object whose script has the dialogue
+*dialogueChoice || on dialogueChoice n, words ¶ ¶ end dialogueChoice || The player took a choice of a dialogue: its number among those shown and its words
+*dialogueDone || on dialogueDone dialogueName ¶ ¶ end dialogueDone || A dialogue came to its end (also by exit dialogue)
 *revealDone || on revealDone ¶ ¶ end revealDone || Sent to a field when reveal has shown all its characters (also when its shownChars is set to -1 while it reveals)
-*taskFailed || on taskFailed taskID, taskName, errorCode, errorText ¶ ¶ end taskFailed || A task failed: errorCode is httpError, networkError, timeout, permissionDenied, responseTooLarge or decodeError
+*tweenDone || on tweenDone tweenName, whichProperty ¶ ¶ end tweenDone || A tween reached its end: sent to the object it changed (a value of its own: to the object whose script started it), once all the values of that moment are set. The name is empty without as
+*tweenStep || on tweenStep tweenName, tweenValue ¶ ¶ end tweenStep || The value of tween <name> from … to … now, at each step and at its end: sent to the object whose script started it
+*walkEnd2D || on walkEnd2D reached ¶ ¶ end walkEnd2D || A walk2D ended (reached is false when it could only get near, or the sprite it followed is gone); sent to the sprite that walked
+*walkStep2D || on walkStep2D column, row ¶ ¶ end walkStep2D || A sprite whose walkWays is 8 or 4 came to the middle of the next cell; sent to it
+*taskFailed || on taskFailed taskID, taskName, errorCode, errorText, errorBody ¶ ¶ end taskFailed || A task failed: errorCode is httpError, networkError, timeout, permissionDenied, responseTooLarge or decodeError
 *taskCancelled || on taskCancelled taskID, taskName ¶ ¶ end taskCancelled || A task was stopped with cancel task
+*rtcJoined || on rtcJoined room|rtcLeft reason|rtcFailed code, text ¶ ¶ end rtcJoined || This stack is in the room; it left it (reason: left or closed); or it did not get in, or lost it: code is noServer, noRoom, roomFull, noConnection, connectionLost, permissionDenied, microphoneRefused, noMicrophone, badCode… || rtc
+*rtcPeerJoined || on rtcPeerJoined id, name|rtcPeerLeft id, name ¶ ¶ end rtcPeerJoined || Someone came into the room (their values are there already), or left it || rtc
+*rtcMessage || on rtcMessage id, name, data ¶ ¶ end rtcMessage || What someone sent with rtcSend or rtcSendFast: from whom, its name, its data || rtc
+*rtcChanged || on rtcChanged id, key, value ¶ ¶ end rtcChanged || Someone changed one of their values (rtcSet); the key "microphone" is on, mute or off || rtc
+*rtcInvitation || on rtcInvitation code|rtcReply code ¶ ¶ end rtcInvitation || The code to give to the other person: rtcInvite's, and the one rtcAccept made to send back || rtc
 suspendStack || on suspendStack|resumeStack || Leaving a stack that stays open in its window, and coming back to it
 startUp || on startUp || At start-up
 idle || on idle || Repeatedly while idle
 *stepFrame || on stepFrame dt ¶ ¶ end stepFrame || A game step: at the stepRate (60 a second) on a card with 3D or a stepRate of its own; dt is its time in seconds. The screen is locked during it
 *gamePaused || on gamePaused|gameResumed || pause game stopped the card's game loop, or resume game started it again
 *spawned || on spawned|despawned || A sprite or model was just made by spawn, or is about to be deleted
+*enterState || on enterState newState, oldState ¶ ¶ end enterState || The object's state was just set (also to the one it had): sent to it, and on along the message path (the target is the object). The state is the new one already. A state set in this handler, or in exitState, follows once this change is done; a spawned copy gets enterState with its state after spawned
+*exitState || on exitState oldState, newState ¶ ¶ end exitState || The object is about to leave its state (newState empty: it will have none): sent to it before the state changes. Nothing is sent under lock messages, nor for a change made in an info window
 *walkEnd3D || on walkEnd3D reached ¶ ¶ end walkEnd3D || A walk ended (reached is false when it could only get near); sent to the model that walked || 3d
 *collide3D || on collide3D <other>|endCollide3D <other> || Two 3D bodies began or stopped touching; other is the other's long name; sent to both || 3d, physics
 *enterTrigger3D || on enterTrigger3D <other>|exitTrigger3D <other> || A model or camera came into or left a trigger model; other is the other's long id; sent to both || 3d, physics
@@ -1210,8 +1300,6 @@ mouseUpInPicture || on mouseDownInPicture|mouseUpInPicture || A picture window i
 openPicture || on openPicture <name>|closePicture <name> || A picture window opened or closed (sent to the current card) || prop.window
 moveWindow || on moveWindow || The card window was moved (sent to the current card) || prop.window
 *sortTable || on sortTable <column>, <direction> || A table field was sorted by clicking a heading (column number from 1; ascending or descending) || prop.field
-""";
-	private static final String DATA2="""
 ## prop.button
 name || the [long|short|abbrev] name of <object> || Name (long includes the owner) || prop.field, prop.shape, prop.card, prop.bg, prop.stack, prop.panel, prop.window
 > put the short name of button "OK"
@@ -1351,6 +1439,7 @@ chunk style || set the textStyle of <chunk> of <field> to bold|italic|underline|
 *selectedPath || the selectedPath of <field> || Path of the selected JSON node, "weather.days.2.name" (arrays count from 1), as JSONValue reads it || coll
 *textRuby || set the textRuby of <chunk> of <field> to <reading> || A ruby over characters of a field: the reading drawn small above them (empty takes it off; "mixed" when the chunk has several). The htmlText reads and writes <ruby>…<rt>…</rt></ruby> || chunk
 *rubyText || the rubyText of <field> || The text with its rubies in the Aozora notation, |東京《とうきょう》 (a base of kanji alone needs no |, |《 is a plain 《); set it to put text and rubies in at once
+*tweening || the tweening of <object> || Whether a tween is changing a property of the object, or waits to
 *shownChars || the shownChars of <field>  the revealing of <field> || How many characters of the field show (-1: all; not saved), and whether reveal is still showing more
 *revealSpeed || the revealSpeed|revealPause|revealSound of <field> || The typewriter's settings: characters a second when reveal gives no speed (30), the waits after characters ("、=0.1,。=0.3,!=0.3,?=0.3,…=0.3"; a line break waits as 。; empty: none), a sound for each character
 *textOutlineWidth || the textOutlineWidth of <field> || An outline round the letters of its text: card pixels past their edge (0, the default: none; up to 100), drawn under them in the textOutlineColor
@@ -1409,16 +1498,34 @@ showPict || the showPict of <card>|<background> || Whether the picture is shown 
 *spriteLayer || the spriteLayer|spriteScroll of <card>|<background> || How many of the card's parts lie under its sprites (0: all of them), and how far the sprite layer is scrolled || prop.bg
 *spriteZoom || the spriteZoom|spriteFollow|spriteBounds of <card> || The 2D camera: the sprite layer's zoom, the sprite the view follows at every game step, kept in the middle of the card or of its spriteFollowRect (empty: none), and the stage rectangle it keeps to while following || prop.bg
 *spriteFollowLag || the spriteFollowLag|spriteDeadzone|spriteLookAhead|spritePixelSnap|cameraShake of <card> || How the view follows: lag 0 to 0.99 (0: at once), a deadzone w,h in the middle where it does not move, a look-ahead x,y in seconds of velocity, whether the scroll is drawn at whole pixels; cameraShake is the shake's offset now || prop.bg
+*walkCell || the walkCell of <card>|<background> || On a card without tile layers walk2D looks for its way in squares so big (2 to 1000 pixels; 16, with a walkable shape 8) || prop.bg
 *spriteFollowRect || the spriteFollowRect of <card> || The part of the card the following view is seen in (left,top,right,bottom; empty: the whole card): spriteFollow keeps the sprite in its middle, the spriteDeadzone is there, and spriteBounds keep it inside || prop.bg
 *touchControls || the touchControls of <card>|<stack> || The touch controls shown on a touch screen: auto (the touch actions the scripts read), none, or action names (the directions make one stick); a card's empty: its stack's || prop.stack
 *hitGroups || the hitGroups of <card>|<background> || Which groups' sprites get spriteHit when they touch: pairs like bullet:enemy,player:enemyShot || prop.bg
 *skyColor || the skyColor|pixelsPerMeter of <card>|<background> || The card's 3D space: the sky's colour (r,g,b; empty: none, the card's pictures show behind) and how many pixels of a 2D part make a metre there (100) || prop.bg, 3d
 > put the pixelsPerMeter of this card
 = 100
+*state || set the state of <object> to <name>  the state|previousState|stateTime of <object> || What an object is doing now, as a name (any object: a sprite, a model, a part, a card, a stack; empty: none). Setting it sends exitState, then enterState, to the object, also when the name is the same; previousState is the one before. stateTime: the seconds it has been in it on the game clock (not under pause game, while the card is edited or while its card is not shown); set it to count on from there. The state is kept with the stack, the time is not || prop.button, prop.field, prop.shape, prop.bg, prop.stack, prop.panel, 3d
+> set the state of card button "OK" to "walk"
+> set the state of card button "OK" to "rest"
+> put the state of card button "OK" && the previousState of card button "OK"
+= rest walk
+*states || the states of <object> || The names of the states the object may take, a line each, or in one line as items (sleep,walk,rest); empty: any name. With them, setting a state not among them is an error. Spawned copies take the state and the states of what they are made from || prop.button, prop.field, prop.shape, prop.bg, prop.stack, prop.panel, 3d
+> set the states of card button "OK" to "sleep,walk,rest"
+> put the number of lines of the states of card button "OK"
+= 3
+*stateSpeed || the stateSpeed of <object> || How fast its stateTime goes: 1 unless set, 0 stands it still (while the game holds a moment of its own: a hit stop, a map over the game), 0.5 half as fast. It is the object's, not a state's: setting a state keeps it. It is not kept with the stack, and a copy (a spawned one) starts at 1 || prop.button, prop.field, prop.shape, prop.bg, prop.stack, prop.panel, 3d
+> set the stateSpeed of card button "OK" to 0.5
+> put the stateSpeed of card button "OK"
+= 0.5
+*stateTimeout || the stateTimeout of <object> || Seconds and a state ("0.5,slash"): once its stateTime comes to the seconds, the engine sets its state to that one, as a script does (exitState, enterState). A change of state takes it away, so enterState sets the next state's; the stateSpeed, pause game and another card hold it with the time. Empty: none. Saved with the state; spawned copies take it || prop.button, prop.field, prop.shape, prop.bg, prop.stack, prop.panel, 3d
+> set the stateTimeout of card button "OK" to "0.5,rest"
+> put the stateTimeout of card button "OK"
+= 0.5,rest
 ## prop.stack
 *saveId || the saveId of <stack> || The name its save data is kept under (made from the stack's name when first used, kept in the stack; set it to keep the saves of another stack)
 *saveVersion || the saveVersion of <stack> || The version of its save data's form (1 unless set): a slot of an older one sends saveDataUpgrade
-*showStats || the showStats of <stack> || Draws the frame rate, the time of a frame and the number of sprites at the card's top right (false unless set to true; the Game Monitor can show it too)
+*showStats || the showStats of <stack> || Draws the frame rate, the time of a frame and the numbers of sprites, sounds and other things at the card's top right (false unless set to true; the Game Monitor can show it too)
 *keepChanges || the keepChanges of <stack> || What playing changes is written to the stack (true unless set to false: then only the author's edits and save stack are; save data is kept apart)
 *playerActions || the playerActions of <stack> || The player's own bindings for the stack's actions (lines name: bindings), kept outside the stack: in its Individual Stack Settings, in the browser's storage for a web export
 *orientation || the orientation of <stack> || How its web export holds a phone's screen: any, landscape or portrait (the manifest; a turn-it screen when held the other way)
@@ -1434,7 +1541,7 @@ cantModify || the cantModify of <stack> || Cannot be changed
 *expression || set the expression of model3D <name> to "aa 0.8, blink 1"  the expressions of model3D <name> || A made figure's or a model file's expression, each 0 to 1 (glTF shape keys, VRM 0.x A, I, U, E, O, Blink …, VRM 1.0 aa, ih, ou, ee, oh, blink …): open, aa, A and jawOpen stand for each other, blink for both eyes', まばたき, 口, あ … too. A timeline's Expression tracks add to it || 3d
 *bloom3D || the bloom3D of <stack> || Bright parts of the 3D glow: strength (0 to 4), threshold (0 to 1), radius in card pixels (empty unless set: none; 0.7 and 12 unless given) || 3d
 *paper3D || the paper3D of <stack> || The 3D picture laid on paper: strength (0 to 1), washi, watercolor or canvas (empty unless set: none; washi unless given) || 3d
-*pauseWhenInactive || the pauseWhenInactive of <stack> || The game loop stops while the card window is in the back (true unless set to false)
+*pauseWhenInactive || the pauseWhenInactive of <stack> || The game loop stops while the card window is in the back (true unless set to false); it goes on behind the window of another stack that runs beside it
 *track volume || the volume|pan of track <name> of animation <name> of this stack|card || A sound track's level in a timeline: volume 0 to 100, pan -100 (left) to 100 (right); 100 and 0 until set, kept while the stack is open, on top of each sound's own
 cantAbort || the cantAbort of <stack> || Command-period cannot stop scripts
 cantPeek || the cantPeek of <stack> || Cannot peek at buttons and fields
@@ -1546,7 +1653,21 @@ version || the [long] version [of <software>] || Version of HyperCard, Mac OS, Q
 address || the address || HyperCard's AppleEvent address
 environment || the environment || development or player
 longWindowTitles || the longWindowTitles || Full paths as window titles
-soundChannel || the soundChannel || The channel play uses
+soundChannel || the soundChannel || The channel play uses: a number, or a name (HyperZebra), where the sounds play over each other
+*volume of soundChannel || the volume|muted of soundChannel <name>  the playing|playingSounds of soundChannel <name> || A sound channel's loudness (0 to 100, for what already plays too; tween changes it bit by bit) and whether it is silent; whether anything plays on it, and the names of its sounds, a line each
+> set the volume of soundChannel "Music" to 40
+> put the volume of soundChannel "Music"
+= 40
+> put the playing of soundChannel "Music"
+= false
+*muffle of soundChannel || the muffle|reverb|reverbSize of soundChannel <name> || What a sound channel does to its sounds, each 0 to 100: muffle, as through a wall or under water (0: nothing); reverb, how much of them echoes; reverbSize, in how large a room (0 a small one, 50 a hall, 100 a cathedral). tween changes muffle and reverb bit by bit
+> set the muffle of soundChannel "Music" to 80
+> put the muffle of soundChannel "Music"
+= 80
+> set the reverb of soundChannel "Music" to 40
+> put the reverbSize of soundChannel "Music"
+= 50
+*soundChannels || the soundChannels || The names of the sound channels used so far, a line each
 printMargins || the printMargins|printTextFont|printTextSize|printTextStyle|printTextAlign|printTextHeight || Print margins and text
 dialingTime || the dialingTime|dialingVolume || Dial settings
 *systemLang || the systemLang || The system's language
@@ -1607,9 +1728,18 @@ dialingTime || the dialingTime|dialingVolume || Dial settings
 = 20
 *get URL || get URL <url> || Fetches a web page's text (into it) || cmd
 >! get URL "https://example.com/"
+*get URL with headers || get URL <url> with headers <headers> || Fetches a page with headers of your own (a key an API asks for): lines "Name: value", or a dictionary. Always asks the server, never load URL's copy. In a browser the server must allow the page (CORS) || cmd
+>! get URL "https://api.example.com/me" with headers "Authorization: Bearer " & gKey
+@post || post <data> to URL <url> [with headers <headers>] || Sends data to a web address and waits for the answer, which goes into it. The result is empty, or says why it failed; it is then what the server answered. A dictionary or an array goes as JSON, other text as it is, as a form unless it is JSON or a Content-Type header says otherwise. The headers are lines "Name: value" or a dictionary. In a browser the server must allow the page (CORS) || cmd
+>! post "name=Taro&age=20" to URL "https://example.com/form"
+>! post {name: "Taro", age: 20} to URL "https://api.example.com/users" with headers "Authorization: Bearer " & gKey
+>! if the result is not empty then answer the result & return & it
 *start task || start task "fetchURL" with <url> [notifying <object>] [for this card] || Fetches a URL in the background while the stack goes on: the task's id into it; taskCompleted, taskFailed or taskCancelled comes once after the handler ends || cmd
 >! start task "fetchURL" with "https://example.com/data.json" notifying me
 >! put it into tRequest
+*start task sending || start task "fetchURL" with <url> [sending <data>] [using "GET"|"POST"|"PUT"|"PATCH"|"DELETE"] [with headers <headers>] [notifying <object>] [for this card] || Sends data in the background, also in a browser (where the server must allow the page: CORS): POST when there is data, or the method named. Data and headers are as in post. When the server answers with an error, taskFailed's fifth parameter is what it answered || cmd
+>! start task "fetchURL" with "https://api.example.com/users" sending {name: "Taro"} with headers "Authorization: Bearer " & gKey notifying me
+>! start task "fetchURL" with "https://api.example.com/users/7" using "DELETE"
 *start task function || start task function <name> with <list> [notifying <object>] [for this card] || Runs a function of this script on a copy of a list of numbers in the background (put, add, subtract, + - *, if comparisons, repeat with, return): its number comes as taskCompleted, an error as computationError || cmd
 @load URL || load [URL] <url> [with message <message>] || Fetches a URL into a cache that URL reads use, while the stack goes on; then sends the message with the URL and its URLStatus || cmd
 @unload URL || unload [URL] <url> || Removes a URL from the cache, or stops its loading (the result is "can't find url" when neither) || cmd
@@ -1619,6 +1749,7 @@ dialingTime || the dialingTime|dialingVolume || Dial settings
 *cancel task || cancel task <taskID> || Stops a task this stack started: it is true when it was still going (taskCancelled follows), false for one that ended or an unknown id || cmd
 *put URL || put URL <url> into <container> || Fetches web text into a container || cmd
 >! put URL "https://example.com/" into field "Page"
+>! put URL ("https://example.com/?q=" & it) into field "Page"
 *number of elements || the number of items|elements of <array> || How many elements an array or a dictionary has
 > put {a: 1, b: 2, c: 3} into d
 > put the number of elements of d
@@ -1631,6 +1762,7 @@ dialingTime || the dialingTime|dialingVolume || Dial settings
 *read for bytes || read from file <file> [at <start>] for <n> bytes || Reads n bytes (into it); in a binary file each byte is one character || cmd
 *URL binfile || URL "binfile:<file>" || A file's bytes as a value; put <data> into|after URL "binfile:<file>" writes them, "file:" is for text || cmd
 >! put URL "binfile:picture.png" into data
+>! put URL ("binfile:" & it) into data
 >! put imageSize(data)
 *byte || byte <n> [to <m>] of <data> || The nth byte of binary data (the same as char) || chunk
 > put byte 1 of "AB"
@@ -1693,7 +1825,7 @@ dialingTime || the dialingTime|dialingVolume || Dial settings
 = 0,0,0,255
 *pixel script || put 255 - r into r  get pixel <x>, <y>  red|green|blue|alpha|lum(<x>, <y>) || In imageFilter and the screenFilter: put, add, subtract, multiply, divide, if and repeat on numbers; get pixel takes another pixel, red(x, y) and the like read one || func
 *imageCombine || imageCombine(<base>, <top> [, <x>, <y> [, "<mode>" [, <opacity>]]]) || Draws top on base with its top left at x,y; modes normal, add, subtract, multiply, screen, darken, lighten, difference, hue, color, saturation, luminosity; opacity 0-100 || func
-*imageCreate || imageCreate(<width>, <height> [, "<colour>"]) || A new image, clear or of one colour (a name, #RRGGBB, #RRGGBBAA or r,g,b). imageCreate, imageFilter, imageCombine and imageSize work on the desktop and in hz, not in the browser player || func
+*imageCreate || imageCreate(<width>, <height> [, "<colour>"]) || A new image, clear or of one colour (a name, #RRGGBB, #RRGGBBAA or r,g,b) || func
 > put imageToArray(imageCreate(2, 2, "#0000FF")) into px
 > put px[1][2]
 = 0,0,255,255
@@ -1717,7 +1849,8 @@ dialingTime || the dialingTime|dialingVolume || Dial settings
 *play animation || play animation [<clip>] of model3D <model> [looping]  stop animation [<clip>] of model3D <model> || Plays a model's animation clip from its start, once (then animationEnd3D) or looping, or stops it || cmd
 *play at || play <sound> at <node> [looping]  play stop at <node>  the soundVolume|soundRange|sound3D of <node> || Plays a sound from a node in the 3D space, heard from the camera: the node's soundVolume (0 to 100) and soundRange (metres, 20) say how loud and how far, sound3D what it plays (done: nothing) || cmd
 *export scene3D || export scene3D to file <path> || Writes the card's 3D space as a USDZ file (it lists what could not go in) || cmd
-*camera || the camera|ambientColor|ambientIntensity|fog|antialias|gravity of <card>|<background> || The card's 3D space: its main camera's name, the ambient light (r,g,b and strength), fog (r,g,b,near,far or sky,near,far; none), smoothing of edges (1 to 4) and the gravity of its physics (x,y,z; 0,-9.81,0) || prop.card, prop.bg
+*camera || the camera|ambientColor|ambientIntensity|fog|antialias|gravity of <card>|<background> || The card's 3D space: its main camera's name, the ambient light (r,g,b and strength), fog (r,g,b,near,far or sky,near,far; none), smoothing of edges (1 to 4) and the gravity of its physics (x,y,z; 0,-9.81,0). A tween of the camera changes it at once and takes the picture from what it showed to what the new camera sees (both go on moving meanwhile) || prop.card, prop.bg
+>! tween the camera of this card to "Shop" in 1.5 seconds
 *sky3D || the sky3D|sunLight3D of <card>|<background> || The 3D sky: color r,g,b, gradient (three colours), day (sunHeight, sunAngle, haze, clouds, seed), night (stars, moon, milkyWay), space (stars, nebula), image (an asset) or cube (six pictures); sunLight3D: the directional light that follows the day sky's sun || prop.card, prop.bg
 *position || the position|rotation|scale|quaternion|transform of <node>  the worldPosition|worldRotation of <node> || Where a node is (x,y,z metres from its parent), its turn (degrees about x,y,z, or a quaternion), its size (1 or x,y,z), position and quaternion together; world: in the whole space
 *parent || the parent|children|nodeType|visible|pickable|attachBone|behavior of <node> || A node's parent (empty: the space itself) and children (one a line), what it is (model, camera, light, emitter), whether it is shown and can be clicked, the bone it is held at, its behavior
@@ -1731,6 +1864,17 @@ dialingTime || the dialingTime|dialingVolume || Dial settings
 *normalTexture || the texture|normalTexture|occlusionTexture|emissiveTexture|roughnessTexture|cutout|textureSmooth|textureRepeat|mapping|mappingSize|textureFlow of <model3D> || Pictures laid on a model, alpha cutting holes instead of blending (cutout), smooth or sharp pixels, repeats (u,v), uv or triplanar mapping and its size (m), and a flow (u,v a second, as water)
 *material3D || material3D <n>|"<name>" of <model3D>  the materials of <model3D> || A material slot of a model (materials: their names); its color, alpha, metallic, roughness, emissive, textures, cutout and shader go before the model's (empty: the model's again) || obj
 *fieldOfView || the projection|fieldOfView|near|far|height|rect|layer of <camera3D> || A camera: perspective or orthographic, its view angle (degrees), the nearest and farthest it sees (m), the height it sees when orthographic, the part of the card it draws in (empty: all) and its drawing order (lower first)
+*followTarget || the followTarget|following|followDistance|followPitch|followYaw|followOffset|followBehind|followLag|followTurnLag|followLookAhead|followDeadzone|followBounds of <camera3D> || A camera that follows a 3D object or a point x,y,z (empty: it stays), or several, one a line: it looks at the middle of them and goes as far back as it must to show them all (a second distance: no further). following: false sets it aside where it is (a script that places it does too), true takes it up again. Then the distance (m, 5), the angle down (°, 20) and round it (°, 0: from +Z), the point it looks at off the object (right,up,away; 0,1,0), going behind it (none, moving or front), the lag (0 to 0.99, 0.9; two: across, up), the turn lag (0.96), seconds to look ahead, a deadzone (m) and a box the point stays in (x1,y1,z1,x2,y2,z2)
+>! set the followTarget of camera3D "Eye" to "Hero"
+>! set the followBehind of camera3D "Eye" to "moving"
+>! tween the followYaw of camera3D "Eye" by 90 in 0.4 seconds
+*followAvoid || the followAvoid|followControl|followTurnSpeed of <camera3D> || A following camera that comes in before walls at once and goes back out slowly (false), and one the player turns round what it follows with the right stick (look x, look y) or a drag on the 3D space (false; no mouseUp after a drag) at these degrees a second round and up (150,100; below 0: the other way). With followBehind it goes behind again 2 seconds after
+>! set the followAvoid of camera3D "Eye" to true
+>! set the followControl of camera3D "Eye" to true
+*view || the view|viewOffset of <camera3D> || A camera's place, turn and view angle at once: x,y,z,pitch,yaw,roll,fieldOfView (setting it sets a following camera aside; a tween goes the near way round). viewOffset: the same seven added to the picture only, the camera left where it is (a sway, a bob, a kick; not kept with the stack)
+>! tween the view of camera3D "Eye" to "0,1.6,8,-10,0,0,40" in 2 seconds
+>! set the viewOffset of camera3D "Eye" to "0,0,0,0,0,4,0"
+*blocksCamera || the blocksCamera of <model3D> || Whether a following camera with followAvoid comes in before the model: auto (when it stands still, is not see-through and is 1 m or more), true or false. What the camera follows never counts
 *lightType || the lightType|color|intensity|range|innerConeAngle|outerConeAngle|shadows|direction of <light3D> || A light: directional, point or spot, its colour and strength, how far it reaches (m), a spot's inner and outer cone (degrees), whether it casts shadows, and which way it points (read-only)
 *emitter3D || [card|bkgnd] emitter3D <n>  the emitRate|duration|deleteWhenDone|emitShape|lifetime|speed|direction|spread|gravity|drag|wind|turbulence|size|color|opacity|spin|particle|particleFrames|facing|stretch|blend|lit|space|maxParticles|seed|nearFade|prewarm|collide|subEmitter|emitting|preset|particleCount|properties of <emitter> || A 3D particle emitter: how many a second and for how long, the shape they come from, their life, speed, way, spread, gravity, drag, wind and swirl, size, colour, opacity, spin, look (circle, spark, puff… or a picture), facing, blend, light, collisions and a sub-emitter || obj
 *space3D || the space3D|position3D|rotation3D|scale3D|billboard|lit3D|castsShadow of <part> || A button, field or shape put in the 3D space (world; screen: on the card as usual): where it is (x,y,z), turned and sized, always facing the camera, lit, casting a shadow || prop.button, prop.field, prop.shape
@@ -1738,10 +1882,45 @@ dialingTime || the dialingTime|dialingVolume || Dial settings
 *physics || the physics|mass|friction|bounce|damping|collider of <part>|<model3D> || A body: none, static, dynamic, kinematic or character (3D also cloth or soft), mass (kg), friction (0.5), bounce (0 to 1), slowing, and its collision shape (auto, box, circle, sphere, capsule, hull…); a part's (2D, the box2d extension) is not saved: set it in openCard || 3d
 *angularVelocity || the velocity|angularVelocity|awake|force|torque of <part>|<model3D> || A body's speed (2D x,y px/s; 3D x,y,z m/s), its turning speed (2D degrees a second, clockwise), whether it is awake, and a push and a twist kept on at every step (empty: none) || 3d
 *collisionGroup || the collisionGroup|collidesWith|trigger|occupants of <part>|<model3D> || The group a body is in (1 to 32) and the groups it hits (all, none or a list); a trigger lets things through and sends enterTrigger2D/3D and exitTrigger2D/3D; occupants: what is in a 3D trigger now || 3d
+*turnToWalk || the turnToWalk of <model3D> || A character body turns its +Z the way its walk goes, at its turnSpeed (false: it keeps the way it faces) || 3d
 *walk || the walk|grounded|keepUpright|stepHeight|maxSlope of <part>|<model3D> || A character body: its walking speed (2D px/s; 3D x,y,z m/s), whether it stands on something, kept from turning (2D), the step it climbs (m) and the steepest slope it walks up (degrees) || 3d
 *joint || the joint|jointTo|jointPoint|jointAxis|jointLimits|jointMotor|jointSpring|jointBreak|jointValue of <part>|<model3D> || Ties a body to another (jointTo; empty: the world): fixed, hinge, slider, distance, ball (3D) or wheel (2D), at a point, along an axis, within limits, driven by a motor (speed,strength), springy (Hz[,damping]); 3D: the force that breaks it; 2D: its angle or travel now || 3d
 *pinned || the pinned|stiffness|bendStiffness|pressure|thickness|wind of <model3D> || A cloth or soft body: what is held still (none, sides, corners or vertex numbers), stiffness and bending (0 to 1), a soft body's pressure (0 to 10), thickness (m) and the wind on it (x,y,z) || 3d
 *gravity2D || the gravity2D|walls2D of <card> || The card's 2D physics: gravity (x,y px/s², 0,980) and walls round the card's four sides (true or false) || prop.card
+## rtc
+*rtcJoin || rtcJoin "<room>" [, "<my name>" [, "<server>"]] || Joins a room of other HyperZebras and web pages at a signaling server ("192.168.1.5:8747", "wss://example.com/rtc"; a web page finds its own): then each is connected directly with each. rtcJoined or rtcFailed follows || cmd
+>! rtcJoin "Lobby", "Hanako", "192.168.1.5:8747"
+*rtcHost || rtcHost "<room>" [, "<my name>" [, <port>]] || Opens a room on this computer (port 8747) and joins it; the others use rtcJoin with one of rtcAddress() || cmd
+>! rtcHost "Lobby", "Taro"
+>! put line 1 of rtcAddress() into field "Address"
+*rtcInvite || rtcInvite ["<my name>"]  rtcAccept <code> [, "<my name>"] || A room without a server: rtcInvitation brings a code to send to one person, who answers with rtcAccept; rtcReply's code comes back into rtcAccept here || cmd
+>! rtcInvite "Taro"
+*rtcLeave || rtcLeave || Leaves the room (closing the stack does too) || cmd
+>! rtcLeave
+*rtcSend || rtcSend "<name>" [, <data> [, <to>]] || Sends data to everyone in the room, or to these ids: rtcMessage there, all of them and in order; up to 16 MB || cmd
+>! rtcSend "chat", "Hello"
+>! rtcSend "deal", "7,12,31", rtcHostID()
+*rtcSendFast || rtcSendFast "<name>" [, <data> [, <to>]] || Sends without waiting for what was lost: for positions and the like sent many times a second (one may never come); up to 16000 bytes || cmd
+>! rtcSendFast "pos", the loc of button "Ship"
+*rtcSet || rtcSet "<key>", <value> || Sets a value of mine that everyone in the room sees, those who come later too: rtcChanged there, rtcGet reads it || cmd
+>! rtcSet "color", "255,0,0"
+*rtcMicrophone || rtcMicrophone "on"|"mute"|"off" [, "headphones"] || Talks to the room: the microphone on, silent or given back; "headphones" when no loudspeaker is heard by it (no echo suppression) || cmd
+>! rtcMicrophone "on"
+*rtcVolume || rtcVolume [<id>,] <0 to 100> || How loud someone's voice is, or all voices || cmd
+>! rtcVolume 2, 50
+*rtcPeers || rtcPeers() || The ids of the others in the room, a line each (an id is the number one joined with: 1, 2, 3…; the smallest is the host) || func
+>! repeat for each line tID in rtcPeers()
+>! put rtcName(tID) & return after field "Players"
+>! end repeat
+*rtcMe || rtcMe()  rtcHostID() || My own id, and the host's (who was in the room first; when they leave, the next): let the host decide what must be decided once || func
+>! if rtcMe() = rtcHostID() then rtcSet "ball", "100,80"
+*rtcName || rtcName(<id>) || Someone's name; an id may also be "me" or "host" || func
+*rtcGet || rtcGet(<id>, "<key>") || A value someone set with rtcSet (empty: none) || func
+>! put rtcGet("host", "ball") into tBall
+*rtcState || rtcState()  rtcAddress() || Where the room stands: empty, joining, joined or reconnecting; and the addresses others use for this computer's rtcHost, a line each || func
+*rtcLevel || rtcLevel([<id>]) || How loud someone's voice is now, 0 to 100; my own microphone's without an id || func
+>! set the thumbPos of scroll bar "Voice" to rtcLevel(2)
+*rtcPing || rtcPing(<id>)  rtcWaiting([<id>]) || The time to someone and back in milliseconds (empty: not known yet), and the bytes that still wait to be sent || func
 ## cmd
 *export panorama3D || export panorama3D to file <path> [at <width>] [stereo] || A 360° picture of the 3D space from its main camera as a PNG file (2048 wide unless given; stereo: both eyes, the left over the right)
 """;

@@ -14,6 +14,8 @@ import java.util.Objects;
  * selection taken back, the menu items) is AuthoringUndoView's; here it is reached through UiHost. */
 final class AuthoringUndo {
     private static final int LIMIT = 100;
+    /** Counts the edits made, undone and redone (an AI assistant's wait_for_user notices the user's edits by it) */
+    static volatile long serial;
     private final ArrayDeque<Edit> undo = new ArrayDeque<>();
     private final ArrayDeque<Edit> redo = new ArrayDeque<>();
     private OCard context;
@@ -45,6 +47,13 @@ final class AuthoringUndo {
         return h == null || h.restoring || h.context == null ? null : h.snapshot();
     }
 
+    /** The same with the display effects of these too: parts and cards other than the current one's (a pixel filter's new name) */
+    static Snapshot captureEffects(List<OObject> also) {
+        Snapshot s = capture();
+        if (s != null) s.effectsOf(also);
+        return s;
+    }
+
     Snapshot snapshot() { return new Snapshot(this, context); }
 
     static void commit(Snapshot before) { commit(before, null); }
@@ -58,6 +67,7 @@ final class AuthoringUndo {
         AuthoringUndo h = current();
         if (h == null || h.restoring) return;
         h.typing = null;
+        serial++;
         h.undo.push(new Edit(List.of(), null, null, step));
         while (h.undo.size() > LIMIT) h.undo.removeLast();
         h.redo.clear();
@@ -91,6 +101,7 @@ final class AuthoringUndo {
     void record(Snapshot before, Object field) {
         if (restoring || context != before.card) return;
         Snapshot after = snapshot();
+        after.effectsOf(before.also);
         List<Change> changes = new ArrayList<>();
         for (Map.Entry<Key, Object> entry : before.values.entrySet()) {
             Key key = entry.getKey();
@@ -125,6 +136,8 @@ final class AuthoringUndo {
     boolean lastWasStep;
 
     boolean canUndo() { return !undo.isEmpty(); }
+    /** The newest step to undo (null: none): an edit made a step when this is another one after it (an AI assistant's change) */
+    Object newest() { return undo.peek(); }
     boolean canRedo() { return !redo.isEmpty(); }
 
     boolean restore(boolean forward) {
@@ -146,6 +159,7 @@ final class AuthoringUndo {
     }
 
     private static void markChanged(List<Change> changes) {
+        serial++;
         for (Change c : changes) {
             Object target = c.key.target;
             if (target instanceof OStack) ((OStack) target).changed = true;
@@ -157,6 +171,7 @@ final class AuthoringUndo {
             else if (target instanceof OBgButtonData) ((OBgButtonData) target).card.changed = true;
             if (target instanceof OTileLayer tl) tl.changedAll(); // (a tile layer's look: drawn again)
             else if (target instanceof OTileset ts) ts.changed();
+            else if (target instanceof OSprite s) s.changed();
         }
     }
 
@@ -184,16 +199,25 @@ final class AuthoringUndo {
         final OCard card;
         final OObject selection;
         final Map<Key, Object> values = new LinkedHashMap<>();
+        List<OObject> also = List.of();
+        void effectsOf(List<OObject> objects) {
+            also = objects;
+            for (OObject o : objects) {
+                fields(o, OObject.class, "effects");
+                if (o instanceof OCardBase) fields(o, OCardBase.class, "pictureEffects");
+            }
+        }
         Snapshot(AuthoringUndo history, OCard card) {
             this.history = history;
             this.card = card;
             selection = UiHost.get().authoringUndoSelection();
             if (card == null) return;
-            fields(card.stack,OObject.class,"effects");
-            fields(card.stack,OStack.class,"shows pixelEffects behaviors panelTemplates lastPanelTemplateId actions tilesets2d");
+            fields(card.stack,OObject.class,"effects name width height");
+            fields(card.stack,OStack.class,"shows pixelEffects behaviors panelTemplates lastPanelTemplateId actions tilesets2d look3D spaceStyles3D defaultSpaceStyle3D volumeSize3D");
             for (OTileset t : card.stack.tilesets2d) { fields(t, OObject.class, "name"); fields(t, OTileset.class, "picture tileW tileH spacing margin tiles terrains"); }
             for (OBehavior b : card.stack.behaviors) fields(b, OObject.class, "name scriptList");
-            fields(card,OCard.class,"timelines shows");
+            fields(card,OCard.class,"timelines shows marked cantDelete dontSearch");
+            if (card.bg != null) fields(card.bg,OBackground.class,"cantDelete dontSearch");
             layer(card);
             if (card.bg != null) layer(card.bg);
             List<OCard> cards = new ArrayList<>(card.stack.cdCacheList);
@@ -206,16 +230,24 @@ final class AuthoringUndo {
             }
         }
         private static final String EMITTER_FIELDS = "x y depth emitRate duration cycle warmUp deleteWhenDone shape shapeA shapeB shapeC shapeD lifeMin lifeMax speedMin speedMax direction spread gravityX gravityY drag sizeStart sizeEnd sizeMiddle colorStart colorEnd colorMiddle opacityStart opacityEnd opacityMiddle spinMin spinMax angleMin angleMax particle tint blend attachTo offsetX offsetY space maxParticles seed emitting preset";
+        /** What a sprite is saved with (OSprite.writeXML) */
+        private static final String SPRITE_FIELDS = "x y w h rotation scaleX scaleY flipH flipV smooth pickable looping opacity blendMode depth icon animation frame region tint keyColors keyTolerance keyFeather animationRate fill vx vy tileCollide walkSpeed walkWays walkAnimation idleAnimation groups hitBox hitPixels hitCircle offscreenDelete offscreenMargin";
         private void layer(OCardBase layer) {
             layer.normalizeLayers();
-            fields(layer,OObject.class,"effects");
-            fields(layer,OCardBase.class,"pictureEffects");
+            fields(layer,OObject.class,"effects name");
+            fields(layer,OCardBase.class,"pictureEffects showPict");
             fields(layer, OCardBase.class, "partsList btnList fldList shapeList layeredParts panelList tileLayers emitters");
             // particle emitters (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §4.4: the particle window's changes are undo steps)
             for (OEmitter em : layer.emitters) { fields(em, OObject.class, "name visible"); fields(em, OEmitter.class, EMITTER_FIELDS); }
+            // sprites (SPRITE-GAMELOOP-SPEC-ja.md §6: each change in the Sprites window is an undo step), the spawned ones left out
+            fields(layer, OCardBase.class, "sprites");
+            for (OSprite s : layer.sprites) if (!s.spawned) {
+                fields(s, OObject.class, "name behaviorId visible enabled obstacle scriptList checkpoints userProps stateRec");
+                fields(s, OSprite.class, SPRITE_FIELDS);
+            }
             for (OTileLayer tl : layer.tileLayers) { fields(tl, OObject.class, "name visible"); fields(tl, OTileLayer.class, "tilesetId originX originY depth opacity locked"); }
             for (OObject part : layer.partsList) {
-                fields(part, OObject.class, "effects name panelId behaviorId text visible enabled left top width height scriptList checkpoints");
+                fields(part, OObject.class, "effects name panelId behaviorId text visible enabled obstacle left top width height scriptList checkpoints");
                 if (part instanceof OButton)
                     fields(part, OButton.class, "color bgColor hiliteColor group check_hilite autoHilite hilite icon iconURI media sharedHilite showName style textAlign textFont textHeight textSize textStyle titleWidth selectedLine scaleIcon iconAspect blendMode blendLevel");
                 else if (part instanceof OField)
@@ -229,8 +261,8 @@ final class AuthoringUndo {
             if (layer.world3d != null && layer.world3d.scene3d != null) fields(layer.world3d, OShape.class, "scene3d");
             if(layer.shapeList!=null) for(OShape shape:layer.shapeList){
                 if (shape.scene3d != null) fields(shape, OShape.class, "scene3d");
-                fields(shape,OObject.class,"effects name panelId behaviorId visible left top width height scriptList checkpoints");
-                fields(shape,OShape.class,"layer opacity blendMode rotation kind pathData pathGuide text fontFamily fontSize bold sides fillColor strokeColor strokeWidth gradientStart gradientEnd radialGradient gradientX1 gradientY1 gradientX2 gradientY2 texturePng stretchTexture outlines shadows svgFilter");
+                fields(shape,OObject.class,"effects name panelId behaviorId visible obstacle left top width height scriptList checkpoints");
+                fields(shape,OShape.class,"layer opacity blendMode rotation kind pathData pathGuide walkable text fontFamily fontSize bold sides fillColor strokeColor strokeWidth gradientStart gradientEnd radialGradient gradientX1 gradientY1 gradientX2 gradientY2 texturePng stretchTexture outlines shadows svgFilter");
             }
         }
         private void fields(Object target, Class<?> type, String names) {
@@ -260,6 +292,8 @@ final class AuthoringUndo {
             return r;
         }
         if (value instanceof Scene3DPart p) return new SceneValue(Scene3DPart.xmlOf(p), p.world);
+        if (value instanceof States.Rec r) return new StateValue(r.state, r.states, r.after, r.then);
+        if (value instanceof double[] || value instanceof int[] || value instanceof String[]) return new ArrayValue(cloned(value));
         if (value instanceof OShape.Shadow s) return new OShape.Shadow(s.dx,s.dy,s.blur,s.spread,s.color);
         if (value instanceof styleClass) {
             styleClass s = (styleClass) value;
@@ -277,10 +311,21 @@ final class AuthoringUndo {
             StyleValue s = (StyleValue) value;
             return new styleClass(s.position, s.id);
         }
+        if (value instanceof ArrayValue a) return cloned(a.array);
         if (value instanceof BinaryValue b) return Base64.getDecoder().decode(b.data);
         return copy(value);
     }
+    private static Object cloned(Object array) {
+        return array instanceof double[] d ? d.clone() : array instanceof int[] i ? i.clone() : ((String[]) array).clone();
+    }
     private record StyleValue(int position, int id) {}
+    /** An object's state machine as it is saved; its times are the running card's */
+    private record StateValue(String state, String states, double after, String then) {}
+    /** An array of numbers or words, equal when what is in it is */
+    private record ArrayValue(Object array) {
+        @Override public boolean equals(Object o) { return o instanceof ArrayValue a && java.util.Arrays.deepEquals(new Object[] {array}, new Object[] {a.array}); }
+        @Override public int hashCode() { return java.util.Arrays.deepHashCode(new Object[] {array}); }
+    }
     private record BinaryValue(String data) {}
     /** A 3D scene as its XML (Scene3DPart.xmlOf); made a part again for its shape when restored */
     private record SceneValue(String xml, boolean world) {}
@@ -293,11 +338,27 @@ final class AuthoringUndo {
             catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
         }
         Object get() {
-            try { return copy(field.get(target)); }
+            try {
+                if (target instanceof OCardBase layer && field.getName().equals("sprites")) return copy(kept(layer));
+                return copy(field.get(target));
+            }
             catch (IllegalAccessException e) { throw new IllegalStateException(e); }
+        }
+        private static ArrayList<OSprite> kept(OCardBase layer) {
+            ArrayList<OSprite> kept = new ArrayList<>();
+            for (OSprite s : layer.sprites) if (!s.spawned) kept.add(s);
+            return kept;
         }
         void set(Object value) {
             try {
+                if (target instanceof OCardBase layer && field.getName().equals("sprites")) {
+                    // those there before or after are drawn again; the spawned ones are the running card's: they stay
+                    for (OSprite s : kept(layer)) { s.changed(); layer.sprites.remove(s); }
+                    int at = 0;
+                    for (Object s : (List<?>) value) { layer.sprites.add(at++, (OSprite) s); ((OSprite) s).changed(); }
+                    return;
+                }
+                if (field.getName().equals("stateRec")) { States.restore((OObject) target, value instanceof StateValue s ? new Object[] {s.state, s.states, s.after, s.then} : null); return; }
 				if(target instanceof OShape shape && value instanceof SceneValue sv){
 					shape.scene3d=Scene3DPart.fromXml(sv.xml(),shape,sv.world());
 					return;

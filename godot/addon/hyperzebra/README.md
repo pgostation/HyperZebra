@@ -6,6 +6,10 @@ stack in HyperZebra, not these files.
 - `runtime/hz.gd` is the `HZ` autoload: the card shown, going between cards, the message path (part, card, background,
   stack, then HyperCard's own behaviour), values, chunks, dialogs, visual effects and sound.
 - `runtime/hz_*.gd` are the classes of the nodes: `HZStack`, `HZCard`, `HZBackground`, `HZButton`, `HZField`, `HZShape`.
+- `runtime/hz_walk2d.gd`, `hz_pathgrid2d.gd` and `hz_walk_parts.gd` find the ways of `walk2D`; `hz_animation.gd` plays the
+  pictures of a sprite's `animation`.
+- `runtime/hz_dialogue.gd` plays the dialogues (`dialogue "…" … end dialogue`): the window, the player's keys and clicks, the
+  choices and the log. Each dialogue is a function of its script's `.hz.gd` that awaits it.
 - A script of the stack is a `.hts` file (HyperZebraTalk, the source) with the GDScript made from it beside it (`.hz.gd`).
   A line that could not be made calls `HZ.unsupported`, which stops with an error when it runs.
 - `plugin.gd` is the editor plugin (the export turns it on). Its HyperZebra dock lists the cards (double-click opens one)

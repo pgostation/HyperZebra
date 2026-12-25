@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gpu3d.js both eyes check</title>
+<!-- A check of gpu3d.js's right eye (VR-SPEC-ja.md §10) without the player: streams made here (Gpu3d.java's ops) run in a
+     worker, as the classic player's 3D build runs them. It checks that with both eyes off nothing changes; that with them on
+     the twin gets the same picture where everything is flat (1/w 1: orthographic, glDrawPixels) and the 3D moved sideways
+     by k (1 - (1/w) / (1/w0)) - k the strength times the target's width, 1/w0 the screen's depth taken from the frame before;
+     that right() puts the twin's pixels on the screen only where the screen shows the frame (a "score" drawn over it stays)
+     and outside the places leaves the screen as it is. The result is in #result ("PASS ..." or "FAIL ...") and the console. -->
+<style>body { font: 13px/1.5 ui-monospace, Menlo, monospace; margin: 16px; } canvas { image-rendering: pixelated; border: 1px solid #ccc; margin: 4px; }</style>
+</head>
+<body>
+<div id="result">running…</div>
+<div id="pics"></div>
+<script>
+(function () {
+  const workerSrc = `
+importScripts(${JSON.stringify(new URL("gpu3d.js", location.href).href)});
+const VERTEX = 18;
+const out = [];
+let fails = 0;
+const ok = (what, cond, more) => { out.push((cond ? "ok   " : "FAIL ") + what + (more ? " (" + more + ")" : "")); if (!cond) fails++; };
+const g = self.hzGpu3d();
+if (!g.ok) { postMessage({ text: "FAIL no WebGL 2: " + g.why, fails: 1 }); }
+else {
+  // a stream: ops ints, vertex floats at multiples of VERTEX
+  function stream() {
+    const o = new Int32Array(1 << 16), f = new Float32Array(o.buffer); let n = 0;
+    const s = {
+      target(id, w, h, flags) { o[n++] = 1; o[n++] = id; o[n++] = w; o[n++] = h; o[n++] = flags; return s; },
+      fixed() { // no depth test, no blending, colour mask all, scissor off
+        o[n++] = 3; const a = n; for (let i = 0; i < 24; i++) o[n++] = 0;
+        o[a] = 32 | 64 | 128 | 256; o[a + 1] = 0x207; o[a + 2] = 1; o[a + 3] = 0; o[a + 4] = 1; o[a + 5] = 0; o[a + 6] = o[a + 7] = 0x8006;
+        o[a + 12] = 0x207; o[a + 14] = o[a + 15] = 255; o[a + 16] = o[a + 17] = o[a + 18] = 0x1E00; return s;
+      },
+      uniforms(pipe) { o[n++] = 4; const a = n; for (let i = 0; i < 32; i++) o[n++] = 0; f[a] = pipe; return s; },
+      tex() { for (const u of [0, 1]) { o[n++] = 5; o[n++] = u; for (let i = 0; i < 6; i++) o[n++] = 0; } return s; },
+      clear(r, gg, b) { o[n++] = 7; o[n++] = 1 | 2; f[n++] = b; f[n++] = gg; f[n++] = r; f[n++] = 1; f[n++] = 1; o[n++] = 0; return s; },
+      // a rectangle x0..x1, y0..y1 (target pixels) of one colour at 1/w iw, as two triangles (RAVE: colours as they are)
+      rect(x0, y0, x1, y1, r, gg, b, iw) {
+        const at = n; o[n++] = 6; o[n++] = 4; o[n++] = 6; o[n++] = 0;
+        while (n % VERTEX) o[n++] = 0;
+        o[at + 3] = n / VERTEX;
+        for (const [x, y] of [[x0, y0], [x1, y0], [x1, y1], [x0, y0], [x1, y1], [x0, y1]]) {
+          f[n] = x; f[n + 1] = y; f[n + 2] = 0.5; f[n + 3] = iw; f[n + 4] = r; f[n + 5] = gg; f[n + 6] = b; f[n + 7] = 1;
+          for (let k = 8; k < VERTEX; k++) f[n + k] = 0;
+          n += VERTEX;
+        }
+        return s;
+      },
+      run() { g.run(o, n); n = 0; return s; },
+    };
+    return s;
+  }
+  const W = 64, H = 40;
+  // a frame: black, a red 3D square at 1/w 0.5 (x 20..30), a green one farther away (1/w 0.25, x 40..50), a blue flat one (1/w 1)
+  function frame(s) {
+    s.target(1, W, H, 1).fixed().uniforms(1).tex().clear(0, 0, 0)
+      .rect(20, 10, 30, 20, 1, 0, 0, 0.5).rect(40, 10, 50, 20, 0, 1, 0, 0.25).rect(5, 25, 15, 35, 0, 0, 1, 1).run();
+  }
+  const rgbAt = (px, x, y) => px[y * W + x] & 0xffffff; // (ARGB ints; RAVE's rows as drawn: top first, no flip)
+  const RED = 0xff0000, GREEN = 0x00ff00, BLUE = 0x0000ff;
+  // ---- both eyes off: as before
+  g.stereoForTest(null);
+  let s = stream(); frame(s);
+  let px = g.read(1, 0, 0, W, H, false);
+  ok("off: the red square", rgbAt(px, 25, 15) === RED, rgbAt(px, 25, 15).toString(16));
+  ok("off: no right eye", g.right(null) === null);
+  // ---- on: the first frame counts 1/w (no move yet), the second is moved
+  const st = { strength: 0.05, convergence: 0.5, pop: 0.05 };
+  g.stereoForTest(st);
+  frame(s); g.readBytes(1, W, H, W * 4, false, true);
+  frame(s); g.readBytes(1, W, H, W * 4, false, true);
+  // the screen's depth: half the 3D vertices (12: 6 red at 0.5, 6 green at 0.25) farther: the green's bin, 2^((b + 0.5) / 2 - 32)
+  const bin = (w) => Math.floor((Math.log2(w) + 32) * 2), w0 = Math.pow(2, (bin(0.25) + 0.5) / 2 - 32);
+  const k = st.strength * W, move = (iw) => Math.max(k * (1 - iw / w0), -st.pop * W);
+  out.push("     1/w0 " + w0.toFixed(4) + ", red moves " + move(0.5).toFixed(2) + " px, green " + move(0.25).toFixed(2) + " px");
+  // the twin's picture: draw a third frame and read the twin through right() with a screen that is the frame itself
+  const screen = new OffscreenCanvas(100, 60), c2 = screen.getContext("2d");
+  c2.fillStyle = "#808080"; c2.fillRect(0, 0, 100, 60);
+  const left = g.read(1, 0, 0, W, H, false), img = new ImageData(W, H);
+  for (let i = 0; i < W * H; i++) { const v = left[i]; img.data[i * 4] = (v >> 16) & 255; img.data[i * 4 + 1] = (v >> 8) & 255; img.data[i * 4 + 2] = v & 255; img.data[i * 4 + 3] = 255; }
+  c2.putImageData(img, 30, 10);
+  // a "score" over the frame: a white bar across its top rows (y 10..14 on the screen = frame rows 0..4) and over the red square's left part
+  c2.fillStyle = "#fff"; c2.fillRect(30 + 18, 10 + 12, 4, 4);
+  const shot = screen.transferToImageBitmap();
+  // the place: the whole frame at (30, 10) on a 100 x 60 screen of 32 bits
+  g.placed(new Float32Array([100, 60, 32, 2.5 / 255, 1, 0, 0, W, H, 30, 10, 30 + W, 10 + H, 30, 10, 30 + W, 10 + H]));
+  const right = g.right(shot);
+  ok("a right eye made", !!right);
+  if (right) {
+    const rc = new OffscreenCanvas(100, 60), rx = rc.getContext("2d"); rx.drawImage(right, 0, 0);
+    const d = rx.getImageData(0, 0, 100, 60).data, at = (x, y) => (d[(y * 100 + x) * 4] << 16) | (d[(y * 100 + x) * 4 + 1] << 8) | d[(y * 100 + x) * 4 + 2];
+    // the red square: x 20..30 moved by move(0.5) (rounded to the pixel centres the rasterizer covers)
+    const red = [], green = [];
+    for (let x = 0; x < W; x++) { if (at(30 + x, 10 + 18) === RED) red.push(x); if (at(30 + x, 10 + 15) === GREEN) green.push(x); }
+    const near = (a, b) => Math.abs(a - b) <= 1;
+    ok("red moved", red.length > 0 && near(red[0], 20 + move(0.5)) && near(red[red.length - 1] + 1, 30 + move(0.5)), red[0] + ".." + (red[red.length - 1] + 1) + " want " + (20 + move(0.5)).toFixed(1));
+    ok("green moved", green.length > 0 && near(green[0], 40 + move(0.25)) && near(green[green.length - 1] + 1, 50 + move(0.25)), green[0] + ".." + (green[green.length - 1] + 1) + " want " + (40 + move(0.25)).toFixed(1));
+    ok("red and green moved apart (depth)", red.length && green.length && Math.abs((green[0] - red[0]) - 20 - (move(0.25) - move(0.5))) <= 1);
+    ok("the flat blue square stays", at(30 + 10, 10 + 30) === BLUE && at(30 + 5, 10 + 30) === BLUE && at(30 + 14, 10 + 30) === BLUE);
+    ok("the score over the frame stays", at(30 + 19, 10 + 13) === 0xffffff);
+    ok("outside the place the screen stays", at(5, 5) === 0x808080 && at(99, 59) === 0x808080);
+    // pictures for a look
+    postMessage({ pics: [shot, right] }, [shot, right]);
+  }
+  // a target with no twin's frame shown yet: no place, no right eye
+  g.placed(new Float32Array([100, 60, 32, 2.5 / 255, 9, 0, 0, W, H, 30, 10, 30 + W, 10 + H, 30, 10, 30 + W, 10 + H]));
+  const blank = new OffscreenCanvas(100, 60); blank.getContext("2d").fillRect(0, 0, 1, 1);
+  ok("no frame of that target: no right eye", g.right(blank.transferToImageBitmap()) === null);
+  // both eyes off again: the twins let go, drawing as before
+  g.stereoForTest(null);
+  frame(s);
+  px = g.read(1, 0, 0, W, H, false);
+  ok("off again: the red square where it was", rgbAt(px, 25, 15) === RED && rgbAt(px, 21, 15) === RED);
+  postMessage({ text: out.join("\\n"), fails });
+}
+`;
+  const worker = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: "text/javascript" })));
+  worker.onmessage = (e) => {
+    if (e.data.pics) {
+      for (const b of e.data.pics) { const c = document.createElement("canvas"); c.width = b.width; c.height = b.height; c.style.width = (b.width * 4) + "px"; c.getContext("2d").drawImage(b, 0, 0); document.getElementById("pics").appendChild(c); }
+      return;
+    }
+    const pass = e.data.fails === 0;
+    document.getElementById("result").textContent = (pass ? "PASS" : "FAIL " + e.data.fails) + "\n";
+    const pre = document.createElement("pre"); pre.textContent = e.data.text; document.body.appendChild(pre);
+    console.log((pass ? "PASS" : "FAIL") + "\n" + e.data.text);
+  };
+  worker.onerror = (e) => { document.getElementById("result").textContent = "FAIL " + e.message; console.log("FAIL " + e.message); };
+})();
+</script>
+</body>
+</html>

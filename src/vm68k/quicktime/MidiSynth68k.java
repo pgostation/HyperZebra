@@ -9,7 +9,7 @@ import javax.sound.midi.Track;
 
 /**
  * A small General MIDI synthesizer for the browser player, which has no MIDI synthesizer of its own (the desktop plays QuickTime
- * music through Java's): a Sequence (QTMusicConverter's from a 'musi' track) rendered as stereo 16-bit samples at the mixer's
+ * music through Java's): a Sequence (QTMusicConverter's from a 'musi' track), or messages as they come (play), rendered as stereo 16-bit samples at the mixer's
  * rate, a buffer at a time (a SoundMixer68k streaming voice, MovieSoundMixer68k). Each GM instrument family is a wavetable
  * with an envelope (pianos and plucked sounds decay, organs and strings hold), channel 10 is drums made of tones and noise;
  * program, volume, expression, pan, pitch bend (2 semitones), sustain, all notes off. Simple sounds, the music's notes and time.
@@ -118,6 +118,27 @@ final class MidiSynth68k {
 		for (int i = 0; i < shorts.size(); i++) { when[i] = shorts.get(i)[0]; what[i] = (int) shorts.get(i)[1]; }
 		endFrame = (long) at;
 		reset();
+	}
+
+	// ---- played live: QuickTime's Note Allocator and Tune Player, the MIDI ports (one for every program of the player)
+	private static MidiSynth68k live;
+	private static SoundMixer68k.Voice liveVoice;
+	private MidiSynth68k() { for (int i = 0; i < VOICES; i++) voices[i] = new Voice(); when = new long[0]; what = new int[0]; endFrame = 0; reset(); }
+	/** A channel message as it comes (status without its channel); heard through a voice of the mixer, which is there while notes sound */
+	static synchronized void play(int status, int channel, int data1, int data2) {
+		if (!SoundMixer68k.driven || !UiHost.get().soundOn()) return;
+		if (live == null) live = new MidiSynth68k();
+		live.event(status & 0xF0 | channel & 15 | (data1 & 0x7F) << 8 | (data2 & 0x7F) << 16);
+		if ((status & 0xF0) != 0x90 || data2 == 0 || liveVoice != null && !liveVoice.ended) return;
+		liveVoice = new SoundMixer68k.Voice(new short[LIVE_CHUNK], new short[LIVE_CHUNK], RATE, 1, live::fillLive);
+		SoundMixer68k.get().start(liveVoice);
+	}
+	private static final int LIVE_CHUNK = 512;
+	/** All of it silent and as new (a program ended) */
+	static synchronized void silence() { if (live != null) live.reset(); }
+	private int fillLive(short[] left, short[] right) {
+		for (Voice v : voices) if (v.on) { fill(left, right); return left.length; }
+		return 0;
 	}
 
 	/** The music's length in output frames (without the last notes' release) */

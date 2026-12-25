@@ -1,0 +1,573 @@
+# The steps of the create checks (GODOT-INTEROP-SPEC-ja.md §5.5): create tileset2D, tileLayer2D, pictureLayer2D, template2D and
+# sprite, duplicate sprite, spawn button, field and shape, played by HyperZebra (tests/CreateExportCheck.java) and by Godot (tests/data/godot/tween.gd, the same words as
+# tests/data/tween/steps.txt) on the same stack: the ids, numbers, sizes and properties of what they make, it, and the texts of
+# the errors have to be the same. The stack has things saved before the export too (a tileset, a template, layers, a sprite):
+# the new ones count on from them.
+card One
+case clean
+show the number of sprites
+show tilesetFacts("tileset2D 1")
+
+case tilesets
+do create tileset2D "World" from picture "Tiles" with size 32,16
+show gIt
+show gErr
+show tilesetFacts("tileset2D " & quote & "World" & quote)
+do create tileset2D
+show gIt
+show tilesetFacts(gIt)
+do create tileset2D "Second" from icon "Tiles"
+show gIt
+show tilesetFacts("tileset2D " & quote & "Second" & quote)
+do put "Third" into gName
+do put "24,16" into gSize
+do create tileset2D gName & "!" from picture "T" & "iles" with size gSize
+show gIt
+show tilesetFacts(gIt)
+do create tileset2D "Round" with size 15.5, 8 + 8.4
+show the tileSize of tileset2D "Round"
+do create tileset2D "world" from picture "Tiles" with size 8,8
+show gErr & "/" & gIt
+do create tileset2D "Bad" with size 0,16
+show gErr
+do create tileset2D "Bad" with size 16,1025
+show gErr
+do create tileset2D "Bad" with size 16
+show gErr
+do create tileset2D "Bad" with size 16,many
+show gErr
+do create tileset2D "Bad" from picture
+show gErr
+show there is a tileset2D "Bad"
+show there is a tileset2D "Round"
+do set the solid of tile 2 of tileset2D "World" to true
+do set the uOwner of tileset2D "World" to "me"
+show the solid of tile 2 of tileset2D "World" & the uOwner of tileset2D "World"
+
+case tileLayers
+do create tileLayer2D "Ground" with tileset2D "World" size 6,4
+show gIt
+show gErr
+show layerFacts("tileLayer2D " & quote & "Ground" & quote)
+show the cells of tileLayer2D "Ground"
+do set the cells of tileLayer2D "Ground" to "1,2,3,0,0,1" & return & "2,2"
+show the cells of tileLayer2D "Ground"
+show the tile of cell 1,0 of tileLayer2D "Ground"
+do create tileLayer2D "First"
+show gIt
+show layerFacts("tileLayer2D " & quote & "First" & quote)
+do create card tileLayer2D with tileset2D id 3 size 2,2
+show gIt
+show layerFacts(gIt)
+do put "Named" into gName
+do put "5,3" into gSize
+do create tileLayer2D gName with tileset2D "Second" size gSize
+show layerFacts("tileLayer2D " & quote & "Named" & quote)
+do create bkgnd tileLayer2D "Behind" with tileset2D "World" size 3,2
+show gIt
+show layerFacts("bkgnd tileLayer2D " & quote & "Behind" & quote)
+do create tileLayer2D "Sized" size 2, 1 + 2
+show layerFacts("tileLayer2D " & quote & "Sized" & quote)
+do create tileLayer2D "Bad" with tileset2D "Nothing" size 4,4
+show gErr contains "No such" & "/" & gIt
+do create tileLayer2D "Bad" size 5000,5000
+show gErr
+do create tileLayer2D "Bad" size -1,4
+show gErr
+do create tileLayer2D "Bad" size 4
+show gErr
+do create tileLayer2D "Bad" size 4,x
+show gErr
+show there is a tileLayer2D "Bad"
+do set the uOwner of tileLayer2D "Ground" to "me"
+show the uOwner of tileLayer2D "Ground"
+
+case pictureLayers
+do create pictureLayer2D "Sky" from picture "Tiles"
+show gIt
+show gErr
+show pictureFacts("pictureLayer2D " & quote & "Sky" & quote)
+do create pictureLayer2D
+show gIt
+show pictureFacts(gIt)
+do create bkgnd pictureLayer2D "Back" from icon "Tiles"
+show gIt
+show pictureFacts("bkgnd pictureLayer2D " & quote & "Back" & quote)
+do create pictureLayer2D "Plain" from "Tiles"
+show the picture of pictureLayer2D "Plain"
+do create pictureLayer2D "Bad" from picture
+show gErr
+do set the repeat of pictureLayer2D "Sky" to "xy"
+do set the uOwner of pictureLayer2D "Sky" to "me"
+show the repeat of pictureLayer2D "Sky" & the uOwner of pictureLayer2D "Sky"
+# (a property nobody set is empty, no error)
+do put the uNothing of pictureLayer2D "Sky" into gName
+show gName & "/" & gErr
+do put the uNothing of tileLayer2D "Ground" into gName
+show gName & "/" & gErr
+do put the uNothing of tileset2D "World" into gName
+show gName & "/" & gErr
+do put the uNothing of sprite 1 into gName
+show gName & "/" & gErr
+do set the id of sprite 1 to 99
+show gErr
+do set the id of pictureLayer2D "Sky" to 99
+show gErr
+
+case sprites
+do create sprite "Plain"
+show gIt
+show gErr
+show spriteFacts("sprite " & quote & "Plain" & quote)
+do create sprite
+show gIt
+show spriteFacts(gIt)
+do create sprite "Pic" from icon "Slime"
+show spriteFacts("sprite " & quote & "Pic" & quote)
+do create sprite "Anim" from animation "walk"
+show spriteFacts("sprite " & quote & "Anim" & quote)
+do create card sprite "Card" from icon 5001
+show spriteFacts("sprite " & quote & "Card" & quote)
+do create bkgnd sprite "Under"
+show gIt
+show spriteFacts("bkgnd sprite " & quote & "Under" & quote)
+show spriteNames()
+show the number of sprites && the number of card sprites && the number of bkgnd sprites
+do create sprite "Bad" from nothing "x"
+show gErr & "/" & gIt
+do create sprite "Bad" from icon
+show gErr
+do create sprite "Bad" from template2D "Nobody"
+show gErr
+show there is a sprite "Bad"
+do set the editBkgnd to true
+do create sprite "While"
+show gIt
+do create tileLayer2D "WhileT" size 1,1
+show gIt
+do create card sprite "WhileC"
+do set the editBkgnd to false
+show the number of card sprites && the number of bkgnd sprites
+show there is a bkgnd tileLayer2D "WhileT"
+
+case templates
+show there is a template2D "Saved"
+do create sprite "FromSaved" from template2D "Saved"
+show spriteFacts("sprite " & quote & "FromSaved" & quote)
+do send "hop" to sprite "FromSaved"
+show gLog
+do create sprite "Model" from icon "Slime"
+do set the loc of sprite "Model" to 40.123456,50.5
+do set the width of sprite "Model" to 30
+do set the height of sprite "Model" to 20.25
+do set the rotation of sprite "Model" to 33.333333
+do set the scale of sprite "Model" to 1.5,0.5
+do set the flipH of sprite "Model" to true
+do set the opacity of sprite "Model" to 60
+do set the visible of sprite "Model" to false
+do set the depth of sprite "Model" to 7
+do set the fill of sprite "Model" to 10,20,30
+do set the group of sprite "Model" to "b, A"
+do set the hitBox of sprite "Model" to -5,-6,7.5,8
+do set the hitShape of sprite "Model" to circle
+do set the pickable of sprite "Model" to false
+do set the offscreen of sprite "Model" to delete
+do set the offscreenMargin of sprite "Model" to 12
+do set the tint of sprite "Model" to 200,100,50
+do set the blendingMode of sprite "Model" to multiply
+do set the tileCollide of sprite "Model" to solid
+do set the walkSpeed of sprite "Model" to 55
+do set the walkWays of sprite "Model" to 8
+do set the walkAnimation of sprite "Model" to "walk*"
+do set the uHome of sprite "Model" to "5,6"
+do set the script of sprite "Model" to "on hop" & return & "add 1 to the uHops of me" & return & "send " & quote & "hopped" & quote & " to me" & return & "end hop"
+do set the uHops of sprite "Model" to 10
+show the uHome of sprite "Model" & the uNothing of sprite "Model"
+do create template2D "Hopper" from sprite "Model"
+show gIt
+show gErr
+show spriteFacts("sprite " & quote & "Model" & quote)
+show the script of sprite "Model"
+show the script of template2D "Hopper"
+show facts("template2D " & quote & "Hopper" & quote, "id,short name,name")
+show there is a template2D "Hopper"
+show there is a template2D "hopper"
+show there is a template2D 2
+do set the loc of sprite "Model" to 1,2
+do set the uHome of sprite "Model" to "gone"
+do create sprite "Copy" from template2D "Hopper"
+show gIt
+show spriteFacts("sprite " & quote & "Copy" & quote)
+show the uHome of sprite "Copy" & the uHops of sprite "Copy"
+do send "hop" to sprite "Copy"
+do send "hop" to sprite "Copy"
+do send "hop" to sprite "Model"
+show gLog
+show the uHops of sprite "Copy" && the uHops of sprite "Model"
+do create sprite "ById" from template2D id the id of template2D "Hopper"
+show the template of sprite "ById" && the uHome of sprite "ById"
+do put "Hopper" into gName
+do create bkgnd sprite "ByVar" from template2D gName
+show spriteFacts("bkgnd sprite " & quote & "ByVar" & quote)
+do spawn sprite "Spawned" from template2D "Hopper" at 100,90
+do spawn sprite "Spawned2" from template2D "Hopper" at 100,90
+do spawn sprite "Spawned3"
+show the template of sprite "Spawned" && the loc of sprite "Spawned" && the spawned of sprite "Spawned" && the uHome of sprite "Spawned"
+do create template2D from sprite "Pic"
+show gIt
+show facts(gIt, "id,name")
+do create sprite
+do create template2D from it
+show gErr
+# (a template keeps a velocity: on its own, what moves is never at the same place in both)
+do create sprite "Fast"
+do set the velocity of sprite "Fast" to 3,-4.5
+do create template2D "Fast" from sprite "Fast"
+do create sprite "Fast2" from template2D "Fast"
+show the velocity of sprite "Fast2"
+do delete sprite "Fast2"
+do delete sprite "Fast"
+do delete template2D "Fast"
+show gErr & there is a template2D "Fast"
+do create template2D "hopper" from sprite "Plain"
+show gErr & "/" & gIt
+do create template2D "SAVED" from sprite "Plain"
+show gErr
+do create template2D "a" & quote from sprite "Plain"
+show gErr
+do create template2D "Bad" from card button 1
+show gErr
+do create template2D "Bad"
+show gErr
+show the template of sprite "Plain" is empty
+do set the template of sprite "Plain" to "Hopper"
+do send "hop" to sprite "Plain"
+show the template of sprite "Plain" && the uHops of sprite "Plain"
+do create sprite "Gone" from template2D "Hopper"
+do delete template2D "Hopper"
+show gErr contains "Behavior Hopper is still used by"
+show there is a template2D "Hopper"
+
+case deletes
+do create sprite "Only"
+do create template2D "Only" from sprite "Only"
+show gIt
+do delete template2D "Only"
+show gErr
+do delete sprite "Only"
+do spawn sprite "S" from template2D "Only"
+do delete template2D "Only"
+show gErr
+show there is a template2D "Only"
+show the template of sprite "S" is empty
+do create sprite "Only"
+show gIt
+do create template2D "Only" from sprite "Only"
+show gIt
+do delete tileset2D "World"
+show gErr contains "tileset2D " & quote & "World" & quote & " is used by"
+do create tileset2D "Free"
+show gIt
+do create tileLayer2D "OnFree" with tileset2D "Free" size 1,1
+do delete tileset2D "Free"
+show gErr
+do delete tileLayer2D "OnFree"
+do delete tileset2D "Free"
+show gErr & there is a tileset2D "Free"
+do create tileset2D "Free again"
+show gIt
+do create pictureLayer2D "Last"
+show gIt
+do delete pictureLayer2D "Last"
+do create tileLayer2D "Next" size 1,1
+show gIt
+
+show spriteNames()
+
+# cells, hits and ways of what was made
+case plays
+do create tileset2D "Maze" from picture "Tiles" with size 16,16
+do set the solid of tile 1 of tileset2D "Maze" to true
+do create sprite "Walker"
+do set the width of sprite "Walker" to 8
+do set the height of sprite "Walker" to 8
+do set the group of sprite "Walker" to "w"
+do set the hitBox of sprite "Pic" to -20,-20,20,20
+do set the loc of sprite "Pic" to 200,200
+do set the loc of sprite "Walker" to 204,204
+show word 1 to 3 of spriteHits("Pic", "w")
+show gErr
+
+# another card of the background: what is the background's is there, and what the card has is its own; then back
+card Two
+show the number of sprites && the number of card sprites
+show there is a tileLayer2D "Ground"
+show there is a tileLayer2D "Behind"
+show there is a template2D "Hopper"
+do create sprite "Hers" from template2D "Hopper"
+show gIt
+show spriteFacts("sprite " & quote & "Hers" & quote)
+do create tileLayer2D "Field" with tileset2D "Maze" size 12,10
+show gIt
+do set the cells of tileLayer2D "Field" to tileMapFromText(".........#.." & return & ".........#.." & return & ".....#...#.." & return & ".....#......" & return & ".....#......" & return & ".....#......", "#=1")
+do create sprite "Walker"
+do set the width of sprite "Walker" to 8
+do set the height of sprite "Walker" to 8
+do set the loc of sprite "Walker" to 24,72
+show walkPath2D("sprite " & quote & "Walker" & quote, 184, 8)
+case strolls
+do walk2D sprite "Walker" to 184,8 at speed 300
+show gErr
+ticks 120
+show the loc of sprite "Walker"
+show the walking of sprite "Walker"
+case shakes
+do shake camera 20 for 60
+ticks 130
+show the cameraShake of this card is "0,0"
+do stop shaking camera
+show gErr
+show the cameraShake of this card is "0,0"
+do stop shaking card
+show gErr
+card One
+show layerFacts("tileLayer2D " & quote & "Ground" & quote)
+show the cells of tileLayer2D "Ground"
+show the uHops of sprite "Copy"
+show there is a sprite "Spawned"
+show the number of card sprites && the number of bkgnd sprites
+show spriteNames()
+do create sprite "End"
+show gIt
+do create template2D "End" from sprite "End"
+show gIt
+
+# duplicate sprite, and the buttons, fields and shapes spawn makes
+card Three
+case doubles
+do create sprite "A" from icon "Slime"
+do set the loc of sprite "A" to 40.5,50.25
+do set the scale of sprite "A" to 1.5,0.5
+do set the group of sprite "A" to "b, A"
+do set the hitBox of sprite "A" to -5,-6,7.5,8
+do set the depth of sprite "A" to 2
+do set the tileCollide of sprite "A" to solid
+do set the uHome of sprite "A" to "5,6"
+do set the script of sprite "A" to "on hop" & return & "add 1 to the uHops of me" & return & "send " & quote & "hopped" & quote & " to me" & return & "end hop"
+do set the uHops of sprite "A" to 10
+do duplicate sprite "A"
+show gIt
+show gErr
+show spriteFacts(gIt)
+show spriteFacts("card sprite 1")
+show the script of card sprite 2
+do set the uHome of card sprite 2 to "7,8"
+do send "hop" to card sprite 2
+show gLog
+show the uHome of card sprite 1 && the uHops of card sprite 1
+show the uHome of card sprite 2 && the uHops of card sprite 2
+do set the name of card sprite 2 to "B"
+show there is a sprite "B"
+do duplicate card sprite last
+show gIt && the short name of card sprite last
+do put "sprite " & quote & "A" & quote into gName
+do duplicate gName
+show gIt && the short name of card sprite last
+do duplicate bkgnd sprite "Shared"
+show gIt
+show the number of card sprites && the number of bkgnd sprites
+do create sprite "T" from template2D "Saved"
+do duplicate sprite "T"
+do send "hop" to card sprite last
+show gLog
+show the template of card sprite last && the script of card sprite last
+do spawn sprite "S" from template2D "Saved"
+do duplicate sprite "S"
+show gIt && the spawned of card sprite last
+do duplicate
+show gErr
+do duplicate card button 1
+show gErr
+do duplicate sprite "Nobody"
+show gErr is empty
+do create sprite "Next"
+show gIt
+
+case newParts
+show partCounts()
+do spawn button
+show gIt
+show gErr
+show buttonFacts(gIt)
+do spawn button "Named" at 100.5,60.4
+show buttonFacts(gIt)
+do spawn fld "F"
+show gIt
+show fieldFacts(gIt)
+show the text of card field "F"
+do spawn shape
+show gIt
+show shapeFacts(gIt)
+do put "S" into gName
+do spawn graphic gName & "2" at 50,50
+show shapeFacts(gIt)
+show partCounts()
+show gLog
+do spawn button "Bad" from
+show gErr
+do spawn box "Bad"
+show gErr is empty
+do delete card button "Named"
+show there is a card button "Named"
+do spawn btn "Named"
+show gIt
+do spawn field
+show gIt
+# (a kept one between them counts on from them)
+do create card button "Kept"
+show buttonFacts("card button " & quote & "Kept" & quote)
+do delete card button "Kept"
+do spawn shape
+show gIt
+
+case partCopies
+do spawn button from button "Coin"
+show gIt
+show buttonFacts(gIt)
+do send mouseUp to card button last
+show gLog
+do put "Coin" into gName
+do spawn button "C2" from card button gName at 200.5,99.5
+show buttonFacts(gIt)
+do set the name of card button "C2" to "Renamed"
+show the short name of card button "Coin" && the short name of card button last
+do spawn button "Again" from button "Renamed"
+show buttonFacts(gIt)
+do spawn button from button "Pop" at 60,70
+show buttonFacts(gIt)
+show the text of card button last & "/" & the selectedLine of card button last
+do spawn field from field "Bubble" at 40,50
+show gIt
+show fieldFacts(gIt)
+show the text of card field last
+do put "changed" into card field last
+show card field "Bubble" & "/" & card field last
+do hide card field last
+show the visible of card field "Bubble"
+do spawn field "Noted" from bkgnd field "Note"
+show gIt
+show fieldFacts(gIt)
+show card field "Noted"
+do spawn shape "D2" from shape "Disc"
+show gIt
+show shapeFacts(gIt)
+do set the uTag of card button "Coin" to "gold"
+do spawn button "Tagged" from button "Coin"
+show the uTag of card button "Tagged" & "/" & the script of card button "Tagged"
+do set the script of card button "Tagged" to "on mouseUp" & return & "send " & quote & "pressed" & quote & " to this card" & return & "end mouseUp"
+do spawn button "Scripted" from button "Tagged"
+do send mouseUp to card button "Scripted"
+do send mouseUp to card button "Coin"
+show gLog
+# (delete me, delete the target in a part's script: what is in it goes, the part stays; a sprite's delete me takes it away)
+do spawn field "Emptied" from field "Bubble"
+do set the script of card field "Emptied" to "on mouseUp" & return & "delete the target" & return & "end mouseUp"
+do send mouseUp to card field "Emptied"
+show gErr & "/" & card field "Emptied" & "/" & there is a card field "Emptied"
+do put "again" into card field "Emptied"
+do set the script of card field "Emptied" to "on mouseUp" & return & "delete me" & return & "end mouseUp"
+do send mouseUp to card field "Emptied"
+show gErr & "/" & card field "Emptied" & "/" & there is a card field "Emptied"
+do spawn button "Lines" from button "Pop"
+do set the script of card button "Lines" to "on mouseUp" & return & "delete the target" & return & "end mouseUp"
+do send mouseUp to card button "Lines"
+show gErr & "/" & card button "Lines" & "/" & there is a card button "Lines"
+do spawn sprite "Sp"
+do set the script of sprite "Sp" to "on hop" & return & "delete the target" & return & "end hop" & return & "on go" & return & "delete me" & return & "end go"
+do send hop to sprite "Sp"
+show gErr & "/" & there is a sprite "Sp"
+do send go to sprite "Sp"
+show gErr & "/" & there is a sprite "Sp"
+do spawn button from field "Bubble"
+show gErr
+do spawn field from button "Nobody"
+show gErr is empty
+show partCounts()
+show the short name of card button last && the number of card button "Tagged"
+do delete card field "Noted"
+show gLog
+do spawn sprite "Last"
+do delete spawned
+show gLog
+show gErr
+show partCounts()
+show there is a card button "Coin"
+do spawn button
+show gIt
+
+case limits
+do delete spawned
+show the spawnLimit of this stack
+do set the spawnLimit of this stack to 3
+show the spawnLimit of this stack
+do spawn button "L1"
+do spawn field "L2"
+do spawn sprite "L3"
+do spawn button "L4"
+show gErr & "/" & gIt
+do spawn sprite "L5"
+show gErr
+do delete card button "L1"
+do spawn shape "L6"
+show gErr & "/" & gIt
+do set the spawnLimit of this stack to 0
+show gErr
+do set the spawnLimit of this stack to "many"
+show gErr
+do set the spawnLimit of this stack to 40.7
+show the spawnLimit of this stack
+do set the spawnLimit of this stack to 20000
+show the spawnLimit of this stack
+
+case settings
+show the showStats of this stack && the pauseWhenInactive of this stack
+do set the showStats of this stack to not the showStats of this stack
+do set the pauseWhenInactive of this stack to not the pauseWhenInactive of this stack
+show gErr
+show the showStats of this stack && the pauseWhenInactive of this stack
+do set the showStats of this stack to maybe
+show gErr
+do set the pauseWhenInactive of this stack to 1
+show gErr
+show the showStats of this stack && the pauseWhenInactive of this stack
+
+# (what was spawned goes with the card; a part of another card is copied to the card shown)
+card One
+case afar
+do spawn button "Far" from button "Coin" of card "Three"
+show gErr
+show gIt
+show buttonFacts(gIt)
+do spawn field "FarNote" from bkgnd field "Note" of card "Three"
+show card field "FarNote"
+show partCounts()
+card Three
+show partCounts()
+show there is a card shape "L6"
+show the showStats of this stack && the pauseWhenInactive of this stack
+do spawn button
+show gIt
+# a copied button, a sprite and a button whose own handlers delete them and go on (wait): the rest of the handler runs
+card Three
+case partCopies
+do spawn button "Twice" from button "Once" at 400,100
+show gErr
+do click at 400,100
+show gErr & "/" & gLog
+show there is a card button "Twice"
+do send hop to sprite "Own"
+show gErr & "/" & gLog
+show there is a sprite "Own"
+do click at 40,310
+show gErr & "/" & gLog
+show there is a card button "Once"

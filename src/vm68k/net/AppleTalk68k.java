@@ -1,13 +1,5 @@
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.NetworkInterface;
-import java.net.StandardProtocolFamily;
-import java.net.StandardSocketOptions;
-import java.nio.ByteBuffer;
-import java.nio.channels.DatagramChannel;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -37,8 +29,8 @@ class AppleTalk68k {
 	/** PortAUse: the modem port is free (bit 7) - AppleTalk is on port B. Master Tracks Pro 6 tests it at start-up and said "The modem port is currently in use, possibly by the Apple MIDI Driver or AppleTalk" while it read 0. */
 	static final int PORT_A_USE=0x290;
 	/** MPP variables as the glue reads them: sysLAPAddr at 0, the read-header area at 1 (LAP header, then the DDP header), sysABridge at $19, sysNetNum at $1A. */
-	private static final int VARS_SIZE=64,RHA=1,SYS_A_BRIDGE=0x19,SYS_NET_NUM=0x1a,LAP_HEADER=3,DDP_LONG=13,DDP_SHORT=5;
-	private static final int LAP_DDP_SHORT=1,LAP_DDP_LONG=2,LAP_ENQ=0x81,LAP_ACK=0x82;
+	private static final int VARS_SIZE=64,RHA=1,SYS_A_BRIDGE=0x19,SYS_NET_NUM=0x1a,DDP_LONG=13,DDP_SHORT=5;
+	static final int LAP_HEADER=3,LAP_DDP_SHORT=1,LAP_DDP_LONG=2,LAP_ENQ=0x81,LAP_ACK=0x82;
 	private static final int DDP_NBP=2,DDP_ATP=3,DDP_AEP=4,DDP_ADSP=7,NBP_SOCKET=2,AEP_SOCKET=4;
 	static final int DDP_MAX_DATA=586,ATP_MAX_DATA=578;
 	// results
@@ -48,7 +40,7 @@ class AppleTalk68k {
 	/** udp (the default: the LAN), local (this process only) or off; the preference sets it unless -Dhz68k.appletalk does, for the programs launched next. */
 	static final String UDP="udp",LOCAL="local",OFF="off";
 	static volatile String mode=System.getProperty("hz68k.appletalk",UDP).toLowerCase(java.util.Locale.ROOT);
-	private static final boolean TRACE=Mac68kApi.TRACE||Boolean.getBoolean("hz68k.traceatalk");
+	static final boolean TRACE=Mac68kApi.TRACE||Boolean.getBoolean("hz68k.traceatalk");
 	private static final int ATP_XO=0x20,ATP_EOM=0x10,ATP_STS=0x08;
 	private static final long XO_RELEASE_NANOS=30_000_000_000L;
 
@@ -209,7 +201,8 @@ class AppleTalk68k {
 			pump();service();tb.runDeferred();tb.runTimers();
 			if(done[0])break;
 			if(tb.cpu.abortRequested())throw new M68kAbortException(tb.cpu.pc);
-			synchronized(inbound){if(inbound.isEmpty()){try{inbound.wait(5);}catch(InterruptedException e){Thread.currentThread().interrupt();return;}}}
+			Lan lan=Hub.get().lan;
+			if(lan!=null)lan.await(inbound);else try{Platform.get().sleep(5);}catch(InterruptedException e){Thread.currentThread().interrupt();return;}
 		}
 	}
 	/** A pending request finishes through this: an asynchronous one runs its completion, a synchronous one is released from waitFor. */
@@ -267,7 +260,7 @@ class AppleTalk68k {
 
 	/** A frame from the link (any thread): queued for the emulation thread. */
 	void receive(byte[] frame){
-		synchronized(inbound){boolean idle=inbound.isEmpty();inbound.add(frame);inbound.notifyAll();if(idle)tb.later(new Runnable(){@Override public void run(){try{pump();}catch(M68kException e){throw Toolbox68k.wrap(e);}}});}
+		synchronized(inbound){boolean idle=inbound.isEmpty();inbound.add(frame);if(Hub.get().lan!=null)inbound.notifyAll();if(idle)tb.later(new Runnable(){@Override public void run(){try{pump();}catch(M68kException e){throw Toolbox68k.wrap(e);}}});}
 	}
 	/** Delivers the queued frames (emulation thread; re-entrant, as a listener may wait on a call of its own). */
 	private void pump() throws M68kException {
@@ -466,6 +459,8 @@ class AppleTalk68k {
 		NbpRequest r=new NbpRequest();r.kind=kind;r.pb=pb;r.id=nextNbpId;nextNbpId=nextNbpId%255+1;
 		int interval=memory.readByte(pb+28),count=memory.readByte(pb+29);
 		r.intervalNanos=Math.max(1,interval)*8L*Toolbox68k.TICK_NANOS;r.count=Math.max(1,count);
+		// nobody else on the segment (a page, whose one thread waits with a synchronous lookup): the tries follow at once
+		if(Hub.get().alone())r.intervalNanos=Math.min(r.intervalNanos,2*Toolbox68k.TICK_NANOS);
 		r.object=entity[0];r.type=entity[1];r.zone=entity[2];r.nextSend=System.nanoTime();
 		nbpRequests.add(r);return r;
 	}
@@ -760,14 +755,11 @@ class AppleTalk68k {
 		static final String GROUP="239.192.76.84";static final int PORT=1954;
 		private static Hub shared;
 		static synchronized Hub get(){if(shared==null)shared=new Hub();return shared;}
-		private final List<AppleTalk68k> members=new CopyOnWriteArrayList<AppleTalk68k>();
-		private final byte[] tag=new byte[4];
-		private DatagramChannel channel;private boolean lanTried,sendFailed;
-		private InetAddress group;
-		/** Set by the reader when a frame from the node being probed arrives. */
-		private volatile int probing=-1;private volatile boolean probeHit;
+		final List<AppleTalk68k> members=new CopyOnWriteArrayList<AppleTalk68k>();
+		/** What lies outside this process once the LAN is joined; null: the segment stays inside. */
+		volatile Lan lan;private boolean lanTried;
 		private final java.util.Random random=new java.util.Random();
-		private Hub(){random.nextBytes(tag);}
+		private Hub(){}
 
 		synchronized int assignNode(AppleTalk68k m){
 			if(!members.contains(m))members.add(m);
@@ -776,45 +768,19 @@ class AppleTalk68k {
 		}
 		private boolean taken(int n,AppleTalk68k except){for(AppleTalk68k o:members)if(o!=except&&o.node()==n)return true;return false;}
 		void leave(AppleTalk68k m){members.remove(m);}
+		/** Nobody else can answer: one VM and no LAN (a page). */
+		boolean alone(){return lan==null&&members.size()<=1;}
 
-		/** Opens the multicast channel once (IPv4 only: a dual-stack socket cannot send to the group on macOS); without a usable interface the segment stays inside the process. */
+		/** Opens the link to the LAN once; without one, or a usable interface, the segment stays inside the process. */
 		synchronized void joinLan(){
 			if(lanTried)return;lanTried=true;
-			try{
-				group=InetAddress.getByName(GROUP);
-				DatagramChannel c=DatagramChannel.open(StandardProtocolFamily.INET);
-				c.setOption(StandardSocketOptions.SO_REUSEADDR,true);
-				try{c.setOption(StandardSocketOptions.SO_REUSEPORT,true);}catch(Exception ignored){} // other HyperZebra processes on this computer share the port
-				c.bind(new InetSocketAddress(PORT));
-				c.setOption(StandardSocketOptions.IP_MULTICAST_LOOP,true);
-				NetworkInterface send=null;int joinedCount=0;
-				for(Enumeration<NetworkInterface> e=NetworkInterface.getNetworkInterfaces();e.hasMoreElements();){
-					NetworkInterface ni=e.nextElement();
-					try{
-						if(!ni.isUp()||ni.isLoopback()||!ni.supportsMulticast())continue;
-						boolean v4=false;for(Enumeration<InetAddress> a=ni.getInetAddresses();a.hasMoreElements();)if(a.nextElement().getAddress().length==4)v4=true;
-						if(!v4)continue;
-						c.join(group,ni);joinedCount++;
-						if(send==null||ni.getName().equals("en0"))send=ni;
-					}catch(Exception ex){if(TRACE)System.err.println("[atalk] "+ni.getName()+": "+ex);}
-				}
-				if(joinedCount==0){c.close();if(TRACE)System.err.println("[atalk] no multicast interface: AppleTalk stays inside this process");return;}
-				if(send!=null)c.setOption(StandardSocketOptions.IP_MULTICAST_IF,send);
-				channel=c;
-				Thread reader=new Thread(this::read,"AppleTalk LToUDP");reader.setDaemon(true);reader.start();
-				if(TRACE)System.err.println("[atalk] joined "+GROUP+":"+PORT+" on "+joinedCount+" interface(s), sending on "+(send==null?"default":send.getName()));
-			}catch(Exception e){if(TRACE)System.err.println("[atalk] LToUDP unavailable: "+e);channel=null;}
+			Lan l=outside;if(l!=null&&l.join(this))lan=l;
 		}
-
-		/** LLAP node acquisition: ENQs for {@code candidate} on the LAN; another node's answer (or any of its frames) means trying another number. */
+		/** LLAP node acquisition: another node's answer for {@code candidate} on the LAN means trying another number. */
 		synchronized int probe(AppleTalk68k m,int candidate){
-			if(channel==null)return candidate;
+			if(lan==null)return candidate;
 			for(int attempt=0;attempt<16;attempt++){
-				probeHit=false;probing=candidate;
-				try{for(int i=0;i<4&&!probeHit;i++){transmit(new byte[]{(byte)candidate,(byte)candidate,(byte)LAP_ENQ});Thread.sleep(15);}}
-				catch(InterruptedException e){Thread.currentThread().interrupt();break;}
-				probing=-1;
-				if(!probeHit)return candidate;
+				if(lan.free(candidate))return candidate;
 				if(TRACE)System.err.println("[atalk] node "+candidate+" is taken on the LAN");
 				do{candidate=1+random.nextInt(127);}while(taken(candidate,m));
 			}
@@ -828,29 +794,18 @@ class AppleTalk68k {
 				if(m==from&&!from.selfSend)continue;
 				if(dst==255||dst==m.node())m.receive(frame);
 			}
-			transmit(frame);
-		}
-		private void transmit(byte[] frame){
-			DatagramChannel c=channel;if(c==null)return;
-			ByteBuffer d=ByteBuffer.allocate(4+frame.length);d.put(tag).put(frame).flip();
-			try{c.send(d,new InetSocketAddress(group,PORT));}
-			catch(Exception e){if(TRACE&&!sendFailed)System.err.println("[atalk] send: "+e+" (is HyperZebra allowed to use the local network?)");sendFailed=true;}
-		}
-		private void read(){
-			ByteBuffer buf=ByteBuffer.allocate(2048);
-			while(true){
-				buf.clear();
-				try{if(channel.receive(buf)==null)continue;}catch(Exception e){return;}
-				int n=buf.position();if(n<4+LAP_HEADER)continue;
-				boolean own=true;for(int i=0;i<4;i++)if(buf.get(i)!=tag[i])own=false;
-				if(own)continue;
-				byte[] frame=new byte[n-4];buf.position(4);buf.get(frame);
-				int dst=frame[0]&0xff,src=frame[1]&0xff,type=frame[2]&0xff;
-				if(src==probing)probeHit=true;
-				if(type==LAP_ENQ){for(AppleTalk68k m:members)if(m.node()==dst){transmit(new byte[]{(byte)src,(byte)dst,(byte)LAP_ACK});break;}continue;}
-				if(type==LAP_ACK)continue;
-				for(AppleTalk68k m:members)if(dst==255||dst==m.node())m.receive(frame);
-			}
+			Lan l=lan;if(l!=null)l.transmit(frame);
 		}
 	}
+	/** The link out of this process: the desktop's is LocalTalk over UDP ({@link AppleTalkLan68k}). A page has none. */
+	abstract static class Lan {
+		/** Opens it (once); frames that arrive go to the hub's members. False: not available. */
+		abstract boolean join(Hub hub);
+		abstract void transmit(byte[] frame);
+		/** Whether no other node answers to this number. */
+		abstract boolean free(int node);
+		/** Waits a moment for a frame in {@code inbound}. */
+		abstract void await(ArrayDeque<byte[]> inbound);
+	}
+	static volatile Lan outside;
 }

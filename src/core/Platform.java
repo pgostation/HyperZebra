@@ -49,12 +49,17 @@ abstract class Platform {
 
 	/** System.nanoTime on the desktop; a headless platform adds the time its sleeps skipped. */
 	abstract long nanoTime();
+	/** Time spent outside the stack (hz mcp drawing a frame of a play's film) taken off a virtual clock again, so the stack's
+	 *  clock does not move by it; nothing on a real clock. */
+	void takeBack(long nanos) {}
 	/** Waits up to nanos (one slice of the script thread's wait; it returns early on an interrupt). */
 	abstract void parkNanos(long nanos);
 	/** Thread.sleep. */
 	abstract void sleep(long millis) throws InterruptedException;
 	/** lock.wait(millis), called inside synchronized(lock). */
 	abstract void waitOn(Object lock, long millis) throws InterruptedException;
+	/** Whether threads run side by side (false: start runs the thread to its end on the calling one, waitOn returns at once). */
+	boolean threads() { return true; }
 	/** Starts a background thread; a single-threaded platform runs it here and now. */
 	abstract void start(Thread t);
 	/** start(t) unless t was started already (by anyone, at once from two threads: no IllegalThreadStateException). */
@@ -149,9 +154,8 @@ abstract class Platform {
 	TTalk newScriptThread() { return new TTalk("scriptEngine"); }
 	/**
 	 * Handler calls deeper than this are "Too much recursion" (TTalk.MAX_HANDLER_DEPTH). Here scripts run on the caller's
-	 * stack: the browser's worker (about 1 MB) overflowed at 166 levels of a function calling itself, run from idle (the
-	 * Probe's Run All), and Wasm cannot catch the overflow (RangeError: the player stopped). The desktop's script thread has
-	 * 256 MB (JdkPlatform: 256).
+	 * stack, about 1 MB in the browser's worker, which holds 20 to 170 levels by what they do: HandlerStack renews it, or
+	 * stops the script before. The desktop's script thread has 256 MB (JdkPlatform: 256).
 	 */
 	int maxHandlerDepth() { return 128; }
 	long maxMemory() { return Runtime.getRuntime().totalMemory(); }

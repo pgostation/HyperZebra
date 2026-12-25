@@ -41,7 +41,7 @@ final class OpenTransport68k {
 
 	private final Toolbox68k tb;
 	private final M68kMemory memory;
-	private final OpenTransport ot;
+	private final OpenTransportCore ot;
 	private final Map<String,Integer> gates=new HashMap<String,Integer>();
 
 	private OpenTransport68k(Toolbox68k tb){this.tb=tb;memory=tb.memory;ot=tb.openTransport();}
@@ -51,7 +51,7 @@ final class OpenTransport68k {
 	 * processor the engine's caller of notifiers and tasks (unless a PowerPC program's runtime already made itself the caller).
 	 */
 	static void install(Toolbox68k tb,int expandMem) throws M68kCpuException {
-		if(!OpenTransport.ENABLED)return;
+		if(!OpenTransportCore.ENABLED)return;
 		OpenTransport68k b=new OpenTransport68k(tb);
 		b.ot.setDefaultGuest(b.guest());
 		M68kMemory memory=tb.memory;
@@ -83,7 +83,7 @@ final class OpenTransport68k {
 		int cvr=memory.readLong(stub+4),index=memory.readWord(stub+12);
 		String set=cvr==0?"?":new String(memory.readCString(cvr+16,64),java.nio.charset.StandardCharsets.ISO_8859_1);
 		String name=NAMES.get(set+"/"+index);
-		if(OpenTransport.TRACE)System.err.println("[ot] 68K bind "+set+" #"+index+" = "+name);
+		if(OpenTransportCore.TRACE)System.err.println("[ot] 68K bind "+set+" #"+index+" = "+name);
 		if(name==null)throw new M68kMacApiException(cpu.pc,0,"Open Transport function "+index+" of the function set \""+set+"\" is unknown");
 		int gate=gate(name);
 		memory.writeLong(stub,gate);
@@ -133,13 +133,13 @@ final class OpenTransport68k {
 	private int gate(final String name){
 		Integer g=gates.get(name);if(g!=null)return g;
 		final boolean pascal=name.equals(name.toUpperCase(java.util.Locale.ROOT));
-		OpenTransport.Fn fn=ot.function(name);
+		OpenTransportCore.Fn fn=ot.function(name);
 		Toolbox68k.Gate run;
 		if(fn==null&&(name.equals("PushException")||name.equals("PopException")))run=cpu->cpu.d[0]=0;
 		else if(fn==null){
 			String sig=UNIMPLEMENTED.get(name);
 			if(sig==null&&pascal)run=cpu->{throw new M68kMacApiException(cpu.pc,0,"Open Transport function "+name+" is not implemented for 68K programs");};
-			else{final OpenTransport.Fn stand=new OpenTransport.Fn(name,sig==null?"4:":sig,a->OpenTransport.NOT_SUPPORTED);
+			else{final OpenTransportCore.Fn stand=new OpenTransportCore.Fn(name,sig==null?"4:":sig,a->OpenTransportCore.NOT_SUPPORTED);
 				run=cpu->{System.err.println("[ot] 68K Open Transport function "+name+" is not implemented: kOTNotSupportedErr");call(cpu,stand,pascal);};}
 		}else run=cpu->call(cpu,fn,pascal);
 		int address=tb.registerGate(run);
@@ -148,7 +148,7 @@ final class OpenTransport68k {
 	}
 
 	/** Runs {@code fn} with the arguments on the 68K stack (the return address is already popped). */
-	private void call(M68kCpu cpu,OpenTransport.Fn fn,boolean pascal) throws M68kException {
+	private void call(M68kCpu cpu,OpenTransportCore.Fn fn,boolean pascal) throws M68kException {
 		int sp=cpu.a[7];int n=fn.args.length();int[] a=new int[n];
 		if(pascal){
 			int total=0;for(int i=0;i<n;i++)total+=fn.args.charAt(i)=='4'?4:2;
@@ -177,12 +177,12 @@ final class OpenTransport68k {
 			// glue's OTAllocMem (GetHTTP's receive buffer) read A0 - which held the stub record, so the data went over the globals
 			if(fn.result=='4')cpu.a[0]=r;
 		}
-		if(OpenTransport.TRACE&&!fn.name.startsWith("OTMem")&&!fn.name.startsWith("OTAtomic")&&!fn.name.startsWith("OTStr"))System.err.println("[ot] 68K "+fn.name+" -> "+cpu.d[0]);
+		if(OpenTransportCore.TRACE&&!fn.name.startsWith("OTMem")&&!fn.name.startsWith("OTAtomic")&&!fn.name.startsWith("OTStr"))System.err.println("[ot] 68K "+fn.name+" -> "+cpu.d[0]);
 	}
 
 	/** Notifiers (pascal void (void *context, OTEventCode, OTResult, void *cookie)), task routines and list searches for 68K code. */
-	private OpenTransport.Guest guest(){
-		return new OpenTransport.Guest(){
+	private OpenTransportCore.Guest guest(){
+		return new OpenTransportCore.Guest(){
 			@Override public void notify(int proc,int context,int code,int result,int cookie) throws M68kException {
 				M68kCpu cpu=tb.cpu;int[] d=cpu.d.clone(),a=cpu.a.clone();int sr=cpu.sr;
 				try{cpu.a[7]-=Toolbox68k.INTERRUPT_STACK_SLACK;cpu.pushLong(context);cpu.pushLong(code);cpu.pushLong(result);cpu.pushLong(cookie);cpu.callPascal(proc,16);}

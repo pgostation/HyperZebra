@@ -49,7 +49,8 @@ static func _made(key: String):
 	if sp < 0:
 		return null
 	var kind := key.substr(0, sp)
-	var rough := {"skin": 0.55, "fabric": 0.95, "cloth": 0.85, "leather": 0.5, "hair": 0.6, "fur": 0.9, "plain": 0.35}.get(kind, -1.0)
+	var rough := {"skin": 0.55, "fabric": 0.95, "cloth": 0.85, "leather": 0.5, "hair": 0.6, "fur": 0.9, "plain": 0.35,
+		"figure/iris": 0.12, "figure/brow": 0.8, "figure/skin": 0.55}.get(kind, -1.0)
 	if rough < 0:
 		return null
 	var c := key.substr(sp + 1).replace(" ", "").split(",")

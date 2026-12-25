@@ -107,9 +107,14 @@ final class TouchInput {
 		return sent;
 	}
 	private static void send(String message, int id, OObject target) {
-		try { TTalk.CallMessage(message, Integer.toString(id), target, false, false); }
+		try {
+			TTalk.CallMessage(message, Integer.toString(id), target, false, false);
+			if (HeadlessTouch.active()) HeadlessTouch.sent.add(message + " " + id);
+		}
 		catch (RuntimeException e) { /* (a deleted target: nothing) */ }
 	}
+	/** No finger is down any more, without telling (hz mcp's touch starts afresh: HeadlessTouch) */
+	static void forgetFingers() { told.clear(); startedOn.clear(); }
 
 	// ================================================================== the touch controls
 

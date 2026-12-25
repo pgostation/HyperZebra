@@ -1,17 +1,18 @@
 /**
  * The Toolbox areas a VM gets besides those every one has (P4): networking (Communications Toolbox, MacTCP, AppleTalk),
- * QuickTime and the Image Compression Manager, desk accessories, printing, Standard File, Apple events, the Edition, Help,
- * Drag, ADB, Text Services and Appearance managers, the .Sound driver, extensions, cursor devices. The desktop's
+ * QuickTime and the Image Compression Manager, desk accessories, printing, Standard File and Drag (all three here too), Apple events, the Edition, Help,
+ * ADB, Text Services and Appearance managers, the .Sound driver, extensions, cursor devices. The desktop's
  * Toolbox68kDesktopParts (found by name) makes all of them, in the order Toolbox68k always made them; without it (the
  * browser player's 68K VM) they stay null and their traps are unimplemented.
  */
 class Toolbox68kParts {
 	CommToolbox68k ctb(Toolbox68k tb) { return null; }
 	AppleEvents68k appleEvents(Toolbox68k tb) { return null; }
-	StandardFile68k standardFile(Toolbox68k tb) { return null; }
+	/** Standard File: an external's plain dialogs are the page's (UiHost.pageOpenFile), its own dialogs run in the VM */
+	StandardFile68k standardFile(Toolbox68k tb) { return new StandardFile68k(tb); }
 	EditionManager68k editions(Toolbox68k tb) { return null; }
 	SoundDriver68k soundDriver(Toolbox68k tb) { return new SoundDriver68k(tb); }
-	MacTCP68k macTcp(Toolbox68k tb) { return null; }
+	MacTcpCore macTcp(Toolbox68k tb) { return null; }
 	AppleTalk68k appleTalk(Toolbox68k tb) { return null; }
 	DeskAccessories68k desk(Toolbox68k tb) { return null; }
 	QuickTime68k quickTime(Toolbox68k tb) { return new QuickTime68k(tb); }
@@ -19,8 +20,10 @@ class Toolbox68kParts {
 	Extensions68k extensions(Toolbox68k tb) { return null; }
 	/** Balloon Help without the desktop's Swing and font parts: the settings and messages work, the host shows the balloons (the player's shows none) */
 	HelpManager68k help(Toolbox68k tb) { return new HelpManager68k(tb); }
-	PrintManager68k print(Toolbox68k tb) { return null; }
-	DragManager68k drag(Toolbox68k tb) { return null; }
+	/** Printing on the page's printer: the browser's print dialog, with the pages an external (or a classic program) drew */
+	PrintManager68k print(Toolbox68k tb) { return new PrintManager68k(tb, new PrintDevice68k()); }
+	/** Drags between the windows of the one VM (an external's drag from the card ends with nobody taking it) */
+	DragManager68k drag(Toolbox68k tb) { return new DragManager68k(tb); }
 	AdbManager68k adb(Toolbox68k tb) { return null; }
 	TextServices68k textServices(Toolbox68k tb) { return null; }
 	AppearanceManager68k appearance(Toolbox68k tb) { return null; }
@@ -29,7 +32,7 @@ class Toolbox68kParts {
 	ScrapManager68k scrap(M68kMemory memory, Mac68kApi api) { return new ScrapManager68k(memory, api); }
 	SoundManager68k sound(M68kMemory memory, Mac68kApi api) { return new SoundManager68k(memory, api); }
 	AppearanceControls68k appearanceControls(Toolbox68k tb, ControlManager68k controls) { return null; }
-	OpenTransport openTransport(Toolbox68k tb) { return null; }
+	OpenTransportCore openTransport(Toolbox68k tb) { return null; }
 	/** Whether the Open Transport glue's low-memory globals are set up */
 	boolean openTransportInstalled() { return false; }
 	/** The native QuickTime components: here the movie controller (and the decompression sequences it draws with), not the
@@ -42,8 +45,43 @@ class Toolbox68kParts {
 	/** ConvertMovieToFile to a MIDI file: an OSErr (no MIDI here: cantFindHandler) */
 	int movieToMidiFile(MovieData data, java.io.File movie, java.io.File output) { return -2003; }
 
+	/** A note or controller message of QuickTime's music: here to the small synthesizer (a voice of the 68K mixer), the desktop's Java one */
+	void midi(int status, int channel, int data1, int data2) { MidiSynth68k.play(status, channel, data1, data2); }
+	/** NAPickInstrument's dialog: the index of the instrument picked, -1: cancelled */
+	int pickInstrument(Toolbox68k tb, String message, java.util.List<String> instruments, int selected) { return chooseFromList(message, instruments); }
+	/** The Standard Image Compression dialog: {compressor, quality 0 to 100}, null: cancelled (here: as they are) */
+	int[] compressionSettings(Toolbox68k tb, String[] compressors, int compressor, int quality) { return new int[] {compressor, quality}; }
+
 	/** The VM's host (the desktop's MacAppHost; null here until the player's is made) */
 	VmHost host(VmHostListener listener, M68kMemory memory, String name, boolean headless, boolean external) { return new PlayerVmHost(listener, memory, name, headless, external); }
+	// ---- the Edition Manager's dialogs: the player's on the page (a file of its disks, or one the user brings in)
+
+	boolean editionDialogs(Toolbox68k tb) { return PlayerInput.host != null; }
+	/** Where a new edition goes (Create Publisher), null: cancelled */
+	java.io.File editionPublish(Toolbox68k tb, java.io.File folder, String name, int previewFormat, byte[] preview) {
+		PlayerHost h = PlayerInput.host;
+		String[] reply = {name};
+		while (true) {
+			if (h.dialog("ask", International.t("Publish"), new String[] {International.t("Cancel"), International.t("Publish")}, reply[0], reply) != 2 || reply[0] == null || reply[0].trim().isEmpty()) return null;
+			java.io.File f = new java.io.File(folder, HostMacFiles.hostFileName(reply[0].trim().replace('/', ':')));
+			if (f.isDirectory()) continue;
+			if (!f.exists() || h.dialog("answer", International.t("“{0}” already exists. Replace it with the new edition?", f.getName()), new String[] {International.t("Cancel"), International.t("Replace")}, null, new String[1]) == 2) return f;
+		}
+	}
+	/** The edition to subscribe to, null: cancelled */
+	java.io.File editionSubscribe(Toolbox68k tb, java.io.File folder, java.io.File selected, int mask) {
+		return PlayerFiles.choose(PlayerInput.host, folder, International.t("Subscribe To"), f -> EditionManager68k.isOffered(f, tb.files.fileManager::shownType, mask));
+	}
+	/** Publisher Options / Subscriber Options: what to do with the section now */
+	EditionManager68k.Options editionOptions(Toolbox68k tb, boolean publisher, String where, int mode, long editionTime, boolean editionThere) {
+		EditionManager68k.Options o = new EditionManager68k.Options();
+		o.mode = mode;
+		int n = PlayerInput.host.dialog("answer", where, new String[] {International.t("Cancel"), publisher ? International.t("Cancel Publisher") : International.t("Cancel Subscriber"),
+			publisher ? International.t("Send Edition Now") : International.t("Get Edition Now"), "OK"}, null, new String[1]);
+		if (n == 2) o.action = EditionManager68k.ACTION_CANCEL; else if (n == 3) o.action = publisher ? EditionManager68k.ACTION_WRITE : EditionManager68k.ACTION_READ; else if (n != 4) o.canceled = true;
+		return o;
+	}
+
 	/** No display to show windows on (AWT's headless mode on the desktop) */
 	boolean headlessDisplay() { return true; }
 
@@ -51,6 +89,10 @@ class Toolbox68kParts {
 	MacIo68k io(Toolbox68k tb, M68kMemory memory) throws M68kCpuException { return null; }
 	/** _Launch: another program started (null: none here, fnfErr) */
 	MacApp68k launch(java.io.File target, java.util.List<java.io.File> documents) throws java.io.IOException { return null; }
+	/** Whether programs run one after another here (the classic player): {@link #launchNext} takes them */
+	boolean runsPrograms() { return false; }
+	/** A program to run in the place of the one running, once that has ended; false: not here (the desktop starts it at once) */
+	boolean launchNext(java.io.File target, java.util.List<java.io.File> documents) { return false; }
 	/** A desk accessory in a process of its own (null: none here) */
 	MacApp68k openDeskAccessory(java.io.File file, String name) throws java.io.IOException { return null; }
 	/** Internet Config's component ('ICAp') */
@@ -146,7 +188,7 @@ class Toolbox68kParts {
 	}
 	/** A card key as {Mac key code (-1: none), Mac character (-1: none), event modifiers}: here the player gives these numbers. */
 	int[] cardKey(Object event, VmHost host) { return event instanceof int[] k ? k : new int[] {-1, -1, 0}; }
-	/** A picture file read (ImageIO on the desktop; PNG and JPEG here), or null. */
+	/** A picture file read (ImageIO on the desktop; PNG, JPEG and GIF here), or null. */
 	java.awt.image.BufferedImage readImage(byte[] data) {
 		if (data == null || data.length < 4) return null;
 		int[] argb; int w, h;
@@ -157,6 +199,10 @@ class Toolbox68kParts {
 		} else if ((data[0] & 0xff) == 0xff && (data[1] & 0xff) == 0xd8) {
 			try { JpegDecoder j = JpegDecoder.decode(data, 0, data.length); w = j.width; h = j.height; argb = new int[w * h]; for (int i = 0; i < argb.length; i++) argb[i] = 0xff000000 | j.rgb[i]; }
 			catch (java.io.IOException | RuntimeException e) { return null; }
+		} else if (GifDecoder.isGif(data)) {
+			HzImage img = GifDecoder.decode(data);
+			if (img == null) return null;
+			argb = img.argb; w = img.width; h = img.height;
 		} else return null;
 		java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
 		out.setRGB(0, 0, w, h, argb, 0, w);
@@ -165,8 +211,16 @@ class Toolbox68kParts {
 	java.awt.image.BufferedImage readImage(java.io.File file) throws java.io.IOException {
 		return file.isFile() ? readImage(Files68k.read(file)) : null;
 	}
-	/** Writes a PNG (ImageIO); false when it cannot. */
-	boolean writePng(java.awt.image.BufferedImage image, java.io.File file) throws java.io.IOException { return false; }
+	/** Writes a PNG; false when it cannot. */
+	boolean writePng(java.awt.image.BufferedImage image, java.io.File file) throws java.io.IOException {
+		Files68k.write(file, HzPng.encode(new HzImage(image.getWidth(), image.getHeight(), pixels(image))));
+		return true;
+	}
+	/** The picture as a JPEG, quality 0 to 1 (ImageIO on the desktop), or null */
+	byte[] jpeg(java.awt.image.BufferedImage image, float quality) {
+		return JpegEncoder.encode(pixels(image), image.getWidth(), image.getHeight(), quality);
+	}
+	private static int[] pixels(java.awt.image.BufferedImage b) { return b.getRGB(0, 0, b.getWidth(), b.getHeight(), null, 0, b.getWidth()); }
 
 	/** Runs work for each row from top to bottom (inclusive): in parallel on the desktop (IntStream.parallel), in order here. */
 	void parallelRows(int top, int bottom, java.util.function.IntConsumer work) { for (int y = top; y <= bottom; y++) work.accept(y); }
@@ -176,8 +230,11 @@ class Toolbox68kParts {
 	void atQuit(Runnable work, String name) {}
 	/** A PICT file drawn by the host's picture reader (PictureFile.loadPICT), null when there is none. */
 	java.awt.image.BufferedImage loadPict(java.io.File file) { return null; }
-	/** Writes a PNG to a stream (ImageIO); false when it cannot. */
-	boolean writePng(java.awt.image.BufferedImage image, java.io.OutputStream out) throws java.io.IOException { return false; }
+	/** Writes a PNG to a stream; false when it cannot. */
+	boolean writePng(java.awt.image.BufferedImage image, java.io.OutputStream out) throws java.io.IOException {
+		out.write(HzPng.encode(new HzImage(image.getWidth(), image.getHeight(), pixels(image))));
+		return true;
+	}
 
 	/** The parts set before the Toolbox is first used (ClassicPlayer: ClassicParts), else null: found as below */
 	static volatile Toolbox68kParts override;

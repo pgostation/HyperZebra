@@ -174,6 +174,35 @@ static func _face(f: SystemFont, bold: bool, italic: bool) -> Font:
 	return best
 
 
+## A font's ascent and descent at a size, whole pixels, as HyperZebra lays a field's lines out (CardRenderer.metrics): its own
+## face's, where Godot's get_ascent and get_height take the tallest of the fonts it falls back to (17 for Helvetica 14, not 15)
+static var _metrics := {}
+## HyperCard's own, of its bitmap fonts: name → size → ascent, descent and leading (OField.CLASSIC_METRICS)
+const CLASSIC_METRICS := {
+	"geneva": {9: Vector2(10, 2), 10: Vector2(10, 3), 12: Vector2(12, 4), 14: Vector2(14, 5), 18: Vector2(18, 5), 20: Vector2(20, 4), 24: Vector2(22, 7)},
+	"chicago": {12: Vector2(12, 4)},
+	"monaco": {9: Vector2(9, 2)},
+	"helvetica": {9: Vector2(8, 3), 10: Vector2(9, 3), 12: Vector2(10, 4), 14: Vector2(11, 4), 18: Vector2(14, 4), 24: Vector2(20, 5)},
+	"osaka": {9: Vector2(10, 2), 10: Vector2(11, 3), 12: Vector2(12, 4), 14: Vector2(14, 5)},
+}
+
+
+static func metrics(name: String, f: Font, size: int) -> Vector2:
+	var classic: Dictionary = CLASSIC_METRICS.get("geneva" if name == "" else name.to_lower(), {})
+	if classic.has(size):
+		return classic[size]
+	if name.to_lower() == "osaka":
+		return Vector2(size, maxi(2, size / 4))
+	var key := [f, size]
+	if not _metrics.has(key):
+		f.get_string_size("A", HORIZONTAL_ALIGNMENT_LEFT, -1, size)  # (a SystemFont finds its face when it is first used)
+		var rids := f.get_rids()
+		var ts := TextServerManager.get_primary_interface()
+		_metrics[key] = Vector2(ceilf(f.get_ascent(size)), ceilf(f.get_descent(size))) if rids.is_empty() \
+			else Vector2(ceilf(ts.font_get_ascent(rids[0], size)), ceilf(ts.font_get_descent(rids[0], size)))
+	return _metrics[key]
+
+
 static func _baseline(f: Font, size: int, top: float, height: float) -> float:
 	return top + (height - f.get_height(size)) / 2.0 + f.get_ascent(size)
 
@@ -365,15 +394,12 @@ static func field(f: HZField) -> void:
 			f.draw_rect(Rect2(body.position + Vector2(2, 2), body.size), fore)
 			f.draw_rect(body, f.back_color)
 			f.draw_rect(body.grow(-0.5), fore, false, 1.0)
-	if f.show_lines:
+	if f.show_lines and f.fixed_line_height and style != "scrolling":
+		# (light lines one pixel below each fixed line's baseline, across the field: CardRenderer.field)
 		var h := f.line_height()
-		var font := f.hz_font()
-		var y := 1.0 + font.get_ascent(f.text_size) + 2.0
-		while y < r.size.y - 1:
-			var x := 3.0
-			while x < r.size.x - 3:
-				f.draw_line(Vector2(x, y), Vector2(minf(x + 1, r.size.x - 3), y), Color(fore, 0.6), 1.0)
-				x += 2.0
+		var y := (5 if f.wide_margins else 1) + h - h / 4 + 1
+		while y < r.size.y - (3 if style == "shadow" else 1):
+			f.draw_rect(Rect2(1, y, r.size.x - (4 if style == "shadow" else 2), 1), f.back_color.lerp(fore, 0.25))
 			y += h
 
 

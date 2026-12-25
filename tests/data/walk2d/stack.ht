@@ -1,0 +1,106 @@
+on errorDialog e
+  global gErr
+  put e into gErr
+end errorDialog
+
+on tell
+  global gExpr, gOut, gLog, gSteps, gValue, gSaw, gErr, gTicks
+  put empty into gOut
+  do "put " & gExpr & " into gOut"
+end tell
+
+on runLine
+  global gLine, gLog, gSteps, gValue, gSaw, gErr, gTicks
+  put empty into gErr
+  do gLine
+end runLine
+
+on clean
+  global gLog, gSteps, gValue, gSaw, gErr
+  put empty into gLog
+  put empty into gSteps
+  put empty into gValue
+  put empty into gSaw
+  put empty into gErr
+  if there is a sprite "Cat" then stop walk2D sprite "Cat"
+  if there is a sprite "Hero" then stop walk2D sprite "Hero"
+end clean
+
+on putBack
+  put 0 into n
+  repeat for each item s in "Cat,Hero"
+    set the walkWays of sprite s to free
+    set the walkSpeed of sprite s to 100
+    set the obstacle of sprite s to false
+    set the walkAnimation of sprite s to empty
+    set the idleAnimation of sprite s to empty
+    set the animation of sprite s to empty
+  end repeat
+end putBack
+
+on walkEnd2D arrived
+  global gLog
+  put "end:" & arrived & ":" & the short name of the target & ";" after gLog
+end walkEnd2D
+
+on walkStep2D c, r
+  global gSteps
+  put the short name of the target & c & "," & r & ";" after gSteps
+end walkStep2D
+
+on tweenDone n
+  global gLog
+  put "tween;" after gLog
+end tweenDone
+
+-- numbers that are the same wherever it runs
+function chance most
+  global gSeed
+  put (gSeed * 1103 + 12345) mod 65536 into gSeed
+  return gSeed mod most
+end chance
+
+-- the ways between points anywhere on the card and past its edges, a line for each: its points
+on someWays ways, many, wide, high
+  global gSeed, gSaw
+  put 7 into gSeed
+  put empty into gSaw
+  set the walkWays of sprite "Cat" to ways
+  repeat with k = 1 to many
+    put chance(wide * 8) / 8 into x -- (points between the pixels too)
+    put chance(high * 8) / 8 into y
+    set the loc of sprite "Cat" to x & "," & y
+    put k & ":" & walkPath2D(the long id of sprite "Cat", chance(wide), chance(high)) & return after gSaw
+  end repeat
+end someWays
+
+-- where a box of some size stands nearest to a point
+on somePoints many, wide, high
+  global gSeed, gSaw
+  put 99 into gSeed
+  put empty into gSaw
+  repeat with k = 1 to many
+    put walkPoint2D(chance(wide), chance(high), 1 + chance(40), 1 + chance(30)) & return after gSaw
+  end repeat
+end somePoints
+
+-- maps of characters, and the ways and the reach on them
+on someBoards many
+  global gSeed, gSaw
+  put 3 into gSeed
+  put empty into gSaw
+  repeat with k = 1 to many
+    put empty into m
+    put 2 + chance(9) into w
+    put 2 + chance(7) into h
+    repeat with r = 1 to h
+      repeat with c = 1 to w
+        put char (1 + chance(6)) of "....#~" after m
+      end repeat
+      put return after m
+    end repeat
+    put 4 + 4 * chance(2) into ways
+    put cellPath(m, chance(w), chance(h), chance(w), chance(h), "#~", ways) & "/" after gSaw
+    put cellReach(m, chance(w), chance(h), chance(6), "#", ways) & return after gSaw
+  end repeat
+end someBoards

@@ -7,7 +7,8 @@ import java.util.Map;
 /**
  * The 3D tools of hz mcp (3D-MODELER-SPEC-ja.md §10): the presets an AI can make things from, a model made from one, the
  * card's 3D space read and changed, and pictures of it from other places. They work on the working copy like the other
- * tools; save_stack with mode "all" writes what they made (mode "scripts" writes scripts only).
+ * tools; what make, makeEmitter, build and set change is kept as a change (HzMcpAuthoring.Tool3D) that save_stack's mode
+ * "changes" does again on the stack as its file has it, with the same node ids.
  * Nodes are named by a key (card:3001:node3D:12, bg:2305:node3D:4), by their id (12) or by their name.
  */
 final class HzMcp3D {
@@ -326,13 +327,15 @@ final class HzMcp3D {
 		}
 		return Scene3DWords.node(t);
 	}
-	private static OCardBase owner(OStack st, String target) throws HzMcp.ToolError {
+	/** The card or background whose 3D space target names: "card" (the current one), "background" (its), or a key (card:3001) */
+	static OCardBase owner(OStack st, String target) throws HzMcp.ToolError {
 		if (target == null || target.isBlank() || target.equalsIgnoreCase("card")) return st.curCard;
-		if (target.equalsIgnoreCase("bg") || target.equalsIgnoreCase("background")) return st.curCard.bg;
-		throw new HzMcp.ToolError("target is \"card\" (the current card's 3D space) or \"background\"");
+		if (target.equalsIgnoreCase("bg") || target.equalsIgnoreCase("background")) return st.curCard.getBg();
+		if (target.trim().matches("(?i)(card|bg):\\d+") && HzMcp.byKey(st, target) instanceof OCardBase cb) return cb;
+		throw new HzMcp.ToolError("target is \"card\" (the current card's 3D space), \"background\", or a card's or background's key");
 	}
-	private static OCardBase ownerOf(ONode3D n) { return n.parent instanceof OShape sh && sh.parent instanceof OCardBase cb ? cb : null; }
-	private static String key(OCardBase owner, ONode3D n) { return owner == null ? "node3D:" + n.id : (owner instanceof OBackground ? "bg:" : "card:") + owner.id + ":node3D:" + n.id; }
+	static OCardBase ownerOf(ONode3D n) { return n.parent instanceof OShape sh && sh.parent instanceof OCardBase cb ? cb : null; }
+	static String key(OCardBase owner, ONode3D n) { return owner == null ? "node3D:" + n.id : (owner instanceof OBackground ? "bg:" : "card:") + owner.id + ":node3D:" + n.id; }
 
 	private static float[] floats(Object v, int count) {
 		if (v instanceof List<?> l && l.size() == count) {

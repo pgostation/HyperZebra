@@ -1,0 +1,74 @@
+on putBack
+  set the loc of sprite "Boy" to 10,10
+  set the rotation of sprite "Boy" to 0
+  set the scale of sprite "Boy" to 1
+  set the opacity of sprite "Boy" to 100
+  set the position of model3D "Crate" to 0,0,0
+  set the rotation of model3D "Crate" to 0,10,0
+  set the scale of model3D "Crate" to 1
+  set the color of model3D "Crate" to "255,0,0"
+  set the position of camera3D "Eye" to 0,2,8
+end putBack
+
+on stepFrame dt
+  global gTicks
+  add 1 to gTicks
+end stepFrame
+
+on sprites
+  tween the loc of sprite "Boy" to 210.5,110 in 0.4 seconds as "loc"
+  tween the rotation of sprite "Boy" by 90 in 0.2 seconds looping 2 times back and forth as "spin"
+  tween the scale of sprite "Boy" to 2 in 0.4 seconds with easing "elastic" as "scale"
+  tween the opacity of sprite "Boy" to 30 in 0.4 seconds with easing "easeIn" as "opacity"
+end sprites
+
+on spriteParts
+  tween the width of sprite "Boy" to 80 in 0.2 seconds as "width"
+  tween the left of sprite "Boy" to 30 in 0.2 seconds as "left"
+  tween the top of sprite "Boy" to 40 in 0.2 seconds as "top"
+  tween the tint of sprite "Boy" from "255,255,255" to "255,0,0" in 0.2 seconds as "tint"
+end spriteParts
+
+on gone
+  tween the loc of sprite "Gone" to 300,100 in 0.3 seconds as "gone"
+  tween the loc of sprite "Boy" to 50,60 in 0.3 seconds as "stays"
+end gone
+
+on nodes
+  tween the position of model3D "Crate" to 2, 0, -1 in 0.3 seconds with easing "easeOut" as "place"
+  tween the rotation of model3D "Crate" to 0,350,0 in 0.3 seconds as "turn"
+  tween the scale of model3D "Crate" to 0.05 in 0.3 seconds as "scale"
+  tween the color of model3D "Crate" to "0,128,0" in 0.3 seconds as "colour"
+  tween the position of camera3D "Eye" by 0,0,-3 in 0.3 seconds as "eye"
+end nodes
+
+on spin3D
+  tween the rotation of model3D "Crate" by 0,720,0 in 0.4 seconds with easing "linear" as "round"
+end spin3D
+
+on quaternion
+  tween the quaternion of model3D "Crate" to 0,0,0,1 in 0.2 seconds as "upright"
+end quaternion
+
+on worldTurn
+  tween the worldRotation of model3D "Crate" to 30,0,0 in 0.2 seconds as "world"
+  tween the worldPosition of model3D "Crate" to 1,2,3 in 0.2 seconds as "worldPlace"
+end worldTurn
+
+on axes3D
+  tween the scale of model3D "Crate" to 1,2,3 in 0.2 seconds with easing "overshoot" as "axes"
+end axes3D
+
+on material
+  tween the color of material3D 1 of model3D "Crate" from "255,255,255" to "10,20,30" in 0.2 seconds as "paint"
+end material
+
+-- an emitter that is over, and gone, before the card is left
+on oneBurst
+  global gLog
+  spawn emitter3D "Pop" from preset "confetti" at 0,1,0
+  set the duration of emitter3D "Pop" to 0.1
+  set the lifetime of emitter3D "Pop" to 0.1
+  set the deleteWhenDone of emitter3D "Pop" to true
+  put "popped" into gLog
+end oneBurst

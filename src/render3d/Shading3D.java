@@ -12,7 +12,8 @@
  *                c += (diffuse + F0·(s+8)/8·max(N·H,0)^s) · radiance · max(N·L,0)
  *            c += ambient·(diffuse + F0)·occlusion
  *   both:    c += emissive
- *            fog: c = mix(c, fogColour, clamp((distance-near)/(far-near), 0, 1))
+ *            fog: c = mix(c, fogColour, clamp((distance-near)/(far-near), 0, 1)); what is added (lighting add, particles'
+ *                 blend add) fades out instead: mix(c, black, …) - the fog's colour is already there behind it
  * </pre>
  * Point lights fall off as 1/d² (glTF KHR_lights_punctual), cut smoothly at their range: (1-(d/range)⁴)² clamped.
  * <p>
@@ -386,18 +387,18 @@ final class Shading3D {
 	static void shade(Lights lights,boolean unlit,float baseR,float baseG,float baseB,float metallic,float roughness,
 			float specular,float shininess,float occlusion,float emR,float emG,float emB,
 			float px,float py,float pz,float nx,float ny,float nz,float vx,float vy,float vz,float distance,float[] lit,int toon,float[] style,float[] out){
-		shade(lights,unlit,baseR,baseG,baseB,metallic,roughness,specular,shininess,occlusion,emR,emG,emB,px,py,pz,nx,ny,nz,vx,vy,vz,distance,lit,toon,style,Float.NaN,out);
+		shade(lights,unlit,baseR,baseG,baseB,metallic,roughness,specular,shininess,occlusion,emR,emG,emB,px,py,pz,nx,ny,nz,vx,vy,vz,distance,lit,toon,style,Float.NaN,false,out);
 	}
 	/**
 	 * The same, lit by the toon light when style is given (a shader's lighting toon, ShaderGraph3D: its toonBands as whole
 	 * steps 1-8, toonSoftness, toonHighlight, toonRim, shadowColor rgb): each light's N·L·shadow in steps with soft edges, the
 	 * side away from it in the shadow's colour (not black), a highlight of a set size, and a rim of light round the outline;
 	 * and darkened by its pigment when one is given (not NaN: ShaderGraph3D's pigment output, after the light). WGSL and GLSL
-	 * the same.
+	 * the same. added: its colour is added to what is there ({@link #added}), so the fog fades it toward black.
 	 */
 	static void shade(Lights lights,boolean unlit,float baseR,float baseG,float baseB,float metallic,float roughness,
 			float specular,float shininess,float occlusion,float emR,float emG,float emB,
-			float px,float py,float pz,float nx,float ny,float nz,float vx,float vy,float vz,float distance,float[] lit,int toon,float[] style,float pigment,float[] out){
+			float px,float py,float pz,float nx,float ny,float nz,float vx,float vy,float vz,float distance,float[] lit,int toon,float[] style,float pigment,boolean added,float[] out){
 		float r,g,b;
 		if(unlit){ r=baseR; g=baseG; b=baseB; }
 		else{
@@ -476,7 +477,8 @@ final class Shading3D {
 		r+=emR; g+=emG; b+=emB;
 		if(lights.fog){
 			float f=Math.max(0,Math.min(1,(distance-lights.fogNear)/(lights.fogFar-lights.fogNear)));
-			r+=(lights.fogR-r)*f; g+=(lights.fogG-g)*f; b+=(lights.fogB-b)*f;
+			if(added){ r*=1-f; g*=1-f; b*=1-f; }
+			else{ r+=(lights.fogR-r)*f; g+=(lights.fogG-g)*f; b+=(lights.fogB-b)*f; }
 		}
 		out[0]=r; out[1]=g; out[2]=b;
 	}

@@ -35,11 +35,15 @@ final class TalkWasmStatements {
     private static final class Plan {
         final String command, destination;
         final String[] variables, functions;
+        /** The constants an add, subtract, multiply or divide reads: the interpreter reads its words again each time (it rewrites the
+         *  command as a put), so one is the variable while the handler has one of that name */
+        final String[] constants;
         final TalkWasm.Code code;
         Plan(String command, String destination, Parser parser, TalkWasm.Code code) {
             this.command = command; this.destination = destination; this.code = code;
             variables = parser.inputs.keySet().toArray(new String[0]);
             functions = parser.functions.toArray(new String[0]);
+            constants = command.equals("put") || command.equals("get") || command.equals("return") ? new String[0] : parser.constants.toArray(new String[0]);
         }
     }
     static final class Reject extends RuntimeException {}
@@ -86,6 +90,7 @@ final class TalkWasmStatements {
         }
         for (String function : plan.functions)
             if (TTalk.commandHandlerKind(function, object) != 0 || UiHost.get().tXcmdExternalOwner(function, "function") != null) return null;
+        for (String constant : plan.constants) if (memory.treeset.contains(constant)) return null;
         double[] args = new double[plan.variables.length * 2];
         for (int i = 0; i < plan.variables.length; i++) {
             String name = plan.variables[i];
@@ -419,7 +424,7 @@ final class TalkWasmStatements {
         final ArrayList<String> words;
         final ArrayList<TTalk.wordType> types;
         final LinkedHashMap<String,Input> inputs=new LinkedHashMap<>();
-        final java.util.HashSet<String> functions=new java.util.HashSet<>();
+        final java.util.HashSet<String> functions=new java.util.HashSet<>(), constants=new java.util.HashSet<>();
         final int end;
         int at, depth;
         /** random(n) / random of n: only in loop modules, which import math.random as function 1 (TalkWasmLoops) */
@@ -473,6 +478,7 @@ final class TalkWasmStatements {
                     need(args.size()==1 || lower.equals("min") || lower.equals("max") || lower.equals("sum") || lower.equals("average"));
                     functions.add(lower); n=new Function(lower,args);
                 } else if(type==TTalk.wordType.CONST) {
+                    constants.add(lower);
                     String value;
                     switch(lower) {
                         case "empty": value="0"; break; case "pi": value="3.14159265358979323846"; break;

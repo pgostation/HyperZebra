@@ -114,8 +114,8 @@ class PaintLayers {
 
 	//-------------------
 	//レイヤーの操作(メニュー・レイヤーパレット・HyperTalk共通)。すべてカードウインドウ
-	//(PCARD.pc)のペイントモード中だけ。構成が変わる操作はUndo履歴を捨てる(履歴は
-	//レイヤーごとの画素差分なので、消えたレイヤーの差分は戻せない)。
+	//(PCARD.pc)のペイントモード中だけ。構成が変わる操作も、描いた操作と同じくUndo履歴の
+	//1段になる(PaintUndo.layersChanged)。それまでに描いた分もそのまま戻せる。
 	//-------------------
 
 	//操作の前に、浮動選択や入力中の文字を今のレイヤーへ確定する
@@ -128,10 +128,9 @@ class PaintLayers {
 		return true;
 	}
 
-	private static void changed(PCARDFrame owner, boolean structure){
+	private static void changed(PCARDFrame owner){
 		OCardBase g = owner.paintGroup();
 		if(g!=null){ g.invalidateComposite(); g.changed = true; }
-		if(structure) PaintUndo.reset(owner);
 		PaintTool.toCdPict();
 		GLayerPalette.refresh();
 		if(owner.mainPane!=null) owner.mainPane.repaint();
@@ -171,7 +170,7 @@ class PaintLayers {
 		if(!prepare(owner)) return false;
 		if(n<0 || n>=count(owner)) return false;
 		owner.setActiveLayer(n);
-		changed(owner, false);
+		changed(owner);
 		return true;
 	}
 
@@ -192,9 +191,11 @@ class PaintLayers {
 		int w = owner.stack.width, h = owner.stack.height;
 		PaintLayer l = new PaintLayer(newName(g), new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB));
 		int at = owner.activeLayer(); //0なら先頭(pictのすぐ上)
+		List<PaintLayer> was = new ArrayList<PaintLayer>(g.layers);
 		g.layers.add(at, l);
 		owner.setActiveLayer(at+1);
-		changed(owner, true);
+		PaintUndo.layersChanged(owner, was, at, 0, null);
+		changed(owner);
 		return l;
 	}
 
@@ -210,9 +211,11 @@ class PaintLayers {
 			PaintLayer src = g.layers.get(at-1);
 			l = src.with(src.name+" copy", PaintUndo.copyInto(null, src.image));
 		}
+		List<PaintLayer> was = new ArrayList<PaintLayer>(g.layers);
 		g.layers.add(at, l);
 		owner.setActiveLayer(at+1);
-		changed(owner, true);
+		PaintUndo.layersChanged(owner, was, at, 0, null);
+		changed(owner);
 		return l;
 	}
 
@@ -222,11 +225,22 @@ class PaintLayers {
 		int at = owner.activeLayer();
 		if(at==0) return false;
 		OCardBase g = owner.paintGroup();
+		List<PaintLayer> was = new ArrayList<PaintLayer>(g.layers);
 		PaintLayer l = g.layers.remove(at-1);
 		deleteFile(owner, l);
 		owner.setActiveLayer(at-1);
-		changed(owner, true);
+		PaintUndo.layersChanged(owner, was, at, 0, null);
+		changed(owner);
 		return true;
+	}
+
+	//Undo/Redoで並びを戻す。一覧から外れるレイヤーのPNGは捨て、戻ったレイヤーは次の保存で書かれる
+	static void setLayers(PCARDFrame owner, OCardBase g, List<PaintLayer> layers){
+		for(PaintLayer l : g.layers) if(!layers.contains(l)) deleteFile(owner, l);
+		g.layers.clear();
+		g.layers.addAll(layers);
+		g.invalidateComposite();
+		g.changed = true;
 	}
 
 	private static void deleteFile(PCARDFrame owner, PaintLayer l){
@@ -246,11 +260,14 @@ class PaintLayers {
 		BufferedImage below = at==1 ? (owner.isEditingBackground() ? owner.bgImg : owner.mainImg) : g.layers.get(at-2).image;
 		BufferedImage clip = null;
 		if(l.clipToBelow) clip = below;
+		List<PaintLayer> was = new ArrayList<PaintLayer>(g.layers);
+		BufferedImage before = PaintUndo.copyInto(null, below);
 		if(l.visible) blendOnto(below, l.image, l.blend, l.opacity, clip);
 		g.layers.remove(at-1);
 		deleteFile(owner, l);
 		owner.setActiveLayer(at-1);
-		changed(owner, true);
+		PaintUndo.layersChanged(owner, was, at, at-1, before);
+		changed(owner);
 		return true;
 	}
 
@@ -261,6 +278,9 @@ class PaintLayers {
 		if(g.layers.isEmpty()) return false;
 		BufferedImage base = owner.isEditingBackground() ? owner.bgImg : owner.mainImg;
 		BufferedImage flat = flatten(base, g.layers, base.getWidth(), base.getHeight());
+		List<PaintLayer> was = new ArrayList<PaintLayer>(g.layers);
+		int at = owner.activeLayer();
+		BufferedImage before = PaintUndo.copyInto(null, base);
 		Graphics2D gg = base.createGraphics();
 		gg.setComposite(AlphaComposite.Src);
 		gg.drawImage(flat, 0, 0, null);
@@ -268,7 +288,8 @@ class PaintLayers {
 		for(PaintLayer l : new ArrayList<PaintLayer>(g.layers)) deleteFile(owner, l);
 		g.layers.clear();
 		owner.setActiveLayer(0);
-		changed(owner, true);
+		PaintUndo.layersChanged(owner, was, at, 0, before);
+		changed(owner);
 		return true;
 	}
 
@@ -280,55 +301,45 @@ class PaintLayers {
 		OCardBase g = owner.paintGroup();
 		int to = at+delta;
 		if(to<1 || to>g.layers.size()) return false;
+		List<PaintLayer> was = new ArrayList<PaintLayer>(g.layers);
 		PaintLayer l = g.layers.remove(at-1);
 		g.layers.add(to-1, l);
 		owner.setActiveLayer(to);
-		changed(owner, true);
+		PaintUndo.layersChanged(owner, was, at, 0, null);
+		changed(owner);
 		return true;
 	}
 
-	//今のレイヤーの属性を変える(見える/不透明度/合成/アルファロック/クリップ/名前)。
-	//本来のピクチャには名前と表示以外は無い
-	static void setVisible(PCARDFrame owner, int n, boolean v){
-		OCardBase g = owner.paintGroup();
-		if(g==null || n<1 || n>g.layers.size()) return;
-		g.layers.get(n-1).visible = v;
-		changed(owner, false);
-	}
-	static boolean setOpacity(PCARDFrame owner, int opacity){
-		PaintLayer l = owner.activePaintLayer();
-		if(l==null) return false;
-		l.opacity = Math.max(0, Math.min(100, opacity));
-		changed(owner, false);
+	//レイヤーの属性を変える(見える/不透明度/合成/アルファロック/クリップ/名前)。本来のピクチャには無い。
+	//描いた操作と同じくUndo履歴の1段になる(PaintUndo.settingsChanged)。同じgestureの続き(ドラッグ中のスライダ、
+	//スクリプトの繰り返し)は1段にまとまる
+	private static boolean change(PCARDFrame owner, int n, Object gesture, java.util.function.Consumer<PaintLayer> set){
+		OCardBase g = owner==null ? null : owner.paintGroup();
+		if(g==null || n<1 || n>g.layers.size()) return false;
+		PaintLayer l = g.layers.get(n-1);
+		PaintLayer was = l.with(l.name, null);
+		set.accept(l);
+		if(l.sameSettings(was)) return true;
+		PaintUndo.settingsChanged(owner, n, l, was, gesture);
+		changed(owner);
 		return true;
+	}
+	/** A script's changes in a row of one setting are one step (a loop that fades a layer) */
+	private static final String SCRIPT = "script ";
+
+	static void setVisible(PCARDFrame owner, int n, boolean v){ change(owner, n, null, l -> l.visible = v); }
+	static boolean setOpacity(PCARDFrame owner, int opacity){ return setOpacity(owner, opacity, SCRIPT+"opacity"); }
+	static boolean setOpacity(PCARDFrame owner, int opacity, Object gesture){
+		return change(owner, owner.activeLayer(), gesture, l -> l.opacity = Math.max(0, Math.min(100, opacity)));
 	}
 	static boolean setBlend(PCARDFrame owner, int mode){
-		PaintLayer l = owner.activePaintLayer();
-		if(l==null || mode<0 || mode>=PaintLayer.BLEND_NAMES.length) return false;
-		l.blend = mode;
-		changed(owner, false);
-		return true;
+		return mode>=0 && mode<PaintLayer.BLEND_NAMES.length && change(owner, owner.activeLayer(), null, l -> l.blend = mode);
 	}
-	static boolean setAlphaLock(PCARDFrame owner, boolean lock){
-		PaintLayer l = owner.activePaintLayer();
-		if(l==null) return false;
-		l.alphaLock = lock;
-		changed(owner, false);
-		return true;
-	}
-	static boolean setClipToBelow(PCARDFrame owner, boolean clip){
-		PaintLayer l = owner.activePaintLayer();
-		if(l==null) return false;
-		l.clipToBelow = clip;
-		changed(owner, false);
-		return true;
-	}
-	static boolean rename(PCARDFrame owner, String name){
-		PaintLayer l = owner.activePaintLayer();
-		if(l==null || name==null || name.trim().isEmpty()) return false;
-		l.name = name.trim();
-		changed(owner, false);
-		return true;
+	static boolean setAlphaLock(PCARDFrame owner, boolean lock){ return change(owner, owner.activeLayer(), null, l -> l.alphaLock = lock); }
+	static boolean setClipToBelow(PCARDFrame owner, boolean clip){ return change(owner, owner.activeLayer(), null, l -> l.clipToBelow = clip); }
+	static boolean rename(PCARDFrame owner, String name){ return rename(owner, owner.activeLayer(), name); }
+	static boolean rename(PCARDFrame owner, int n, String name){
+		return name!=null && !name.trim().isEmpty() && change(owner, n, null, l -> l.name = name.trim());
 	}
 
 	//保存: レイヤーの画像をバンドルへ書く(名前が無ければ BMAP_<id>_L<n>.png を割り当てる)

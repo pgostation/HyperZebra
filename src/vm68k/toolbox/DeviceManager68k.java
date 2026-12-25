@@ -63,8 +63,10 @@ class DeviceManager68k {
 		// the serial drivers are closed until a program opens them (FirstClass asks the unit table whether the modem port is in use)
 		memory.writeLong(dce,header);memory.writeWord(dce+4,0x4f00|(name.matches("\\.[AB](In|Out)")?0:D_OPENED));memory.writeWord(dce+24,refNum);
 		int master=memory.allocate(4,4);memory.writeLong(master,dce); // the unit table holds DCE Handles
-		memory.writeLong(unitTable+unit*4,master);
+		memory.writeLong(unitTable+unit*4,master);rom.add(master);
 	}
+	/** The DCE Handles of the ROM's units. */
+	private final java.util.Set<Integer> rom=new java.util.HashSet<Integer>();
 
 	/** Sets or clears dOpened in the DCE of a ROM unit (the serial drivers, which the file system opens and closes natively). */
 	void setRomUnitOpened(int refNum,boolean opened) throws M68kCpuException {
@@ -179,6 +181,18 @@ class DeviceManager68k {
 		for(Map.Entry<Integer,Integer> e:installed.entrySet()){
 			int p=memory.readLong(e.getValue());
 			if(name.equalsIgnoreCase(driverName(p)))return e.getValue();
+		}
+		return writtenUnit(name);
+	}
+	/** A driver of that name whose DCE Handle the program wrote into the unit table itself instead of calling DrvrInstall, as
+	 *  Apple's sample code did: ramBunctious 1.6.2 opens its RAM disk's driver by name afterwards. 0 when there is none. */
+	private int writtenUnit(String name) throws M68kCpuException {
+		int table=memory.readLong(UTABLE_BASE),count=memory.readWord(UNIT_NTRY_CNT);if(table==0)return 0;
+		for(int unit=0;unit<count;unit++){
+			int dce=memory.readLong(table+unit*4);
+			if(dce==0||rom.contains(dce)||installed.containsKey(unit)||!tb.api.isHandle(dce))continue;
+			int p=memory.readLong(dce);if(p==0||!name.equalsIgnoreCase(driverName(p)))continue;
+			installed.put(unit,dce);return dce;
 		}
 		return 0;
 	}

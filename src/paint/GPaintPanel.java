@@ -299,23 +299,6 @@ class MyPanel extends JPanel{
 		static final int AlphaChannel=13;
 	}
 	
-	int getBlendMode(String str) {
-		if(str.equals("Copy")) return blendMode.Copy;
-		if(str.equals("Blend")) return blendMode.Blend;
-		if(str.equals("Add")) return blendMode.Add;
-		if(str.equals("Subtract")) return blendMode.Subtract;
-		if(str.equals("Multiply")) return blendMode.Multiply;
-		if(str.equals("Screen")) return blendMode.Screen;
-		if(str.equals("Darken")) return blendMode.Darken;
-		if(str.equals("Lighten")) return blendMode.Lighten;
-		if(str.equals("Difference")) return blendMode.Difference;
-		if(str.equals("Hue")) return blendMode.Hue;
-		if(str.equals("Color")) return blendMode.Color;
-		if(str.equals("Saturation")) return blendMode.Saturation;
-		if(str.equals("Luminosity")) return blendMode.Luminosity;
-		if(str.equals("Alpha Channel")) return blendMode.AlphaChannel;
-		return blendMode.Null;
-	}
 	
 	
 	

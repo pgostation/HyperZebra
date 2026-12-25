@@ -22,6 +22,7 @@ final class MeshBuilder3D {
 	int vertexCount(){ return vc; }
 	float[] position(int i){ return new float[]{p[i*3],p[i*3+1],p[i*3+2]}; }
 	void setPosition(int i,float x,float y,float z){ p[i*3]=x; p[i*3+1]=y; p[i*3+2]=z; }
+	float[] normal(int i){ return new float[]{n[i*3],n[i*3+1],n[i*3+2]}; }
 	void setNormal(int i,float x,float y,float z){ n[i*3]=x; n[i*3+1]=y; n[i*3+2]=z; }
 
 	/** a triangle as it is (counter-clockwise seen from its front) */

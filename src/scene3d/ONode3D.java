@@ -139,6 +139,8 @@ public class ONode3D extends OObject {
 	private transient Render3DScene.Mesh outlined,outlinedFrom;
 	private transient int outlinedVersion;
 	private transient String outlinedKey;
+	/** the slots left out of it (a material turned see-through has no outline, and has one again when it is back) */
+	private transient boolean[] outlinedLeftOut;
 	/** The model's materials made toon or flat for every slot (a figure's clothes too), by the material they are made from */
 	private final transient java.util.IdentityHashMap<Render3DScene.Material,Render3DScene.Material> wideMaterials=new java.util.IdentityHashMap<>();
 	private transient String wideKey="";
@@ -170,13 +172,20 @@ public class ONode3D extends OObject {
 	// walking (walk … to, Walk3D, NavGrid3D; 3D-RPG-SAMPLE-SPEC-ja.md §4.1): its faces are floor others walk on, or it is in
 	// their way; how fast it walks (m/s) and turns (degrees/s), how wide it is (m), the clips it plays walking and standing,
 	// and how far one loop of its walk clip carries it (m; 0: the clip plays at its own speed)
-	boolean walkable,obstacle;
+	boolean walkable; // (OObject.obstacle)
 	float walkSpeed=1.4f,turnSpeed=540,walkRadius=0.3f,walkStride;
+	/** Whether a camera that follows comes in before it (FOLLOW-CAMERA-3D-SPEC-ja.md §4.2): BLOCKS_AUTO, BLOCKS_YES, BLOCKS_NO */
+	int blocksCamera=BLOCKS_AUTO;
+	static final int BLOCKS_AUTO=0,BLOCKS_YES=1,BLOCKS_NO=2;
+	static final String[] BLOCKS_NAMES={"auto","true","false"};
+	/** A physics character turns its +Z toward the way its walk goes, at its turnSpeed (FOLLOW-CAMERA-3D-SPEC-ja.md §3.1) */
+	boolean turnToWalk;
 	String walkAnimation="",idleAnimation="";
 	/** This node's own copy of the file's mesh, in the pose last made */
 	private transient Render3DScene.Mesh posed,posedFrom;
 	private transient int posedClip=-2;
-	private transient float posedTime=Float.NaN;
+	private transient float posedTime=Float.NaN,posedBlend=1;
+	private transient long posedBlendStart;
 	private transient String posedState;
 	/** The expression the file model's posed mesh was made with */
 	private transient Object posedExpression;
@@ -190,6 +199,28 @@ public class ONode3D extends OObject {
 	int[] viewRect;
 	/** The order cameras with a rect draw in: lower first (further back) */
 	int layer;
+	// following (FOLLOW-CAMERA-3D-SPEC-ja.md §3.1, Follow3D): what it follows ("": nothing; a 3D object's name or x,y,z), how
+	// far from the point it looks at (m), how far down it looks and from which way round (degrees), where it looks from what
+	// it follows (right, up, away as the camera sees it), whether it goes round behind it, the lags (across, up and down; the
+	// turn round behind), how far ahead it looks (s), how far it may go before the camera moves (m), and the box the point it
+	// looks at stays in (x1,y1,z1,x2,y2,z2, NaN: open; null: none)
+	String followTarget="";
+	float followDistance=5,followPitch=20,followYaw=0;
+	/** (stage 3, §3.6) several to follow, one a line: how far it may go to see them all (followDistance's second number; NaN:
+	 *  no such limit) */
+	float followDistanceMax=Float.NaN;
+	/** (stage 3, §3.5) what the picture alone is moved by: x,y,z, degrees x,y,z and the field of view (not kept) */
+	float[] viewOffset=new float[7];
+	float[] followOffset={0,1,0};
+	int followBehind=FollowView3D.NONE;
+	float[] followLag={0.9f};
+	float followTurnLag=0.96f,followLookAhead=0,followDeadzone=0;
+	float[] followBounds;
+	// (stage 2: FOLLOW-CAMERA-3D-SPEC-ja.md §3.1, §3.3, §4.2) whether it comes in before walls between it and what it follows,
+	// whether the player turns it (look x, look y, a drag), and how fast the stick turns it all the way over (degrees/s:
+	// round, up and down; below 0 the other way)
+	boolean followAvoid,followControl;
+	float[] followTurnSpeed={150,100};
 
 	// a light
 	boolean pointLight;
@@ -410,9 +441,10 @@ public class ONode3D extends OObject {
 	}
 
 	/** A node named by the text a script gives: a name, "id 5", or a reference ("model3D id 5 of …", "model3D \"Body\"") */
-	ONode3D nodeNamed(String text){
+	ONode3D nodeNamed(String text){ return nodeNamedIn(part(),text); }
+	/** A node of a scene or space named as nodeNamed takes it */
+	static ONode3D nodeNamedIn(Scene3DPart p,String text){
 		String t=text.trim();
-		Scene3DPart p=part();
 		if(p==null||t.isEmpty())return null;
 		// (no regular expressions: the web core runs this too)
 		String rest=t;
@@ -438,8 +470,14 @@ public class ONode3D extends OObject {
 		p.changed();
 		return copy;
 	}
+	/** A copy of this node and what is in it, with new ids, in another scene or space (inside its node newParent, 0: none) */
+	ONode3D copyTo(Scene3DPart p,int newParent){
+		ONode3D copy=copyInto(p,newParent);
+		p.changed();
+		return copy;
+	}
 	private ONode3D copyInto(Scene3DPart p,int newParent){
-		ONode3D c=new ONode3D(scene(),kind,p.newNodeId());
+		ONode3D c=new ONode3D(p.shape,kind,p.newNodeId());
 		c.name=name; c.parentId=newParent;
 		c.position=position.clone(); c.rotation=rotation.clone(); c.scale=scale.clone();
 		c.setVisibleInternal(getVisible()); c.pickable=pickable; c.shared.addAll(shared);
@@ -465,6 +503,13 @@ public class ONode3D extends OObject {
 		if(emitter!=null)c.emitter.copyFrom(emitter);
 		c.orthographic=orthographic; c.fieldOfView=fieldOfView; c.near=near; c.far=far; c.orthoHeight=orthoHeight;
 		c.viewRect=viewRect==null?null:viewRect.clone(); c.layer=layer;
+		c.followTarget=followTarget; c.followDistance=followDistance; c.followPitch=followPitch; c.followYaw=followYaw;
+		c.followDistanceMax=followDistanceMax;
+		c.followOffset=followOffset.clone(); c.followBehind=followBehind; c.followLag=followLag.clone(); c.followTurnLag=followTurnLag;
+		c.followLookAhead=followLookAhead; c.followDeadzone=followDeadzone; c.followBounds=followBounds==null?null:followBounds.clone();
+		c.followAvoid=followAvoid; c.followControl=followControl; c.followTurnSpeed=followTurnSpeed.clone();
+		c.blocksCamera=blocksCamera; c.turnToWalk=turnToWalk;
+		c.keptAttrs=keptAttrs; c.keptXml=keptXml;
 		c.animation=animation; c.animationTime=clipTime(); c.animationSpeed=animationSpeed; c.animationLooping=animationLooping;
 		c.animationBlend=animationBlend; c.walkable=walkable; c.obstacle=obstacle; c.walkSpeed=walkSpeed; c.turnSpeed=turnSpeed;
 		c.walkRadius=walkRadius; c.walkStride=walkStride; c.walkAnimation=walkAnimation; c.idleAnimation=idleAnimation;
@@ -480,6 +525,7 @@ public class ONode3D extends OObject {
 			d.shaders=m.shaders==null?null:m.shaders.copy();
 		}
 		if(userProps!=null)for(java.util.Map.Entry<String,String> e:userProps.entrySet())c.setUserProp(e.getKey(),e.getValue());
+		States.copy(this,c); // (its state and states: STATE-MACHINE-SPEC-ja.md §3.2)
 		if(scriptList!=null&&!String.join("",scriptList).isEmpty())c.setScript(String.join("\n",scriptList));
 		synchronized(p){ p.nodes.add(c); }
 		for(ONode3D child:children())child.copyInto(p,c.id);
@@ -490,7 +536,14 @@ public class ONode3D extends OObject {
 	OStack stack(){ return scene()!=null&&scene().parent instanceof OCardBase cb?cb.stack:null; }
 
 	/** The model of this node's file, or null (a primitive, or a file that cannot be read) */
-	GltfReader.Model model(){ return kind==MODEL&&!asset.isEmpty()?Scene3DAssets.model(stack(),asset):null; }
+	GltfReader.Model model(){
+		if(kind!=MODEL||asset.isEmpty())return null;
+		GltfReader.Model m=Scene3DAssets.model(stack(),asset);
+		if(m!=null&&unnamedSlots){ unnamedSlots=false; for(OMaterial3D x:materials.values())x.named(); }
+		return m;
+	}
+	/** Some material3D was made before the model's file had come (OMaterial3D: named when it is read) */
+	boolean unnamedSlots;
 
 	/** The mesh drawn: the file's, or the primitive's (made again when it changed); null when the file cannot be read; a cloth or
 	 *  soft body: its own copy where the physics put its points */
@@ -524,17 +577,20 @@ public class ONode3D extends OObject {
 			GltfReader.Model m=model();
 			if(m==null)return null;
 			int clip=m.animation==null||animation.isEmpty()?-1:m.animation.clip(animation);
-			float bw=blendWeight();
+			long now=Scene3DPart.poseTime();
+			float bw=blendWeight(now);
 			// its expression (shape keys: the property, a timeline's EXPRESSION3D tracks)
 			java.util.Map<String,Float> face=m.animation==null||m.expressions.isEmpty()?java.util.Map.of()
 				:Expressions3D.current(this,new java.util.ArrayList<>(m.expressions.keySet()));
 			if(clip<0&&bw>=1&&face.isEmpty())return m.mesh;
-			float t=clipTime();
+			float t=clipTime(now);
 			GltfAnimation.Adjust adjust=Expressions3D.adjust(m,face);
 			synchronized(this){
 				if(posed==null||posedFrom!=m.mesh){ posed=m.mesh.posable(); posedFrom=m.mesh; posedClip=-2; }
-				if(bw<1){ m.animation.pose(blendFrom,blendFromTime,clip,t,bw,posed,adjust); posedClip=-2; return posed; }
-				if(clip!=posedClip||t!=posedTime||!face.equals(posedExpression)){ m.animation.pose(clip,t,posed,adjust); posedClip=clip; posedTime=t; posedExpression=face; }
+				if(clip!=posedClip||t!=posedTime||bw!=posedBlend||bw<1&&blendStart!=posedBlendStart||!face.equals(posedExpression)){
+					if(bw<1)m.animation.pose(blendFrom,blendFromTime,clip,t,bw,posed,adjust); else m.animation.pose(clip,t,posed,adjust);
+					posedClip=clip; posedTime=t; posedBlend=bw; posedBlendStart=blendStart; posedExpression=face;
+				}
 				return posed;
 			}
 		}
@@ -562,7 +618,8 @@ public class ONode3D extends OObject {
 			if(fig==null)return presetMesh;
 			// a figure: posed in its clip, its expression, hands and gaze
 			int clip=animation.isEmpty()?-1:fig.rig.clip(animation);
-			float t=clipTime(),bw=blendWeight();
+			long now=Scene3DPart.poseTime();
+			float t=clipTime(now),bw=blendWeight(now);
 			String state=clip+"|"+t+"|"+bw+"|"+expression+"|"+animatedExpressions+"|"+handPose+"|"+(gaze==null?"":java.util.Arrays.toString(gaze)+java.util.Arrays.toString(world()))+"|"+heldBy();
 			synchronized(this){
 				if(posed==null||posedFrom!=presetMesh){ posed=presetMesh.posable(); posedFrom=presetMesh; posedState=null; }
@@ -656,6 +713,11 @@ public class ONode3D extends OObject {
 		if(asset.isEmpty())return recipe.isEmpty()&&partKey.isEmpty()?1:1+Scene3DPresets.slotLooks(this).size();
 		GltfReader.Model m=model();
 		return m==null?0:m.mesh.slots.size();
+	}
+	/** A slot's material name in the file, or null when the file has still to come (a web page's later files) */
+	String slotNameIfReady(int slot){
+		if(kind==MODEL&&!asset.isEmpty()&&!Scene3DAssets.ready(stack(),asset))return null;
+		return slotName(slot);
 	}
 	/** A slot's material name in the file (empty: none) */
 	String slotName(int slot){
@@ -885,10 +947,12 @@ public class ONode3D extends OObject {
 		return c<0?0:r.clips.get(c).duration;
 	}
 	/** Where in the clip the pose is now, in seconds (a played clip that ran to its end stops there) */
-	float clipTime(){
+	float clipTime(){ return clipTime(GameClock.now()); }
+	/** The same at a time of the 3D clock (Scene3DPart.poseTime; before the clip was started: its start) */
+	float clipTime(long now){
 		if(!animationPlaying)return animationTime;
 		float d=animationDuration();
-		double t=playFrom+(GameClock.now()-playStartNanos)/1e9*animationSpeed; // (the 3D clock: still while the card is edited)
+		double t=playFrom+Math.max(0,now-playStartNanos)/1e9*animationSpeed; // (the 3D clock: still while the card is edited)
 		if(d<=0){ animationPlaying=false; animationTime=0; return 0; }
 		if(animationLooping)return (float)(((t%d)+d)%d);
 		if(animationSpeed>=0?t>=d:t<=0){ animationPlaying=false; animationTime=animationSpeed>=0?d:0; return animationTime; }
@@ -955,9 +1019,10 @@ public class ONode3D extends OObject {
 		Scene3DPart.playing(this);
 	}
 	/** How far the blend has gone, 0 to 1 (1: none under way) */
-	float blendWeight(){
+	float blendWeight(){ return blendWeight(GameClock.now()); }
+	float blendWeight(long now){
 		if(blendFrom==-2)return 1;
-		float w=animationBlend<=0?1:(GameClock.now()-blendStart)/1e9f/animationBlend;
+		float w=animationBlend<=0?1:(now-blendStart)/1e9f/animationBlend;
 		if(w>=1){ blendFrom=-2; return 1; }
 		return Math.max(0,w);
 	}
@@ -1179,6 +1244,7 @@ public class ONode3D extends OObject {
 	String property(String p){
 		sync();
 		if(kind==MODEL)Walk3D.catchUp(this); // (a walker read where its walk has taken it)
+		if(kind==CAMERA)Follow3D.catchUp(this); // (a camera that follows: where it is now)
 		if(emitter!=null&&Emitter3D.PROPERTIES.contains(p))return emitter.property(p);
 		switch(p){
 			case "nodetype": return KIND_NAMES[kind];
@@ -1227,6 +1293,8 @@ public class ONode3D extends OObject {
 		}
 		if(kind==MODEL&&!asset.isEmpty()&&MATERIAL_PROPERTIES.contains(p))return slotCount()==0?"":materialObject(0,true).property(p);
 		if(kind==MODEL)switch(p){
+			case "blockscamera": return BLOCKS_NAMES[blocksCamera];
+			case "turntowalk": return Boolean.toString(turnToWalk);
 			case "physics": return physics;
 			case "mass": return num(mass);
 			case "friction": return num(friction);
@@ -1342,6 +1410,23 @@ public class ONode3D extends OObject {
 			case "height": return num(orthoHeight);
 			case "rect": case "rectangle": return viewRect==null?"":viewRect[0]+","+viewRect[1]+","+viewRect[2]+","+viewRect[3];
 			case "layer": return Integer.toString(layer);
+			case "followtarget": return followTarget;
+			case "following": return Boolean.toString(Follow3D.following(this));
+			case "followdistance": return Float.isNaN(followDistanceMax)?num(followDistance):num(followDistance)+","+num(followDistanceMax);
+			case "view": return nums(position)+","+nums(Math3D.eulerFromQuat(rotation))+","+num(fieldOfView);
+			case "viewoffset": return nums(viewOffset);
+			case "followpitch": return num(followPitch);
+			case "followyaw": return num(followYaw);
+			case "followoffset": return nums(followOffset);
+			case "followbehind": return FollowView3D.BEHIND_NAMES[followBehind];
+			case "followlag": return nums(followLag);
+			case "followturnlag": return num(followTurnLag);
+			case "followlookahead": return num(followLookAhead);
+			case "followdeadzone": return num(followDeadzone);
+			case "followbounds": return boundsText(followBounds);
+			case "followavoid": return Boolean.toString(followAvoid);
+			case "followcontrol": return Boolean.toString(followControl);
+			case "followturnspeed": return nums(followTurnSpeed);
 		}
 		if(kind==LIGHT)switch(p){
 			case "lighttype": return spotLight?"spot":pointLight?"point":"directional";
@@ -1356,6 +1441,36 @@ public class ONode3D extends OObject {
 		return null;
 	}
 
+	/** Its turn now as a quaternion, in its parent or in the world (a walker's: where its walk has taken it) */
+	float[] turnNow(boolean world){
+		sync();
+		if(kind==MODEL)Walk3D.catchUp(this);
+		if(kind==CAMERA)Follow3D.catchUp(this);
+		return (world?worldRotation():rotation).clone();
+	}
+	/** A tween's turn (Tweens), as set the rotation, quaternion or worldRotation does */
+	void tweenTurn(float[] q,boolean world){
+		sync();
+		if(kind==MODEL)Walk3D.stop(this);
+		if(kind==CAMERA)Follow3D.placed(this);
+		if(world){ setWorldRotation(q); return; }
+		rotation=Math3D.quatNormalize(q); changed();
+	}
+	/** A tween's position or scale (Tweens), as set the position or scale does, without the text */
+	void tweenNumbers(String p,double[] v){
+		sync();
+		if(p.equals("view")&&v.length==7){
+			Follow3D.placed(this);
+			position=new float[]{(float)v[0],(float)v[1],(float)v[2]};
+			rotation=Math3D.quatFromEuler((float)v[3],(float)v[4],(float)v[5]);
+			fieldOfView=(float)Math.max(0.01,Math.min(179.99,v[6]));
+			changed(); return;
+		}
+		if(p.equals("scale")){ float a=(float)v[0]; scale=v.length<3?new float[]{a,a,a}:new float[]{a,(float)v[1],(float)v[2]}; }
+		else{ if(kind==MODEL)Walk3D.stop(this); if(kind==CAMERA)Follow3D.placed(this); position=new float[]{(float)v[0],(float)v[1],(float)v[2]}; }
+		changed();
+	}
+
 	/** Sets a node property; false when it is not one of these */
 	boolean setProperty(String p,String value) throws xTalkException {
 		sync();
@@ -1366,7 +1481,17 @@ public class ONode3D extends OObject {
 			case "position","loc3d","rotation","quaternion","transform","worldposition","worldrotation","parent","walk" -> { if(kind==MODEL)Walk3D.stop(this); }
 			default -> {}
 		}
+		switch(p){ // (a script that places a camera that follows sets it aside where it is: FOLLOW-CAMERA-3D-SPEC-ja.md §5)
+			case "position","loc3d","rotation","quaternion","transform","worldposition","worldrotation","view" -> { if(kind==CAMERA)Follow3D.placed(this); }
+			default -> {}
+		}
 		if(kind==MODEL)switch(p){
+			case "blockscamera":{
+				int k=java.util.Arrays.asList(BLOCKS_NAMES).indexOf(v.toLowerCase(java.util.Locale.ROOT));
+				if(k<0)throw new xTalkException("blocksCamera is auto, true or false");
+				blocksCamera=k; changed(); return true;
+			}
+			case "turntowalk": turnToWalk=bool(p,v); changed(); return true;
 			case "walkable": walkable=bool(p,v); changed(); return true;
 			case "obstacle": obstacle=bool(p,v); changed(); return true;
 			case "walking":
@@ -1700,6 +1825,20 @@ public class ONode3D extends OObject {
 				else throw new xTalkException("projection must be perspective or orthographic");
 				changed(); return true;
 			case "fieldofview":{ float f=number(p,v); if(f<=0||f>=180)throw new xTalkException("fieldOfView must be between 0 and 180"); fieldOfView=f; changed(); return true; }
+			case "view":{ // x,y,z, the rotation's degrees and the field of view at once (FOLLOW-CAMERA-3D-SPEC-ja.md §3.5)
+				float[] f=numbers(p,v,7);
+				if(f[6]<=0||f[6]>=180)throw new xTalkException("fieldOfView must be between 0 and 180");
+				position=new float[]{f[0],f[1],f[2]}; rotation=Math3D.quatFromEuler(f[3],f[4],f[5]); fieldOfView=f[6];
+				changed(); return true;
+			}
+			case "viewoffset":{ // what the picture alone is moved by (not kept: the stack is not changed by it)
+				float[] f=v.isEmpty()?new float[7]:numbers(p,v,7);
+				if(java.util.Arrays.equals(f,viewOffset))return true;
+				viewOffset=f;
+				Scene3DPart sp=part();
+				if(sp!=null){ sp.nodeChanged(this); sp.changedQuietly(); }
+				return true;
+			}
 			case "near":{ float f=number(p,v); if(f<=0)throw new xTalkException("near must be more than 0"); near=f; changed(); return true; }
 			case "far": far=number(p,v); changed(); return true;
 			case "height":{ float f=number(p,v); if(f<=0)throw new xTalkException("height must be more than 0"); orthoHeight=f; changed(); return true; }
@@ -1712,6 +1851,7 @@ public class ONode3D extends OObject {
 			}
 			case "layer": layer=Math.round(number(p,v)); changed(); return true;
 		}
+		if(kind==CAMERA&&followProperty(p,v))return true;
 		if(kind==LIGHT)switch(p){
 			case "lighttype":
 				if(v.equalsIgnoreCase("point")){ pointLight=true; spotLight=false; }
@@ -1786,6 +1926,8 @@ public class ONode3D extends OObject {
 			String key=toonSteps+"|"+wideFlat+"|"+shaders.key(st);
 			if(!key.equals(wideKey)){ wideMaterials.clear(); wideKey=key; }
 			int n=r.mesh.slots.size();
+			if(wideMaterials.size()>n)wideMaterials.clear(); // (left from a mesh it no longer has)
+			Render3DScene.Material[] made=r.overrides; // (a material3D's changes: made afresh each frame, so never kept)
 			Render3DScene.Material[] o=new Render3DScene.Material[n];
 			for(int i=0;i<n;i++){
 				Render3DScene.Material src=r.material(i);
@@ -1796,7 +1938,7 @@ public class ONode3D extends OObject {
 					if(!src.unlit)w.toonSteps=toonSteps;
 					w.flat=src.flat||wideFlat;
 					if(src.shader<0)shaders.applyTo(w,st); // (a slot's own shader, from its material3D, wins)
-					wideMaterials.put(src,w);
+					if(made==null||i>=made.length||made[i]!=src)wideMaterials.put(src,w);
 				}
 				o[i]=w;
 			}
@@ -1807,9 +1949,9 @@ public class ONode3D extends OObject {
 		if(ol!=null&&r.mesh!=null){
 			String key=line;
 			Render3DScene.Mesh m=r.mesh;
-			if(outlined==null||outlinedFrom!=m||!key.equals(outlinedKey)||outlined.vertexCount()!=m.vertexCount()*2){
+			if(outlined==null||outlinedFrom!=m||!key.equals(outlinedKey)||outlined.vertexCount()!=m.vertexCount()*2||!Scene3DFigures.outlineFits(r,outlinedLeftOut)){
 				outlined=Scene3DFigures.withOutline(m,r,ol[0],Scene3DFigures.outlineMaterial((int)ol[1]<<16|(int)ol[2]<<8|(int)ol[3]));
-				outlinedFrom=m; outlinedVersion=m.version; outlinedKey=key;
+				outlinedFrom=m; outlinedVersion=m.version; outlinedKey=key; outlinedLeftOut=Scene3DFigures.outlineLeftOut(r);
 			}else if(outlinedVersion!=m.version){ // (posed again: the same mesh moved, its outline follows in place)
 				Scene3DFigures.reposeOutline(m,outlined,ol[0]);
 				outlinedVersion=m.version;
@@ -1839,11 +1981,128 @@ public class ONode3D extends OObject {
 	}
 	/** Turns the node toward a point (lookAt) */
 	void lookAt(float[] target){
+		if(kind==CAMERA)Follow3D.placed(this);
 		rotation=Math3D.quatLookAt(position,target);
 		changed();
 	}
 
+	// ================================================================== following (a camera3D: FOLLOW-CAMERA-3D-SPEC-ja.md §3.1)
+
+	/** Sets one of a camera's follow… properties; false when p is not one */
+	private boolean followProperty(String p,String v) throws xTalkException {
+		switch(p){
+			case "followtarget":{
+				String t=v;
+				if(t.length()>1&&t.startsWith("\"")&&t.endsWith("\"")&&t.indexOf('"',1)==t.length()-1)t=t.substring(1,t.length()-1).trim();
+				// (several, one a line: it shows them all, §3.6)
+				StringBuilder all=new StringBuilder();
+				for(String line:t.split("\r\n|\r|\n")){
+					String one=line.trim();
+					if(one.length()>1&&one.startsWith("\"")&&one.endsWith("\"")&&one.indexOf('"',1)==one.length()-1)one=one.substring(1,one.length()-1).trim();
+					if(one.isEmpty())continue;
+					if(one.indexOf(',')>=0&&Follow3D.point(one)==null&&!one.contains("\""))throw new xTalkException("followTarget is 3D objects or points x,y,z, one a line");
+					if(nodeNamed(one)==this)throw new xTalkException("A camera3D cannot follow itself");
+					if(all.length()>0)all.append('\n');
+					all.append(one);
+				}
+				t=all.toString();
+				String was=followTarget;
+				followTarget=t;
+				Follow3D.targetSet(this,was,t);
+				if(!t.isEmpty())Tweens.wasSet(this,"transform"); // (a tween that places it would set it aside again: the later one has it)
+				return true;
+			}
+			case "following":{ boolean on=bool(p,v); if(on&&!followTarget.isEmpty())Tweens.wasSet(this,"transform"); Follow3D.setFollowing(this,on); return true; }
+			case "followdistance":{ // how far; with a second number, how far it may go to show all it follows (§3.6)
+				float[] f=numbers(v);
+				if(f==null||f.length<1||f.length>2)throw new xTalkException("followDistance is a distance, or the nearest and the furthest (m)");
+				for(float x:f)if(!(x>=0))throw new xTalkException("{0} cannot be below 0","followDistance");
+				followDistance=f.length==2?Math.min(f[0],f[1]):f[0];
+				followDistanceMax=f.length==2?Math.max(f[0],f[1]):Float.NaN;
+				return true;
+			}
+			case "followpitch":{ float f=number("followPitch",v); if(f<-90||f>90)throw new xTalkException("followPitch is -90 to 90"); followPitch=f; return true; }
+			case "followyaw": followYaw=number("followYaw",v); Follow3D.controlSet(this); return true;
+			case "followoffset": followOffset=numbers("followOffset",v,3); return true;
+			case "followbehind":{
+				int k=java.util.Arrays.asList(FollowView3D.BEHIND_NAMES).indexOf(v.toLowerCase(java.util.Locale.ROOT));
+				if(k<0)throw new xTalkException("followBehind is none, moving or front");
+				followBehind=k; return true;
+			}
+			case "followlag":{
+				float[] f=numbersOf("followLag",v,1,2);
+				for(float x:f)if(!(x>=0&&x<=0.99f))throw new xTalkException("followLag is 0 to 0.99");
+				followLag=f; return true;
+			}
+			case "followturnlag":{ float f=number("followTurnLag",v); if(!(f>=0&&f<=0.99f))throw new xTalkException("followTurnLag is 0 to 0.99"); followTurnLag=f; return true; }
+			case "followlookahead":{ float f=number("followLookAhead",v); if(f<0)throw new xTalkException("{0} cannot be below 0","followLookAhead"); followLookAhead=f; return true; }
+			case "followdeadzone":{ float f=number("followDeadzone",v); if(f<0)throw new xTalkException("{0} cannot be below 0","followDeadzone"); followDeadzone=f; return true; }
+			case "followbounds":{
+				float[] b=boundsOf(v);
+				if(b==null)throw new xTalkException("followBounds is x1,y1,z1,x2,y2,z2 (an item left empty: no edge that way)");
+				followBounds=b.length==0?null:b; return true;
+			}
+			case "followavoid": followAvoid=bool(p,v); return true;
+			case "followcontrol": followControl=bool(p,v); Follow3D.controlSet(this); return true;
+			case "followturnspeed":{ float[] f=numbersOf("followTurnSpeed",v,1,2); followTurnSpeed=f.length==2?f:new float[]{f[0],f[0]}; return true; }
+		}
+		return false;
+	}
+	/** followBounds from its text: six items, each a number or empty (NaN: open that way); empty: none (an empty array); null: not that */
+	static float[] boundsOf(String text){
+		String t=text.trim();
+		if(t.isEmpty())return new float[0];
+		String[] items=t.split(",",-1);
+		if(items.length!=6)return null;
+		float[] b=new float[6];
+		boolean any=false;
+		for(int i=0;i<6;i++){
+			String x=items[i].trim();
+			if(x.isEmpty()){ b[i]=Float.NaN; continue; }
+			try{ b[i]=Float.parseFloat(x); }catch(NumberFormatException e){ return null; }
+			if(!Float.isFinite(b[i]))return null;
+			any=true;
+		}
+		return any?b:new float[0];
+	}
+	static String boundsText(float[] b){
+		if(b==null)return "";
+		StringBuilder t=new StringBuilder();
+		for(int i=0;i<6;i++){ if(i>0)t.append(','); if(!Float.isNaN(b[i]))t.append(num(b[i])); }
+		return t.toString();
+	}
+	/** Where following has put it: a world place and turn, the scene drawn again (the stack not changed: worked out afresh on each card) */
+	void followPlace(float[] at,float[] turn){
+		float[] inv=Math3D.invert(parentWorld());
+		position=inv==null?at.clone():Math3D.transformPoint(inv,at[0],at[1],at[2]);
+		float[] pr=parentNode()==null?Math3D.quatIdentity():parentNode().worldRotation();
+		rotation=Math3D.quatNormalize(Math3D.quatMul(new float[]{-pr[0],-pr[1],-pr[2],pr[3]},turn));
+		Scene3DPart part=part();
+		if(part!=null){ part.nodeChanged(this); part.changedQuietly(); }
+	}
+
 	// ================================================================== saving (inside the scene's <scene3d>)
+
+	/** The <node3d> attributes this version reads (the others are a later version's: kept); what writeXML writes is among them */
+	static final java.util.Set<String> ATTRIBUTES=java.util.Set.of(
+		"animation","animationBlend","animationLooping","animationSpeed","animationTime","asset","attachBone","bakedFrom","behavior",
+		"bendStiffness","bounce","castsShadow","collider","collidesWith","collisionGroup","color","cutout","damping","doubleSided",
+		"emissive","emissiveTexture","expression","far","fieldOfView","file","flat","force","friction","fromFile","gaze","handPose",
+		"height","id","idleAnimation","innerConeAngle","intensity","joint","jointAxis","jointBreak","jointLimits","jointMotor",
+		"jointPoint","jointSpring","jointTo","kind","layer","lightType","mapping","mappingSize","mass","maxSlope","mesh","meshAsset",
+		"metallic","name","near","normalTexture","normals","obstacle","occlusionTexture","open","orphanScripts","outerConeAngle",
+		"outline","parent","pathFrom3D","physics","pickable","pinned","position","presetPart","pressure","primitive","projection",
+		"range","recipe","rightTexture","rotation","roughness","roughnessTexture","scale","shadows","shared","soundRange",
+		"soundVolume","specular","spin","stepHeight","stiffness","texture","textureFlow","textureRepeat","textureSmooth","thickness",
+		"toonSteps","torque","triangles","trigger","turnSpeed","unlit","uvs","vertices","video","videoInfo","videoLayout","videoLoop",
+		"videoPlaying","videoVolume","viewRect","visible","walkAnimation","walkRadius","walkSpeed","walkStride","walkable","wind",
+		"shader","shaderColor","shaderParams",
+		"followTarget","followDistance","followPitch","followYaw","followOffset","followBehind","followLag","followTurnLag",
+		"followLookAhead","followDeadzone","followBounds","followAvoid","followControl","followTurnSpeed","blocksCamera","turnToWalk",
+		"followDistanceMax");
+	/** What a later HyperZebra wrote in its <node3d> that this one does not know: written back as it was (FORMAT-VERSIONING-SPEC-ja.md) */
+	java.util.List<String[]> keptAttrs;
+	java.util.List<XmlKeep.Node> keptXml;
 
 	void writeXML(XmlOut w) throws XmlException {
 		w.writeStartElement("node3d");
@@ -1876,6 +2135,8 @@ public class ONode3D extends OObject {
 			if(turnSpeed!=540)attr(w,"turnSpeed",num(turnSpeed));
 			if(walkRadius!=0.3f)attr(w,"walkRadius",num(walkRadius));
 			if(walkStride!=0)attr(w,"walkStride",num(walkStride));
+			if(blocksCamera!=BLOCKS_AUTO)attr(w,"blocksCamera",BLOCKS_NAMES[blocksCamera]);
+			if(turnToWalk)attr(w,"turnToWalk",true);
 			if(!walkAnimation.isEmpty())attr(w,"walkAnimation",walkAnimation);
 			if(!idleAnimation.isEmpty())attr(w,"idleAnimation",idleAnimation);
 			if(animationBlend!=0)attr(w,"animationBlend",num(animationBlend));
@@ -1969,6 +2230,26 @@ public class ONode3D extends OObject {
 			if(layer!=0)attr(w,"layer",layer);
 			attr(w,"fieldOfView",num(fieldOfView)); attr(w,"near",num(near)); attr(w,"far",num(far));
 			if(fromFile)attr(w,"fromFile",true);
+			// following (only what is not as a new camera has it: FOLLOW-CAMERA-3D-SPEC-ja.md §6)
+			if(!followTarget.isEmpty()){
+				String[] ts=followTarget.split("\n");
+				attr(w,"followTarget",ts[0]);
+				for(int i=1;i<ts.length;i++)attr(w,"followTarget"+(i+1),ts[i]);
+			}
+			if(followDistance!=5)attr(w,"followDistance",num(followDistance));
+			if(!Float.isNaN(followDistanceMax))attr(w,"followDistanceMax",num(followDistanceMax));
+			if(followPitch!=20)attr(w,"followPitch",num(followPitch));
+			if(followYaw!=0)attr(w,"followYaw",num(followYaw));
+			if(followOffset[0]!=0||followOffset[1]!=1||followOffset[2]!=0)attr(w,"followOffset",nums(followOffset));
+			if(followBehind!=FollowView3D.NONE)attr(w,"followBehind",FollowView3D.BEHIND_NAMES[followBehind]);
+			if(followLag.length!=1||followLag[0]!=0.9f)attr(w,"followLag",nums(followLag));
+			if(followTurnLag!=0.96f)attr(w,"followTurnLag",num(followTurnLag));
+			if(followLookAhead!=0)attr(w,"followLookAhead",num(followLookAhead));
+			if(followDeadzone!=0)attr(w,"followDeadzone",num(followDeadzone));
+			if(followBounds!=null)attr(w,"followBounds",boundsText(followBounds));
+			if(followAvoid)attr(w,"followAvoid",true);
+			if(followControl)attr(w,"followControl",true);
+			if(followTurnSpeed[0]!=150||followTurnSpeed[1]!=100)attr(w,"followTurnSpeed",nums(followTurnSpeed));
 		}else if(kind==LIGHT){
 			attr(w,"lightType",spotLight?"spot":pointLight?"point":"directional");
 			if(spotLight){ attr(w,"innerConeAngle",num(innerCone)); attr(w,"outerConeAngle",num(outerCone)); }
@@ -1977,9 +2258,11 @@ public class ONode3D extends OObject {
 			if(shadows)attr(w,"shadows",true);
 			if(fromFile)attr(w,"fromFile",true);
 		}
+		XmlKeep.writeAttributes(w,keptAttrs); // (a later HyperZebra's: FORMAT-VERSIONING-SPEC-ja.md)
 		for(OMaterial3D m:materials.values())m.writeXML(w);
 		if(emitter!=null)emitter.writeXML(w);
 		writeUserProps(w);
+		XmlKeep.write(w,keptXml,null);
 		if(scriptList!=null&&!String.join("",scriptList).isEmpty()){ w.writeStartElement("script"); w.writeCharacters(String.join("\n",scriptList)); w.writeEndElement(); }
 		w.writeEndElement();
 	}
@@ -2012,6 +2295,8 @@ public class ONode3D extends OObject {
 			n.turnSpeed=floatAttr(r,"turnSpeed",540); if(!(n.turnSpeed>0))n.turnSpeed=540;
 			n.walkRadius=Math.max(0,floatAttr(r,"walkRadius",0.3f));
 			n.walkStride=Math.max(0,floatAttr(r,"walkStride",0));
+			{ int bc=java.util.Arrays.asList(BLOCKS_NAMES).indexOf(str(r,"blocksCamera","auto")); n.blocksCamera=bc<0?BLOCKS_AUTO:bc; }
+			n.turnToWalk="true".equals(r.getAttributeValue(null,"turnToWalk"));
 			n.walkAnimation=str(r,"walkAnimation","");
 			n.idleAnimation=str(r,"idleAnimation","");
 			n.animationBlend=Math.max(0,floatAttr(r,"animationBlend",0));
@@ -2109,6 +2394,28 @@ public class ONode3D extends OObject {
 			if(vr!=null&&vr.length==4&&vr[2]>vr[0]&&vr[3]>vr[1])n.viewRect=new int[]{(int)vr[0],(int)vr[1],(int)vr[2],(int)vr[3]};
 			n.layer=intAttr(r,"layer",0);
 			n.fromFile="true".equals(r.getAttributeValue(null,"fromFile"));
+			// following (a value this version cannot take: as a new camera has it)
+			String ft=str(r,"followTarget","");
+			n.followTarget=ft.indexOf('\n')<0&&ft.indexOf('\r')<0?ft.trim():"";
+			for(int i=2;!n.followTarget.isEmpty();i++){ // (the others it shows, §3.6)
+				String more=str(r,"followTarget"+i,"").trim();
+				if(more.isEmpty())break;
+				n.followTarget+="\n"+more;
+			}
+			n.followDistance=Math.max(0,floatAttr(r,"followDistance",5));
+			{ float m=floatAttr(r,"followDistanceMax",Float.NaN); n.followDistanceMax=m>=0?Math.max(m,n.followDistance):Float.NaN; }
+			n.followPitch=Math.max(-90,Math.min(90,floatAttr(r,"followPitch",20)));
+			n.followYaw=floatAttr(r,"followYaw",0);
+			{ float[] f=numbers(str(r,"followOffset","")); if(f!=null&&f.length==3)n.followOffset=f; }
+			{ int fb=java.util.Arrays.asList(FollowView3D.BEHIND_NAMES).indexOf(str(r,"followBehind","none")); n.followBehind=fb<0?FollowView3D.NONE:fb; }
+			{ float[] f=numbers(str(r,"followLag","")); if(f!=null&&f.length>=1&&f.length<=2){ boolean ok=true; for(float x:f)ok&=x>=0&&x<=0.99f; if(ok)n.followLag=f; } }
+			n.followTurnLag=Math.max(0,Math.min(0.99f,floatAttr(r,"followTurnLag",0.96f)));
+			n.followLookAhead=Math.max(0,floatAttr(r,"followLookAhead",0));
+			n.followDeadzone=Math.max(0,floatAttr(r,"followDeadzone",0));
+			{ float[] b=boundsOf(str(r,"followBounds","")); n.followBounds=b==null||b.length==0?null:b; }
+			n.followAvoid="true".equals(r.getAttributeValue(null,"followAvoid"));
+			n.followControl="true".equals(r.getAttributeValue(null,"followControl"));
+			{ float[] f=numbers(str(r,"followTurnSpeed","")); if(f!=null&&(f.length==1||f.length==2)&&Float.isFinite(f[0])&&Float.isFinite(f[f.length-1]))n.followTurnSpeed=f.length==2?f:new float[]{f[0],f[0]}; }
 		}else if(kind==LIGHT){
 			String lt=r.getAttributeValue(null,"lightType");
 			n.pointLight="point".equals(lt)||"spot".equals(lt);
@@ -2119,6 +2426,12 @@ public class ONode3D extends OObject {
 			n.intensity=floatAttr(r,"intensity",1); n.range=floatAttr(r,"range",0);
 			n.shadows="true".equals(r.getAttributeValue(null,"shadows"));
 			n.fromFile="true".equals(r.getAttributeValue(null,"fromFile"));
+		}
+		n.keptAttrs=XmlKeep.unknownAttributes(r,ATTRIBUTES); // (a later HyperZebra's: written back as they were)
+		if(n.keptAttrs!=null){ // (followTarget2, 3, …: the others a camera shows with its followTarget, known here)
+			java.util.List<String[]> kept=new java.util.ArrayList<>();
+			for(String[] at:n.keptAttrs)if(!at[0].matches("followTarget[0-9]+"))kept.add(at);
+			n.keptAttrs=kept.isEmpty()?null:java.util.Collections.unmodifiableList(kept);
 		}
 		try{
 			while(r.hasNext()){
@@ -2133,6 +2446,7 @@ public class ONode3D extends OObject {
 					else if(r.getLocalName().equals("userProps"))n.readUserProps(r);
 					else if(r.getLocalName().equals("material3d"))OMaterial3D.readXML(r,n);
 					else if(r.getLocalName().equals("emitter")&&n.emitter!=null)n.emitter.readXML(r);
+					else n.keptXml=XmlKeep.add(n.keptXml,r); // (written by a later HyperZebra: kept and written back)
 				}
 				else if(e==XmlIn.END_ELEMENT&&r.getLocalName().equals("node3d"))break;
 			}

@@ -79,6 +79,10 @@ final class SystemResources68k {
 		boolean japanese=encoding==StackTextEncoding.JAPANESE;
 		f.add(new ResourceFile68k.Resource(ResourceFile68k.fourcc("itl0"),0,"U.S.",0,itl0(false)));
 		f.add(new ResourceFile68k.Resource(ResourceFile68k.fourcc("itl1"),0,"U.S.",0,itl1(false)));
+		// the same two under their first names: Excel 1.0 (1985) loads 'INTL' 0 and 1 itself and went on with a nil Handle (it calls
+		// 1's localRtn when it compares strings, and ran off into low memory)
+		f.add(new ResourceFile68k.Resource(ResourceFile68k.fourcc("INTL"),0,null,0,itl0(japanese)));
+		f.add(new ResourceFile68k.Resource(ResourceFile68k.fourcc("INTL"),1,null,0,itl1(japanese)));
 		f.add(new ResourceFile68k.Resource(ResourceFile68k.fourcc("itl0"),JAPANESE_ITL,"Japanese",0,itl0(true)));
 		f.add(new ResourceFile68k.Resource(ResourceFile68k.fourcc("itl1"),JAPANESE_ITL,"Japanese",0,itl1(true)));
 		f.add(new ResourceFile68k.Resource(ResourceFile68k.fourcc("itl2"),0,"U.S.",0,itl2()));

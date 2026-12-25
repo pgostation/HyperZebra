@@ -94,6 +94,8 @@ class WindowManager68k {
 	 *  straight from the record (HyperCard's message box WDEF does, and got a PixPat Handle as its background pattern from a CGrafPort). */
 	private int wmgrClassicPort;
 	private int pendingGoAwayWindow,pendingGrowWindow;
+	/** The window whose zoom box the host was clicked in (EventManager68k.postZoom): TrackBox answers TRUE for it once. */
+	private int pendingZoomWindow;
 	/** The synthetic grow-corner click of a native resize: where it was posted (FindWindow recognises it by these coordinates, whatever
 	 *  the window's size has become meanwhile), until when it is honoured (a program that ignores inGrow must not see its next corner
 	 *  click as a grow), and whether one is still out (a slow native drag reports many sizes: only the latest size is kept and no
@@ -131,7 +133,7 @@ class WindowManager68k {
 	/** While the host runs a menu definition procedure offscreen, GetWMgrPort (and WMgrPort $9DE) answer that offscreen port: MDEFs
 	 *  draw into the Window Manager port, where the ROM's menu code draws menus on the screen. 0 = the real one. */
 	private int wmgrPortOverride;
-	void overrideWMgrPort(int port) throws M68kCpuException {wmgrPortOverride=port;memory.writeLong(0x9de,port!=0?port:wmgrClassicPort);memory.writeLong(0xd2c,port!=0?port:wmgrPort);}
+	void overrideWMgrPort(int port) throws M68kCpuException {wmgrPortOverride=port;qd.menuPort=port;memory.writeLong(0x9de,port!=0?port:wmgrClassicPort);memory.writeLong(0xd2c,port!=0?port:wmgrPort);}
 
 	void initializeLowMemory() throws M68kCpuException {
 		wmgrPort=memory.allocate(QuickDraw68k_GRAF_PORT_SIZE(),4);
@@ -179,7 +181,7 @@ class WindowManager68k {
 				// the active window sent behind another: it is unhighlighted and deactivated and the window now in front is activated, as the ROM (HideWindow's way);
 				// NewsWatcher's "Cycle Windows" only calls SendBehind(front, nil) and waits for that activate event to enable its menu items
 				if(wasActive&&activeFront()!=w){unhighlight(win);tb.events.postActivate(w,false);activateNext();}}return true;}
-			case 0x924:memory.writeLong(cpu.a[7],frontWindowSkippingGhost());if(Mac68kApi.TRACE){StringBuilder sb=new StringBuilder("[68K] window list:");for(Window w:order)sb.append(String.format(" $%x%s kind=%d refCon=$%x next=$%x",w.record,w.visible?"":"(hidden)",(short)memory.readWord(w.record+108),memory.readLong(w.record+152),memory.readLong(w.record+144)));System.err.println(sb);}return true;
+			case 0x924:memory.writeLong(cpu.a[7],frontWindow());if(Mac68kApi.TRACE){StringBuilder sb=new StringBuilder("[68K] window list:");for(Window w:order)sb.append(String.format(" $%x%s kind=%d refCon=$%x next=$%x",w.record,w.visible?"":"(hidden)",(short)memory.readWord(w.record+108),memory.readLong(w.record+152),memory.readLong(w.record+144)));System.err.println(sb);}return true;
 			case 0x92c:return findWindow(cpu);
 			case 0x91a:{int title=memory.readLong(cpu.a[7]),w=memory.readLong(cpu.a[7]+4);cpu.a[7]+=8;setTitle(w,tb.readPascal(title));return true;}
 			case 0x919:{int dst=memory.readLong(cpu.a[7]),w=memory.readLong(cpu.a[7]+4);cpu.a[7]+=8;Window win=windows.get(w);tb.writePascal(dst,win!=null?win.title:tb.cardWindow!=null&&tb.cardWindow.isWindowRecord(w)?tb.cardWindow.title(w):"",255);return true;}
@@ -210,6 +212,7 @@ class WindowManager68k {
 				// the pointer over the drawn close box answered FALSE for it, and SimpleText's themed windows never closed
 				if(win!=null&&win.custom&&!(pendingGoAwayWindow==w&&w!=0))hit=trackCustom(win,4);else{hit=pendingGoAwayWindow==w&&w!=0;pendingGoAwayWindow=0;tb.events.clickTracked();}tb.writeBoolean(cpu.a[7],hit);goAwayTracks++;return true;}
 			case 0x83b:{int part=(short)memory.readWord(cpu.a[7]),pt=memory.readLong(cpu.a[7]+2),w=memory.readLong(cpu.a[7]+6);cpu.a[7]+=10;Window win=windows.get(w);
+				if(w!=0&&pendingZoomWindow==w){pendingZoomWindow=0;tb.events.clickTracked();tb.writeBoolean(cpu.a[7],true);return true;}
 				tb.writeBoolean(cpu.a[7],win!=null&&win.custom&&trackCustom(win,part==IN_ZOOM_IN?5:6));return true;} // TrackBox: the host's frames have no zoom box; a custom WDEF's is tracked like its close box
 			case 0x83a:{boolean front=memory.readByte(cpu.a[7])!=0;int part=(short)memory.readWord(cpu.a[7]+2),w=memory.readLong(cpu.a[7]+4);cpu.a[7]+=8;zoomWindow(w,part,front);return true;}
 			case 0x91c:{boolean active=memory.readByte(cpu.a[7])!=0;int w=memory.readLong(cpu.a[7]+2);cpu.a[7]+=6;Window win=windows.get(w);if(win!=null){boolean was=memory.readByte(w+111)!=0;memory.writeByte(w+111,active?1:0);if(win.custom&&win.visible&&was!=active)drawFrame(win);}return true;}
@@ -444,6 +447,9 @@ class WindowManager68k {
 		width=Math.max(1,Math.min(width,limitW));height=Math.max(1,Math.min(height,limitH));
 		if(part!=null){width=part[3]-part[1];height=part[2]-part[0];}
 		int record=storage!=0?storage:memory.allocate(Math.max(WINDOW_SIZE,recordSize),4);
+		// wStorage the program has just disposed of (Interactive Aquarium Guide: CloseWindow, DisposePtr, NewCWindow in the same
+		// Ptr): on a Mac nothing else lands there before the record is made; here its own regions did, over the port
+		if(storage!=0&&memory.takeBack(storage,Math.max(WINDOW_SIZE,recordSize)))tb.api.adoptPointer(storage,Math.max(WINDOW_SIZE,recordSize));
 		memory.fill(record,Math.max(WINDOW_SIZE,recordSize),0);
 		// NIL wStorage: the record is a Ptr in the heap, as the ROM's NewPtr makes it - Dialoger's dChanger checks the DialogPtr it
 		// is handed with GetPtrSize (170 on a Mac) and refused the dialog when it got 0/paramErr
@@ -452,7 +458,7 @@ class WindowManager68k {
 		Window win=new Window(record);win.ownRecord=storage==0;win.left=bounds[1];win.top=bounds[0];win.width=width;win.height=height;win.procId=procId;win.goAway=goAway;win.title=title;win.color=true;
 		if(part!=null){win.width=fullWidth;win.height=fullHeight;setPartial(win,part);qd.resizeWindowPort(record,fullWidth,fullHeight,0xffffff,part);}
 		memory.writeWord(record+108,8);memory.writeByte(record+110,0);memory.writeByte(record+111,0);memory.writeByte(record+112,goAway?1:0);
-		memory.writeLong(record+114,regionHandle(bounds[0]-20,bounds[1]-1,bounds[2]+1,bounds[3]+1));
+		int[] frame=frameOutsets(win);memory.writeLong(record+114,regionHandle(bounds[0]-frame[0],bounds[1]-frame[1],bounds[2]+frame[2],bounds[3]+frame[3]));
 		memory.writeLong(record+118,regionHandle(bounds[0],bounds[1],bounds[2],bounds[3]));
 		memory.writeLong(record+122,regionHandle(bounds[0],bounds[1],bounds[2],bounds[3])); // updateRgn is global like strucRgn/contRgn
 		memory.writeLong(record+126,definitionProcedure(procId)); // windowDefProc: the WDEF Handle (the program's own for a custom procID, else the System stub)
@@ -476,7 +482,7 @@ class WindowManager68k {
 		int[] px=qd.windowPortPixels(record);
 		win.shownTitle=shownTitle(win);
 		if(visible)tb.host().willShow(record);
-		if(win.custom){tb.host().createWindow(record,win.left+win.frameLeft,win.top+win.frameTop,win.frameWidth,win.frameHeight,win.shownTitle,procId,false,goAway,px[0],px[1],px[4],true);if(win.frameShape!=null)tb.host().setWindowShape(record,hostShape(win.frameShape));}
+		if(win.custom){tb.host().createWindow(record,win.left+win.frameLeft,win.top+win.frameTop,win.frameWidth,win.frameHeight,win.shownTitle,procId,false,goAway,px[0],px[1],px[4],true);if(win.frameShape!=null)tb.host().setWindowRegion(record,win.frameShape);}
 		else if(win.partial)tb.host().createWindow(record,win.left+win.frameLeft,win.top+win.frameTop,win.frameWidth,win.frameHeight,win.shownTitle,procId,false,goAway,px[0],px[1],px[4]);
 		else tb.host().createWindow(record,win.left,win.top,width,height,win.shownTitle,procId,false,goAway,px[0],px[1],px[4]);
 		if(behind!=-1)tb.host().placeBehind(record,behind); // the host stacks new windows in front; NewWindow's behind argument says otherwise
@@ -915,13 +921,18 @@ class WindowManager68k {
 
 	private void updateRegions(Window win) throws M68kCpuException {
 		if(win.custom){calcCustomRegions(win);return;}
-		int[] out=win.variant<0?STANDARD_OUTSETS[0]:standardOutsets(win.variant);
+		int[] out=frameOutsets(win);
 		setRegion(memory.readLong(win.record+114),win.top-out[0],win.left-out[1],win.top+win.height+out[2],win.left+win.width+out[3]);
 		setRegion(memory.readLong(win.record+118),win.top,win.left,win.top+win.height,win.left+win.width);
 	}
 	/** Top, left, bottom, right frame widths of WDEF 0 variants: document windows 20/1/1/1, dBoxProc 8, plainDBox 1, altDBoxProc 1 with a 2-pixel shadow. */
 	private static final int[][] STANDARD_OUTSETS={{20,1,1,1},{8,8,8,8},{1,1,1,1},{1,1,3,3}};
 	private static int[] standardOutsets(int varCode){varCode&=15;return STANDARD_OUTSETS[varCode>=1&&varCode<=3?varCode:0];}
+	/**
+	 * The frame a window of the System's has now: the variant it was switched to, else its procID's. PegLeg's plainDBox got a title
+	 * bar's 20 pixels above its content, and the game, which places its picture by strucRgn, drew 9 rows too high.
+	 */
+	private static int[] frameOutsets(Window win){return win.variant>=0?standardOutsets(win.variant):(win.procId>>4)==0?standardOutsets(win.procId):STANDARD_OUTSETS[0];}
 
 	// ------------------------------------------------------------------ custom WDEFs
 
@@ -1312,7 +1323,7 @@ class WindowManager68k {
 		if(shape==null?win.frameShape==null:win.frameShape!=null&&shape.sameShape(win.frameShape))return;
 		win.frameShape=shape;
 		if(Mac68kApi.TRACE)System.err.println("[68K] custom WDEF window $"+Integer.toHexString(win.record)+(shape==null?": rectangular frame":": frame shaped by "+shape.rects().size()+" rectangles"));
-		tb.host().setWindowShape(win.record,hostShape(shape));
+		tb.host().setWindowRegion(win.record,shape);
 	}
 	static java.awt.Shape hostShape(QdRegion shape){
 		if(shape==null)return null;java.awt.geom.Path2D.Float path=new java.awt.geom.Path2D.Float(java.awt.geom.Path2D.WIND_NON_ZERO);
@@ -1711,18 +1722,11 @@ class WindowManager68k {
 		}catch(M68kCpuException e){if(Mac68kApi.TRACE)System.err.println("[68K] CalcVis: "+e.getMessage());}
 	}
 
-	/** FrontWindow: the frontmost visible window that is not the GhostWindow ($A84), a floating window a program declares
-	 *  that way (SuperPaint's tool palette) so that its document window stays the "front" one. */
-	private int frontWindowSkippingGhost() throws M68kCpuException {
-		int ghost=memory.readLong(0xa84);if(ghost==0)return frontWindow();
-		for(Window w:order){if(behindCard(w))break;if(w.visible&&!w.service&&w.record!=ghost)return w.record;}
-		return tb.cardWindow!=null?tb.cardWindow.record:0;
-	}
 	/** The window activation follows: the front visible window outside the Carbon floating layer (FrontNonFloatingWindow);
 	 *  {@link #frontWindow} when only floating windows are up. */
-	int activeFront(){for(Window w:order)if(w.visible&&!w.service&&!w.floatingLayer)return w.record;return frontWindow();}
+	int activeFront(){int ghost=ghostWindow();for(Window w:order)if(w.visible&&!w.service&&!w.floatingLayer&&w.record!=ghost)return w.record;return frontWindow();}
 	/** FrontNonFloatingWindow: the front visible window outside the floating layer, 0 if none. */
-	int frontNonFloating(){for(Window w:order)if(w.visible&&!w.service&&!w.floatingLayer)return w.record;return 0;}
+	int frontNonFloating(){int ghost=ghostWindow();for(Window w:order)if(w.visible&&!w.service&&!w.floatingLayer&&w.record!=ghost)return w.record;return 0;}
 	/** Puts a window in the floating layer (Carbon's floating and utility window classes). */
 	void setFloatingLayer(int record){Window w=windows.get(record);if(w==null)return;w.floatingLayer=true;if(tb.hosted())tb.host().setFloatingLayer(record);}
 	/** The first visible document (non-floating) window behind {@code win}, or null. */
@@ -1731,7 +1735,12 @@ class WindowManager68k {
 	/** The front window is a modal dialog's: WDEF 0's dBoxProc, plainDBox, altDBoxProc or movableDBoxProc, or an Appearance
 	 *  modal dialog or alert (1040-1043) - a program running its own dialog loop waits for the user's answer. */
 	boolean frontIsModalDialog(){Window w=windows.get(frontWindow());if(w==null||!w.visible)return false;int def=w.procId>>4,v=w.procId&15;return def==0&&(v==1||v==2||v==3||v==5)||def==65&&v<=3;}
-	int frontWindow(){for(Window w:order){if(behindCard(w))break;if(w.visible&&!w.service)return w.record;}return tb.cardWindow!=null?tb.cardWindow.record:0;} // an external with no windows of its own: HyperCard's card window is in front
+	/** The low-memory GhostWindow ($A84), a floating window a program declares: the Window Manager never takes it for the front
+	 *  window, so it never becomes the active one either (SuperPaint's tool palette). Excel 1.0's formula bar is one, over the worksheet: it was activated when
+	 *  an alert over both closed, and the worksheet stayed inactive with the menus of "no document". */
+	int ghostWindow(){try{return memory.readLong(0xa84);}catch(M68kCpuException e){return 0;}}
+	/** FrontWindow: the frontmost visible window that is not the {@link #ghostWindow}. */
+	int frontWindow(){int ghost=ghostWindow();for(Window w:order){if(behindCard(w))break;if(w.visible&&!w.service&&w.record!=ghost)return w.record;}return tb.cardWindow!=null?tb.cardWindow.record:0;} // an external with no windows of its own: HyperCard's card window is in front
 	/** An external's window the host keeps behind HyperCard's card window ({@link MacAppHost#behindHyperCard}). */
 	private boolean behindCard(Window w){return tb.cardWindow!=null&&tb.hosted()&&tb.host().behindHyperCard(w.record);}
 	boolean isVisible(int record){Window w=windows.get(record);return w!=null&&w.visible;}
@@ -1768,6 +1777,7 @@ class WindowManager68k {
 		if(pending!=null&&pending.menuId!=0&&v==pending.whereV){
 			if(pending.menuId==-1){found=pending.window;part=IN_GO_AWAY;pendingGoAwayWindow=found;
 				if(found!=0&&windows.containsKey(found)&&(short)memory.readWord(found+108)<0)part=IN_SYS_WINDOW;} // a desk accessory's close box: SystemClick closes it
+			else if(pending.menuId==EventManager68k.ZOOM_PRESS){found=pending.window;pendingZoomWindow=found;Window z=windows.get(found);part=z!=null&&atStandardState(found,new int[]{z.top,z.left,z.top+z.height,z.left+z.width})?IN_ZOOM_IN:IN_ZOOM_OUT;} // the zoom box of a frame the host draws
 			else part=IN_MENU_BAR;
 		}else if(pendingGrowWindow!=0&&h==pendingGrowClickH&&v==pendingGrowClickV&&windows.containsKey(pendingGrowWindow)&&windows.get(pendingGrowWindow).pendingGrowWidth>0&&System.currentTimeMillis()<pendingGrowUntil){
 			// The synthetic corner click of a native resize is inGrow for every FindWindow of that click (some main loops ask once,
@@ -1909,20 +1919,22 @@ class WindowManager68k {
 	private void drawGrowIcon(int w,KaleidoscopeScheme68k.Img box) throws M68kCpuException {
 		Window win=windows.get(w);if(win==null)return;
 		tb.host().setWindowResizable(w,true); // only a program that sizes its window draws the grow icon
-		Graphics2D g=tb.quickDraw.windowSurface(w);if(g==null)return;
 		// The ROM draws it in the window's own port, within that port's clipRgn and visRgn (local coordinates, whatever the current
 		// port): PowerPlant clips to the size box first ("only the box, not the scroll bar lines") - and draws the box of a window
 		// being deactivated while another window is the current port. The lines crossed SoundApp's playlist buttons.
 		int[] pr=readRect(w+16),clip=readRegion(memory.readLong(w+28)),vis=readRegion(memory.readLong(w+24));
 		int top=Math.max(clip[0],vis[0]),left=Math.max(clip[1],vis[1]),bottom=Math.min(clip[2],vis[2]),right=Math.min(clip[3],vis[3]);
 		if(Mac68kApi.TRACE)System.err.printf("[68K] DrawGrowIcon $%x portRect %s clip %s vis %s%n",w,java.util.Arrays.toString(pr),java.util.Arrays.toString(clip),java.util.Arrays.toString(vis));
-		if(bottom<=top||right<=left){g.dispose();return;}
-		g.clipRect(left,top,right-left,bottom-top);
+		if(bottom<=top||right<=left)return;
 		int r=pr[3],b=pr[2];
+		// the column of the vertical scroll bar with the box, then the row of the horizontal one: not the whole window
+		for(int[] strip:new int[][]{{pr[0],r-15,b,r+(box==null?0:box.image.getWidth())},{b-15,pr[1],b+(box==null?0:box.image.getHeight()),r-15}}){
+		Graphics2D g=tb.quickDraw.windowSurface(w,strip);if(g==null)continue;
+		g.clipRect(left,top,right-left,bottom-top);
 		try{g.setColor(Color.BLACK);g.drawLine(r-15,pr[0],r-15,b);g.drawLine(pr[1],b-15,r,b-15);
 			if(box!=null)g.drawImage(box.image,r-15,b-15,null); // the scheme's, as large as it is (Sherbet's reaches the frame's outer edge)
 			else{g.setColor(Color.WHITE);g.fillRect(r-14,b-14,14,14);g.setColor(new Color(0xa0a0a0));for(int i=0;i<3;i++)g.drawLine(r-3-i*4,b-2,r-2,b-3-i*4);}}
-		finally{g.dispose();}
+		finally{g.dispose();}}
 	}
 
 	/** Adds content-local {@code r} to the window's updateRgn, which is kept in GLOBAL coordinates like the real record's:
@@ -2020,7 +2032,8 @@ class WindowManager68k {
 		QdRegion shape=qd.regionShapeOf(memory.readLong(w+122)); // visRgn narrows to the region's own shape, not to its box
 		clearUpdate(w);
 		int[] portRect=readRect(w+16);int dv=portRect[0]-win.top,dh=portRect[1]-win.left;
-		if(shape.isRect()&&u[0]+dv<=portRect[0]&&u[1]+dh<=portRect[1]&&u[2]+dv>=portRect[2]&&u[3]+dh>=portRect[3])return; // the whole content: nothing to narrow
+		if(shape.isRect()&&u[0]+dv<=portRect[0]&&u[1]+dh<=portRect[1]&&u[2]+dv>=portRect[2]&&u[3]+dh>=portRect[3]){ // the whole content: nothing to narrow, but EndUpdate puts the visRgn back all the same (Gunshy changes it itself)
+			win.updateVis=qd.clipVisRgn(w,portRect[0],portRect[1],portRect[2],portRect[3]);return;}
 		win.updateVis=shape.isRect()?qd.clipVisRgn(w,u[0]+dv,u[1]+dh,u[2]+dv,u[3]+dh):qd.clipVisRgn(w,shape.offset(dh,dv));
 	}
 	/** InvalRect of a port-local rectangle of window {@code w} (whatever port is current), with its update event. */
@@ -2131,7 +2144,7 @@ class WindowManager68k {
 	}
 	/** Whether the content fills the WStateData's standard state (the zoom box then zooms in, back to the user state). */
 	private boolean atStandardState(int window,int[] content) throws M68kCpuException {
-		int data=memory.readLong(window+150);int p=data==0?0:memory.readLong(data);if(p==0)return false;
+		int data=memory.readLong(window+130);int p=data==0||tb.api.handleSize(data)<16?0:memory.readLong(data);if(p==0)return false; // dataHandle: {userState, stdState}
 		int[] std=readRect(p+8);return java.util.Arrays.equals(std,content);
 	}
 	private void drawDocumentFrame(int window,int top,int left,int bottom,int right,boolean hilited,boolean goAway,boolean zoom) throws M68kCpuException {

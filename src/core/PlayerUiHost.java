@@ -27,8 +27,36 @@ class PlayerUiHost extends UiHost {
 	@Override TimelineAudio openTimelineAudio(OStack stack,Timeline.Audio audio) throws java.io.IOException { return loop.host.openTimelineAudio(stack,audio); }
 	@Override TimelineAudio openTimelineWave(OStack stack,TimelineAudio.Wave wave) throws java.io.IOException { return loop.host.openTimelineWave(stack,wave); }
 	@Override void animationChanged(OStack stack) { loop.markDirty(); }
+	/** URL "file:…" and "binfile:…": the player's own files, as open file has them; "https://…": the page fetches it, the
+	 *  handler waits (what the browser refuses - CORS - is an error) */
+	@Override String scriptWebFetch(String address) throws xTalkException {
+		java.io.File f = ScriptFiles.file(address);
+		if (f != null) return ScriptFiles.read(f, ScriptFiles.isBinary(address));
+		String url = address == null ? "" : address.trim();
+		PlayerNet net = PlayerNet.of(loop.host);
+		if (!ScriptTasks.httpUrl(url)) throw new xTalkException("An HTTP or HTTPS URL is required");
+		if (net == null) return super.scriptWebFetch(address);
+		WebRequest.Answer answer = net.request(loop, WebRequest.get(url));
+		if (answer.error != null) throw answer.error;
+		return answer.text;
+	}
+	/** post … and get URL … with headers …: as above */
+	@Override WebRequest.Answer scriptWebRequest(WebRequest request) throws xTalkException {
+		PlayerNet net = PlayerNet.of(loop.host);
+		return net == null ? super.scriptWebRequest(request) : net.request(loop, request);
+	}
+	/** open URL: the page opens it in a tab of its own, or shows a link to click where the browser blocks that */
+	@Override String browseUrl(java.net.URI uri) {
+		String scheme = uri == null ? null : uri.getScheme();
+		if (scheme == null || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https") || scheme.equalsIgnoreCase("mailto"))) return super.browseUrl(uri);
+		loop.host.post("link", uri.toString());
+		return "";
+	}
+	@Override void scriptWebStore(String address, String value, boolean append) throws xTalkException { ScriptFiles.store(address, value, append); }
 	/** start task "fetchURL": the page fetches (PlayerNet), when it can */
 	@Override ScriptTasks.Backend scriptTaskBackend() { return PlayerNet.of(loop.host); }
+	/** rtcJoin…: the page's RTCPeerConnections (RtcPage), when it has them */
+	@Override RtcBackend rtcBackend() { return Rtc.page(loop.host); }
 	/** the player's paint tool: there is a menuItem "Clear Picture" in menu "Edit" (DoodlePaint's Square and Circle buttons
 	 *  rubber-band a shape by drag, Select, Clear Picture while the mouse is down; without it each drag left its shape
 	 *  selected and the last drag only moved the selection) */
@@ -133,9 +161,14 @@ class PlayerUiHost extends UiHost {
 		return Math.max(0, n);
 	}
 
-	/** Cut / Copy / Paste / Delete on the open field's selection (the desktop's text component's), with a clipboard of the
-	 *  player's own: what was cut or copied in the stack, not the browser's */
+	/** Cut / Copy / Paste / Delete on the open field's selection (the desktop's text component's). What is copied here goes to the
+	 *  page's clipboard too, and the page gives its own just before a Command-V (PlayerHost.CLIPBOARD): a text from a mail can be
+	 *  pasted into a field and back. The menu's Paste has what was last copied or pasted here (a page may not read the clipboard
+	 *  unasked) */
 	private static String textClip;
+	private void copied(String text) { textClip = text; HeadlessProps.set("clipboard", text); loop.host.post("copy", text); }
+	@Override void setClipboardText(String text) { copied(text); }
+	void pageClipboard(String text) { textClip = text.replace("\r\n", "\n").replace('\r', '\n'); HeadlessProps.set("clipboard", textClip); }
 	/** select text of msg (or a chunk of it) gave the message box the selection: Cut, Copy and Paste act on its text until a
 	 *  field is selected or clicked again (HZ.clickField; the desktop: GMsg.area has the focus). HyperPiece 2 card 75's
 	 *  ショートカット cuts a field's text, selects the message box's and pastes it there: it went back into the field. */
@@ -155,8 +188,8 @@ class PlayerUiHost extends UiHost {
 			String t = msgText();
 			int s = msgSelectionStart(), e = msgSelectionEnd();
 			switch (cmd) {
-				case "copy": if (e > s) textClip = t.substring(s, e); break;
-				case "cut": if (e > s) { textClip = t.substring(s, e); setMsgText(t.substring(0, s) + t.substring(e)); msgSetCaret(s); } break;
+				case "copy": if (e > s) copied(t.substring(s, e)); break;
+				case "cut": if (e > s) { copied(t.substring(s, e)); setMsgText(t.substring(0, s) + t.substring(e)); msgSetCaret(s); } break;
 				case "delete": case "clear": if (e > s) { setMsgText(t.substring(0, s) + t.substring(e)); msgSetCaret(s); } break;
 				case "paste": if (textClip != null) { setMsgText(t.substring(0, s) + textClip + t.substring(e)); msgSetCaret(s + textClip.length()); } break;
 				default: return false;
@@ -169,8 +202,8 @@ class PlayerUiHost extends UiHost {
 		String text = v.getText() == null ? "" : v.getText();
 		int s = Math.max(0, Math.min(v.getSelectionStart(), text.length())), e = Math.max(s, Math.min(v.getSelectionEnd(), text.length()));
 		switch (cmd) {
-			case "copy": if (e > s) textClip = text.substring(s, e); break;
-			case "cut": if (e > s) { textClip = text.substring(s, e); v.replaceSelection(""); } break;
+			case "copy": if (e > s) copied(text.substring(s, e)); break;
+			case "cut": if (e > s) { copied(text.substring(s, e)); v.replaceSelection(""); } break;
 			case "delete": case "clear": if (e > s) v.replaceSelection(""); break;
 			case "paste": if (textClip != null) v.replaceSelection(textClip); break;
 			default: return false;
@@ -348,36 +381,24 @@ class PlayerUiHost extends UiHost {
 
 	// ---- ask file / answer file: the player's files (TeaVM's file system), in the stack's folder ----
 
-	/** The folder scripts' files go in: the stack's (open file "x" finds x there) */
-	static java.io.File documentsFolder() {
-		java.io.File f = new java.io.File(TTalk.resolveFilePath("x")).getAbsoluteFile().getParentFile();
-		return f != null ? f : new java.io.File("/stacks");
-	}
-	/** A name typed for a file: no folders in it (":" and "/" become "-"), at most 31 characters as on HFS */
-	static String fileName(String typed) {
-		String n = typed == null ? "" : typed.trim().replace(':', '-').replace('/', '-');
-		while (n.startsWith(".")) n = n.substring(1);
-		return n.length() > 31 ? n.substring(0, 31) : n;
-	}
-	/** ask file: the name to save as (a dialog with a name field); a name that is there already is replaced only when the user
-	 *  says so. The file's path as HyperCard gives it ("Macintosh HD:stacks:Letter"), null for Cancel */
+	/** The folder scripts' files go in (PlayerFiles) */
+	static java.io.File documentsFolder() { return PlayerFiles.documentsFolder(); }
+	/** ask file: the name to save as (PlayerFiles.save); the file's path as HyperCard gives it ("Macintosh HD:stacks:Letter"),
+	 *  null for Cancel */
 	@Override String askFile(OStack stack, String prompt, String filename) {
 		loop.draw();
-		java.io.File folder = documentsFolder();
-		String[] reply = new String[1];
-		String name = filename == null ? "" : fileName(filename);
-		while (true) {
-			int n = loop.host.dialog("askFile", StackShown.prompt(stack, prompt == null ? "" : prompt),
-				new String[]{International.t("Cancel"), International.t("Save")}, name, reply);
-			if (n != 2) return null;
-			name = fileName(reply[0]);
-			if (name.isEmpty()) continue;
-			java.io.File f = new java.io.File(folder, name);
-			if (f.isDirectory()) continue;
-			if (f.exists() && loop.host.dialog("answer", International.t("Replace existing “{0}”?", name),
-					new String[]{International.t("Cancel"), International.t("Replace")}, null, new String[1]) != 2) continue;
-			return TTalk.scriptPath(f);
-		}
+		java.io.File f = PlayerFiles.save(loop.host, documentsFolder(), StackShown.prompt(stack, prompt == null ? "" : prompt), filename);
+		return f == null ? null : TTalk.scriptPath(f);
+	}
+	// a 68K external's plain SFGetFile / SFPutFile (StandardFile68k): the same dialogs
+	@Override boolean pageFileDialogs() { return true; }
+	@Override java.io.File pageOpenFile(String prompt, java.io.File folder, java.util.function.Predicate<java.io.File> accept) {
+		loop.draw();
+		return PlayerFiles.choose(loop.host, folder, prompt, accept);
+	}
+	@Override java.io.File pageSaveFile(String prompt, java.io.File folder, String name) {
+		loop.draw();
+		return PlayerFiles.save(loop.host, folder, prompt, name);
 	}
 	/** answer file prompt [of type T [or T…]]: the player's files in the stack's folder to choose from (stacks for STAK, other
 	 *  files for other types), or one the user brings in from the computer (Upload…), which is kept beside them. it is the
@@ -402,32 +423,8 @@ class PlayerUiHost extends UiHost {
 		}
 		boolean stacks = types.isEmpty() || types.stream().anyMatch(t -> t.trim().equalsIgnoreCase("STAK"));
 		boolean others = types.isEmpty() || types.stream().anyMatch(t -> !t.trim().equalsIgnoreCase("STAK"));
-		java.io.File folder = documentsFolder();
-		java.util.List<String> names = new java.util.ArrayList<>();
-		listFiles(folder, "", stacks, others, names, 0);
-		java.util.Collections.sort(names, String.CASE_INSENSITIVE_ORDER);
 		loop.draw();
-		String[] reply = new String[1];
-		int n = loop.host.dialog("answerFile", StackShown.prompt(self.stackOf(object), prompt),
-			new String[]{International.t("Cancel"), International.t("Open"), International.t("Upload…")}, String.join("\n", names), reply);
-		java.io.File chosen = null;
-		if (n == 2 && reply[0] != null && names.contains(reply[0])) chosen = new java.io.File(folder, reply[0]);
-		else if (n == 3 && reply[0] != null) {
-			// a file from the computer: its name and size, then its bytes from the page
-			String[] f = reply[0].split("\n", 2);
-			String name = fileName(f[0]);
-			int size = -1;
-			try { size = f.length > 1 ? Integer.parseInt(f[1].trim()) : -1; } catch (NumberFormatException e) {}
-			byte[] bytes = !name.isEmpty() && size >= 0 && size <= UPLOAD_LIMIT ? loop.host.upload(size) : null;
-			if (bytes != null) {
-				java.io.File into = new java.io.File(folder, name);
-				try (java.io.FileOutputStream o = new java.io.FileOutputStream(into)) { o.write(bytes); chosen = into; }
-				catch (java.io.IOException e) { chosen = null; }
-				if (chosen != null) loop.host.keepFile(chosen.getAbsolutePath().replace('\\', '/'), bytes);
-			} else if (size > UPLOAD_LIMIT) {
-				loop.host.dialog("answer", International.t("The file is too large to open here."), new String[]{"OK"}, null, new String[1]);
-			}
-		}
+		java.io.File chosen = PlayerFiles.choose(loop.host, documentsFolder(), StackShown.prompt(self.stackOf(object), prompt), f -> PlayerFiles.isStack(f) ? stacks : others);
 		if (chosen == null) {
 			TTalk.setVariable(memData, "it", "");
 			result.theResult = "Cancel";
@@ -437,30 +434,16 @@ class PlayerUiHost extends UiHost {
 		result.theResult = "";
 		return true;
 	}
-	/** the largest file Upload… takes (the player keeps it in memory) */
-	static final int UPLOAD_LIMIT = 32 << 20;
-	/** The files under folder (its folders a few levels down), by their paths from it: stacks (.hzb) and/or other files. The
-	 *  player's own folders (lang, _unpacked, a stack's working folder) are left out */
-	private static void listFiles(java.io.File folder, String prefix, boolean stacks, boolean others, java.util.List<String> out, int depth) {
-		java.io.File[] list = folder.listFiles();
-		if (list == null) return;
-		for (java.io.File f : list) {
-			String name = f.getName();
-			if (name.startsWith(".") || name.startsWith("_") || name.equals("lang")) continue;
-			boolean stack = name.toLowerCase(java.util.Locale.ROOT).endsWith(".hzb");
-			if (f.isDirectory()) { if (!stack && depth < 3) listFiles(f, prefix + name + "/", stacks, others, out, depth + 1); else if (stack && stacks) out.add(prefix + name); continue; }
-			if (stack ? stacks : others) out.add(prefix + name);
-		}
-	}
 	/** a file the script or a 68K external wrote: kept by the page (only the player's own files: under /stacks, and on the 68K
 	 *  VM's startup disk, where externals keep what they save in the System Folder: Cosmic Osmo's "Copy of CO.Hard Disk").
 	 *  Its AppleDouble sidecar ("._name": the Finder info and resource fork the 68K File Manager keeps there) goes with it. */
 	@Override void scriptFileWritten(java.io.File f) {
+		PlayerFiles.written(f);
 		String p = f.getAbsolutePath().replace('\\', '/');
-		if (!keptPath(p) || !f.isFile() || f.length() > UPLOAD_LIMIT) return;
+		if (!keptPath(p) || !f.isFile() || f.length() > PlayerFiles.UPLOAD_LIMIT) return;
 		try { loop.host.keepFile(p, Platform.get().readAllBytes(f)); } catch (java.io.IOException e) {}
 		java.io.File sidecar = new java.io.File(f.getAbsoluteFile().getParentFile(), "._" + f.getName());
-		if (sidecar.isFile() && sidecar.length() <= UPLOAD_LIMIT)
+		if (sidecar.isFile() && sidecar.length() <= PlayerFiles.UPLOAD_LIMIT)
 			try { loop.host.keepFile(sidecar.getAbsolutePath().replace('\\', '/'), Platform.get().readAllBytes(sidecar)); } catch (java.io.IOException e) {}
 	}
 	/** Whether the page keeps a file at that path for its next visit (WebMain puts such files back) */
@@ -487,7 +470,7 @@ class PlayerUiHost extends UiHost {
 	@Override boolean supportsLiveCardTransition(OStack stack) {
         return CardOverlay.held==null && CardOverlay.drawn()==null
             && CardOverlay.windows().isEmpty() && PictureWindows.shown().isEmpty()
-            && PixelOverlay.of(stack)==null && !Host.get().paintToolActive() && !Host.get().authToolActive();
+            && PixelOverlay.of(stack)==null && !CardScreen.active(stack) && !Host.get().paintToolActive() && !Host.get().authToolActive();
     }
 	@Override void vEffectSetOldOff() { loop.lockScreen(true); }
 	@Override void vEffectLockLazily() { loop.lockScreen(false); }
@@ -520,7 +503,7 @@ class PlayerUiHost extends UiHost {
 	@Override boolean xcmd68kRedrawHookedCards(OStack stack) { Externals68k x = Externals68k.Runner.current; return x != null && x.redrawHookedCards(stack); }
 	@Override boolean xcmd68kRedrawHookedCards(OStack stack, int top, int left, int bottom, int right) { Externals68k x = Externals68k.Runner.current; return x != null && x.redrawHookedCards(stack, top, left, bottom, right); }
 	@Override boolean xcmd68kCardDrawingHooked(OStack stack) { Externals68k x = Externals68k.Runner.current; return x != null && x.cardDrawingHooked(stack); }
-	@Override void externalsAtStackClose(OStack stack) { MovieWindows.stackClosing(); PictureWindows.stackClosing(); Externals68k x = Externals68k.Runner.current; if (x != null) x.stackClosing(stack); }
+	@Override void externalsAtStackClose(OStack stack) { CardScreen.stackClosing(stack); MovieWindows.stackClosing(); PictureWindows.stackClosing(); Externals68k x = Externals68k.Runner.current; if (x != null) x.stackClosing(stack); }
 	@Override boolean xcmd68kHasSessions() { Externals68k x = Externals68k.Runner.current; return x != null && x.hasSessions(); }
 	@Override boolean xcmd68kHasWindowSessions() { Externals68k x = Externals68k.Runner.current; return x != null && x.hasWindowSessions(); }
 	@Override OXWindow.External xcmd68kFindWindow(String name) { Externals68k x = Externals68k.Runner.current; return x == null ? null : x.findWindow(name); }
@@ -684,6 +667,35 @@ class PlayerUiHost extends UiHost {
 		return packed != null ? packed.getParentFile() : super.stackBundleFolderAround(f);
 	}
 
+	// ---- print card / field / expression, open printing … close printing (PrintCommands): PlayerPrinting, the page's print dialog
+	@Override boolean printCardPage(java.awt.Rectangle rect) { return PlayerPrinting.card(loop.host, rect); }
+	@Override void printTextPage(String text, String font, int style, int size, int lineHeight, int align, int[] margins) {
+		loop.host.printText(text == null ? "" : text, HzFonts.css(font, size, style), lineHeight, align, margins);
+	}
+	@Override void printPicturePage(HzImage page, double width, double height) { loop.host.printPicture(page, width, height); }
+	@Override String printPages(boolean withDialog) { loop.host.printEnd(true); return ""; }
+	@Override void printNothing() { loop.host.printEnd(false); }
+
+	/** create stack "X" [with background] */
+	@Override boolean gMenuBrowseCreateNewStack(java.io.File f, int width, int height, OBackground template) { return PlayerSaving.newStack(f, width, height, template); }
+
+	// ---- beep, dial
+	@Override void beepOnce(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { beep(); }
+	@Override boolean playTones(short[] samples, double rate, double gain) { loop.sound.playTones(samples, rate, gain); return true; }
+
+	// ---- speak, the voices, the speech (PlayerSpeech)
+	@Override String speechProgramName() { return "web"; }
+	@Override void speechSpeak(String text, String voice) { PlayerSpeech.speak(loop.host, text, voice); }
+	@Override void speechStop() { loop.host.stopSpeaking(); }
+	@Override String speechVoiceForGender(String gender) { return PlayerSpeech.voiceForGender(loop.host, gender); }
+	@Override void stopSpeech(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException { loop.host.stopSpeaking(); }
+	@Override boolean speechFunctions(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException {
+		if (message.equals("voices")) result.theResult = PlayerSpeech.voices(loop.host);
+		else if (message.equals("speech")) result.theResult = loop.host.speaking() ? "speaking" : "done";
+		else return false;
+		return true;
+	}
+
 	// ---- import paint from <image data> | file <path> (the desktop's EditorsUI "import"): HzPaint.importPicture
 	@Override Gfx exportCanvas(int width, int height) { return PlayerLoop.offscreen(width, height); }
 	@Override boolean editorsAndPictures(TTalk self, java.util.ArrayList<String> stringList, TTalk.wordType[] typeAry, OObject object, OObject target, MemoryData memData, Result result, String str) throws xTalkException {
@@ -717,31 +729,30 @@ class PlayerUiHost extends UiHost {
 		return true;
 	}
 
-	/** image data as pixels: what arrayToImage made last is known without decoding it (an animation's frame, made and
+	/** image data as pixels: what a script made or used last is known without decoding it (an animation's frame, made and
 	 *  imported at once), and an array of pixels itself (imageToArray's form) is taken as it is, without PNG between */
-	private static String madeData;
-	private static HzImage madeImage;
 	static HzImage imageOfData(String data, String function) throws xTalkException {
-		if (data != null && data == madeData) return madeImage;
-		Object[] known = TalkPixels.lookup(data);
+		Object[] known = data == null ? null : TalkPixels.lookup(data);
 		if (known != null) return new HzImage((Integer) known[0], (Integer) known[1], (int[]) known[2]);
-		HzImage img = data == null || data.isEmpty() ? null : decodeImageData(TalkBinary.bytes(data));
-		if (img == null || img.width <= 0 || img.height <= 0) throw new xTalkException("{0}: not image data (PNG, JPEG, GIF, BMP or PICT)", function);
-		if ((long) img.width * img.height > 50_000_000L) throw new xTalkException("{0}: the image is too large", function);
-		return img;
+		return ImageWords.image(data, function);
 	}
 
-	// ---- imageToArray / arrayToImage (TalkBinary; EditorsUI with ImageIO on the desktop): PNG, JPEG and PICT data, PNG out
+	/** imageFilter, imageCombine, imageCreate and imageSize. A long filter lets Command-period and the screen in as a repeat does */
+	@Override String talkImage(String function, String[] params) throws xTalkException {
+		return ImageWords.function(function, params, () -> { loop.tick(); return TTalk.stop; });
+	}
+
+	// ---- imageToArray / arrayToImage (TalkBinary; EditorsUI with ImageIO on the desktop): PNG, JPEG, GIF, BMP and PICT data
 	@Override String imageToArray(String data) throws xTalkException {
-		HzImage img = data == null || data.isEmpty() ? null : decodeImageData(TalkBinary.bytes(data));
-		if (img == null || img.width <= 0 || img.height <= 0) throw new xTalkException("{0}: not image data (PNG, JPEG, GIF, BMP or PICT)", "imageToArray");
-		if ((long) img.width * img.height > 50_000_000L) throw new xTalkException("imageToArray: the image is too large");
+		HzImage img = ImageWords.image(data, "imageToArray");
 		return TalkPixels.arrayText(img.width, img.height, img.argb.clone());
 	}
 
 	static HzImage decodeImageData(byte[] b) {
 		if (b == null || b.length < 8) return null;
 		if (PngDecoder.isPng(b)) return PngDecoder.decode(b);
+		if (GifDecoder.isGif(b)) return GifDecoder.decode(b);
+		if (HzBmp.isBmp(b)) return HzBmp.decode(b);
 		if ((b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8) {
 			try {
 				JpegDecoder j = JpegDecoder.decode(b, 0, b.length);
@@ -788,11 +799,9 @@ class PlayerUiHost extends UiHost {
 				}
 			}
 		}
-		if (!f.equals("png")) throw new xTalkException("arrayToImage: cannot write {0}", f); // the player writes PNG only
 		HzImage made = new HzImage(w, h, argb);
-		String data = TalkBinary.string(HzPng.encode(made));
-		madeData = data; madeImage = made; // (import paint takes these pixels: imageOfData)
-		return data;
+		if (!f.equals("png")) return TalkBinary.string(ImageWords.encode(made, f));
+		return ImageWords.data(made); // (import paint takes these pixels: imageOfData)
 	}
 
 	// ---- HyperCard's Picture and Palette XCMDs (PictureWindows; WindowUI.pictureCommand/paletteCommand on the desktop)
@@ -1219,6 +1228,17 @@ class PlayerUiHost extends UiHost {
 		Rsrc.xcmdClass x = r == null ? null : r.getXcmd(name, kind);
 		return x != null && x.platform != null && x.platform.toLowerCase(java.util.Locale.ROOT).contains("68k");
 	}
+	/** An external named like a built-in command is in the message path before it, as on the desktop (TXcmd.runnable68kExternal):
+	 *  MacinTalk Stack's Speak ("Speak voice,natural" was the built-in speak's syntax error), but only one the player runs.
+	 *  Asked for every built-in command, so a stack that carries no external costs no look-up */
+	@Override boolean tXcmdRunnable68kExternal(String name, String kind) {
+		OStack st = HZ.stack();
+		if (Externals68k.Runner.current == null || st == null) return false;
+		boolean any = hasExternals(st) || HZ.home != null && hasExternals(HZ.home) || application != null && application != st;
+		if (!any && st.usingStacks != null) for (OStack u : st.usingStacks) if (u != null && hasExternals(u)) { any = true; break; }
+		return any && tXcmdHas68kExternal(carrier(name, kind), name, kind);
+	}
+	private static boolean hasExternals(OStack st) { return st.rsrc != null && st.rsrc.hasAnyXcmd(); }
 	/** That stack's own external runs (TXcmd.CallExternalCommandOf) */
 	@Override Result tXcmdCallExternalCommandOf(OStack stack, String name, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException {
 		Externals68k vm = Externals68k.Runner.current;
@@ -1234,7 +1254,8 @@ class PlayerUiHost extends UiHost {
 	@Override OObject externalCallTarget() { return callTarget.get(); }
 	/** vm.call with the calling handler's target and variables set, as TXcmd.CallExternalCommand does (EvalExpr is evaluated in
 	 *  that handler: `me`, its locals) */
-	private static boolean call68k(Externals68k vm, OStack owner, String name, String[] params, boolean isFunc, Result result, OObject target, MemoryData memData) throws xTalkException {
+	private boolean call68k(Externals68k vm, OStack owner, String name, String[] params, boolean isFunc, Result result, OObject target, MemoryData memData) throws xTalkException {
+		if (PlayerMacinTalk.call(loop.host, owner, name, params, isFunc, result)) return true;
 		OObject saved = callTarget.get();
 		MemoryData savedVariables = HZ.callVariables.get();
 		callTarget.set(target);
@@ -1277,23 +1298,19 @@ class PlayerUiHost extends UiHost {
 	}
 
 	// play, play stop, the sound (PlayerSound: TSound's rules, the samples played by the host)
-	@Override boolean playNotes(OStack s, String sound, String[] notes, int tempo, int volume) throws xTalkException { return loop.sound.play(s != null ? s : HZ.stack(), sound, notes, tempo, volume); }
-	@Override void playStop() { loop.sound.stop(); }
-	@Override boolean playLooping(OStack s, String sound) { return loop.sound.playLooping(s != null ? s : HZ.stack(), sound); }
-	@Override void playStopLooping() { loop.sound.stopLooping(); }
-	@Override Object sound3DStart(OStack s, String name, boolean looping) { return loop.sound.start3D(s, name, looping); }
-	@Override void sound3DGains(Object voice, float left, float right) { if (voice instanceof Integer v) loop.sound.gains3D(v, left, right); }
-	@Override void sound3DPlace(Object voice, float x, float y, float z, float volume, float range) { if (voice instanceof Integer v) loop.host.voice3DPlace(v, x, y, z, volume, range); }
+	@Override boolean playNotes(OStack s, String sound, String[] notes, int tempo, int volume, int channel, double fade) throws xTalkException { return loop.sound.play(s != null ? s : HZ.stack(), sound, notes, tempo, volume, channel, fade); }
+	@Override void playStop(int channel, double fade) { loop.sound.stopQueue(channel, fade); }
+	@Override boolean playLooping(OStack s, String sound, int channel, double fade) { return loop.sound.playLooping(s != null ? s : HZ.stack(), sound, channel, fade); }
+	@Override void playStopLooping(int channel, double fade) { loop.sound.stopLooping(channel, fade); }
+	@Override SoundChannels.Output soundOutput() { return loop.sound; }
 	@Override void spaceStyleRequest(String style) { loop.host.spaceStyleRequest(style); }
 	@Override void spaceStylesOf(String text) { loop.host.spaceStyles(text); }
-	@Override void sound3DStop(Object voice) { if (voice instanceof Integer v) loop.sound.stop3D(v); }
-	@Override boolean sound3DPlaying(Object voice) { return voice instanceof Integer v && loop.sound.playing3D(v); }
 	@Override String soundLastError() { return loop.sound.lastError; }
 	@Override boolean soundFunction(String message, String[] params, OObject target, MemoryData memData, boolean isFunc, Result result) throws xTalkException {
 		// (UiHost's answers any property HeadlessProps keeps: "the tool" is toolFunction's, in HyperCard's words)
 		if ("tool".equals(message)) return false;
 		if (!"sound".equals(message)) return super.soundFunction(message, params, target, memData, isFunc, result);
-		result.theResult = loop.sound.current();
+		result.theResult = loop.sound.current(TTalk.soundChannel());
 		return true;
 	}
 	/** put into the message box: the text, and the box shows (GMsg.setText) */

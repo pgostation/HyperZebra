@@ -16,10 +16,37 @@ final class CliDesktopHost extends CliUiHost {
 	/** HyperZebra's own state folder, as the app has it (the core's default is the browser player's path) */
 	@Override java.io.File appPathsStateDirectory() { return AppPaths.stateDirectory(); }
 	@Override java.io.File appPathsDistributionDirectory() { return AppPaths.distributionDirectory(); }
+	/** A stack's name in the state folder as the app has it (a .hzb by its file, not its working folder; canonical): hz mcp's
+	 *  saves go into the Script Editor history the user sees in the app (ScriptHistory) */
+	@Override String launcherStoreIdentity(java.io.File f) { return LauncherStore.identity(f); }
+
+	// ---- a third-party extension's permissions (EXTENSIONS-ja.md): while its handler runs, only what its manifest declares and
+	// the run allowed (ExtensionStore.approveUnattended), as in the app, whatever the sandbox options say. Before, open file, delete
+	// file and the script of a stack were free to it here. The stack's own scripts are as before.
+	private static boolean extensionMay(String permission) {
+		Boolean capped = StackExtensions.permits(permission, null);
+		return capped == null || capped;
+	}
+	@Override boolean allowScriptFile(java.io.File f, String access) {
+		return extensionMay(Sandbox.Access.valueOf(access).level() == Sandbox.Level.READ ? "files.read" : "files.write") && super.allowScriptFile(f, access);
+	}
+	/** (a bare open file opens for reading when writing is not allowed) */
+	@Override boolean scriptFileWriteAllowedWithoutAsking(java.io.File f) { return extensionMay("files.write") && super.scriptFileWriteAllowedWithoutAsking(f); }
+	@Override boolean stackGuardAllowsSet(OObject obj, String property, String value) {
+		StackExtensions.Loaded l = StackExtensions.running();
+		return l == null || !StackGuard.guards(property) || TTalk.stackOf(obj) == l.library || extensionMay("stacks");
+	}
+	/** Calls and network play (RTC-ja.md): the network is free to a run as it is to its get URL; the microphone never is (nobody
+	 *  there to ask) */
+	@Override RtcBackend rtcBackend() { return new RtcDesktop((verb, detail) -> !verb.equals(RtcDesktop.MICROPHONE) && extensionMay("network")); }
+	@Override boolean sandboxAllowOther(String requester, String verb, String detail) {
+		return extensionMay(verb.equals(SANDBOX_OPEN_URL) ? "browser" : "programs") && super.sandboxAllowOther(requester, verb, detail);
+	}
 
 	/** URL "file:…", "binfile:…" and http(s), read and written as the app does (the base host had none: OpenXTalk stacks
 	 *  that keep their state in a file, 2048's best score, stopped at preOpenCard); the sandbox decides as for open file */
 	@Override String scriptWebFetch(String address) throws xTalkException { return ScriptWeb.fetch(address); }
+	@Override WebRequest.Answer scriptWebRequest(WebRequest request) throws xTalkException { return ScriptWeb.request(request); }
 	@Override void scriptWebStore(String address, String value, boolean append) throws xTalkException { ScriptWeb.store(address, value, append); }
 
 	/** imageCreate, imageFilter, imageCombine, imageSize, imageToArray and arrayToImage as the app has them: Java's images need
@@ -48,7 +75,7 @@ final class CliDesktopHost extends CliUiHost {
 	@Override void stackFileIconApply(java.io.File folder, java.io.File file) { StackFileIcon.apply(folder, file); }
 	@Override boolean stackFileIconApplyIfMissing(java.io.File folder, java.io.File file) { return StackFileIcon.applyIfMissing(folder, file); }
 	@Override java.awt.image.BufferedImage pictureCacheReadShared(java.io.File file, String kind, ImageLoader loader) throws java.io.IOException { return PictureCache.readShared(file, kind, loader::load); }
-	@Override String fonts68kFamilyFor(int id) { return Fonts68k.familyFor(id); }
+	@Override int fonts68kDrawPictureText(java.awt.Graphics2D g, int id, int size, int style, String text, int x, int y) { return Fonts68k.drawPictureText(g, id, size, style, text, x, y); }
 
 	/** A stack with a password (its _stack.xml sealed, StackSeal) opened as the desktop opens it: one without Private Access with
 	 *  HyperZebra's own key, asking nothing; one with Private Access with the password given (stackPassword: hz mcp's open_stack),

@@ -190,7 +190,7 @@ final class GLlmTranslationDialog extends JDialog {
 		String to = Translation.TARGETS[toCombo.getSelectedIndex()];
 		s.translateTo = to.equals(TranslationSettings.translateTo68k) ? null : to;
 		LauncherStore.get().putSettings(file, s);
-		if(stack) StackTranslation.settingsChanged();
+		if(stack){ StackTranslation.settingsChanged(); StackSpace.othersTranslationChanged(); }
 	}
 
 	/** Collects the texts anew (another language, or with the texts translated already) on another thread. */

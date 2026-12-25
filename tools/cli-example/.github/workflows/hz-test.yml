@@ -1,0 +1,28 @@
+# Runs the stack's HyperTalk tests on every push and pull request.
+# Copy this file to .github/workflows/ in the repository that holds your stack and its tests/ folder.
+# Set HZ_ZIP_URL (Settings > Secrets and variables > Actions > Variables) to the download address of the
+# HyperZebra jar edition ZIP (HyperZebra-<version>-jar.zip); it needs Java 17 or later and no desktop.
+name: HyperTalk tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Get HyperZebra
+        run: |
+          curl -fsSL "${{ vars.HZ_ZIP_URL }}" -o hz.zip
+          unzip -q hz.zip -d hz-release
+          echo "HZ=$(find "$PWD/hz-release" -maxdepth 2 -name hz -type f | head -1)" >> "$GITHUB_ENV"
+      - name: Run the tests
+        # failures show as annotations on the lines of the test files; the JUnit report is kept below
+        run: sh "$HZ" test --junit build/hz-tests.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hz-tests
+          path: build/hz-tests.xml

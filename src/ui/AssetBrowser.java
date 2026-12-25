@@ -99,6 +99,7 @@ final class AssetBrowser extends JDialog {
 
 	private AssetBrowser(EnginePackage pkg){
 		super(PCARD.pc,International.t("Import Game Assets"),true);
+		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		this.pkg=pkg;
 		for(EnginePackage.Entry e:pkg.entries)rows.add(new Row(e));
 

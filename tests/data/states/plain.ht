@@ -1,0 +1,4 @@
+-- The card without a game: the stack's script does its cases
+
+on putBackGame
+end putBackGame

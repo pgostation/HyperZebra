@@ -1,0 +1,125 @@
+-- OpenXTalk's words in a stack converted from OpenXTalk (GODOT-INTEROP-SPEC-ja.md §17): last control, last group, group 2,
+-- control i of a card's or group's long id in a variable (the Script Viewer's svRefresh), exists() (its svShow), negative
+-- chunk numbers in delete (counted from the end), delete file / delete folder (Kanban Board's Start over). Godot answers the
+-- same: tests/GodotInteropTest.java oxtStacks runs the stack script's oxtWords, oxtFiles and oxtDeletes in both.
+-- The card "Checks": button Note, shape Poly, field Hint; GB, GF, GS in the group Grp; button Last in the group Tail.
+-- Run by test.sh, or with:
+--   hz test tests/hts/oxt-words.test.hts --stack tests/data/oxt/OxtWords.hzb
+-- @stack ../data/oxt/OxtWords.hzb
+
+on testOrdinals
+  -- (the controls in their stacking: the shapes of layer 0 under the buttons and fields)
+  assertEqual the short name of control 1, "Poly"
+  assertEqual the short name of control 2, "GS"
+  assertEqual the short name of last control, "Last"
+  assertEqual the short name of the last control, "Last"
+  assertEqual the short name of last group, "Tail"
+  assertEqual the short name of first group, "Grp"
+  assertEqual the short name of the first group, "Grp"
+  assertEqual the short name of group 2, "Tail"
+  assertEqual word 1 to 3 of the long id of group 2, "panel id 11"
+end testOrdinals
+
+on testControlOfVariable
+  put the long id of this card into tC
+  assertEqual the short name of control 2 of tC, "GS"
+  assertEqual the short name of last control of tC, "Last"
+  put empty into tList
+  repeat with i = 1 to 3
+    put the short name of control i of tC & "," after tList
+  end repeat
+  assertEqual tList, "Poly,GS,Note,"
+  -- (another card's)
+  put the long id of card "Other" into tFar
+  assertEqual the short name of control 1 of tFar, "FarShape"
+  assertEqual the short name of control 2 of tFar, "Far"
+  assertEqual the short name of last control of tFar, "Far"
+  assertEqual word 1 to 2 of the long id of control 2 of tFar, "button id"
+  -- (the stack's: its card shown)
+  put the long id of this stack into tS
+  assertEqual the short name of control 1 of tS, "Poly"
+  assertEqual the short name of last control of tS, "Last"
+  -- (a group's: its members)
+  put the long id of group "Grp" into tG
+  assertEqual the short name of control 2 of tG, "GF"
+  assertEqual the short name of last control of tG, "GS"
+  assertEqual the number of controls of tG, 3
+end testControlOfVariable
+
+on testExists
+  assert exists(button "Note")
+  assertFalse exists(button "Nope")
+  assert exists(control 1)
+  assertFalse exists(group "Nope")
+  assert exists(card "Other")
+  assert exists(last group)
+  put the long id of button "Note" into tB
+  put the long id of graphic "Poly" into tP
+  assert exists(tB)
+  assert exists(tP)
+  assertFalse exists(nothingHere)
+  assertFalse exists("button 99")
+  -- (OpenXTalk's words of a long id read back: graphic id 2 of card id 3001 of stack …)
+  assertEqual the short name of tP, "Poly"
+  assertEqual the number of lines of the script of tB, 3
+  delete button "Note"
+  assertFalse exists(tB)
+end testExists
+
+on testDeleteByWords
+  delete group 2
+  assertEqual the number of groups && the number of controls, "1 6"
+  assertFalse there is a button "Last"
+  delete last control
+  assertEqual the number of controls, 5
+  delete last group
+  assertEqual the number of groups && the number of controls, "0 3"
+end testDeleteByWords
+
+on testNegativeChunksInDelete
+  put "abc, " into t
+  delete char -2 to -1 of t
+  assertEqual t, "abc"
+  put "abcde" into t
+  delete char -2 of t
+  assertEqual t, "abce"
+  put "a,b,c" into t
+  delete item -1 of t
+  assertEqual t, "a,b"
+  put "one two three" into t
+  delete word 2 to -1 of t
+  assertEqual t, "one"
+  -- (before the first: nothing)
+  put "xyz" into t
+  delete char -9 of t
+  assertEqual t, "xyz"
+end testNegativeChunksInDelete
+
+on testGroupWordsInText
+  -- (TalkWords reads group as panel in a reference, never in a quoted text)
+  assertEqual word 2 to 3 of "Pick group 2 now", "group 2"
+  assertEqual "last group", "last" && "group"
+  assertEqual "group id 3 (x)", "group" && "id 3 (x)"
+end testGroupWordsInText
+
+on testDeleteFiles
+  put specialFolderPath("temporary") & "/hz-oxt-words-" & the milliseconds into tDir
+  create folder tDir
+  assertEqual the result, ""
+  put tDir & "/gone.txt" into tFile
+  open file tFile
+  write "x" to file tFile
+  close file tFile
+  assert there is a file tFile
+  -- (a folder with a file in it stays)
+  delete folder tDir
+  assertEqual the result, "can't delete that file"
+  delete file tFile
+  assertEqual the result, ""
+  assertFalse there is a file tFile
+  delete file tFile
+  assertEqual the result, "can't delete that file"
+  delete folder tDir
+  assertEqual the result, ""
+  assertFalse there is a folder tDir
+end testDeleteFiles

@@ -88,6 +88,18 @@ final class MessagePathTrace {
 
 	static int version(){ return version; }
 
+	/** The stack closes: the messages that ran in it go, there is no script of theirs to open any more */
+	static void stackClosed(OStack stack){
+		synchronized(events){
+			if(events.removeIf(e -> ranIn(e, stack))) version++;
+		}
+	}
+	private static boolean ranIn(Event e, OStack stack){
+		if(stack.owns(e.target)) return true;
+		for(Visit v : e.visits) if(stack.owns(v.object) || v.self!=null && stack.owns(v.self)) return true;
+		return false;
+	}
+
 	static void clear(){
 		synchronized(events){ events.clear(); version++; }
 	}

@@ -1,0 +1,273 @@
+# The steps of the walk2D checks (PATHFINDING-2D-SPEC-ja.md §10): the same stack played by HyperZebra (tests/Walk2DExportCheck.java)
+# and by Godot (tests/data/godot/tween.gd, the same words as tests/data/tween/steps.txt). The points of every way, the ends,
+# the cells come to and the texts of the errors have to be the same; the places on the way near each other.
+card Boards
+case clean
+do someBoards 60
+show gSaw
+card Maze
+case putBack
+do someWays "free", 60, 330, 200
+show gSaw
+do someWays 8, 60, 330, 200
+show gSaw
+do someWays 4, 60, 330, 200
+show gSaw
+do somePoints 80, 330, 200
+show gSaw
+do set the walkWays of sprite "Cat" to free
+show walkPath2D(the long id of sprite "Cat", 152, 8) is empty
+show walkPoint2D(152, 8)
+show the walkCell of this card
+show the walkCost of tile 5 of tileset2D "T"
+do someWays 1, 1, 330, 200
+show gErr
+case across
+show the walking of sprite "Cat"
+show the result
+ticks 40
+near 6 the loc of sprite "Cat"
+show the walkDirection of sprite "Cat"
+ticks 240
+show the loc of sprite "Cat"
+show the walking of sprite "Cat"
+show gLog
+show gSteps
+case byCells
+ticks 60
+near 6 the loc of sprite "Cat"
+ticks 360
+show the loc of sprite "Cat"
+show gSteps
+show gLog
+case toHero
+ticks 200
+show the loc of sprite "Cat"
+show gLog
+case afterHero
+ticks 60
+near 8 the loc of sprite "Cat"
+ticks 400
+show gLog
+near 40 the loc of sprite "Cat"
+show the loc of sprite "Hero"
+case slowly
+ticks 30
+do set the tile of cell 9,6 of tileLayer2D "G" to 1
+ticks 30
+near 20 the loc of sprite "Cat"
+ticks 600
+show the loc of sprite "Cat"
+show gLog
+case slowly
+ticks 30
+do set the loc of sprite "Stone" to 152,104
+ticks 700
+show the loc of sprite "Cat"
+show gLog
+case noWay
+show gSaw
+ticks 300
+show the loc of sprite "Cat"
+show gLog
+case waits
+ticks 120
+show gSaw
+show gLog
+case spins
+ticks 2
+show gSaw
+show gLog
+case steers
+ticks 20
+send steer
+ticks 180
+show gSteps
+show gLog
+show the loc of sprite "Cat"
+case clips
+show the animation of sprite "Cat"
+ticks 70
+show the animation of sprite "Cat"
+ticks 60
+show the animation of sprite "Cat"
+ticks 100
+show the animation of sprite "Cat"
+show the frame of sprite "Cat"
+show gSteps
+case grows
+ticks 200
+show the loc of sprite "Cat"
+show gLog
+do set the hitBox of sprite "Cat" to empty
+case across
+ticks 30
+do set the left of sprite "Cat" to 60
+show the walking of sprite "Cat"
+ticks 30
+show the loc of sprite "Cat"
+show gLog
+case across
+ticks 30
+do tween the loc of sprite "Cat" to 60,60 in 0.2 seconds
+show the walking of sprite "Cat"
+ticks 30
+show the loc of sprite "Cat"
+show gLog
+case across
+ticks 30
+do stop walk2D sprite "Cat"
+show the walking of sprite "Cat"
+ticks 30
+show gLog
+# a card left and shown again: it goes on
+case across
+ticks 30
+do go card "Open"
+ticks 60
+do go card "Maze"
+show the walking of sprite "Cat"
+ticks 240
+show the loc of sprite "Cat"
+show gLog
+case across
+do delete sprite "Gone"
+do walk2D sprite "Cat" to sprite "Gone"
+show gErr is empty
+card Open
+case putBack
+show the walkCell of this card
+do someWays "free", 60, 512, 342
+show gSaw
+do someWays 8, 60, 512, 342
+show gSaw
+do somePoints 60, 512, 342
+show gSaw
+do set the walkCell of this card to 10
+do someWays "free", 40, 512, 342
+show gSaw
+do set the walkCell of this card to empty
+show the walkCell of this card
+case past
+ticks 200
+show the loc of sprite "Cat"
+show gLog
+case hides
+show gSaw
+case slowly
+ticks 60
+do set the loc of card button "B" to 200,30
+ticks 340
+show the loc of sprite "Cat"
+show gLog
+do set the obstacle of card button "B" to false
+show the obstacle of card button "B"
+do set the obstacle of card button "B" to true
+card Floor
+case putBack
+show the walkCell of this card
+show the walkable of card shape "Egg"
+do someWays "free", 60, 512, 342
+show gSaw
+do someWays 4, 60, 512, 342
+show gSaw
+do somePoints 80, 512, 342
+show gSaw
+case round
+ticks 200
+show the loc of sprite "Cat"
+show gLog
+case offIt
+show gSaw
+ticks 200
+show the loc of sprite "Cat"
+show gLog
+# tiles, and a shape to walk on that goes past them
+card Shore
+case putBack
+show the walkCell of this card
+do someWays "free", 60, 512, 342
+show gSaw
+do someWays 4, 60, 512, 342
+show gSaw
+do someWays 8, 60, 512, 342
+show gSaw
+do somePoints 80, 512, 342
+show gSaw
+case round
+ticks 200
+show the loc of sprite "Cat"
+show gLog
+case offIt
+show gSaw
+ticks 200
+show the loc of sprite "Cat"
+show gLog
+card Floor
+# the errors
+case putBack
+do walk2D sprite "Cat"
+show gErr
+do walk2D sprite "Cat" to
+show gErr
+do walk2D sprite "Cat" to "here"
+show gErr
+do walk2D card shape "Egg" to 10,10
+show gErr
+do walk2D sprite "Cat" to sprite "Cat"
+show gErr
+do walk2D sprite "Cat" to cell 4
+show gErr
+do walk2D sprite "Cat" to 10,10 within 5
+show gErr
+do walk2D sprite "Cat" to sprite "Hero" within -1
+show gErr
+do walk2D sprite "Cat" to sprite "Hero" within far
+show gErr
+do walk2D sprite "Cat" to 10,10 at speed 0
+show gErr
+do walk2D sprite "Cat" to 10,10 at speed fast
+show gErr
+do stop walk2D card shape "Egg"
+show gErr
+do stop walk2D
+show gErr
+do set the walkWays of sprite "Cat" to 5
+show gErr
+do set the walkSpeed of sprite "Cat" to -3
+show gErr
+do set the walkDirection of sprite "Cat" to up
+show gErr
+do set the walking of sprite "Cat" to true
+show gErr
+do set the walking of sprite "Cat" to maybe
+show gErr
+do set the obstacle of sprite "Cat" to maybe
+show gErr
+do set the walkCell of this card to 1
+show gErr
+do set the walkCell of this card to small
+show gErr
+do set the walkable of card shape "Egg" to 3
+show gErr
+do set the obstacle of card shape "Egg" to 3
+show gErr
+do get walkPath2D(the long id of sprite "Cat")
+show gErr
+do get walkPath2D("Nobody", 3, 4)
+show gErr
+do get walkPoint2D(3)
+show gErr
+do get walkPoint2D(3, 4, 5)
+show gErr
+do get cellPath("...", 1, 1)
+show gErr
+do get cellPath("...", 0, 0, 2, 0, "#", 5)
+show gErr
+do get cellPath("...", 0, 0, x, 0)
+show gErr
+do get cellReach("...", 0)
+show gErr
+show cellPath("..." & return & ".#.", "0,0", "2,1")
+show cellReach("..." & return & ".#.", 0, 0, 2)
+show cellPath("...", 0, 0, 9, 0) is empty

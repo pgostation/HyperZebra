@@ -88,10 +88,11 @@ final class PpcMultiprocessing implements ThreadManager68k.MpHooks {
 		long now=System.nanoTime();
 		return duration>=0?now+duration*1_000_000L:now+(-(long)duration)*1_000L;
 	}
-	/** A blocking wait of the running task on object {@code id}: true when {@code ready} held before the timeout. */
-	private boolean await(int id,BooleanSupplier ready,int duration) throws M68kException {
+	/** A blocking wait of the running task on object {@code id}, then {@code end} with whether {@code ready} held before the
+	 *  timeout. The call goes on in {@code end}, maybe later and from elsewhere: it must be the last thing the native does. */
+	private void await(int id,BooleanSupplier ready,int duration,ThreadManager68k.WaitEnd end) throws M68kException {
 		Task me=current();me.blockedOn=id;
-		try{return threads().waitFor(cpu68(),ready,deadline(duration));}finally{me.blockedOn=0;}
+		threads().await(cpu68(),ready,deadline(duration),ok->{me.blockedOn=0;end.done(ok);});
 	}
 	private long readTime(int p) throws M68kCpuException {return (long)memory.readLong(p)<<32|memory.readLong(p+4)&0xffffffffL;}
 	private void writeTime(int p,long t) throws M68kCpuException {if(p!=0){memory.writeLong(p,(int)(t>>>32));memory.writeLong(p+4,(int)t);}}
@@ -182,6 +183,7 @@ final class PpcMultiprocessing implements ThreadManager68k.MpHooks {
 			app();
 			final Task t=new Task();t.entry=entry;t.param=param;t.queue=queue;t.term1=term1;t.term2=term2;
 			ThreadManager68k.ThreadRecord rec=threads().newTask(cpu68(),stackSize,cpu->{int result=rt.cpu.call(t.entry,t.param);ended(t,result);},(options&CREATE_SUSPENDED)!=0);
+			if(rec!=null){rec.entry=t.entry;rec.param=t.param;rec.end=result->ended(t,result);} // (a task on the program's own Java stack)
 			if(rec==null){r.ret(INSUFFICIENT_RESOURCES_ERR);return;}
 			add(t);t.rec=rec;byRecord.put(rec,t);
 			if((options&CREATE_SUSPENDED)!=0)t.inException=true; // held until MPDisposeTaskException resumes it
@@ -227,8 +229,7 @@ final class PpcMultiprocessing implements ThreadManager68k.MpHooks {
 			if(proc==0){r.ret(0);return;}
 			if(current().rec==null){r.ret(rt.cpu.call(proc,param));return;}
 			final Remote call=new Remote(proc,param);remotes.add(call);threads();
-			threads().waitFor(cpu68(),()->call.done,ThreadManager68k.FOREVER);
-			r.ret(call.result);};
+			threads().await(cpu68(),()->call.done,ThreadManager68k.FOREVER,ok->r.ret(call.result));};
 		l.register(null,"MPRemoteCall",remote);
 		l.register(null,"_MPRPC",remote);
 	}
@@ -241,10 +242,10 @@ final class PpcMultiprocessing implements ThreadManager68k.MpHooks {
 		l.register(null,"MPWaitOnQueue",(r,c)->{ // (queue, void **param1, **param2, **param3, timeout)
 			int id=r.arg(0),p1=r.arg(1),p2=r.arg(2),p3=r.arg(3),timeout=r.arg(4);
 			Queue q=get(id,Queue.class);if(q==null){r.ret(INVALID_ID_ERR);return;}
-			boolean ok=await(id,()->q.deleted||!q.messages.isEmpty(),timeout);
-			if(q.deleted){r.ret(DELETED_ERR);return;}
-			if(!ok){r.ret(TIMEOUT_ERR);return;}
-			int[] m=q.messages.poll();out(p1,m[0]);out(p2,m[1]);out(p3,m[2]);r.ret(NO_ERR);});
+			await(id,()->q.deleted||!q.messages.isEmpty(),timeout,ok->{
+				if(q.deleted){r.ret(DELETED_ERR);return;}
+				if(!ok){r.ret(TIMEOUT_ERR);return;}
+				int[] m=q.messages.poll();out(p1,m[0]);out(p2,m[1]);out(p3,m[2]);r.ret(NO_ERR);});});
 		l.register(null,"MPSetQueueReserve",(r,c)->{Queue q=get(r.arg(0),Queue.class);if(q==null){r.ret(INVALID_ID_ERR);return;}q.reserve=r.arg(1);r.ret(NO_ERR);}); // notifications never run out of room here
 		// semaphores (MPCreateBinarySemaphore is MPCreateSemaphore(1, 1, s))
 		l.register(null,"MPCreateSemaphore",(r,c)->{ // (maximumValue, initialValue, MPSemaphoreID *semaphore)
@@ -257,10 +258,10 @@ final class PpcMultiprocessing implements ThreadManager68k.MpHooks {
 			s.value++;r.ret(NO_ERR);});
 		l.register(null,"MPWaitOnSemaphore",(r,c)->{ // (semaphore, timeout)
 			int id=r.arg(0),timeout=r.arg(1);Semaphore s=get(id,Semaphore.class);if(s==null){r.ret(INVALID_ID_ERR);return;}
-			boolean ok=await(id,()->s.deleted||s.value!=0,timeout);
-			if(s.deleted){r.ret(DELETED_ERR);return;}
-			if(!ok){r.ret(TIMEOUT_ERR);return;}
-			s.value--;r.ret(NO_ERR);});
+			await(id,()->s.deleted||s.value!=0,timeout,ok->{
+				if(s.deleted){r.ret(DELETED_ERR);return;}
+				if(!ok){r.ret(TIMEOUT_ERR);return;}
+				s.value--;r.ret(NO_ERR);});});
 		// critical regions: recursive for the task that owns one (every Thread Manager thread is the application's task)
 		l.register(null,"MPCreateCriticalRegion",(r,c)->{int p=r.arg(0);if(p==0){r.ret(PARAM_ERR);return;}out(p,add(new Region()).id);r.ret(NO_ERR);});
 		l.register(null,"MPDeleteCriticalRegion",(r,c)->{Region g=get(r.arg(0),Region.class);if(g==null){r.ret(INVALID_ID_ERR);return;}delete(g);r.ret(NO_ERR);});
@@ -268,10 +269,10 @@ final class PpcMultiprocessing implements ThreadManager68k.MpHooks {
 			int id=r.arg(0),timeout=r.arg(1);Region g=get(id,Region.class);if(g==null){r.ret(INVALID_ID_ERR);return;}
 			Task me=current();
 			if(g.owner==me){g.count++;r.ret(NO_ERR);return;}
-			boolean ok=await(id,()->g.deleted||g.owner==null||g.owner.ended,timeout);
-			if(g.deleted){r.ret(DELETED_ERR);return;}
-			if(!ok){r.ret(TIMEOUT_ERR);return;}
-			g.owner=me;g.count=1;r.ret(NO_ERR);});
+			await(id,()->g.deleted||g.owner==null||g.owner.ended,timeout,ok->{
+				if(g.deleted){r.ret(DELETED_ERR);return;}
+				if(!ok){r.ret(TIMEOUT_ERR);return;}
+				g.owner=me;g.count=1;r.ret(NO_ERR);});});
 		l.register(null,"MPExitCriticalRegion",(r,c)->{
 			Region g=get(r.arg(0),Region.class);if(g==null){r.ret(INVALID_ID_ERR);return;}
 			if(g.owner!=current()){r.ret(INSUFFICIENT_RESOURCES_ERR);return;} // not the owner
@@ -283,10 +284,10 @@ final class PpcMultiprocessing implements ThreadManager68k.MpHooks {
 		l.register(null,"MPSetEvent",(r,c)->{Event e=get(r.arg(0),Event.class);if(e==null){r.ret(INVALID_ID_ERR);return;}e.flags|=r.arg(1);r.ret(NO_ERR);});
 		l.register(null,"MPWaitForEvent",(r,c)->{ // (event, MPEventFlags *flags, timeout)
 			int id=r.arg(0),p=r.arg(1),timeout=r.arg(2);Event e=get(id,Event.class);if(e==null){r.ret(INVALID_ID_ERR);return;}
-			boolean ok=await(id,()->e.deleted||e.flags!=0,timeout);
-			if(e.deleted){r.ret(DELETED_ERR);return;}
-			if(!ok){out(p,0);r.ret(TIMEOUT_ERR);return;}
-			out(p,e.flags);e.flags=0;r.ret(NO_ERR);});
+			await(id,()->e.deleted||e.flags!=0,timeout,ok->{
+				if(e.deleted){r.ret(DELETED_ERR);return;}
+				if(!ok){out(p,0);r.ret(TIMEOUT_ERR);return;}
+				out(p,e.flags);e.flags=0;r.ret(NO_ERR);});});
 		// notifications: up to one queue (with its message), one semaphore and one event group (with its flags)
 		l.register(null,"MPCreateNotification",(r,c)->{int p=r.arg(0);if(p==0){r.ret(PARAM_ERR);return;}out(p,add(new Notification()).id);r.ret(NO_ERR);});
 		l.register(null,"MPDeleteNotification",(r,c)->{Notification n=get(r.arg(0),Notification.class);if(n==null){r.ret(INVALID_ID_ERR);return;}delete(n);r.ret(NO_ERR);});
@@ -309,7 +310,7 @@ final class PpcMultiprocessing implements ThreadManager68k.MpHooks {
 		PpcRuntime.Native delay=(r,c)->{ // (AbsoluteTime *expirationTime)
 			int p=r.arg(0);if(p==0){r.ret(PARAM_ERR);return;}
 			long until=readTime(p);
-			threads().waitFor(cpu68(),()->false,until);r.ret(NO_ERR);};
+			threads().await(cpu68(),()->false,until,ok->r.ret(NO_ERR));};
 		l.register(null,"MPDelayUntil",delay);
 		l.register(null,"MPDelayUntilSys",delay);
 		l.register(null,"MPCreateTimer",(r,c)->{int p=r.arg(0);if(p==0){r.ret(PARAM_ERR);return;}Timer t=add(new Timer());timers.add(t);out(p,t.id);threads();r.ret(NO_ERR);});
@@ -379,8 +380,8 @@ final class PpcMultiprocessing implements ThreadManager68k.MpHooks {
 			if(handler==null){abort(t);r.ret(NO_ERR);return;}
 			t.inException=true;t.exceptionKind=kind;threads().setSuspended(t.rec,true);
 			handler.messages.add(new int[]{t.id,kind,0});
-			if(t==current())threads().waitFor(cpu68(),()->!t.inException,ThreadManager68k.FOREVER); // it stops right here until resumed
-			r.ret(NO_ERR);});
+			if(t==current())threads().await(cpu68(),()->!t.inException,ThreadManager68k.FOREVER,ok->r.ret(NO_ERR)); // it stops right here until resumed
+			else r.ret(NO_ERR);});
 		l.register(null,"MPDisposeTaskException",(r,c)->{ // (task, action): resume (step/branch tracing ignored) or propagate
 			Task t=get(r.arg(0),Task.class);int action=r.arg(1);
 			if(t==null){r.ret(INVALID_ID_ERR);return;}

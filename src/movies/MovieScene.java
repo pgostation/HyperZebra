@@ -47,6 +47,7 @@ final class MovieScene implements AutoCloseable {
         stack.width=original.width;
         stack.height=original.height;
         stack.legacyTextEncoding=original.legacyTextEncoding;
+        original.addPartFonts();
         stack.fontList.addAll(original.fontList);
         stack.styleList.addAll(original.styleList);
         stack.effects=original.effects;

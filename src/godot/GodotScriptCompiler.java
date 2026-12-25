@@ -110,7 +110,7 @@ final class GodotScriptCompiler {
 		int i = 0, n = s.length();
 		while (i < n) {
 			char c = s.charAt(i);
-			if (c == ' ' || c == '\t' || c == '\u00a0' || c == '\r') { i++; continue; }
+			if (Character.isWhitespace(c) || c == '\u00a0') { i++; continue; } // (a full-width space too)
 			if (c == '-' && i + 1 < n && s.charAt(i + 1) == '-') break; // a comment
 			if (c == '"' || c == '“' || c == '”') {
 				int e = i + 1;
@@ -220,8 +220,8 @@ final class GodotScriptCompiler {
 		"drag", "edit", "export", "find", "flash", "import", "mark", "open", "palette", "picture", "pop", "print", "push", "read",
 		"request", "reply", "reset", "save", "select", "sort", "start", "stop", "type", "unmark", "write", "speak", "launch",
 		"local", "constant", "call", "insert", "remove", "spawn", "move", "rotate", "set3d", "stepframe", "copy", "paste", "undo",
-		"cut", "clear", "doscript", "load", "go3d", "lock", "unlock", "show", "hide", "enable", "disable", "subtract", "multiply",
-		"shake", "emit", "pause", "duplicate", "reveal",
+		"cut", "clear", "doscript", "load", "post", "go3d", "lock", "unlock", "show", "hide", "enable", "disable", "subtract", "multiply",
+		"shake", "emit", "pause", "duplicate", "reveal", "walk2d",
 		"divide", "add", "put", "get", "set", "go", "visual", "answer", "ask", "play", "send", "dispatch", "wait", "beep", "do",
 		"global", "pass", "exit", "return", "if", "repeat", "end", "else", "then", "next");
 
@@ -235,7 +235,6 @@ final class GodotScriptCompiler {
 		Map.entry("blast2d", "the 2D physics"), Map.entry("raycastbody2d", "the 2D physics"), Map.entry("bodiesnear2d", "the 2D physics"),
 		Map.entry("bodiesin2d", "the 2D physics"), Map.entry("bodies2d", "the 2D physics"));
 	static final Map<String, String> PROPS_NOT_IN_GODOT_YET = Map.ofEntries(
-		Map.entry("textruby", "ruby"), Map.entry("rubytext", "ruby"),
 		Map.entry("gravity2d", "the 2D physics"), Map.entry("walls2d", "the 2D physics"), Map.entry("physics", "the 2D physics"),
 		Map.entry("mass", "the 2D physics"), Map.entry("friction", "the 2D physics"), Map.entry("bounce", "the 2D physics"),
 		Map.entry("damping", "the 2D physics"), Map.entry("collider", "the 2D physics"), Map.entry("collisiongroup", "the 2D physics"),
@@ -256,7 +255,7 @@ final class GodotScriptCompiler {
 	static {
 		for (String f : new String[] {"ticks", "seconds", "secs", "date", "time", "mouse", "mouseh", "mousev", "mouseloc", "mouseclick",
 			"clickh", "clickv", "clickloc", "shiftkey", "optionkey", "commandkey", "cmdkey", "controlkey", "result", "paramcount",
-			"params", "random", "milliseconds", "millisecs", "screenrect", "screenloc", "screenrects", "workingscreenrects", "workingscreenrect", "version", "systemversion", "environment", "platform", "foundtext", "selection",
+			"params", "random", "milliseconds", "millisecs", "screenrect", "screenloc", "screenrects", "workingscreenrects", "workingscreenrect", "version", "systemversion", "environment", "platform", "interpreter", "xionname", "xionversion", "foundtext", "selection",
 			"sound", "tool", "menus", "stacks", "windows", "diskspace", "heapspace", "stackspace", "longdate", "shortdate", "abbrdate",
 			"longtime", "shorttime", "key", "keys", "capslockkey", "keysdown", "selectedtext", "selectedchunk", "selectedline", "selectedfield",
 			"foundchunk", "foundline", "foundfield", "clicktext", "clickchunk", "clickline", "suspended", "freesize", "abbrevdate",
@@ -337,17 +336,28 @@ final class GodotScriptCompiler {
 		"mousereleased", "framemouseloc", "padheld", "padpressed", "padreleased", "padaxis", "gamepaused", "framecount", "gametime",
 		"touches", "touchloc", "actionheld", "actionpressed", "actionreleased", "actionaxis", "actionvector", "actiondevice",
 		"spritesat", "spritesin", "spritesof", "nearestsprite", "spritehits", "spritestouch", "clicksprite", "tileat", "tiletypeat",
-		"solidat", "cellat", "cellrect", "tilemapfromtext", "stageloc", "cardloc", "savedvalue", "savedata", "saveslot", "saveslots");
+		"solidat", "cellat", "cellrect", "tilemapfromtext", "stageloc", "cardloc", "savedvalue", "savedata", "saveslot", "saveslots", "tweens",
+		"soundchannels", "currentdialogue", "walkpath2d", "walkpoint2d", "cellpath", "cellreach"); // (PATHFINDING-2D-SPEC-ja.md §3.4)
+
+	/** The functions for data the runtime has (HZData.FUNCTIONS), after the stack's own handlers too */
+	static final Set<String> DATA_FUNCTIONS = Set.of("jsontoarray", "arraytojson", "binaryencode", "binarydecode", "byteoffset",
+		"messagedigest", "compress", "decompress", "codepointtonum", "numtocodepoint", "baseconvert", "imagesize", "imagecreate",
+		"imagecombine", "imagetoarray", "arraytoimage");
+
+	/** The functions that put into the variables they are given after their first two values */
+	static final Set<String> INTO_VARIABLES = Set.of("matchtext", "matchchunk", "binarydecode");
 
 	/** The properties of 3D objects the runtime has (HZNode3D's, an emitter3D's, the card's 3D settings, a part put in the 3D
 	 *  space: HZPlace3D.PROPERTIES): a set of one of them on an object is not told as doing nothing */
 	static final Set<String> NODE3D_PROPS = Set.of(
 		"alpha", "ambientcolor", "ambientintensity", "angularvelocity", "animation", "animationblend", "animationduration",
 		"animationlooping", "animationplaying", "animations", "animationspeed", "animationtime", "antialias", "asset", "attachbone",
-		"awake", "bakedfrom", "bendstiffness", "billboard", "blend", "bounce", "camera", "castsshadow", "children", "collide",
+		"awake", "bakedfrom", "bendstiffness", "billboard", "blend", "blockscamera", "bounce", "camera", "castsshadow", "children", "collide",
 		"collidebounce", "collidelife", "collider", "collideswith", "collisiongroup", "color", "colour", "cutout", "damping",
 		"deletewhendone", "direction", "directional", "doublesided", "drag", "duration", "emissive", "emissivetexture", "emitrate",
-		"emitshape", "emitting", "expression", "facing", "far", "fieldofview", "file", "flat", "fog", "force", "friction", "gaze",
+		"emitshape", "emitting", "expression", "facing", "far", "fieldofview", "file", "flat", "fog", "followavoid",
+		"followbehind", "followbounds", "followcontrol", "followdistance", "following", "followlag", "followoffset", "followpitch",
+		"followtarget", "followyaw", "force", "friction", "gaze",
 		"gravity", "grounded", "handpose", "height", "idleanimation", "innerconeangle", "intensity", "joint", "jointaxis", "jointbreak",
 		"jointlimits", "jointmotor", "jointpoint", "jointspring", "jointto", "layer", "lifetime", "lighttype", "lit", "lit3d",
 		"loc3d", "mapping", "mappingsize", "mass", "materialpreset", "materials", "maxparticles", "maxslope", "metallic", "name",
@@ -359,8 +369,8 @@ final class GodotScriptCompiler {
 		"shadercolour", "shaderparams", "shadows", "sharedproperties", "size", "sky3d", "skycolor", "sound3d", "soundrange",
 		"soundvolume", "space", "space3d", "specular", "speed", "spin", "spot", "spread", "stepheight", "steprate", "stiffness",
 		"stretch", "subemitcount", "subemitter", "sunlight3d", "texture", "textureflow", "texturerepeat", "texturesmooth",
-		"thickness", "toonsteps", "torque", "transform", "triangles", "trigger", "turbulence", "turnspeed", "unlit", "uvs",
-		"velocity", "vertices", "visible", "walk", "walkable", "walkanimation", "walking", "walkradius", "walkspeed", "walkstride",
+		"thickness", "tint", "toonsteps", "torque", "transform", "triangles", "trigger", "turbulence", "turnspeed", "turntowalk", "unlit", "uvs",
+		"velocity", "vertices", "view", "viewoffset", "visible", "walk", "walkable", "walkanimation", "walking", "walkradius", "walkspeed", "walkstride",
 		"wind", "worldposition", "worldrotation");
 
 	/** The 3D functions the runtime has (HZWords3D.FUNCTIONS): after the stack's own handlers (HZ.call_function), as
@@ -371,7 +381,7 @@ final class GodotScriptCompiler {
 
 	static final Set<String> WORDS3D_FUNCTIONS = Set.of("clicknode3d", "clickpoint3d", "clicknormal3d", "screenloc3d", "ray3d",
 		"raycast3d", "texturefromimagedata3d", "raycastbody3d", "spherecastbody3d", "bodiesnear3d", "bodiesin3d", "presets3d",
-		"height3d", "bounds3d", "rooms3d", "walkpoint3d", "walkpath3d", "distance3d", "nodesnear3d", "shaders3d");
+		"height3d", "bounds3d", "rooms3d", "walkpoint3d", "walkpath3d", "distance3d", "nodesnear3d", "shaders3d", "cameravector3d");
 
 	/** G1 runs the value function only on a fixed text; the rest waits for the small interpreter (G2) */
 	static final Set<String> LATER_FUNCTIONS = Set.of("value", "merge");
@@ -387,6 +397,9 @@ final class GodotScriptCompiler {
 		"lines", "byte", "bytes", "token", "tokens", "sentence", "paragraph", "codepoint", "codeunit");
 
 	/** Properties G1 sets and reads on parts, cards and backgrounds */
+	/** The state machine's words (hz_states.gd): a set of them is awaited */
+	static final Set<String> STATE_PROPS = Set.of("state", "statetime", "previousstate", "states", "statespeed", "statetimeout");
+
 	static final Set<String> PART_PROPS = Set.of("name", "visible", "rect", "rectangle", "loc", "location", "left", "top", "right",
 		"bottom", "width", "height", "topleft", "bottomright", "hilite", "highlight", "hilight", "enabled", "textfont", "textsize",
 		"textstyle", "textalign", "locktext", "showname", "autohilite", "autohighlight", "icon", "style", "textheight", "dontwrap",
@@ -394,12 +407,18 @@ final class GodotScriptCompiler {
 		"forecolor", "backcolor", "textcolor", "fillcolor", "rotation", "kind", "script", "cantdelete", "dontsearch", "marked",
 		"showpict", "owner", "mouseh", "mousev", "shownchars", "revealing", "revealspeed", "revealpause", "revealsound", "label",
 		"blendingmode", "blendinglevel", "cooldown", "cooldownleft", "foregroundcolor", "backgroundcolor", "effects", "effectstrength",
-		"pictureeffects", "pictureeffectstrength", "contents", "hilitedbutton", "hilitedbuttonname", "hilitedbuttonid", "behavior");
+		"pictureeffects", "pictureeffectstrength", "contents", "hilitedbutton", "hilitedbuttonname", "hilitedbuttonid", "behavior",
+		"partnumber", "botright", "cantmodify", "autotab", "autoselect", "multiplelines", "fixedlineheight", "scroll", "htmltext", "rubytext",
+		"textruby", "textoutlinewidth", "textoutlinecolor", "selectedline", "selectedlines", "selectedtext", "checkmark", "commandchar",
+		"cmdchar", "markchar", "menumessage", "menumsg", "animationloc", "animationopacity", "animationreset");
 
 	/** A shape's own properties the runtime has (G4: HZ._shape_prop / _set_shape_prop, OShape.scriptProperty's) */
 	static final Set<String> SHAPE_PROPS = Set.of("fill", "stroke", "strokewidth", "path", "points", "sides", "polysides", "roundradius",
 		"gradientstart", "gradientend", "gradienttype", "gradientpoints", "gradientangle", "outlines", "outlinewidth", "outlinecolor",
 		"shadows", "shadowoffset", "shadowwidth", "shadowblur", "shadowcolor");
+
+	/** The stack's settings of its game the runtime has (HZ.STACK_SETTINGS) */
+	static final Set<String> STACK_PROPS = Set.of("spawnlimit", "pausewheninactive", "showstats");
 
 	/** The game's properties the runtime has (G3): a sprite's (HZSprite.PROPERTIES) and a card's or background's sprite layer
 	 *  and loop (HZGame.LAYER_PROPS) */
@@ -408,11 +427,13 @@ final class GodotScriptCompiler {
 		"tint3d", "vignette3d", "skylight3d", "groundlight3d", "defaultshader3d", "defaultshaderparams3d", "defaultshadercolor3d",
 		"dither3d", "dithersize3d", "ditherink3d", "ditherpaper3d", "bloom3d", "paper3d");
 	static final Set<String> GAME_PROPS = Set.of("loc", "location", "width", "height", "rect", "rectangle", "rotation", "scale",
-		"fliph", "flipv", "opacity", "visible", "depth", "icon", "animation", "frame", "animationrate", "looping", "fill", "velocity",
+		"fliph", "flipv", "opacity", "visible", "depth", "icon", "animation", "frame", "animationrate", "looping", "fill", "region", "tint", "keytolerance", "keyfeather", "velocity",
 		"group", "hitbox", "hittest", "hitshape", "pickable", "smooth", "number", "spawned", "template", "left", "top", "right",
 		"bottom", "topleft", "bottomright", "offscreen", "offscreenmargin", "tilecollide", "tilecontacts", "spritelayer",
 		"spritescroll", "hitgroups", "spritezoom", "spritefollow", "camerashake", "spritefollowlag", "spritedeadzone",
 		"spritelookahead", "spritepixelsnap", "spritebounds", "spritefollowrect", "steprate",
+		// (walking by itself: PATHFINDING-2D-SPEC-ja.md §3.2)
+		"walkspeed", "walkways", "walking", "walkdirection", "walkanimation", "idleanimation", "obstacle", "walkable", "walkcell", "walkcost",
 		// (an emitter2D's: OEmitter.PROPERTIES, TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §4.2)
 		"emitrate", "duration", "deletewhendone", "emitshape", "lifetime", "speed", "direction", "spread", "gravity", "drag", "size",
 		"color", "colour", "spin", "particle", "blend", "attachto", "offset", "space", "maxparticles", "seed", "emitting", "preset",
@@ -426,8 +447,8 @@ final class GodotScriptCompiler {
 	/** Properties of HyperCard itself G1 knows (the rest are kept with a warning: G2) */
 	static final Set<String> GLOBAL_PROPS = Set.of("lockscreen", "lockmessages", "lockrecent", "itemdelimiter", "numberformat", "lockerrordialogs",
 		"cursor", "userlevel", "blindtyping", "powerkeys", "textarrows", "dragspeed", "editbkgnd", "language", "messagewatcher",
-		"variablewatcher", "usermodify", "randomseed", "scripttextfont", "scripttextsize", "longwindowtitles", "printmargins",
-		"soundchannel", "linedelimiter", "casesensitive", "displaylanguage", "defaultfolder", "multiple", "multispace",
+		"variablewatcher", "usermodify", "randomseed", "dialogueauto", "dialogueskip", "dialoguelog", "scripttextfont", "scripttextsize", "longwindowtitles", "printmargins",
+		"soundchannel", "playloudness", "linedelimiter", "casesensitive", "displaylanguage", "defaultfolder", "multiple", "multispace",
 		"centered", "filled", "grid", "linesize", "pattern", "polysides", "brush", "textfont", "textsize", "textstyle", "textalign",
 		"textheight", "dialingtime", "dialingvolume", "traceDelay", "tracedelay", "address", "hidemenubar", "stacksinuse",
 		"clicknode3d", "clickpoint3d", "clicknormal3d", "presets3d", "shaders3d");
@@ -463,6 +484,8 @@ final class GodotScriptCompiler {
 		/** The script's own variables and constants the handler sees (lower name): members of the object, not declared in it */
 		final HashSet<String> members = new HashSet<>();
 		boolean usesIt, isFunction, interprets;
+		/** From this line on a text made while the handler runs may have put into a variable no line names (textsFrom) */
+		int textsFrom = Integer.MAX_VALUE;
 		String name;
 		int loops;
 	}
@@ -470,7 +493,8 @@ final class GodotScriptCompiler {
 	static final class Compiler {
 		final String source, base, file;
 		final Output out = new Output();
-		final List<Line> lines;
+		/** The script's lines, those of its dialogues left out; while a dialogue is made, its lines (dialogue) */
+		List<Line> lines;
 		final StringBuilder gd = new StringBuilder();
 		final HashSet<String> scriptGlobals = new HashSet<>();
 		/** OpenXTalk's local and constant outside the handlers (TTalk.scriptState): lower name → {member name, as written}; a
@@ -494,8 +518,19 @@ final class GodotScriptCompiler {
 
 		Compiler(String source, String base, String file) {
 			this.source = source; this.base = base; this.file = file;
-			this.lines = lines(source);
+			this.lines = lines(withoutDialogues(source, dialogues));
 			for (Line l : lines) if (l.first().equals("function") && l.toks.size() >= 2) ownFunctions.add(l.toks.get(1).lower);
+			for (Line l : lines) if (l.first().equals("on") && l.toks.size() >= 2) ownHandlers.add(l.toks.get(1).lower);
+		}
+
+		/** The script's dialogues (DIALOGUE-SPEC-ja.md §9): each a function of its own (dialogue) */
+		final List<DialogueScript> dialogues = new ArrayList<>();
+		private static String withoutDialogues(String source, List<DialogueScript> found) {
+			List<String> raw = new ArrayList<>(List.of(source.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1)));
+			if (!DialogueScript.any(raw)) return source;
+			found.addAll(DialogueScript.of(raw));
+			for (DialogueScript d : found) for (int i = d.first; i <= d.last; i++) raw.set(i, "");
+			return String.join("\n", raw);
 		}
 
 		void problem(String kind, int line, String what) {
@@ -526,17 +561,22 @@ final class GodotScriptCompiler {
 				}
 				gd.append("}\n");
 			}
+			// (a global outside the handlers is declared in all of them, and in the dialogues, wherever it stands: TTalk.ScriptState)
+			String within = null;
+			for (Line l : lines) {
+				String f = l.first();
+				boolean named = l.toks.size() >= 2;
+				if (within != null) { if (f.equals("end") && named && l.toks.get(1).lower.equals(within)) within = null; }
+				else if ((f.equals("on") || f.equals("function") || f.equals("getprop") || f.equals("setprop")) && named) within = l.toks.get(1).lower;
+				else if (f.equals("global")) for (Tok k : l.toks.subList(1, l.toks.size())) if (k.kind == 'w') scriptGlobals.add(k.lower);
+			}
+			int talked = dialogues();
 			while (li < lines.size()) {
 				Line l = lines.get(li);
 				String f = l.first();
 				if ((f.equals("on") || f.equals("function") || f.equals("getprop") || f.equals("setprop")) && l.toks.size() >= 2) { handler(l); continue; }
-				if (f.equals("global")) {
-					for (Tok k : l.toks.subList(1, l.toks.size())) if (k.kind == 'w') scriptGlobals.add(k.lower);
-					li++;
-					continue;
-				}
-				// (local and constant outside handlers: the script's own, made members above)
-				if (f.equals("local") || f.equals("constant")) { li++; continue; }
+				// (global, local and constant outside handlers: the script's own, taken in above)
+				if (f.equals("global") || f.equals("local") || f.equals("constant")) { li++; continue; }
 				// a line outside handlers that does something: HyperCard does not run it either
 				problem("unsupported", l.number, "a line outside a handler: " + l.text);
 				li++;
@@ -545,7 +585,7 @@ final class GodotScriptCompiler {
 			// each line once: converted unless a problem made it HZ.unsupported
 			HashSet<Integer> bad = new HashSet<>();
 			for (Problem q : out.problems) if (q.kind.equals("unsupported")) bad.add(q.line);
-			out.lines = lines.size();
+			out.lines = lines.size() + talked;
 			out.compiled = out.lines - bad.size();
 		}
 
@@ -663,7 +703,17 @@ final class GodotScriptCompiler {
 			// the parameters
 			List<String> params = new ArrayList<>();
 			for (Tok k : head.toks.subList(2, head.toks.size())) if (k.kind == 'w' && !k.text.equals(",")) params.add(k.text);
-			for (String q : params) declare(q, head.number);
+			StringBuilder body = new StringBuilder();
+			declareNames(params, head.number, start + 1, end);
+			li = start + 1;
+			block(body, 1, end, Set.of());
+			li = end + 1;
+			function(fname, "HZMessage", head.number, params, body);
+		}
+
+		/** The names a handler or a dialogue has: its parameters, the script's own, those its lines put into */
+		void declareNames(List<String> params, int head, int from, int to) {
+			for (String q : params) declare(q, head);
 			// the script's own variables and constants: the object's members, unless a parameter or a global has the name
 			for (Map.Entry<String, String[]> e : scriptMembers.entrySet()) {
 				String low = e.getKey();
@@ -674,12 +724,51 @@ final class GodotScriptCompiler {
 				scope.members.add(low);
 			}
 			// the variables, as HyperCard finds them: from the line that puts into them on (§ variables by line)
-			for (int k = start + 1; k < end; k++) findDeclarations(lines.get(k));
-			StringBuilder body = new StringBuilder();
-			li = start + 1;
-			block(body, 1, end, Set.of());
-			li = end + 1;
-			gd.append("\n\nfunc ").append(fname).append("(m: HZMessage) -> Variant:  # hts:").append(head.number).append('\n');
+			for (int k = from; k < to; k++) findDeclarations(lines.get(k));
+			textsFrom(from, to);
+		}
+
+		/**
+		 * do "put" && p && "into q" gives q its value in the interpreter alone, and no line of the handler puts into q: from such
+		 * a line on (from the start of the outermost repeat it is in) a word that is no variable is what the interpreter's
+		 * variables hold by that name, itself when they hold none. The same after a send of such a text, or of a built-in
+		 * command's (send "put 7 into n" to …: it runs with the handler's variables when no handler takes it).
+		 */
+		void textsFrom(int from, int to) {
+			int depth = 0, outer = 0;
+			for (int k = from; k < to; k++) {
+				Line l = lines.get(k);
+				if (l.first().equals("repeat") && depth++ == 0) outer = l.number;
+				if (l.first().equals("end") && l.toks.size() >= 2 && l.toks.get(1).is("repeat") && depth > 0) depth--;
+				for (int i = 0; i + 1 < l.toks.size(); i++) {
+					Tok w = l.toks.get(i);
+					if (!w.is("do") && !w.is("send") || i > 0 && !l.toks.get(i - 1).is("then") && !l.toks.get(i - 1).is("else")) continue;
+					Tok a = l.toks.get(i + 1);
+					boolean fixed = a.kind == 's' && (i + 2 == l.toks.size() || l.toks.get(i + 2).is(w.is("do") ? "else" : "to"));
+					if (fixed && w.is("do")) continue;
+					if (fixed) {
+						List<Tok> said = tokens(a.text);
+						if (said.isEmpty() || !Set.of("put", "get", "add", "subtract", "multiply", "divide", "do", "read", "convert").contains(said.get(0).lower)) continue;
+					}
+					scope.textsFrom = depth > 0 ? outer : l.number;
+					return;
+				}
+			}
+		}
+
+		/** Whether the interpreter's variables may hold more than the handler's own here (textsFrom) */
+		boolean afterTexts() { return currentLine >= scope.textsFrom; }
+
+		/** The variables a value or condition the interpreter reads sees: the handler's, and those only texts put into */
+		String evalDict() {
+			if (!afterTexts()) return localsDict();
+			scope.interprets = true;
+			return "_L.merged(" + localsDict() + ", true)";
+		}
+
+		/** Writes a handler's or a dialogue's function: its parameters, its variables, its lines */
+		void function(String fname, String message, int head, List<String> params, StringBuilder body) {
+			gd.append("\n\nfunc ").append(fname).append("(m: ").append(message).append(") -> Variant:  # hts:").append(head).append('\n');
 			int pi = 0;
 			for (String q : params) {
 				gd.append("\tvar ").append(scope.locals.get(q.toLowerCase(Locale.ROOT))).append(": Variant = m.arg(").append(pi++).append(")\n");
@@ -699,6 +788,262 @@ final class GodotScriptCompiler {
 			gd.append(body);
 			gd.append("\treturn null\n");
 			scope = null;
+		}
+
+		// ------------------------------------------------------------------------ dialogues (DIALOGUE-SPEC-ja.md §9)
+
+		/** The dialogue being made: null in a handler */
+		DialogueScript talk;
+		/** The rows of the lines of it that are no HyperZebraTalk, by their Line; a line of talk's and a choose's step */
+		final java.util.IdentityHashMap<Line, DialogueScript.Row> rowOf = new java.util.IdentityHashMap<>();
+		int chooses = 0;
+		/** How the first words of those lines are written here (no word of a script) */
+		private static final String TALK = "\u0001";
+		private static boolean isTalk(Line l) { return l.first().startsWith(TALK); }
+
+		/** Each dialogue as a function that waits in its lines (hz_dialogue.gd), and the table of their names; how many lines they have */
+		int dialogues() {
+			int count = 0;
+			LinkedHashMap<String, String> names = new LinkedHashMap<>();
+			for (DialogueScript d : dialogues) {
+				for (DialogueScript.Row r : d.rows) if (r.kind != DialogueScript.Kind.BLANK && r.kind != DialogueScript.Kind.COMMENT && r.kind != DialogueScript.Kind.RUN_MORE) count++;
+				if (d.name.isEmpty()) { problem("unsupported", d.first + 1, "a dialogue without a name"); continue; }
+				if (names.keySet().stream().anyMatch(n -> n.equalsIgnoreCase(d.name))) {
+					problem("approximated", d.first + 1, "a second dialogue \"" + d.name + "\": HyperZebra plays the first one only, so this one is left out");
+					continue;
+				}
+				String id = "dialogue_" + d.name.replaceAll("[^\\p{L}\\p{N}_]+", "_"), base = id;
+				for (int k = 2; names.containsValue(id); k++) id = base + "_" + k;
+				names.put(d.name, id);
+			}
+			if (names.isEmpty()) return count;
+			gd.append("\n# Its dialogues and the functions that play them (HZDialogue)\nconst _HZ_DIALOGUES := {");
+			boolean first = true;
+			for (Map.Entry<String, String> e : names.entrySet()) {
+				gd.append(first ? "" : ", ").append(quote(e.getKey())).append(": &\"").append(e.getValue()).append('"');
+				first = false;
+			}
+			gd.append("}\n");
+			for (DialogueScript d : dialogues) if (names.containsKey(d.name)) dialogue(d, names.remove(d.name));
+			return count;
+		}
+
+		void dialogue(DialogueScript d, String fname) {
+			List<DialogueScript.Step> steps = d.steps();
+			scope = new Scope();
+			scope.name = "dialogue";
+			scope.globals.addAll(scriptGlobals);
+			List<String> params = List.of(d.parameters);
+			StringBuilder body = new StringBuilder();
+			List<Line> outside = lines;
+			talk = d;
+			try {
+				if (!d.problems.isEmpty()) {
+					// (HyperZebra starts none of it either)
+					DialogueScript.Problem q = d.problems.get(0);
+					problem("unsupported", q.line() + 1, q.error().getMessage());
+					tabs(body, 1).append("HZ.unsupported(m, ").append(quote("dialogue \"" + d.name + "\"")).append(", ").append(q.line() + 1).append(")\n");
+					tabs(body, 1).append("m.stopped = true\n");
+					function(fname, "HZDialogue.Talk", d.first + 1, List.of(), body);
+					return;
+				}
+				lines = new ArrayList<>();
+				for (DialogueScript.Row r : d.rows) {
+					switch (r.kind) {
+						case BLANK: case COMMENT: case RUN_MORE: case MORE: break;
+						case RUN:
+							for (Line l : lines(r.code)) lines.add(new Line(r.line + 1, l.text, l.toks));
+							break;
+						default: {
+							Line l = new Line(r.line + 1, "", List.of(new Tok(TALK + r.kind, 'o')));
+							lines.add(l);
+							rowOf.put(l, r);
+						}
+					}
+				}
+				declareNames(params, d.first + 1, 0, lines.size());
+				int at = li;
+				li = 0;
+				block(body, 1, lines.size(), Set.of());
+				li = at;
+				function(fname, "HZDialogue.Talk", d.first + 1, params, body);
+			} finally { talk = null; lines = outside; rowOf.clear(); }
+		}
+
+		/** A line of a dialogue that is no HyperZebraTalk */
+		void talkLine(StringBuilder b, int indent, int end) {
+			Line l = lines.get(li++);
+			DialogueScript.Row r = rowOf.get(l);
+			currentLine = l.number;
+			switch (r.kind) {
+				case SAY: say(b, indent, r); break;
+				case CHOOSE: choose(b, indent, end, r); break;
+				case JUMP: {
+					List<String> with = List.of();
+					if (!r.with.isEmpty()) try { t = tokens(r.with); p = 0; with = arguments(); end(); }
+					catch (Unsupported | RuntimeException e) { unsupported(b, indent, new Line(l.number, "=> " + r.code + " with " + r.with, l.toks), why(e)); return; }
+					emit(b, indent, "return m.jump(" + quote(r.code) + (with.isEmpty() ? "" : ", [" + String.join(", ", with) + "]") + ")");
+					break;
+				}
+				default: break;
+			}
+		}
+
+		/** A line of talk: say, or when its choices come as it is out, ask; with a voice, its parts one after another */
+		void say(StringBuilder b, int indent, DialogueScript.Row r) {
+			List<DialogueScript.Step> steps = talk.steps();
+			int k = 0;
+			while (k < steps.size() && !(steps.get(k).op == DialogueScript.Op.SAY && steps.get(k).row == r)) k++;
+			if (k == steps.size()) return;
+			DialogueScript.Words words = steps.get(k++).words;
+			for (int guard = steps.size(); guard > 0 && k < steps.size() && steps.get(k).op == DialogueScript.Op.GO; guard--) k = steps.get(k).to;
+			boolean asks = k < steps.size() && steps.get(k).op == DialogueScript.Op.CHOOSE;
+			indent = onlyWhen(b, indent, r);
+			String who = "\"\"";
+			if (r.name != null) who = r.name.expressions.isEmpty() ? quote(text(r.name)) : "[" + quote(text(r.name)) + ", " + values(r.name) + "]";
+			String said = "(" + who + ", " + quote(r.face) + ", " + quote(text(words)) + (words.expressions.isEmpty() ? "" : ", [" + values(words) + "]") + ")";
+			if (r.voice == null) emit(b, indent, "await m." + (asks ? "ask" : "say") + said);
+			else {
+				emit(b, indent, "await m.show" + said);
+				emit(b, indent, "if m.speaks():");
+				emit(b, indent + 1, "m.voice(" + talkValue(r.voice) + ")");
+				emit(b, indent, "await m." + (asks ? "out()" : "read()"));
+			}
+			checkStop(b, indent);
+		}
+
+		/** if <its [if …]> and not had yet ([once]): the indent of what comes then */
+		int onlyWhen(StringBuilder b, int indent, DialogueScript.Row r) {
+			String c = r.condition == null ? "" : talkCondition(r.condition);
+			if (r.once) c += (c.isEmpty() ? "" : " and ") + "m.once(\"" + DialogueScript.print(talk.mark(r)) + "\")";
+			if (c.isEmpty()) return indent;
+			emit(b, indent, "if " + c + ":");
+			return indent + 1;
+		}
+
+		/** choose … end choose: the choices that come, the one taken (its number here), and what each one does */
+		void choose(StringBuilder b, int indent, int end, DialogueScript.Row r) {
+			DialogueScript.Step s = null;
+			for (DialogueScript.Step x : talk.steps()) if (x.op == DialogueScript.Op.CHOOSE && x.line == r.line) s = x;
+			String taken = "_choice" + (++chooses);
+			// (when each has its condition there may be none: then they are looked at again as the player goes on from the line)
+			boolean again = s.choices.stream().allMatch(c -> c.row.condition != null || c.row.once);
+			if (again) emit(b, indent, "var " + taken + " := -1");
+			int in = indent;
+			if (again) emit(b, in++, "while " + taken + " < 0:");
+			emit(b, in, "m.choices()");
+			int number = 0;
+			for (DialogueScript.Choice c : s.choices) {
+				DialogueScript.Row o = c.row;
+				currentLine = o.line + 1;
+				int at = onlyWhen(b, in, o);
+				String more = "";
+				if (o.cancel) more = ", true";
+				if (o.cancel || !o.text.expressions.isEmpty()) more = ", [" + values(o.text) + "]" + more;
+				if (o.enabled != null || !more.isEmpty()) more = ", " + (o.enabled == null ? "true" : talkCondition(o.enabled)) + more;
+				emit(b, at, "m.option(" + (++number) + ", " + quote(text(o.text)) + more + ")");
+			}
+			currentLine = r.line + 1;
+			emit(b, in, (again ? "" : "var ") + taken + (again ? "" : ": int") + " = await m.choose()");
+			checkStop(b, indent);
+			number = 0;
+			Set<String> stops = Set.of(TALK + "option", TALK + "end_choose");
+			while (li < end) {
+				Line l = lines.get(li++);
+				if (!l.first().equals(TALK + "option")) break; // (end choose)
+				currentLine = l.number;
+				emit(b, indent, (number == 0 ? "if " : "elif ") + taken + " == " + (++number) + ":");
+				int before = b.length();
+				block(b, indent + 1, end, stops);
+				if (b.length() == before) tabs(b, indent + 1).append("pass\n");
+			}
+		}
+
+		/** A text of a dialogue as the runtime reads it (HZDialogue.pieces): {1}, {2} … for its values, {{ for a { */
+		static String text(DialogueScript.Words w) {
+			StringBuilder b = new StringBuilder(w.pieces.get(0).replace("{", "{{"));
+			for (int i = 1; i < w.pieces.size(); i++) b.append('{').append(i).append('}').append(w.pieces.get(i).replace("{", "{{"));
+			return b.toString();
+		}
+
+		String values(DialogueScript.Words w) {
+			List<String> all = new ArrayList<>();
+			for (String e : w.expressions) all.add(talkValue(e));
+			return String.join(", ", all);
+		}
+
+		/** A value written in a dialogue's talk */
+		String talkValue(String src) {
+			List<Tok> toks = tokens(src);
+			Line l = new Line(currentLine, src, toks);
+			notInGodotYet(l, toks, 0);
+			int pre = pendingPre.size();
+			try {
+				t = toks; p = 0;
+				Ex e = expression();
+				if (p < t.size()) throw new Unsupported("cannot read the value: " + src);
+				return e.code;
+			} catch (Unsupported | RuntimeException e) {
+				pendingPre.subList(pre, pendingPre.size()).clear();
+				if (!toldUnsupported(currentLine)) problem("interpreted", currentLine, "a value the interpreter reads");
+				scope.usesIt = true;
+				return "await HZ.eval(m, " + quote(src) + ", " + evalDict() + globalsArg() + ")";
+			}
+		}
+
+		String talkCondition(String src) {
+			List<Tok> toks = tokens(src);
+			notInGodotYet(new Line(currentLine, src, toks), toks, 0);
+			int pre = pendingPre.size();
+			try {
+				t = toks; p = 0;
+				Ex e = expression();
+				if (p < t.size()) throw new Unsupported("cannot read the condition: " + src);
+				return truth(e);
+			} catch (Unsupported | RuntimeException e) {
+				pendingPre.subList(pre, pendingPre.size()).clear();
+				return interpretedCondition(toks, 0, toks.size(), currentLine);
+			}
+		}
+
+		/** start dialogue name [with values] [in panel name], advance dialogue [with choice …], stop dialogue (p: after "dialogue") */
+		void dialogueCommand(StringBuilder b, int indent, String what) throws Unsupported {
+			if (what.equals("stop")) { end(); emit(b, indent, "HZ.dialogue.stop()"); return; }
+			if (what.equals("advance")) {
+				String choice = "";
+				if (p < t.size()) { expect("with"); expect("choice"); choice = ", " + expression().code; }
+				end();
+				emit(b, indent, "await HZ.dialogue.advance(m" + choice + ")");
+				checkStop(b, indent);
+				return;
+			}
+			int in = -1, with = -1, depth = 0;
+			for (int k = p; k < t.size(); k++) {
+				Tok x = t.get(k);
+				if (x.kind == 'o' && x.text.equals("(")) depth++;
+				else if (x.kind == 'o' && x.text.equals(")")) depth--;
+				else if (depth != 0) continue;
+				else if (x.is("with") && with < 0 && in < 0) with = k;
+				else if (x.is("in") && k + 2 < t.size() && t.get(k + 1).is("panel")) in = k;
+				else if (x.is("in") && k + 2 < t.size() && (t.get(k + 1).is("field") || t.get(k + 1).is("fld") || t.get(k + 2).is("field") || t.get(k + 2).is("fld")))
+					throw new Unsupported("a dialogue in a field");
+			}
+			List<Tok> all = t;
+			int to = in >= 0 ? in : all.size();
+			t = all.subList(0, with >= 0 ? with : to);
+			String code = expression().code;
+			end();
+			List<String> values = List.of();
+			if (with >= 0) { t = all.subList(0, to); p = with + 1; values = arguments(); end(); if (values.isEmpty()) throw new Unsupported("start dialogue with no values"); }
+			t = all;
+			String panel = "";
+			if (in >= 0) { p = in + 2; panel = ", " + expression().code; end(); }
+			p = all.size();
+			String with_ = values.isEmpty() && panel.isEmpty() ? "" : ", [" + String.join(", ", values) + "]";
+			// (in a dialogue: the one that follows, in the same window)
+			if (talk != null) { emit(b, indent, "return m.jump(" + code + with_ + panel + ")"); return; }
+			emit(b, indent, "HZ.dialogue.start(m, " + code + with_ + panel + ")");
+			checkStop(b, indent);
 		}
 
 		/** The names a line puts into (put into, get, repeat with, add to…), declared from that line on */
@@ -811,6 +1156,7 @@ final class GodotScriptCompiler {
 		void statementLine(StringBuilder b, int indent, int end) {
 			Line l = lines.get(li);
 			String f = l.first();
+			if (isTalk(l)) { talkLine(b, indent, end); return; }
 			// (the condition of an if or repeat: its words not in Godot yet, as a statement's)
 			if (f.equals("if") || f.equals("repeat")) notInGodotYet(l, l.toks, 1);
 			if (f.equals("if")) { ifStatement(b, indent, end); return; }
@@ -864,7 +1210,7 @@ final class GodotScriptCompiler {
 					if (toks == l.toks && c.pos >= 0 && c.pos < l.text.length() && !l.text.contains("\n"))
 						src = new StringBuilder(l.text.substring(c.pos).trim());
 					emit(b, indent, "if not HZ.catches(m, &\"" + c.lower + "\") or not await HZ.caught(m, " + quote(src.toString()) + ", "
-						+ localsDict() + globalsArg() + "):");
+						+ evalDict() + globalsArg() + "):");
 					for (String line : s.toString().split("\n", -1)) {
 						if (line.isEmpty()) continue;
 						b.append('\t').append(line).append('\n');
@@ -883,7 +1229,8 @@ final class GodotScriptCompiler {
 		 *  hz.builtin_command): a handler stops there in Godot ("Not in Godot yet") */
 		/** What the runtime's create makes (besides a menu) */
 		static final Set<String> CREATED_IN_GODOT = Set.of("emitter2d", "model3d", "camera3d", "light3d", "emitter3d", "node3d",
-			"template3d", "scene3d", "button", "btn", "field", "fld", "shape", "graphic", "folder", "directory");
+			"template3d", "scene3d", "button", "btn", "field", "fld", "shape", "graphic", "folder", "directory",
+			"sprite", "template2d", "tileset2d", "tilelayer2d", "picturelayer2d");
 
 		static final Set<String> RUNTIME_REFUSES = Set.of("dial", "print", "open", "save", "edit", "help", "import", "export",
 			"speak", "debug", "picture", "palette", "move");
@@ -892,12 +1239,12 @@ final class GodotScriptCompiler {
 		String missingFunction;
 
 		/** The commands the script's own handlers are for (on/command names, lower case) */
-		Set<String> ownHandlers;
+		final Set<String> ownHandlers = new HashSet<>();
 
 		/**
 		 * Why the runtime refuses the statement at {@code from} (§7.7 未対応), or null when it does it or may: open (but open
-		 * file), print, picture, palette, read (but read from file), close (but close window, close file), start/stop (but
-		 * using stack, emitter2D, emitter3D, stop walk3D, stop animation), create (but menu, emitter2D and the 3D nodes),
+		 * file), print, picture, palette, read (but read from file), close (but close window, close file), post … to URL, start/stop (but
+		 * using stack, emitter2D, emitter3D, dialogue, stop walk3D, stop animation, stop tween, stop shaking), create (but CREATED_IN_GODOT),
 		 * reset (but menubar, printing, paint). A command HyperZebra sends as a message first, that the stack has a handler
 		 * for, is the handler's (HZ.caught).
 		 */
@@ -905,10 +1252,6 @@ final class GodotScriptCompiler {
 			Tok c = toks.get(from);
 			if (c.kind != 'w') return null;
 			String w = c.lower, next = from + 1 < toks.size() ? toks.get(from + 1).lower : "";
-			if (ownHandlers == null) {
-				ownHandlers = new HashSet<>();
-				for (Line h : lines) if (h.first().equals("on") && h.toks.size() >= 2) ownHandlers.add(h.toks.get(1).lower);
-			}
 			// (only the commands HyperZebra sends as messages first reach a handler: BuiltinCommandMessage.NAMES)
 			if (MESSAGE_COMMANDS.contains(w) && (caught.contains(w) || ownHandlers.contains(w))) return null;
 			boolean refused;
@@ -916,30 +1259,49 @@ final class GodotScriptCompiler {
 				case "close": refused = !next.equals("window") && !next.equals("file") && !((next.equals("card") || next.equals("cd")) && from + 2 < toks.size() && toks.get(from + 2).is("window")); break;
 				case "open": refused = !next.equals("file"); break;
 				case "read": refused = !next.equals("from"); break;
+				// (post … to URL …; another post is a handler's of the stack)
+				case "post":
+					refused = false;
+					for (int k = from + 1; k + 1 < toks.size(); k++) if (toks.get(k).is("to") && toks.get(k + 1).is("url")) refused = true;
+					break;
 				// (start using stack; start emitter2D "Rain", stop card emitter2D 2: TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §4.2)
 				// (start/stop emitter3D "Fire", stop walk3D model3D …, stop animation of model3D …: the runtime's 3D)
 				case "start": case "stop": {
 					String after = Set.of("card", "cd", "background", "bkgnd", "bg").contains(next) && from + 2 < toks.size() ? toks.get(from + 2).lower : next;
-					refused = !next.equals("using") && !after.equals("emitter2d") && !after.equals("emitter3d")
-						&& !(w.equals("stop") && (next.equals("walk3d") || next.equals("animation")));
+					refused = !next.equals("using") && !next.equals("dialogue") && !after.equals("emitter2d") && !after.equals("emitter3d")
+						&& !(w.equals("stop") && (next.equals("walk3d") || next.equals("animation") || next.equals("tween") || next.equals("tweens") || next.equals("walk2d") || next.equals("shaking")));
 					break;
 				}
-				// (create menu; create [card | bkgnd] emitter2D …, model3D, camera3D, light3D, emitter3D, node3D, template3D, scene3D; button, field; OpenXTalk's shape | graphic)
+				// (create menu; create [card | bkgnd] sprite, template2D, tileset2D, tileLayer2D, pictureLayer2D, emitter2D …, model3D, camera3D, light3D, emitter3D, node3D, template3D, scene3D; button, field; OpenXTalk's shape | graphic)
 				case "create": {
 					String after = Set.of("card", "cd", "background", "bkgnd", "bg").contains(next) && from + 2 < toks.size() ? toks.get(from + 2).lower : next;
 					refused = !next.equals("menu") && !CREATED_IN_GODOT.contains(after);
 					break;
 				}
 				case "reset": refused = !Set.of("menubar", "printing", "paint").contains(next); break;
-				// (save [this] stack: the runtime writes the player's changes, HZChanges; save stack as … is a copy)
+				// (save game; save [this] stack: the runtime writes the player's changes, HZChanges; save stack as … is a copy)
 				case "save": {
 					int k = from + 1 + (next.equals("this") ? 1 : 0);
-					refused = !(k < toks.size() && toks.get(k).is("stack") && k + 1 == toks.size());
+					refused = !(k < toks.size() && (toks.get(k).is("stack") || k == from + 1 && toks.get(k).is("game")) && k + 1 == toks.size());
 					break;
 				}
 				default: refused = RUNTIME_REFUSES.contains(w);
 			}
 			return refused ? c.text + (next.isEmpty() ? "" : " " + toks.get(from + 1)) + " does not run in Godot yet" : null;
+		}
+
+		/** HyperZebra's own tween (TWEEN-SPEC-ja.md §3): tween the … of …, tween <name> from … in … - not a handler of that
+		 *  name the stack has, with its values apart by commas (tween is in no list of words here for that) */
+		static boolean tweenWords(List<Tok> toks, int from) {
+			if (from + 1 >= toks.size()) return false;
+			if (toks.get(from + 1).is("the")) return true;
+			boolean start = false;
+			for (int k = from + 2; k < toks.size(); k++) {
+				if (toks.get(k).text.equals(",") && !start) return false;
+				if (toks.get(k).is("from")) start = true;
+				else if (start && toks.get(k).is("in")) return true;
+			}
+			return false;
 		}
 
 		boolean toldUnsupported(int line) {
@@ -1110,21 +1472,21 @@ final class GodotScriptCompiler {
 				scope.interprets = true;
 				return c;
 			}
-			return "HZ.truth(m, await HZ.eval(m, " + quote(src.toString()) + ", " + localsDict() + globalsArg() + "))";
+			return "HZ.truth(m, await HZ.eval(m, " + quote(src.toString()) + ", " + evalDict() + globalsArg() + "))";
 		}
 
 		/** Conditions worked out before their if (interpretedCondition): their names */
 		int conditions = 0;
 
 		/**
-		 * The variables matchText / matchChunk calls between from and to put into (their arguments after the second that are
+		 * The variables matchText / matchChunk / binaryDecode calls between from and to put into (their arguments after the second that are
 		 * one name: HyperZebra's TTalk.regexCall), unless the script has a function of that name
 		 */
 		List<Tok> regexVariables(List<Tok> toks, int from, int to) {
 			List<Tok> out = new ArrayList<>();
 			for (int i = from; i + 1 < to; i++) {
 				Tok k = toks.get(i);
-				if (k.kind != 'w' || !(k.is("matchtext") || k.is("matchchunk")) || ownFunctions.contains(k.lower) || !toks.get(i + 1).text.equals("(")) continue;
+				if (k.kind != 'w' || !INTO_VARIABLES.contains(k.lower) || ownFunctions.contains(k.lower) || !toks.get(i + 1).text.equals("(")) continue;
 				int depth = 0, arg = 0, argStart = i + 2;
 				for (int j = i + 1; j < to; j++) {
 					Tok x = toks.get(j);
@@ -1450,12 +1812,16 @@ final class GodotScriptCompiler {
 				// the whole repeat goes to the interpreter (§7.6)
 				StringBuilder src = new StringBuilder(joined(toks, 0)).append('\n');
 				int depth = 0;
+				boolean talks = false;
 				while (li < end) {
 					Line k = lines.get(li++);
+					talks |= talk != null && (isTalk(k) || k.first().equals("wait"));
 					src.append(k.text).append('\n');
 					if (k.first().equals("repeat")) depth++;
 					if (k.first().equals("end") && k.toks.size() > 1 && k.toks.get(1).is("repeat")) { if (depth == 0) break; depth--; }
 				}
+				// (the interpreter runs no lines of talk)
+				if (talks) { unsupported(b, indent, l, "a repeat round talk: " + why(e)); return; }
 				interpretedBlock(b, indent, l, src.toString(), why(e), lines.get(li - 1).number);
 				return;
 			}
@@ -1554,7 +1920,7 @@ final class GodotScriptCompiler {
 					// get takes HyperCard's property with no "the" (get userLevel; HC J-2.3); elsewhere such a word is itself
 					if (p + 1 == t.size() && t.get(p).kind == 'w' && variable(t.get(p).lower) == null && !scope.globals.contains(t.get(p).lower)) {
 						String w = t.get(p).lower;
-						if (w.equals("version") || GLOBAL_PROPS.contains(w) && !w.equals("cursor") && !w.equals("address")) {
+						if (w.equals("version") || GLOBAL_PROPS.contains(w) && !w.equals("cursor") && !w.equals("address") && !w.equals("playloudness")) {
 							p++;
 							scope.usesIt = true;
 							emit(b, indent, "it = " + (w.equals("version") ? "HZ.fn(m, &\"version\", [])" : "HZ.get_global_prop(m, &\"" + w + "\")"));
@@ -1588,7 +1954,7 @@ final class GodotScriptCompiler {
 						scope.usesIt = true;
 						StringBuilder src = new StringBuilder();
 						for (int i = at; i < t.size(); i++) { if (src.length() > 0) src.append(' '); src.append(t.get(i)); }
-						v = "await HZ.eval(m, " + quote(src.toString()) + ", " + localsDict() + globalsArg() + ")";
+						v = "await HZ.eval(m, " + quote(src.toString()) + ", " + evalDict() + globalsArg() + ")";
 					}
 					emit(b, indent, "return " + v);
 					return;
@@ -1671,7 +2037,8 @@ final class GodotScriptCompiler {
 					return;
 				}
 				case "do": {
-					if (p < t.size() && t.get(p).kind == 's' && p + 1 == t.size()) {
+					// (after a text made while running, a fixed one may name what only the interpreter's variables have: do "add 1 to q")
+					if (p < t.size() && t.get(p).kind == 's' && p + 1 == t.size() && !afterTexts()) {
 						// a fixed text: made like a line of the script
 						String text = t.get(p).text;
 						List<Tok> inner = tokens(text);
@@ -1688,7 +2055,12 @@ final class GodotScriptCompiler {
 				}
 				default:
 					if (PATH_COMMANDS.contains(c.lower)) { call(b, indent, c); return; }
-					if (BUILTIN_COMMANDS.contains(c.lower)) throw new Unsupported("\"" + c.text + "\" is not made for Godot yet");
+					if ((c.lower.equals("start") || c.lower.equals("stop") || c.lower.equals("advance")) && peek("dialogue")) {
+						p++;
+						dialogueCommand(b, indent, c.lower);
+						return;
+					}
+					if (BUILTIN_COMMANDS.contains(c.lower) || c.lower.equals("tween") && tweenWords(t, p - 1)) throw new Unsupported("\"" + c.text + "\" is not made for Godot yet");
 					call(b, indent, c);
 			}
 		}
@@ -1744,9 +2116,12 @@ final class GodotScriptCompiler {
 			/** For a line or item of a text: is that chunk past the end of the text (then a chunk put into it goes there as it is) */
 			String padCheck;
 			abstract void write(StringBuilder b, int indent, String value);
+			/** The value after a change of a part of it (a chunk put into, something before or after it): a field's styles stay */
+			void writePart(StringBuilder b, int indent, String value) { write(b, indent, value); }
 			/** put value into, after or before it */
 			void put(StringBuilder b, int indent, String prep, String value) {
-				write(b, indent, prep.equals("into") ? value : "HZ.place(" + read + ", &\"" + prep + "\", " + value + ")");
+				if (prep.equals("into")) write(b, indent, value);
+				else writePart(b, indent, "HZ.place(" + read + ", &\"" + prep + "\", " + value + ")");
 			}
 		}
 
@@ -1807,7 +2182,7 @@ final class GodotScriptCompiler {
 						String put = "HZ.put_chunk(m, " + inner.read + ", &\"" + range[0] + "\", " + range[1] + ", " + range[2] + ", &\"into\", " + value + ")";
 						// past the end of the line or item around it, the value goes into that new line/item as it is
 						// (put "R" into item 2 of line 3 of "a,b"&return&"c" → …&return&"R": HyperZebra's padsOuterOnly)
-						inner.write(b, indent, inner.padCheck == null ? put : "(" + value + " if " + inner.padCheck + " else " + put + ")");
+						inner.writePart(b, indent, inner.padCheck == null ? put : "(" + value + " if " + inner.padCheck + " else " + put + ")");
 					}
 				};
 				outer.read = "HZ.chunk(m, " + inner.read + ", &\"" + range[0] + "\", " + range[1] + ", " + range[2] + ")";
@@ -1834,7 +2209,10 @@ final class GodotScriptCompiler {
 			boolean bareWord = k.kind == 'w' && (BARE_LITERALS.contains(k.lower) && bareEnd(p + 1) || BARE_PART_WORDS.contains(k.lower) && partBareEnd(p + 1));
 			if (k.kind == 'w' && !bareWord && (isObjectWord(k.lower) || k.is("me") || k.is("the") && p + 1 < t.size() && t.get(p + 1).is("target"))) {
 				Ex o = object();
-				Container c = new Container() { @Override void write(StringBuilder b, int indent, String value) { emit(b, indent, "HZ.set_text(m, " + o.code + ", " + value + ")"); } };
+				Container c = new Container() {
+					@Override void write(StringBuilder b, int indent, String value) { emit(b, indent, "HZ.set_text(m, " + o.code + ", " + value + ")"); }
+					@Override void writePart(StringBuilder b, int indent, String value) { emit(b, indent, "HZ.set_text(m, " + o.code + ", " + value + ", true)"); }
+				};
 				c.read = "HZ.text_of(m, " + o.code + ")";
 				return c;
 			}
@@ -1880,6 +2258,8 @@ final class GodotScriptCompiler {
 			if ((peek("volume") || peek("pan")) && peekAt(1, "of") && peekAt(2, "track")) throw new Unsupported(TIMELINE_WORDS);
 			// set the data "score" of panel "P" to 100: one of a panel's named values (TTalk.panelDataSetCommand)
 			if (peek("data") && panelData(p)) throw new Unsupported(PANEL_DATA);
+			// (set the saveSlot|saveData to …: the game's save slots, HZGame.set_save_slot, not a property kept: the interpreter's)
+			if ((peek("saveslot") || peek("savedata")) && peekAt(1, "to")) throw new Unsupported("the save slots are set by the interpreter");
 			String prop = t.get(p++).lower;
 			if (prop.equals("short") || prop.equals("long") || prop.equals("abbr") || prop.equals("abbrev") || prop.equals("abbreviated")) throw new Unsupported("set the " + prop + " name");
 			String obj = null;
@@ -1890,11 +2270,14 @@ final class GodotScriptCompiler {
 			if (GEOMETRY_PROPS.contains(prop) && vals.size() == 1 && !numberList(vals.get(0))) vals = List.of(listValues(vals.get(0)));
 			String v = vals.size() == 1 ? vals.get(0) : "HZ.join_items([" + String.join(", ", vals) + "])";
 			if (obj == null) {
-				if (!GLOBAL_PROPS.contains(prop) && !PROPS_NOT_IN_GODOT_YET.containsKey(prop)) problem("approximated", currentLine, "the " + prop + " is kept but does nothing in Godot yet");
+				if (!GLOBAL_PROPS.contains(prop) && !PROPS_NOT_IN_GODOT_YET.containsKey(prop) && !NOT_IN_GODOT_YET.containsKey(prop)) problem("approximated", currentLine, "the " + prop + " is kept but does nothing in Godot yet");
 				emit(b, indent, "HZ.set_global_prop(m, &\"" + prop + "\", " + v + ")");
+			} else if (STATE_PROPS.contains(prop)) {
+				// (a state set sends exitState and enterState before the next line: hz_states.gd, STATE-MACHINE-SPEC-ja.md §7)
+				emit(b, indent, "await HZ.set_prop_async(m, " + obj + ", &\"" + prop + "\", " + v + ")");
 			} else {
-				if (!PART_PROPS.contains(prop) && !GAME_PROPS.contains(prop) && !NODE3D_PROPS.contains(prop) && !LOOK3D_PROPS.contains(prop)
-						&& !SHAPE_PROPS.contains(prop) && !PROPS_NOT_IN_GODOT_YET.containsKey(prop))
+				if (!obj.startsWith("HZ.find_object(m, \"soundchannel\"") && !PART_PROPS.contains(prop) && !GAME_PROPS.contains(prop) && !NODE3D_PROPS.contains(prop) && !LOOK3D_PROPS.contains(prop)
+						&& !SHAPE_PROPS.contains(prop) && !STACK_PROPS.contains(prop) && !PROPS_NOT_IN_GODOT_YET.containsKey(prop))
 					problem("approximated", currentLine, "the " + prop + " of an object is kept but does nothing in Godot yet");
 				emit(b, indent, "HZ.set_prop(m, " + obj + ", &\"" + prop + "\", " + v + ")");
 			}
@@ -1903,7 +2286,7 @@ final class GodotScriptCompiler {
 		/** A list given as one value (a variable, a text): its items read as values in the handler's variables when it runs
 		 *  ("a,b", "r1,r2,r1+80,r2+20": HyperCard J-2.3) */
 		String listValues(String code) {
-			return "(await HZ.items_values(m, " + code + ", " + localsDict() + globalsArg() + "))";
+			return "(await HZ.items_values(m, " + code + ", " + evalDict() + globalsArg() + "))";
 		}
 
 		/** A GDScript literal that is a number or a text of numbers and commas ("10,20"): no names to read */
@@ -2076,8 +2459,64 @@ final class GodotScriptCompiler {
 			checkStop(b, indent);
 		}
 
+		/**
+		 * The words of a play line besides its sound and notes (SOUND-MIXER-SPEC-ja.md §3): on soundChannel "Music", with fade 2
+		 * seconds, in any order after the sound (PlayWords). The line goes on without them; what HZ.play and the others take for
+		 * them, "" when the line has neither.
+		 */
+		String channelAndFade() throws Unsupported {
+			java.util.TreeSet<Integer> starts = new java.util.TreeSet<>();
+			int n = t.size(), on = -1, fade = -1, depth = 0;
+			for (int k = p; k < n; k++) {
+				Tok w = t.get(k);
+				if (w.kind == 'o') { if (w.text.equals("(") || w.text.equals("[")) depth++; else if (w.text.equals(")") || w.text.equals("]")) depth--; }
+				if (depth != 0 || w.kind != 'w' || k == p) continue;
+				if (w.is("on") && k + 1 < n && t.get(k + 1).is("soundchannel")) { if (on >= 0) throw new Unsupported("two channels"); on = k; starts.add(k); }
+				else if (w.is("with") && k + 1 < n && t.get(k + 1).is("fade")) { if (fade >= 0) throw new Unsupported("two fades"); fade = k; starts.add(k); }
+				else if (w.is("at")) starts.add(k);
+			}
+			if (on < 0 && fade < 0) return "";
+			for (int k = p + 1; k < n; k++) if (t.get(k).is("looping") && (k == n - 1 || starts.contains(k + 1))) starts.add(k);
+			starts.add(n);
+			List<Tok> line = t;
+			String channel = "null", time = "";
+			List<Tok> rest = new ArrayList<>(line);
+			int first = p;
+			try {
+				if (on >= 0) { t = line.subList(0, starts.higher(on)); p = on + 2; channel = expression().code; end(); }
+				if (fade >= 0) {
+					int end = starts.higher(fade);
+					String unit = end < fade + 4 ? null : switch (line.get(end - 1).lower) {
+						case "seconds", "second", "secs", "sec" -> "1.0";
+						case "ticks", "tick" -> "1.0 / 60";
+						case "milliseconds", "millisecond", "millisecs", "millisec", "ms" -> "0.001";
+						default -> null;
+					};
+					if (unit == null) throw new Unsupported("with fade without a unit"); // (the interpreter tells the player)
+					t = line.subList(0, end - 1); p = fade + 2;
+					Ex e = expression();
+					end();
+					time = ", HZ.fade_seconds(m, " + e.code + ", " + unit + ")";
+				}
+			} finally { t = line; p = first; }
+			for (int k = n - 1; k >= 0; k--)
+				if (on >= 0 && k >= on && k < starts.higher(on) || fade >= 0 && k >= fade && k < starts.higher(fade)) rest.remove(k);
+			t = rest;
+			return ", " + channel + time;
+		}
+
 		void play(StringBuilder b, int indent) throws Unsupported {
-			if (peek("stop")) { p++; end(); emit(b, indent, "HZ.play_stop(m)"); return; }
+			List<Tok> whole = t;
+			String how = channelAndFade();
+			try { playLine(b, indent, how); } finally { if (p >= t.size()) p = whole.size(); t = whole; }
+		}
+
+		/** how: the channel and the fade as HZ.play takes them after the rest (", "Music", HZ.fade_seconds(…)"), or "" */
+		void playLine(StringBuilder b, int indent, String how) throws Unsupported {
+			int last = t.size() - 1;
+			if (p > last) throw new Unsupported("play without a sound");
+			if (last > p && t.get(last).is("looping")) { playLooping(b, indent, last, how); return; }
+			if (peek("stop")) { p++; end(); emit(b, indent, "HZ.play_stop(m" + how + ")"); return; }
 			Ex sound = null;
 			// play theSound (globalNote & "w"): a variable holding the sound, then the notes in brackets, not a function call
 			// (HyperZebra's TTalk play; HyperGames' Composer)
@@ -2091,7 +2530,20 @@ final class GodotScriptCompiler {
 			if (peek("tempo")) { p++; tempo = factor().code; }
 			if (p < t.size()) notes = expression().code;
 			end();
-			emit(b, indent, "HZ.play(m, " + sound.code + ", " + notes + ", " + tempo + ")");
+			emit(b, indent, "HZ.play(m, " + sound.code + ", " + notes + ", " + tempo + how + ")");
+		}
+
+		/** play <sound> looping, play stop looping ("looping" the line's last word): the sound is all between, with no notes (TTalk's
+		 *  play). Where the handler has a variable by that name it is the notes once it was put into: the interpreter looks */
+		void playLooping(StringBuilder b, int indent, int last, String how) throws Unsupported {
+			if (scope.globals.contains("looping") || variable("looping") != null) throw new Unsupported("looping is a variable here too: the interpreter decides");
+			if (peek("stop") && last == p + 1) { p = t.size(); emit(b, indent, "HZ.play_stop_looping(m" + how + ")"); return; }
+			List<Tok> line = t;
+			Ex sound;
+			t = line.subList(0, last);
+			try { sound = expression(); end(); } finally { t = line; }
+			p = t.size();
+			emit(b, indent, "HZ.play_looping(m, " + sound.code + how + ")");
 		}
 
 		void send(StringBuilder b, int indent, String how) throws Unsupported {
@@ -2136,23 +2588,41 @@ final class GodotScriptCompiler {
 		void wait(StringBuilder b, int indent) throws Unsupported {
 			if (peek("until") || peek("while")) {
 				boolean until = t.get(p++).is("until");
-				Ex c = expression();
-				end();
-				String cond = truth(c);
+				String cond;
+				if (talk != null) { List<Tok> saved = t; cond = talkCondition(joined(t, p)); t = saved; }
+				else { Ex c = expression(); end(); cond = truth(c); asksForDialogue(b, indent); }
 				emit(b, indent, (until ? "while not (" + cond + ")" : "while " + cond) + ":");
-				tabs(b, indent + 1).append("if await HZ.next_frame(m): return HZ.STOP\n");
+				if (talk != null) { emit(b, indent + 1, "await m.wait_look()"); checkStop(b, indent + 1); }
+				else tabs(b, indent + 1).append("if await HZ.next_frame(m): return HZ.STOP\n");
 				return;
 			}
 			if (peek("for")) p++;
-			Ex n = expressionUntil("ticks", "tick", "seconds", "second", "secs", "sec", "milliseconds", "millisecond", "millisecs", "ms");
+			String[] units = {"ticks", "tick", "seconds", "second", "secs", "sec", "milliseconds", "millisecond", "millisecs", "ms"};
+			String n;
+			if (talk != null) {
+				// (a value the interpreter works out: the wait is the dialogue's all the same)
+				List<Tok> saved = t;
+				int at = p;
+				while (at < t.size() && !Set.of(units).contains(t.get(at).lower)) at++;
+				if (at == p) throw new Unsupported("a value is missing");
+				n = talkValue(joined(t.subList(0, at), p));
+				t = saved;
+				p = at;
+			} else n = expressionUntil(units).code;
 			String unit = "ticks";
 			if (p < t.size()) {
 				String u = t.get(p++).lower;
 				unit = u.startsWith("sec") ? "seconds" : u.startsWith("milli") || u.equals("ms") ? "milliseconds" : "ticks";
 			}
 			end();
-			emit(b, indent, "await HZ.wait(m, " + n.code + ", &\"" + unit + "\")");
+			if (talk == null) asksForDialogue(b, indent);
+			emit(b, indent, "await " + (talk != null ? "m.wait(" : "HZ.wait(m, ") + n + ", &\"" + unit + "\")");
 			checkStop(b, indent);
+		}
+
+		/** A wait for a dialogue is refused in a handler: it goes on only after the handler (TTalk's wait) */
+		void asksForDialogue(StringBuilder b, int indent) {
+			for (Tok k : t) if (k.is("currentdialogue")) { emit(b, indent, "if HZ.dialogue.refuses_wait(m): return HZ.STOP"); return; }
 		}
 
 		// ------------------------------------------------------------------------ expressions
@@ -2466,7 +2936,7 @@ final class GodotScriptCompiler {
 				if (held != null) { scope.used.add(w); return new Ex("HZ.set_or_empty(" + held + ")", 's'); }
 				return new Ex("\"\"", 's');
 			}
-			if (isObjectWord(w) || (ORDINALS.contains(w) || w.equals("last") || w.equals("next") || w.equals("prev") || w.equals("this")) && p + 1 < t.size() && isObjectWord(t.get(p + 1).lower)) {
+			if (isObjectWord(w) || startsChannel() || (ORDINALS.contains(w) || w.equals("last") || w.equals("next") || w.equals("prev") || w.equals("this")) && p + 1 < t.size() && isObjectWord(t.get(p + 1).lower)) {
 				Ex o = object();
 				return new Ex("HZ.value_of(m, " + o.code + ")", 'v');
 			}
@@ -2479,8 +2949,15 @@ final class GodotScriptCompiler {
 			if (CONSTANTS.contains(w)) { p++; return constant(w); }
 			// the selection with no "the" is the container (put selection into x)
 			if (w.equals("selection")) { p++; return new Ex("HZ.fn(m, &\"selection\", [])", 'v'); }
-			// a word that is not a variable is itself, as in HyperCard
+			// a word that is not a variable is itself, as in HyperCard; after a do of a text made while running, the variable
+			// that text may have put into (textsFrom), named further down or nowhere
 			p++;
+			if (afterTexts() && !scope.members.contains(w)) {
+				String held = scope.locals.get(w);
+				if (held != null) { scope.used.add(w); return elements(new Ex(held, 'v')); }
+				scope.interprets = true;
+				return elements(new Ex("_L.get(" + quote(w) + ", " + quote(k.text) + ")", 'v'));
+			}
 			return elements(new Ex(quote(k.text), 's'));
 		}
 
@@ -2581,11 +3058,11 @@ final class GodotScriptCompiler {
 				Ex o = object();
 				return new Ex("HZ.value_of(m, " + o.code + ")", 'v');
 			}
-			// the [minified|prettified] JSON of v is ArrayToJSON(v) in HyperZebra, which the runtime does not have yet (HZ.get_prop
-			// would read the key json instead)
+			// the [minified|prettified] JSON of v: ArrayToJSON(v)
 			if ((w.equals("json") && peekAt(1, "of")) || ((w.equals("minified") || w.equals("prettified")) && peekAt(1, "json"))) {
-				missingFunction = "ArrayToJSON";
-				throw new Unsupported("the function ArrayToJSON is not in Godot yet");
+				p += w.equals("json") ? 1 : 2;
+				expect("of");
+				return new Ex("HZ.fn(m, &\"arraytojson\", [" + unary().code + ", \"\", " + w.equals("prettified") + "])", 's');
 			}
 			String adj = "";
 			if ((w.equals("short") || w.equals("long") || w.equals("abbr") || w.equals("abbrev") || w.equals("abbreviated") || w.equals("english")) && p + 1 < t.size()) {
@@ -2608,6 +3085,9 @@ final class GodotScriptCompiler {
 				p += 2;
 				return function("working" + t.get(p - 1).lower, List.of());
 			}
+			// the name|version of the interpreter: what runs the script (TTalk.interpreterWord)
+			if (w.equals("version") && peekAt(1, "of") && peekAt(2, "the") && peekAt(3, "interpreter")) { p += 4; return function(adj.equals("long") ? "longversion" : "xionversion", List.of()); }
+			if (w.equals("name") && peekAt(1, "of") && peekAt(2, "the") && peekAt(3, "interpreter")) { p += 4; return function("xionname", List.of()); }
 			p++;
 			// the userLevel of HyperCard: HyperCard's own property, as with no "of" (HyperCard J-2.3)
 			if (peek("of") && (peekAt(1, "hypercard") || peekAt(1, "hyperzebra")) && (p + 2 >= t.size() || t.get(p + 2).kind == 'o' || t.get(p + 2).kind == 'w')) p += 2;
@@ -2627,7 +3107,7 @@ final class GodotScriptCompiler {
 			if (peek("of") && FUNCTIONS.containsKey(w)) { p++; return function(w, List.of(unary().code)); }
 			if (FUNCTIONS.containsKey(w)) return function(adj.isEmpty() ? w : adj + w, List.of());
 			if (w.equals("result")) return function("result", List.of());
-			if (!GLOBAL_PROPS.contains(w) && !PROPS_NOT_IN_GODOT_YET.containsKey(w)) problem("approximated", currentLine, "the " + k.text + " gives empty in Godot for now");
+			if (!GLOBAL_PROPS.contains(w) && !PROPS_NOT_IN_GODOT_YET.containsKey(w) && !NOT_IN_GODOT_YET.containsKey(w)) problem("approximated", currentLine, "the " + k.text + " gives empty in Godot for now");
 			return new Ex("HZ.get_global_prop(m, &\"" + w + "\")", 'v');
 		}
 
@@ -2654,12 +3134,12 @@ final class GodotScriptCompiler {
 					&& !numberList(args.get(0)))
 				args = List.of(listValues(args.get(0)));
 			// matchText(t, p, v1, …): the groups go into the variables, which GDScript cannot do in an expression (the interpreter's)
-			if ((w.equals("matchtext") || w.equals("matchchunk")) && args.size() > 2 && !ownFunctions.contains(w))
+			if (INTO_VARIABLES.contains(w) && args.size() > 2 && !ownFunctions.contains(w))
 				throw new Unsupported(k.text + " with variables to put into");
 			if (FUNCTIONS.containsKey(w)) return function(w, args);
 			if (!identifier(w)) throw new Unsupported("not a function name: " + k.text);
 			// one of HyperZebra's own functions the runtime does not have (unless this script has a function handler of that name)
-			if (hzFunctions().contains(w) && !ownFunctions.contains(w) && !GAME_FUNCTIONS.contains(w) && !WORDS3D_FUNCTIONS.contains(w)) {
+			if (hzFunctions().contains(w) && !ownFunctions.contains(w) && !GAME_FUNCTIONS.contains(w) && !WORDS3D_FUNCTIONS.contains(w) && !DATA_FUNCTIONS.contains(w)) {
 				missingFunction = k.text;
 				throw new Unsupported("the function " + k.text + " is not in Godot yet");
 			}
@@ -2858,6 +3338,15 @@ final class GodotScriptCompiler {
 			}
 		}
 
+		/** soundChannel "Music", soundChannel 1, soundChannel (x) at p (SOUND-MIXER-SPEC-ja.md §3.3): not the soundChannel, the
+		 *  property, nor a variable of that name with an operator after it */
+		boolean startsChannel() {
+			if (p + 1 >= t.size() || !t.get(p).is("soundchannel") || p > 0 && t.get(p - 1).is("the")) return false;
+			Tok n = t.get(p + 1);
+			return n.kind == 'o' ? n.text.equals("(") : n.kind != 'w' || !KEYWORD_CALLS.contains(n.lower) && !CHANNEL_ENDS.contains(n.lower);
+		}
+		static final Set<String> CHANNEL_ENDS = Set.of("into", "after", "before", "then", "else", "and", "or", "is", "contains", "mod", "div", "from", "by", "at");
+
 		/** An object reference as GDScript (an HZ object, or null when there is none) */
 		Ex object() throws Unsupported {
 			if (p >= t.size()) throw new Unsupported("which object?");
@@ -2865,6 +3354,7 @@ final class GodotScriptCompiler {
 			Tok k = t.get(p);
 			if (k.is("me")) { p++; return new Ex("m.me", 'o'); }
 			if (k.is("target")) { p++; return new Ex("m.target", 'o'); }
+			if (startsChannel()) { p++; return new Ex("HZ.find_object(m, \"soundchannel\", \"\", \"key\", " + factor().code + ", null, false)", 'o'); }
 			String layer = "";
 			String ordinal = null;
 			int ord = ORDINALS.indexOf(k.lower);

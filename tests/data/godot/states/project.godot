@@ -1,0 +1,14 @@
+; A small project of our own for the import of state machines (STATE-MACHINE-SPEC-ja.md §7, GodotInteropTest.stateCharts):
+; the scripts under addons/godot_state_charts are empty stand-ins named as the addon's, not the addon
+
+config_version=5
+
+[application]
+
+config/name="Charts"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=320
+window/size/viewport_height=180

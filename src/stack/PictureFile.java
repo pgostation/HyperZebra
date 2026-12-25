@@ -618,14 +618,12 @@ public class PictureFile {
 				String s = HCData.currentEncoding.decode(b).replaceAll("[\\x00-\\x1f]", "");
 				if(!quickTimeClipEmpty && !s.isEmpty()){
 					int style = ((textFace&1)!=0 ? Font.BOLD : 0) | ((textFace&2)!=0 ? Font.ITALIC : 0);
-					Font font = new Font(UiHost.get().fonts68kFamilyFor(fontId), style, fontsize);
-					g.setFont(font);
 					java.awt.RenderingHints.Key aa = java.awt.RenderingHints.KEY_TEXT_ANTIALIASING;
 					Object smooth = UiHost.get().fonts68kTextAntialiasHint();
 					if(smooth!=null) g.setRenderingHint(aa, smooth);
 					int x = textX-originX, y = textY-originY;
-					g.drawString(s, x, y);
-					if((textFace&4)!=0){ int w = g.getFontMetrics().stringWidth(s); g.drawLine(x, y+1, x+w-1, y+1); } //underline
+					int w = UiHost.get().fonts68kDrawPictureText(g, fontId, fontsize, style, s, x, y);
+					if((textFace&4)!=0) g.drawLine(x, y+1, x+w-1, y+1); //underline
 				}
 				continue;
 			}

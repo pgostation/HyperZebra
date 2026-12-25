@@ -64,6 +64,8 @@ final class PortableMaker {
 		boolean sidecars;
 		/** For the web (ClassicAppWebExport): forks as sidecars, no disk images, the System Folder's items left out unless checked */
 		boolean web;
+		/** For the web, a 3D program: its depth in a headset (manifest "stereo") */
+		ClassicAppWebExport.Stereo stereo = ClassicAppWebExport.Stereo.DEFAULT;
 	}
 
 	private static final String[] COMMON_WORDS = {"the", "and", "for", "pro", "plus", "demo", "lite", "deluxe", "edition", "version", "app", "application", "program", "player", "mac", "macintosh", "68k", "ppc", "fat"};
@@ -179,11 +181,17 @@ final class PortableMaker {
 	 * The portable program {@code portable} as a folder for a web site in {@code parent} ("name (Web)", another name when that
 	 * is taken), from the player files in {@code player} (ClassicAppWebExport). Returns the folder.
 	 */
-	static File exportWeb(File portable, File player, File parent, Progress progress) throws IOException {
+	static File exportWeb(File portable, File player, File parent, Progress progress) throws IOException { return exportWeb(portable, player, parent, progress, null); }
+	/** stereo: a 3D program's depth in a headset (null: the default) */
+	static File exportWeb(File portable, File player, File parent, Progress progress, ClassicAppWebExport.Stereo stereo) throws IOException {
 		PortableProgram p = PortableProgram.read(portable);
 		AppSettings s = p.settings();
 		ClassicAppWebExport.Program program = new ClassicAppWebExport.Program(p.name(), p.hd(), p.program(), p.icon(),
-			ClassicAppWebExport.screen(s==null ? null : s.screenSize), s==null ? null : ClassicAppWebExport.speed(s.mips, s.realSpeed));
+			ClassicAppWebExport.screen(s==null || s.screenSize==null ? p.vmScreen() : s.screenSize), s==null ? null : ClassicAppWebExport.speed(s.mips, s.realSpeed));
+		program.settings(s);
+		// (a VM setting of 256 colours or fewer is the page's too; thousands or millions are left to the player, which lowers them for a program that needs it)
+		if(program.depth==null && (s==null || s.depth==null) && p.vmDepth()>0 && p.vmDepth()<=8) program.depth = p.vmDepth();
+		if(stereo!=null) program.stereo = stereo;
 		return ClassicAppWebExport.export(program, player, unique(parent, PortableProgram.safeName(p.name())+" (Web)"), progress==null ? null : progress::update);
 	}
 
@@ -244,6 +252,7 @@ final class PortableMaker {
 			props.setProperty("disk.count", Integer.toString(d));
 			PortableProgram p = PortableProgram.created(part, props);
 			p.putSettings(settingsFor(plan.program));
+			p.putVmSettings(PCARD.screenDepth68k, PCARD.screenSize68k);
 			p.write();
 			writeIcon(plan.program, new File(part, PortableProgram.ICON));
 			java.nio.file.Files.move(part.toPath(), folder.toPath());
@@ -255,15 +264,15 @@ final class PortableMaker {
 	}
 
 	/**
-	 * The program's Application Settings with what it leaves to the VM settings written in (colours, screen, speed…), so it
+	 * The program's Application Settings with what it leaves to the VM settings written in (speed, dialogs…), so it
 	 * starts the same on a computer whose settings differ. The display zoom stays the host's: it depends on the display.
+	 * Colours and screen the user did not choose for this program are kept apart (PortableProgram.putVmSettings): written
+	 * here they would look chosen, and a program that needs 256 colours or a compact Macintosh's screen would not get it.
 	 */
 	static AppSettings settingsFor(File program){
 		AppSettings own = LauncherStore.enabled ? LauncherStore.get().settingsFor(program) : null;
 		AppSettings s = own==null ? new AppSettings() : own.copy();
 		s.grants.clear(); s.readOnly = null;
-		if(s.depth==null) s.depth = PCARD.screenDepth68k;
-		if(s.screenSize==null) s.screenSize = PCARD.screenSize68k;
 		if(s.screenTopLeft==null) s.screenTopLeft = PCARD.screenTopLeft68k;
 		if(s.smoothZoom==null) s.smoothZoom = PCARD.smoothZoom68k;
 		if(s.wideDialogs==null) s.wideDialogs = PCARD.wideFileDialogs68k;
@@ -273,6 +282,8 @@ final class PortableMaker {
 		return s;
 	}
 
+	/** The program's Processor setting (a fat one's: PowerPC or 68K code), null for the standard. */
+	private static Boolean processor(File program){ AppSettings s = LauncherStore.enabled ? LauncherStore.get().settingsFor(program) : null; return s==null ? null : s.powerPC; }
 	/** The program's icon (its bundle's, as the launcher shows it), 32 pixels: the standalone application's icon. */
 	static void writeIcon(File program, File png){
 		try{
@@ -309,7 +320,8 @@ final class PortableMaker {
 	 */
 	static void show(final Component owner, File program){
 		final Plan plan = plan(program);
-		final JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(owner), text("Export as Application"), java.awt.Dialog.ModalityType.MODELESS);
+		// (owner null: the Apple menu of a program with no window open, MacAppHost.addHostAppleItems)
+		final JDialog dialog = new JDialog(owner==null ? null : SwingUtilities.getWindowAncestor(owner), text("Export as Application"), java.awt.Dialog.ModalityType.MODELESS);
 		JPanel content = new JPanel(new BorderLayout(8, 8));
 		content.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
 
@@ -334,6 +346,11 @@ final class PortableMaker {
 		c.gridx = 0; c.gridy = 3; c.anchor = GridBagConstraints.WEST; top.add(new JLabel(text("Export as:")), c);
 		final javax.swing.JComboBox<PortableExport.Target> how = new javax.swing.JComboBox<PortableExport.Target>(PortableExport.targets().toArray(new PortableExport.Target[0]));
 		c.gridx = 1; top.add(how, c);
+		// a 3D program for the web: its depth in a headset (VR-SPEC-ja.md §10); shown with the web chosen
+		final JPanel vr = stereoRow(plan);
+		final JLabel vrLabel = new JLabel(text("In VR:"));
+		final boolean threeD = vr!=null;
+		if(threeD){ c.gridx = 0; c.gridy = 4; top.add(vrLabel, c); c.gridx = 1; top.add(vr, c); vr.setVisible(false); vrLabel.setVisible(false); }
 		content.add(top, BorderLayout.NORTH);
 
 		final List<Row> rows = new ArrayList<Row>();
@@ -384,10 +401,11 @@ final class PortableMaker {
 		model.addTableModelListener(e -> sum.run());
 		how.addActionListener(e -> sum.run());
 		// the web: the System Folder's items (preferences, extensions, fonts…) left out unless checked, as they were again after
-		// another choice; the application must have 68K code (a fat one runs it), said under the list
+		// another choice; an application the browser cannot run, and which code a fat one runs there, are said under the list
 		final java.util.Map<Item, Boolean> beforeWeb = new java.util.HashMap<Item, Boolean>();
 		final String webRefusal = ClassicAppWebExport.refusal(plan.program);
 		final boolean fat = ClassicAppWebExport.isFat(plan.program);
+		final boolean fatPpc = fat && ClassicAppWebExport.runsPowerPc(plan.program, processor(plan.program), ClassicAppWebExport.playerFolder());
 		final JLabel webNote = new JLabel(" ");
 		final JTable table = new JTable(model);
 		table.getColumnModel().getColumn(0).setMaxWidth(28);
@@ -452,9 +470,11 @@ final class PortableMaker {
 			intro.setText("<html><body style='width:520px'>"+text(web ? "Makes a folder for a web site that runs this program in the browser. Everything checked in the list below goes into it, and visitors can download it."
 				: "Makes an application that starts this program with a double-click. Everything checked in the list below goes into it, with the program's settings: the application needs nothing else from this computer.")+"</body></html>");
 			export.setEnabled(!(web && webRefusal!=null));
+			if(threeD && vr.isVisible()!=(web && webRefusal==null)){ vr.setVisible(web && webRefusal==null); vrLabel.setVisible(web && webRefusal==null); if(dialog.isVisible()) dialog.pack(); }
 			webNote.setForeground(web && webRefusal!=null ? new java.awt.Color(0xB3261E) : java.awt.Color.GRAY);
 			webNote.setText(!web ? " " : webRefusal!=null ? text("Cannot export for the web:")+" "+webRefusal
-				: fat ? text("It has PowerPC and 68K code: the browser runs its 68K code. Try it there before you publish it.") : " ");
+				: !fat ? " " : fatPpc ? text("It has PowerPC and 68K code: the browser runs its PowerPC code. Try it there before you publish it.")
+				: text("It has PowerPC and 68K code: the browser runs its 68K code. Try it there before you publish it."));
 		};
 		how.addActionListener(e -> webMode.run());
 		JPanel headingAndNote = new JPanel(new BorderLayout());
@@ -497,7 +517,7 @@ final class PortableMaker {
 					Progress progress = what -> SwingUtilities.invokeLater(() -> status.setText(what.startsWith(Progress.STAGE) ? what.substring(Progress.STAGE.length())
 						: text("Copying")+" "+StackFiles.composed(what)+"…"));
 					File portable = make(plan, work, progress);
-					final File made = target.web ? exportWeb(portable, ClassicAppWebExport.playerFolder(), parent, progress)
+					final File made = target.web ? exportWeb(portable, ClassicAppWebExport.playerFolder(), parent, progress, plan.stereo)
 						: PortableExport.export(portable, target, runtime, parent, progress);
 					SwingUtilities.invokeLater(() -> { dialog.dispose(); done(owner, made, target); });
 				}catch(IOException | RuntimeException ex){
@@ -514,6 +534,36 @@ final class PortableMaker {
 		});
 	}
 
+	/**
+	 * The depth row of a 3D program (null for one without 3D): "the 3D with depth" on or off, how deep, where the screen
+	 * sits; each change goes into plan.stereo at once. A headset's wearer can change both again there (kept in that browser).
+	 */
+	static JPanel stereoRow(final Plan plan){
+		if(plan.program==null || !ClassicAppWebExport.uses3d(plan.program, processor(plan.program))) return null;
+		final ClassicAppWebExport.Stereo s0 = plan.stereo;
+		final javax.swing.JCheckBox on = new javax.swing.JCheckBox(text("3D with depth"), s0.on);
+		on.setToolTipText(text("In a headset each eye sees its own picture."));
+		final javax.swing.JSlider strength = new javax.swing.JSlider(0, 50, (int)Math.round(s0.strength*1000));
+		strength.setToolTipText(text("How deep the 3D looks."));
+		final javax.swing.JSlider screen = new javax.swing.JSlider(0, 100, (int)Math.round(s0.convergence*100));
+		screen.setToolTipText(text("How much of the scene is behind the screen."));
+		for(javax.swing.JSlider sl: new javax.swing.JSlider[]{strength, screen}) sl.setPreferredSize(new Dimension(120, sl.getPreferredSize().height));
+		final Runnable apply = () -> {
+			double st = strength.getValue()/1000.0;
+			plan.stereo = new ClassicAppWebExport.Stereo(on.isSelected(), st, screen.getValue()/100.0, st);
+			strength.setEnabled(on.isSelected()); screen.setEnabled(on.isSelected());
+		};
+		on.addActionListener(e -> apply.run());
+		strength.addChangeListener(e -> apply.run());
+		screen.addChangeListener(e -> apply.run());
+		JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+		row.add(on);
+		row.add(new JLabel(text("Depth:"))); row.add(strength);
+		row.add(new JLabel(text("Screen position:"))); row.add(screen);
+		apply.run();
+		return row;
+	}
+
 	/** Tests: the release to export with when the target picks one. */
 	static volatile java.util.function.Supplier<PortableExport.Runtime> runtimePicker;
 
@@ -522,16 +572,12 @@ final class PortableMaker {
 		java.util.function.Consumer<File> l = madeListener;
 		if(l!=null){ l.accept(made); return; }
 		long[] size = PortableProgram.size(made, new long[2]);
-		if(target.web){
-			String[] options = { text("Try in Browser"), text("Show in Finder"), text("Close") };
-			int c = JOptionPane.showOptionDialog(owner, text("The web folder was exported:")+"\n"+made.getPath()+" ("+megabytes(size[0])+")\n\n"+target.note(), text("Export as Application"),
-				JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, options, options[0]);
-			if(c==0) WebExportDialog.startTestServer(made); else if(c==1) OStack.revealInFileManager(made);
-			return;
-		}
-		String[] options = { text("Show in Finder"), text("Close") };
-		if(JOptionPane.showOptionDialog(owner, text("The application was exported:")+"\n"+made.getPath()+" ("+megabytes(size[0])+")\n\n"+target.note(), text("Export as Application"),
-			JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, options, options[0])==0) OStack.revealInFileManager(made);
+		// the end every export has (GDialog.exported): [Try in Browser] [Show in Finder] [OK], Return = OK
+		java.awt.Window window = owner==null ? null : owner instanceof java.awt.Window ? (java.awt.Window)owner : SwingUtilities.getWindowAncestor(owner);
+		String message = text(target.web ? "The web folder was exported:" : "The application was exported:")+"\n"+made.getPath()+" ("+megabytes(size[0])+")\n\n"+target.note();
+		String tryIt = target.web ? text("Try in Browser") : null;
+		String clicked = GDialog.exported(window, message, made, tryIt);
+		if(tryIt!=null && tryIt.equals(clicked)) WebExportDialog.startTestServer(made);
 	}
 
 	static File chooseFolder(Component owner, String title){

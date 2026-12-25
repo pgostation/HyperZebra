@@ -72,7 +72,22 @@ final class InspectorForm {
 		}
 		c.gridx = values.length; c.weightx = 1;
 		p.add(javax.swing.Box.createHorizontalGlue(), c);
+		p.putClientProperty("values", values);
 		row(label, (Component) p);
+	}
+
+	/** Values side by side that are wider than {@code room}: the first stays, the others go on a line under it (the last was cut off). */
+	private static void twoLines(JPanel p, int room) {
+		if (!(p.getClientProperty("values") instanceof Component[] values) || values.length < 2 || p.getPreferredSize().width <= room) return;
+		GridBagLayout grid = (GridBagLayout) p.getLayout();
+		for (int i = 0; i < values.length; i++) {
+			GridBagConstraints c = grid.getConstraints(values[i]);
+			c.gridx = i == 0 ? 0 : i - 1;
+			c.gridy = i == 0 ? 0 : 1;
+			c.gridwidth = i == 0 ? values.length : 1;
+			c.insets = new Insets(i == 0 ? 0 : px(4), i <= 1 ? 0 : px(8), 0, 0);
+			grid.setConstraints(values[i], c);
+		}
 	}
 
 	/**
@@ -167,6 +182,7 @@ final class InspectorForm {
 				//a check box too wide for the values' column wraps its text (the listeners still know it by its words)
 				int valueRoom = room - labelWidth - px(GAP);
 				if (value instanceof javax.swing.JCheckBox box) wrap(box, valueRoom);
+				if (value instanceof JPanel p) twoLines(p, valueRoom);
 				c.gridx = 1; c.weightx = 1; c.anchor = GridBagConstraints.WEST;
 				c.fill = value instanceof javax.swing.JComboBox || value instanceof javax.swing.JTextField || value instanceof JPanel ? GridBagConstraints.HORIZONTAL : GridBagConstraints.NONE;
 				c.insets = new Insets(px(ROW), 0, px(ROW), 0);
@@ -176,28 +192,7 @@ final class InspectorForm {
 			c.gridy++;
 		}
 		if (!actions.isEmpty()) {
-			//two to a row, in order; one too wide for half the width has a row of its own (no text cut off)
-			int hgap = px(6), half = (room - hgap) / 2;
-			JPanel grid = new JPanel(new GridBagLayout());
-			grid.setName("inspectorActions");
-			GridBagConstraints g = new GridBagConstraints();
-			g.fill = GridBagConstraints.HORIZONTAL; g.weightx = 1; g.gridy = 0;
-			int col = 0;
-			//the ones too wide for half the width after the others, so the pairs stay together
-			List<JButton> order = new ArrayList<>();
-			for (JButton b : actions) if (b.getPreferredSize().width <= half) order.add(b);
-			for (JButton b : actions) if (b.getPreferredSize().width > half) order.add(b);
-			for (JButton b : order) {
-				boolean fits = b.getPreferredSize().width <= half;
-				if (!fits && col == 1) { g.gridy++; col = 0; }
-				g.gridx = col; g.gridwidth = fits ? 1 : 2;
-				g.insets = new Insets(0, col == 1 ? hgap : 0, px(4), 0);
-				grid.add(b, g);
-				if (!fits || col == 1) { g.gridy++; col = 0; } else col = 1;
-			}
-			g.gridy++; g.gridwidth = 1; g.weighty = 0; g.insets = new Insets(0, 0, 0, 0);
-			g.gridx = 0; grid.add(javax.swing.Box.createHorizontalStrut(half), g);
-			g.gridx = 1; g.insets = new Insets(0, hgap, 0, 0); grid.add(javax.swing.Box.createHorizontalStrut(half), g);
+			JPanel grid = actionGrid(actions, room);
 			c.gridx = 0; c.gridwidth = 2; c.weightx = 1; c.fill = GridBagConstraints.HORIZONTAL;
 			c.insets = new Insets(px(SECTION), 0, px(ROW), 0);
 			panel.add(grid, c);
@@ -208,6 +203,34 @@ final class InspectorForm {
 		panel.doLayout();
 		panel.setPreferredSize(new Dimension(width, panel.getPreferredSize().height));
 		return panel;
+	}
+
+	/**
+	 * Action buttons two to a row, in order; one too wide for half of {@code room} has a row of its own (no text cut off),
+	 * after the others so the pairs stay together. The part forms and the older card, background and stack forms.
+	 */
+	static JPanel actionGrid(List<JButton> actions, int room) {
+		int hgap = px(6), half = (room - hgap) / 2;
+		JPanel grid = new JPanel(new GridBagLayout());
+		grid.setName("inspectorActions");
+		GridBagConstraints g = new GridBagConstraints();
+		g.fill = GridBagConstraints.HORIZONTAL; g.weightx = 1; g.gridy = 0;
+		int col = 0;
+		List<JButton> order = new ArrayList<>();
+		for (JButton b : actions) if (b.getPreferredSize().width <= half) order.add(b);
+		for (JButton b : actions) if (b.getPreferredSize().width > half) order.add(b);
+		for (JButton b : order) {
+			boolean fits = b.getPreferredSize().width <= half;
+			if (!fits && col == 1) { g.gridy++; col = 0; }
+			g.gridx = col; g.gridwidth = fits ? 1 : 2;
+			g.insets = new Insets(0, col == 1 ? hgap : 0, px(4), 0);
+			grid.add(b, g);
+			if (!fits || col == 1) { g.gridy++; col = 0; } else col = 1;
+		}
+		g.gridy++; g.gridwidth = 1; g.weighty = 0; g.insets = new Insets(0, 0, 0, 0);
+		g.gridx = 0; grid.add(javax.swing.Box.createHorizontalStrut(half), g);
+		g.gridx = 1; g.insets = new Insets(0, hgap, 0, 0); grid.add(javax.swing.Box.createHorizontalStrut(half), g);
+		return grid;
 	}
 
 	/** A check box wider than {@code room} wraps its text; its action command stays its words (the listeners know it by them). */

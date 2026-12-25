@@ -1,0 +1,1 @@
+Text Kit (example.textkit), an example extension for HyperZebra. CC0 1.0: no rights reserved.

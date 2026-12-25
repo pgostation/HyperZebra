@@ -419,6 +419,7 @@ final class GodotSpaceHelpers {
 			  put last word of it into ni
 			  put ni into gdObjects[n]["@3id"]
 			  put n into gd3Of[ni]
+			  gd3Followed n, ni
 			  put gd3Count + 1 into gd3Count
 			  put n & return after gd3Made
 			  -- (what it showed before: nothing)
@@ -443,10 +444,100 @@ final class GodotSpaceHelpers {
 			  global gd3CamWas
 			  if the camera of this card is not gd3CamWas then set the camera of this card to gd3CamWas
 			end gd3CamBack""");
+		// (FOLLOW-CAMERA-3D-SPEC-ja.md §8: a SpringArm3D's camera is a camera3D of the import that follows; the scripts turn the arm)
+		h("""
+			-- A SpringArm3D the scripts know, its camera the import's camera3D id ni that follows: the arm's turn, spring_length and
+			-- collision_mask are the camera's followYaw and followPitch, followDistance and followAvoid (pk: the node it is on; also:
+			-- the other names the scripts know it by, the members that hold it)
+			on gd3Arm k, ni, pk, rot, len, mask, also
+			  global gdObjects, gdNodes
+			  if there is not a node3D id ni then exit gd3Arm
+			  put gdUiNew("SpringArm3D") into o
+			  put true into gdObjects[o]["@arm"]
+			  put k into gdObjects[o]["@key"]
+			  put pk into gdObjects[o]["@pkey"]
+			  put ni into gdObjects[o]["@3id"]
+			  put rot into gdObjects[o]["rotation"]
+			  put len into gdObjects[o]["spring_length"]
+			  put mask into gdObjects[o]["collision_mask"]
+			  put 0.01 into gdObjects[o]["margin"]
+			  put the followYaw of node3D id ni into gdObjects[o]["@w:yaw"]
+			  put the followPitch of node3D id ni into gdObjects[o]["@w:pitch"]
+			  put len into gdObjects[o]["@w:len"]
+			  put mask is not 0 into gdObjects[o]["@w:avoid"]
+			  put o into gdNodes[k]
+			  repeat for each item a in also
+			    if a is not empty then put o into gdNodes[a]
+			  end repeat
+			end gd3Arm""");
+		h("""
+			on gd3ArmApply n
+			  global gdObjects, gdNodes
+			  put gdObjects[n]["@3id"] into ni
+			  if ni is empty then exit gd3ArmApply
+			  if there is not a node3D id ni then exit gd3ArmApply
+			  -- (round: the arm's turn and the turns of the game's nodes it is on; up: the arm's)
+			  put gdObjects[n]["rotation"] into r
+			  put (item 2 of r) * 180 / pi into y
+			  put gdObjects[n]["@parent"] into p
+			  if p is empty then put gdNodes[gdObjects[n]["@pkey"]] into p
+			  repeat 32 times
+			    if p is empty or char 1 of p is not "@" then exit repeat
+			    if gdObjects[p]["@3d"] is not true then exit repeat
+			    add (item 2 of gdObjects[p]["rotation"]) * 180 / pi to y
+			    put gdObjects[p]["@parent"] into p
+			  end repeat
+			  put round(y * 10000) / 10000 into y
+			  put round(max(-90, min(90, -(item 1 of r) * 180 / pi)) * 10000) / 10000 into pt
+			  if y is not gdObjects[n]["@w:yaw"] then
+			    set the followYaw of node3D id ni to y
+			    put y into gdObjects[n]["@w:yaw"]
+			  end if
+			  if pt is not gdObjects[n]["@w:pitch"] then
+			    set the followPitch of node3D id ni to pt
+			    put pt into gdObjects[n]["@w:pitch"]
+			  end if
+			  put max(0, gdObjects[n]["spring_length"]) into d
+			  if d is not gdObjects[n]["@w:len"] then
+			    set the followDistance of node3D id ni to d
+			    put d into gdObjects[n]["@w:len"]
+			  end if
+			  put gdObjects[n]["collision_mask"] is not 0 into a
+			  if a is not gdObjects[n]["@w:avoid"] then
+			    set the followAvoid of node3D id ni to a
+			    put a into gdObjects[n]["@w:avoid"]
+			  end if
+			end gd3ArmApply""");
+		h("""
+			-- The import's camera3D id ni follows the game's node k: the 3D object made of it (named so that it can be followed)
+			on gd3FollowOn k, ni
+			  global gd3Follows, gdNodes, gdObjects
+			  if not ((return & gd3Follows[k]) contains (return & ni & return)) then put ni & return after gd3Follows[k]
+			  -- (made already: followed now)
+			  put gdNodes[k] into n
+			  if n is not empty then
+			    if gdObjects[n]["@3id"] is not empty then gd3Followed n, gdObjects[n]["@3id"]
+			  end if
+			end gd3FollowOn""");
+		h("""
+			on gd3Followed n, ni
+			  global gd3Follows, gdObjects
+			  put gdObjects[n]["@key"] into k
+			  if k is empty then exit gd3Followed
+			  if gd3Follows[k] is empty then exit gd3Followed
+			  set the name of node3D id ni to "gdFollowed" & ni
+			  repeat for each line c in gd3Follows[k]
+			    if c is not empty and there is a node3D id c then set the followTarget of node3D id c to "gdFollowed" & ni
+			  end repeat
+			end gd3Followed""");
 		h("""
 			-- A node shown with its values: what changed set on its 3D object (made now if it has none; its children too then)
 			on gd3Apply n
 			  global gdObjects
+			  if gdObjects[n]["@class"] is "SpringArm3D" and gdObjects[n]["@arm"] is true then
+			    gd3ArmApply n
+			    exit gd3Apply
+			  end if
 			  put gdObjects[n]["@3id"] into ni
 			  put ni is empty into fresh
 			  if fresh then

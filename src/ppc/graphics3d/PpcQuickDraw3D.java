@@ -930,6 +930,7 @@ final class PpcQuickDraw3D implements Q3.Owner {
 		int bpp=d.pixelType==Q3.PIXEL_RGB24?3:d.pixelType>=Q3.PIXEL_RGB16?2:4;boolean little=d.byteOrder==1;
 		byte[] row=new byte[r.width*bpp];
 		int[] colour=r.pixels();
+		Stereo68k.frame(r.stereoTarget(),d.image,ox,oy,r.width,r.height); // (where the frame is now: a headset's right eye follows it on)
 		for(int y=0;y<r.height;y++){
 			int py=oy+y;if(py<0||py>=d.height)continue;
 			int x0=Math.max(0,-ox),x1=Math.min(r.width,d.width-ox);if(x1<=x0)continue;

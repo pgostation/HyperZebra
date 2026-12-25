@@ -46,6 +46,34 @@ class ScriptDebugger {
 
 	private static final ArrayList<Frame> frames = new ArrayList<Frame>();
 
+	/**
+	 * Something that watches the runs without stopping them (hz mcp's debug_run and profile): told on the script thread when
+	 * a handler starts and ends, before each statement of an object's script runs (object: whose script it is, a behavior's
+	 * definition for its code), when a run is stopped (an abort, a time limit) and at a script error, with the handler's
+	 * variables. While one that wants the statements is set, compiled code steps aside (TTalk.hasCheckpoints).
+	 */
+	interface Probe {
+		/** It wants every statement (compiled code steps aside); false: only the handlers' starts and ends */
+		boolean statements();
+		void entered(Frame frame);
+		void left(Frame frame);
+		void statement(OObject object, int line, MemoryData memData);
+		/** The run stopped before this statement (an abort, the time limit: TTalk.stop) */
+		void stopped(OObject object, int line, MemoryData memData);
+		void error(OObject object, int line, MemoryData memData, String message);
+	}
+	/** The probe watching the runs, or null (none: the usual case) */
+	static volatile Probe probe;
+	/** A probe that wants the statements is set: compiled code steps aside */
+	static boolean probingStatements(){ Probe p = probe; return p!=null && p.statements(); }
+	/** A script error at this statement (TTalk.handleScriptError): the probe is told, with the handler's variables */
+	static void errorAt(OObject object, ArrayList<String> scriptList, int line, MemoryData memData, String message){
+		Probe p = probe;
+		if(p==null || object==null) return;
+		OObject owner = scriptList==object.scriptList ? object : TTalk.scriptOwner(object, scriptList);
+		if(owner!=null) p.error(owner, line, memData, message);
+	}
+
 	/** Step(Over)/Step Out用。この深さより深いフレームでは停止しない(-1なら常に停止) */
 	private static volatile int stepDepth = -1;
 
@@ -74,6 +102,8 @@ class ScriptDebugger {
 			frameCount = frames.size();
 		}
 		active = true;
+		Probe p = probe;
+		if(p!=null) p.entered(frame);
 		return frame;
 	}
 
@@ -105,6 +135,8 @@ class ScriptDebugger {
 	}
 
 	static void popFrame(Frame frame){
+		Probe p = probe;
+		if(p!=null) p.left(frame);
 		synchronized(frames){
 			int i = frames.lastIndexOf(frame);
 			if(i>=0) frames.remove(i);
@@ -261,7 +293,14 @@ class ScriptDebugger {
 	static void beforeStatement(OObject object, ArrayList<String> scriptList, int line, MemoryData memData)
 	throws xTalkException
 	{
-		if(TTalk.stop) throw new xTalkException("user abort.");
+		Probe p = probe;
+		if(TTalk.stop){
+			if(p!=null && object!=null){
+				OObject owner = scriptList==object.scriptList ? object : TTalk.scriptOwner(object, scriptList);
+				if(owner!=null) p.stopped(owner, line, memData);
+			}
+			throw new xTalkException("user abort.");
+		}
 		//the object's own script or its behavior's (shown and stopped in the definition's script)
 		if(object==null) return;
 		if(scriptList!=object.scriptList){
@@ -272,6 +311,7 @@ class ScriptDebugger {
 
 		Frame frame = currentFrame();
 		if(frame!=null && frame.memData==memData) frame.line = line;
+		if(p!=null && p.statements()) p.statement(object, line, memData);
 
 		boolean checkpoint = object.hasCheckpoint(line);
 		int mode = TTalk.tracemode;

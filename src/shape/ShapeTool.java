@@ -132,6 +132,39 @@ final class ShapeTool implements authtoolInterface {
         }
         return h;
     }
+    /**
+     * The panel round the selected part (the shape tool's, and the button and field tools' while a drag moves the whole panel):
+     * a frame round all its members (outlined each, while there are not too many) and a tag with its name and number of members, so that a shape of an imported SVG shows it is one of a group.
+     */
+    static void paintPanel(Graphics2D graphics, OPanel panel, OObject selected, java.awt.Component on) {
+        Graphics2D g = (Graphics2D) graphics.create();
+        AffineTransform screen = AffineTransform.getScaleInstance(PCARD.scale(), PCARD.scale());
+        java.util.ArrayList<OObject> members = panel.members();
+        g.setStroke(new BasicStroke(1));
+        if (members.size() <= 400) {
+            g.setColor(new Color(PANEL.getRed(), PANEL.getGreen(), PANEL.getBlue(), 110));
+            for (OObject part : members) {
+                if (part == selected || !part.isShown()) continue;
+                java.awt.Shape frame = part instanceof OShape o ? o.frame() : new Rectangle(part.left, part.top, part.width, part.height);
+                g.draw(screen.createTransformedShape(frame));
+            }
+        }
+        Rectangle2D box = screen.createTransformedShape(new Rectangle(panel.getLeft(), panel.getTop(), panel.getWidth(), panel.getHeight())).getBounds2D();
+        box = new Rectangle2D.Double(box.getX() - 4, box.getY() - 4, box.getWidth() + 8, box.getHeight() + 8);
+        g.setColor(new Color(255, 255, 255, 180)); g.setStroke(new BasicStroke(3)); g.draw(box);
+        g.setColor(PANEL); g.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10, new float[]{6, 3}, 0)); g.draw(box);
+        String text = PanelChooser.panelLabel(panel);
+        g.setFont(on.getFont() != null ? on.getFont().deriveFont(java.awt.Font.BOLD, 11f) : new java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.BOLD, 11));
+        java.awt.FontMetrics fm = g.getFontMetrics();
+        int tw = fm.stringWidth(text) + 10, th = fm.getHeight() + 2;
+        // Below the frame, clear of the rotation knob above the selected shape (above it when there is no room below).
+        double tx = Math.max(0, Math.min(box.getX(), on.getWidth() - tw)), ty = box.getMaxY() + 1;
+        if (ty + th > on.getHeight()) ty = Math.max(0, box.getY() - th - 1);
+        java.awt.geom.RoundRectangle2D tag = new java.awt.geom.RoundRectangle2D.Double(tx, ty, tw, th, 6, 6);
+        g.setColor(PANEL); g.fill(tag);
+        g.setColor(Color.WHITE); g.drawString(text, (float) tx + 5, (float) ty + 1 + fm.getAscent());
+        g.dispose();
+    }
     /** The handle under a card point, gradient points first (they can lie on a corner). */
     private static int handleAt(Point2D p) {
         if (!ShapeEditor.active(ShapeEditor.selected)) return -1;
@@ -152,7 +185,7 @@ final class ShapeTool implements authtoolInterface {
         AuthoringUndo.Snapshot snapshot = AuthoringUndo.capture();
         OShape s = ShapeEditor.selected;
         if (e.isMetaDown() || e.isControlDown()) s.setSize(s.width + dx, s.height + dy);
-        else s.setTopLeft(s.left + dx, s.top + dy);
+        else ((OCardBase) s.parent).moveByHand(s, dx, dy);
         AuthoringUndo.commit(snapshot);
         canvas.repaint();
         e.consume();
@@ -297,7 +330,7 @@ final class ShapeTool implements authtoolInterface {
                     } else if (handle == ROTATE) rotate(s, exact(e), e.isShiftDown());
                     else if (handle == GRADIENT_START || handle == GRADIENT_END) moveGradient(s, handle, exact(e), e.isShiftDown());
                     else if (handle >= 0) resizeShape(s, handle, original, exact(e), e.isShiftDown());
-                    else s.setTopLeft(original.x + dx, original.y + dy);
+                    else ((OCardBase) s.parent).moveByHand(s, original.x + dx - s.left, original.y + dy - s.top);
                     repaint();
                 }
                 @Override public void mouseReleased(MouseEvent e) {
@@ -312,14 +345,18 @@ final class ShapeTool implements authtoolInterface {
                     boolean pressed = start != null;
                     if (creating && ShapeEditor.drawing && ShapeEditor.active(ShapeEditor.selected)) {
                         OShape s = ShapeEditor.selected;
-                        if (drawnBySubTool && s.width < 4 && s.height < 4) { //a click, not a drag: nothing is drawn
+                        if (drawnBySubTool && s.width < 4 && s.height < 4) {
+                            //a click, not a drag: the kind at its usual size (as Objects > New Shape makes it) there,
+                            //made again rather than grown from 1×1 (a polygon's path scaled down to a point and up is not the same)
                             OCardBase owner = (OCardBase) s.parent;
                             owner.shapeList.remove(s);
                             if (s.view != null && s.view.getParent() != null) s.view.getParent().remove(s.view);
-                            select(null);
-                            PCARD.pc.mainPane.repaint();
+                            OShape usual = OShape.create(owner, 0, s.kind);
+                            java.awt.Point at = GIde.clickedPartPlace(s.left, s.top, usual.width, usual.height);
+                            ShapeEditor.selected = ShapeEditor.add(s.kind, at.x, at.y, usual.width, usual.height);
+                            select(ShapeEditor.selected);
                         }
-                        else { ShapeEditor.drawing = false; GIde.subToolUsed(); }
+                        ShapeEditor.drawing = false; GIde.subToolUsed();
                     }
                     drawnBySubTool = false;
                     finish(); GMenu.updateAuthoringMenus(); repaint();
@@ -339,8 +376,8 @@ final class ShapeTool implements authtoolInterface {
                         // Shift-double-click opens the script, as with the button and field tools.
                         if (shape != null && e.isShiftDown()) { select(shape); ScriptEditor.openScriptEditor(PCARD.pc, shape); repaint(); }
                         // A shape in a panel (an imported SVG is one) is one of a group: Panel Info lists them all;
-                        // Option-double-click (Alt) opens the shape's own Shape Info.
-                        else if (shape != null && shape.panel() != null && !e.isAltDown()) { select(shape); AuthDialog.openAuthDialog(PCARD.pc, "panel", shape.panel()); repaint(); }
+                        // Option-double-click (Alt), or Select Parts in Panels, opens the shape's own Shape Info.
+                        else if (shape != null && shape.panel() != null && !e.isAltDown() && !HZ.selectPanelParts) { select(shape); AuthDialog.openAuthDialog(PCARD.pc, "panel", shape.panel()); repaint(); }
                         else if (shape != null) { select(shape); ShapeEditor.open(shape); repaint(); }
                     }
                 }
@@ -385,7 +422,7 @@ final class ShapeTool implements authtoolInterface {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             double scale = PCARD.scale();
             AffineTransform screen = AffineTransform.getScaleInstance(scale, scale);
-            if (s.panel() != null) paintPanel(g, s.panel(), s, screen);
+            if (s.panel() != null) ShapeTool.paintPanel(g, s.panel(), s, this);
             java.awt.Shape frame = screen.createTransformedShape(s.frame());
             g.setColor(Color.WHITE); g.setStroke(new BasicStroke(1)); g.draw(frame);
             g.setColor(Color.BLACK); g.setStroke(new BasicStroke(1, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10, new float[]{3, 3}, 0));
@@ -408,36 +445,6 @@ final class ShapeTool implements authtoolInterface {
                 dot(g, b, 6, s.gradientEnd, Color.BLACK);
             }
             g.dispose();
-        }
-        /**
-         * The panel round the selected shape: a frame round all its members (outlined each, while there are not too many) and a
-         * tag with its name and number of members, so that a shape of an imported SVG shows it is one of a group.
-         */
-        private void paintPanel(Graphics2D g, OPanel panel, OShape selected, AffineTransform screen) {
-            java.util.ArrayList<OObject> members = panel.members();
-            g.setStroke(new BasicStroke(1));
-            if (members.size() <= 400) {
-                g.setColor(new Color(PANEL.getRed(), PANEL.getGreen(), PANEL.getBlue(), 110));
-                for (OObject part : members) {
-                    if (part == selected || !part.isShown()) continue;
-                    java.awt.Shape frame = part instanceof OShape o ? o.frame() : new Rectangle(part.left, part.top, part.width, part.height);
-                    g.draw(screen.createTransformedShape(frame));
-                }
-            }
-            Rectangle2D box = screen.createTransformedShape(new Rectangle(panel.getLeft(), panel.getTop(), panel.getWidth(), panel.getHeight())).getBounds2D();
-            box = new Rectangle2D.Double(box.getX() - 4, box.getY() - 4, box.getWidth() + 8, box.getHeight() + 8);
-            g.setColor(new Color(255, 255, 255, 180)); g.setStroke(new BasicStroke(3)); g.draw(box);
-            g.setColor(PANEL); g.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10, new float[]{6, 3}, 0)); g.draw(box);
-            String text = PanelChooser.panelLabel(panel);
-            g.setFont(getFont() != null ? getFont().deriveFont(java.awt.Font.BOLD, 11f) : new java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.BOLD, 11));
-            java.awt.FontMetrics fm = g.getFontMetrics();
-            int tw = fm.stringWidth(text) + 10, th = fm.getHeight() + 2;
-            // Below the frame, clear of the rotation knob above the selected shape (above it when there is no room below).
-            double tx = Math.max(0, Math.min(box.getX(), getWidth() - tw)), ty = box.getMaxY() + 1;
-            if (ty + th > getHeight()) ty = Math.max(0, box.getY() - th - 1);
-            java.awt.geom.RoundRectangle2D tag = new java.awt.geom.RoundRectangle2D.Double(tx, ty, tw, th, 6, 6);
-            g.setColor(PANEL); g.fill(tag);
-            g.setColor(Color.WHITE); g.drawString(text, (float) tx + 5, (float) ty + 1 + fm.getAscent());
         }
         private void dot(Graphics2D g, Point2D c, double r, Color fill, Color line) {
             Ellipse2D e = new Ellipse2D.Double(c.getX() - r, c.getY() - r, r * 2, r * 2);

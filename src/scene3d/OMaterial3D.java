@@ -24,13 +24,24 @@ public class OMaterial3D extends OObject {
 		this.parent=node; this.slot=slot; this.id=slot+1;
 		this.objectType="material3d";
 		this.scriptList=new java.util.ArrayList<>();
-		this.name=node.slotName(slot);
+		// (the name is the slot's in the model's file: a material3D read with the stack's XML before a web page has
+		// downloaded that file gets it when the file is read - opening the stack does not wait for every card's models)
+		String n=node.slotNameIfReady(slot);
+		this.name=n==null?"":n;
+		if(n==null){ unnamed=true; node.unnamedSlots=true; }
+	}
+	private boolean unnamed;
+	/** The slot's name from the model's file, once it can be read (reading it waits for the file when it has not come) */
+	void named(){
+		if(!unnamed)return;
+		unnamed=false;
+		name=node().slotName(slot);
 	}
 
 	ONode3D node(){ return (ONode3D)parent; }
 	@Override public String typeName(){ return "material3D"; }
 	@Override public String getShortShortName(){ return "material3D "+(slot+1); }
-	@Override public String getShortName(){ return name.isEmpty()?"material3D "+(slot+1):"material3D \""+name+"\""; }
+	@Override public String getShortName(){ named(); return name.isEmpty()?"material3D "+(slot+1):"material3D \""+name+"\""; }
 	@Override public String getIdName(){ return "material3D "+(slot+1); }
 
 	boolean overridesAnything(){
@@ -79,6 +90,7 @@ public class OMaterial3D extends OObject {
 	}
 
 	String property(String p){
+		named();
 		Render3DScene.Material m=effective();
 		switch(p){
 			case "number": case "id": return Integer.toString(slot+1);

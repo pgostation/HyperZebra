@@ -33,7 +33,8 @@ class FatBitsPreview {
 		scroll=new JScrollPane(panel);
 		dialog.add(scroll,BorderLayout.CENTER);
 		dialog.setSize(240,180);
-		dialog.setLocation(owner.getX()+Math.max(0,owner.getWidth()-250),owner.getY()+40);
+		java.awt.Rectangle over=DialogPlace.area(owner);
+		dialog.setLocation(over.x+Math.max(0,over.width-250),over.y+40);
 		dialog.addWindowListener(new WindowAdapter(){
 			@Override public void windowClosed(WindowEvent e){ previews.remove(owner); }
 		});

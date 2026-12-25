@@ -28,6 +28,8 @@ static var _frame_data := PackedFloat32Array()
 ## the windows' rows taken (index: row)
 static var _rows_taken: Array = []
 var _views: Array = []
+## tween the camera (HZFollow3D.Blend): the change of camera the picture is on its way through, or null
+var blend: Variant = null
 var _size := Vector2i(512, 342)
 var _drawn_look := -1
 ## the sky shown (sky3D, HZSky3D) and its material in the look it was made for
@@ -43,6 +45,8 @@ var scene_lights: Array = []
 ## own sky only) and the shadow views (bits 16-19: the shader draws depths for a camera with one of them)
 const LAYER_PLAIN := 1
 const LAYER_CASTER := 4
+## what a camera that follows too near it hides (HZFollow3D): drawn by the other cameras only, casting no shadow
+const LAYER_HIDDEN := 32
 const SKY_LAYER := 10
 const MAX_SKY_VIEWS := 6
 const SHADOW_LAYER := 16
@@ -274,6 +278,9 @@ func draw_now() -> void:
 			n.apply_expression()
 		if n.spin != 0:
 			n._place() # (a wheel or a propeller turning)
+	for n in nodes:
+		if not n.attach_bone.is_empty():
+			n.follow_bone() # (held in a hand: where the pose just made has it)
 	var sw := setting_world("sky3d")
 	_sky = HZSky3D.made(sw.sky3d if sw != null else "")
 	if _sky == null:
@@ -332,7 +339,7 @@ func _fit_views(n: int) -> void:
 		env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 		cam.environment = env
 		var i := _views.size()
-		cam.cull_mask = LAYER_PLAIN | LAYER_CASTER | ((1 << (SKY_LAYER + i)) if i < MAX_SKY_VIEWS else 0)
+		cam.cull_mask = LAYER_PLAIN | LAYER_CASTER | LAYER_HIDDEN | ((1 << (SKY_LAYER + i)) if i < MAX_SKY_VIEWS else 0)
 		vp.add_child(cam)
 		var sk := MeshInstance3D.new()
 		sk.mesh = HZSky3D.sphere()
@@ -366,25 +373,19 @@ func _set_view(v: Dictionary, cam: HZNode3D, sky: HZWorld3D, aa: int) -> void:
 		env.background_color = Color8((c >> 16) & 255, (c >> 8) & 255, c & 255)
 	var c3: Camera3D = v.camera
 	if cam != null:
-		c3.global_transform = Transform3D(Basis(cam.world_rotation().normalized()), cam.world_position())
-		# (a timeline moving the camera: where it puts the camera drawn from, Camera3DTrack.apply)
-		var cv = HZ.timelines.camera_of(cam) if HZ.timelines != null else null
-		if cv != null:
-			var at: Vector3 = c3.global_transform.origin
-			var turn: Basis = c3.global_transform.basis
-			if cv.has("POSITION3D"):
-				at = Vector3(cv.POSITION3D[0], cv.POSITION3D[1], cv.POSITION3D[2])
-			if cv.has("TURN3D"):
-				turn = Basis(HZNode3D.turn_of(cv.TURN3D[0], cv.TURN3D[1], 0).normalized())
-			c3.global_transform = Transform3D(turn, at)
+		# (its place and turn, a change of camera on its way, a timeline's camera, its viewOffset and a shake: _eye)
+		var e := _eye(cam, self)
+		c3.global_transform = Transform3D(Basis((e[1] as Quaternion).normalized()), e[0])
 		if cam.orthographic:
 			c3.projection = Camera3D.PROJECTION_ORTHOGONAL
-			c3.size = maxf(0.001, cam.ortho_height)
+			c3.size = maxf(0.001, e[4])
 		else:
 			c3.projection = Camera3D.PROJECTION_PERSPECTIVE
-			c3.fov = clampf(cam.field_of_view, 1, 179)
+			c3.fov = clampf(e[2], 1, 179)
 		c3.near = maxf(0.001, cam.near)
 		c3.far = cam.far if cam.far > cam.near else 1e6
+		# (what it follows from too near: not drawn by this camera, HZFollow3D)
+		c3.cull_mask = (c3.cull_mask & ~LAYER_HIDDEN) if HZFollow3D.hides(cam) else (c3.cull_mask | LAYER_HIDDEN)
 	else:
 		# (no camera: HyperZebra's default view)
 		var eye := default_eye
@@ -419,17 +420,51 @@ func rect_of(cam: HZNode3D) -> Rect2i:
 	return Rect2i(0, 0, _size.x, _size.y)
 
 
-## Where a camera looks from and its turn ([place, turn, field of view, orthographic, ortho height]; none: the default view)
-static func _eye(cam: HZNode3D) -> Array:
+## Where a camera looks from and its turn as the picture is drawn ([place, turn, field of view, orthographic, ortho height];
+## none: the default view): the card's main camera with a change of camera on its way (tween the camera), a timeline's
+## camera, its viewOffset and the camera's shake (Scene3DPart.sceneMade), so a click, screenLoc3D and ray3D answer for the
+## picture shown; another camera with its viewOffset (sceneFor). view: the view it is drawn in (null: the card's)
+static func _eye(cam: HZNode3D, view: HZView3D = null) -> Array:
 	if cam == null:
 		return [default_eye, HZNode3D.quat_look_at(default_eye, default_look), 50.0, false, 4.0]
+	var e := pose_of(cam)
+	var v: HZView3D = view if view != null else HZ.view3d
+	var main: bool = v != null and is_instance_valid(v) and v.camera() == cam
+	if main:
+		HZFollow3D.mix(v.blend, e)
+	# (a timeline moving the camera: where it puts the camera drawn from, Camera3DTrack.apply)
+	var cv = HZ.timelines.camera_of(cam) if HZ.timelines != null else null
+	if cv != null:
+		if cv.has("POSITION3D"):
+			e[0] = Vector3(cv.POSITION3D[0], cv.POSITION3D[1], cv.POSITION3D[2])
+		if cv.has("TURN3D"):
+			e[1] = HZNode3D.turn_of(cv.TURN3D[0], cv.TURN3D[1], 0).normalized()
+	HZFollow3D.offset(cam, e)
+	if main and v.window == null and HZ.game != null and HZ.stack != null:
+		var sh = HZ.game.shake_offset(false)
+		if sh != null:
+			HZFollow3D.shake(e, sh, HZ.stack.data.card_size.y)
+	return e
+
+
+## Where a camera node draws from, nothing added: [place, turn, field of view, orthographic, ortho height]
+static func pose_of(cam: HZNode3D) -> Array:
 	return [cam.world_position(), cam.world_rotation().normalized(), cam.field_of_view, cam.orthographic, cam.ortho_height]
+
+
+## The picture the card's camera shows now, before a timeline's, the viewOffset and a shake (what a change of camera starts from)
+static func picture_of(cam: HZNode3D) -> Array:
+	var e := pose_of(cam)
+	var v: HZView3D = HZ.view3d
+	if v != null and is_instance_valid(v) and v.camera() == cam:
+		HZFollow3D.mix(v.blend, e)
+	return e
 
 
 ## The ray from a camera through a point of its view (px, py from its top left, pixel middles at +0.5; the view w × h):
 ## [origin, unit direction] (Pick3D.rayThrough)
 func ray_through(cam: HZNode3D, px: float, py: float, w: int, h: int) -> Array:
-	var e := _eye(cam)
+	var e := _eye(cam, self)
 	var aspect := float(w) / maxi(1, h)
 	var nx := px / w * 2 - 1
 	var ny := 1 - py / h * 2
@@ -445,7 +480,7 @@ func ray_through(cam: HZNode3D, px: float, py: float, w: int, h: int) -> Array:
 
 ## Where a point of the space falls in a camera's view (pixels from its top left), or null behind the camera (Pick3D.project)
 func project(cam: HZNode3D, p: Vector3, w: int, h: int) -> Variant:
-	var e := _eye(cam)
+	var e := _eye(cam, self)
 	var aspect := float(w) / maxi(1, h)
 	var v: Vector3 = (e[1] as Quaternion).inverse() * (p - e[0])
 	var x := 0.0

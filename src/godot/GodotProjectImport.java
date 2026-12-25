@@ -67,6 +67,8 @@ final class GodotProjectImport {
 		final LinkedHashMap<String, String> autoloads = new LinkedHashMap<>();
 		/** The stack's actions made from project.godot's [input] */
 		String actions = "";
+		/** The actions with their mouse buttons, for the converted scripts (actions) */
+		String scriptActions = "";
 		/** uid://… → path, for the scenes and scripts named by uid */
 		final Map<String, String> uids = new HashMap<>();
 		final List<String> notes = new ArrayList<>();
@@ -74,6 +76,8 @@ final class GodotProjectImport {
 		int textureRepeat = GodotPolygons.CLAMP; boolean smoothTextures = true;
 		/** Have Godot (when it is found) draw the pictures only it makes (GodotBake: a NoiseTexture2D's noise) */
 		boolean bakeInGodot = true;
+		/** Its audio buses, Master first (GodotAudio) */
+		List<GodotAudio.Bus> buses = List.of();
 		/** What Godot shows where nothing is drawn (its default_clear_color, Godot's grey when it does not say), ARGB */
 		int clearColour = 0xff4d4d4d;
 		/** The chosen scenes hold little more than a root node and its script: their screens are made when the game runs */
@@ -170,7 +174,8 @@ final class GodotProjectImport {
 		p.width = Math.max(32, Math.min(p.width, 4096)); p.height = Math.max(32, Math.min(p.height, 4096));
 		p.autoloads.putAll(GodotKept.autoloads(text));
 		if (set.containsKey("gui/theme/custom")) p.notes.add("the project's theme " + unquote(set.get("gui/theme/custom")) + " is not read: the text colours are those of Godot's own theme");
-		p.actions = actions(set);
+		p.actions = actions(set, false);
+		p.scriptActions = actions(set, true);
 		p.textureRepeat = (int) number(set.get("rendering/textures/canvas_textures/default_texture_repeat"), 0);
 		int filter = (int) number(set.get("rendering/textures/canvas_textures/default_texture_filter"), 1);
 		p.smoothTextures = filter == 1 || filter == 3;
@@ -190,6 +195,8 @@ final class GodotProjectImport {
 				}
 			} catch (IOException e) { /* (a file that cannot be read has no uid here) */ }
 		}
+		String layout = resolve(p, unquote(set.getOrDefault("audio/buses/default_bus_layout", "res://default_bus_layout.tres")));
+		p.buses = GodotAudio.buses(p.folder, layout);
 		String main = resolve(p, unquote(set.getOrDefault("application/run/main_scene", "")));
 		ArrayDeque<String> queue = new ArrayDeque<>();
 		if (main != null && new File(p.folder, main).isFile()) { p.scenes.add(new Scene(main, "main scene", true)); queue.add(main); }
@@ -399,15 +406,18 @@ final class GodotProjectImport {
 		return d > 0 || q;
 	}
 
-	/** The [input] actions as the stack's actions lines (keys, controller buttons, the mouse; Godot's own ui_ ones left out) */
-	static String actions(Map<String, String> set) {
+	/**
+	 * The [input] actions as the stack's actions lines (keys, controller buttons; Godot's own ui_ ones left out); mouse: as the
+	 * converted scripts ask for them, "mouse" the left button and "mouse2" the right one too (a stack's actions have no mouse)
+	 */
+	static String actions(Map<String, String> set, boolean mouse) {
 		StringBuilder b = new StringBuilder();
 		for (Map.Entry<String, String> e : set.entrySet()) {
 			if (!e.getKey().startsWith("input/")) continue;
 			String name = e.getKey().substring(6);
 			if (name.startsWith("ui_") || !name.matches("[A-Za-z][\\w ]*")) continue;
 			List<String> binds = new ArrayList<>();
-			Matcher m = Pattern.compile("Object\\((InputEvent\\w+)([^)]*)\\)").matcher(e.getValue());
+			Matcher m = Pattern.compile("Object\\((InputEvent\\w+)((?:[^()]|\\([^()]*\\))*)\\)").matcher(e.getValue());
 			while (m.find()) {
 				String kind = m.group(1), body = m.group(2);
 				if (kind.equals("InputEventKey")) {
@@ -419,11 +429,14 @@ final class GodotProjectImport {
 					long n = field(body, "button_index");
 					if (n >= 0 && n < 32 && !binds.contains("pad " + (n + 1))) binds.add("pad " + (n + 1));
 				} else if (kind.equals("InputEventMouseButton")) {
-					if (!binds.contains("mouse")) binds.add("mouse");
+					long n = field(body, "button_index");
+					String k = n == 2 ? "mouse2" : "mouse";
+					if (mouse && (n == 1 || n == 2 || n == -1) && !binds.contains(k)) binds.add(k);
 				}
 			}
 			// (only what the stack's actions know: one binding they cannot read, Tab, would lose the whole table)
 			binds.removeIf(k -> {
+				if (k.startsWith("mouse")) return false;
 				try { InputActions.parse("a: " + k); return false; } catch (xTalkException x) { return true; }
 			});
 			if (!binds.isEmpty()) b.append(name).append(": ").append(String.join(", ", binds)).append('\n');
@@ -498,6 +511,8 @@ final class GodotProjectImport {
 		/** The card's 3D objects the import made of its scene's nodes (their paths in it), and the stack's models of the model files
 		 *  (package path → asset), with the choice of the last scene that had 3D: the game's nodes of them as it plays (§9.6.1) */
 		Map<String, Integer> ids3D = new HashMap<>();
+		/** The cameras of the scene that follow (EngineAssetImport.GodotScene.followLinks) */
+		List<String[]> follows3D = new ArrayList<>();
 		final Map<String, String> modelAssets = new HashMap<>();
 		EngineAssetImport.Choice modelChoice;
 		final Set<N> asSprites = new HashSet<>();
@@ -602,6 +617,7 @@ final class GodotProjectImport {
 				own3D(run, bg);
 				autoloads(run);
 				logicNotes(run);
+				channels(run);
 				keep(run);
 			}
 			if (!plan.actions.isEmpty()) st.actions = plan.actions;
@@ -677,6 +693,7 @@ final class GodotProjectImport {
 	private static void card(Run run, Scene sc, OCard cd) throws IOException {
 		run.used.add(sc.path);
 		run.ids3D = new HashMap<>();
+		run.follows3D = new ArrayList<>();
 		N root;
 		Map<String, N> byPath = new LinkedHashMap<>();
 		List<GodotDraft.Signal> signals = new ArrayList<>();
@@ -712,6 +729,96 @@ final class GodotProjectImport {
 		run.rep.taken.add(sc.path + " → " + "card \"" + cd.name + "\" (" + made + (made == 1 ? " object" : " objects") + (cd.world3d != null ? ", a 3D space" : "") + ")");
 		run.scene = "res://" + sc.path;
 		scripts(run, cd, root, byPath, signals);
+		states(run, sc, cd, byPath.values());
+	}
+
+	/**
+	 * The scene's state machines (GodotStateCharts, STATE-MACHINE-SPEC-ja.md §7): a StateChart's atomic states the states of
+	 * the object it is on, the one it starts in its state; its transitions, LimboAI's and the AnimationTrees' state machines
+	 * in the report
+	 */
+	private static void states(Run run, Scene sc, OCard cd, java.util.Collection<N> nodes) {
+		for (GodotStateCharts.Chart c : GodotStateCharts.charts(nodes)) {
+			OObject o = owner(run, cd, c.on());
+			String who = o.getShortName();
+			if (c.states().isEmpty()) continue;
+			if (o.stateRec != null && !o.stateRec.states.isEmpty()) {
+				run.rep.notes.add(International.t("{0}: the StateChart {1} is not taken in: {2} has the states of another (its states: {3})",
+					sc.path, c.chart().path, who, String.join(", ", c.states())));
+			} else {
+				States.read(o, "states", String.join("\n", c.states()));
+				if (!c.start().isEmpty()) States.read(o, "state", c.start());
+				run.rep.taken.add(International.t("{0}: the StateChart {1} → the states of {2}: {3}; it starts in {4}",
+					sc.path, c.chart().path, who, String.join(", ", c.states()), c.start().isEmpty() ? "-" : c.start()));
+				if (!c.timed().isEmpty()) {
+					timed(o, c.timed());
+					// (the state it starts in comes with no enterState: its timeout is saved with it)
+					String first = c.timed().get(c.start());
+					if (first != null) States.read(o, "stateTimeout", first);
+					List<String> said = new ArrayList<>();
+					for (Map.Entry<String, String> e : c.timed().entrySet()) {
+						String[] v = e.getValue().split(",", 2);
+						said.add(International.t("{0} → {1} after {2} s", e.getKey(), v[1], v[0]));
+					}
+					run.rep.taken.add(International.t("{0}: the transitions after a time of the StateChart {1} → stateTimeouts set in the enterState of {2}: {3}",
+						sc.path, c.chart().path, who, String.join("; ", said)));
+				}
+			}
+			if (c.parallel()) run.rep.notes.add(International.t("{0}: the StateChart {1} has parallel states: here they are one list, one state at a time", sc.path, c.chart().path));
+			if (!c.moves().isEmpty())
+				run.rep.notes.add(International.t("{0}: the transitions of the StateChart {1} are not taken in (a script sets the state): {2}", sc.path, c.chart().path, String.join("; ", c.moves())));
+		}
+		run.rep.notes.addAll(GodotStateCharts.others(nodes));
+	}
+
+	/**
+	 * A StateChart's transitions after a time as lines of the object's enterState (its own: what passes from another object's
+	 * is not its): set the stateTimeout of me to "0.5,Idle" as each state comes (STATE-MACHINE-SPEC-ja.md §15)
+	 */
+	private static void timed(OObject o, Map<String, String> timed) {
+		List<String> lines = new ArrayList<>();
+		lines.add("  -- (the StateChart's transitions after a time: STATE-MACHINE-SPEC-ja.md §15)");
+		lines.add("  if the long name of the target is the long name of me then");
+		for (Map.Entry<String, String> e : timed.entrySet())
+			lines.add("    if param(1) is " + quoted(e.getKey()) + " then set the stateTimeout of me to " + quoted(e.getValue()));
+		lines.add("  end if");
+		List<String> script = o.scriptList == null ? new ArrayList<>() : new ArrayList<>(o.scriptList);
+		int at = -1;
+		for (int i = 0; i < script.size(); i++) if (script.get(i).strip().toLowerCase(java.util.Locale.ROOT).matches("on enterstate\\b.*")) { at = i; break; }
+		if (at >= 0) script.addAll(at + 1, lines);
+		else {
+			if (!script.isEmpty() && !script.get(script.size() - 1).isBlank()) script.add("");
+			script.add("on enterState");
+			script.addAll(lines);
+			script.add("  pass enterState");
+			script.add("end enterState");
+		}
+		o.setScript(String.join("\n", script));
+	}
+	private static String quoted(String s) { return "\"" + s.replace("\"", "\" & quote & \"") + "\""; }
+
+	/** The object a node's StateChart is on: what the node became, else the one object made of its children, else the nearest made above it, else the card */
+	private static OObject owner(Run run, OCard cd, N n) {
+		for (N at = n; at != null; at = at.parent) {
+			OObject o = objectOf(run, cd, at);
+			if (o != null) return o;
+			if (at == n) {
+				OObject one = null;
+				int count = 0;
+				for (N k : at.kids) { OObject x = objectOf(run, cd, k); if (x != null) { one = x; count++; } }
+				if (count == 1) return one;
+			}
+		}
+		return cd;
+	}
+
+	/** What a node became: a part, a sprite, a 3D node (by its path in the scene), or null */
+	private static OObject objectOf(Run run, OCard cd, N n) {
+		if (n.ref != null) { OObject o = object(cd, n.ref); if (o != null) return o; }
+		Integer id = run.ids3D == null ? null : run.ids3D.get(n.path);
+		if (id != null && cd.world3d != null && cd.world3d.scene3d != null)
+			for (ONode3D x : cd.world3d.scene3d.shownNodes()) if (x.id == id) return x;
+		return null;
 	}
 
 	/**
@@ -1979,9 +2086,10 @@ final class GodotProjectImport {
 				if (f == null || !new File(run.plan.folder, f).isFile()) { run.notMade.merge(t + " (no sound)", 1, Integer::sum); return; }
 				String name = sound(run, f);
 				n.kind = "sound"; n.part = name;
-				if (Boolean.TRUE.equals(n.get("autoplay"))) run.rep.notes.add(n.path + ": it played when the scene opened: put play \"" + name + "\" in the card's openCard to do the same");
+				if (Boolean.TRUE.equals(n.get("autoplay"))) run.rep.notes.add(n.path + ": it played when the scene opened: put play \"" + name + "\"" + onChannel(run, n) + " in the card's openCard to do the same");
 				return;
 			}
+			case "NavigationRegion2D": walkable(run, cd, n); return;
 			case "ParallaxLayer": case "Parallax2D":
 				if (mirrored(n)) repeated(run, cd, n);
 				return;
@@ -1996,6 +2104,52 @@ final class GodotProjectImport {
 				return;
 		}
 		if (!n.shown && n.ref != null) for (OObject o : objects(cd, n)) o.setVisible(false);
+	}
+
+	/**
+	 * A NavigationRegion2D: the ground of its NavigationPolygon (the node's own, a .tres or a binary .res) a hidden walkable shape,
+	 * which walk2D and the converted scripts' agents go by (PATHFINDING-2D-SPEC-ja.md §4.1, §8)
+	 */
+	private static void walkable(Run run, OCard cd, N n) {
+		GodotText.Section s = n.get("navigation_polygon#section") instanceof GodotText.Section own ? own : null;
+		String f = n.res.get("navigation_polygon"), why = "no polygon";
+		if (s == null && f != null) try {
+			byte[] d = Files.readAllBytes(new File(run.plan.folder, f).toPath());
+			if (GodotResource.is(d)) s = GodotResource.read(d).main;
+			else for (GodotText.Section x : GodotText.parse(new String(d, StandardCharsets.UTF_8))) if (x.tag.equals("resource")) s = x;
+			run.used.add(f);
+		} catch (IOException | RuntimeException e) { why = f + ": " + e.getMessage(); }
+		List<double[]> lines = s == null ? List.of() : GodotNavigation.ground(s);
+		if (Boolean.FALSE.equals(n.get("enabled"))) why = "turned off";
+		if (lines.isEmpty() || Boolean.FALSE.equals(n.get("enabled"))) { run.notMade.merge("NavigationRegion2D (" + why + ")", 1, Integer::sum); return; }
+		// (where the node is, turned and scaled as it is)
+		double[] b = n.basis;
+		double x0 = Double.MAX_VALUE, y0 = Double.MAX_VALUE, x1 = -Double.MAX_VALUE, y1 = -Double.MAX_VALUE;
+		List<double[]> at = new ArrayList<>();
+		for (double[] l : lines) {
+			double[] d = new double[l.length];
+			for (int i = 0; i + 1 < l.length; i += 2) {
+				d[i] = n.x + b[0] * l[i] + b[2] * l[i + 1]; d[i + 1] = n.y + b[1] * l[i] + b[3] * l[i + 1];
+				x0 = Math.min(x0, d[i]); x1 = Math.max(x1, d[i]); y0 = Math.min(y0, d[i + 1]); y1 = Math.max(y1, d[i + 1]);
+			}
+			at.add(d);
+		}
+		x0 = Math.floor(x0); y0 = Math.floor(y0);
+		StringBuilder path = new StringBuilder();
+		for (double[] d : at) { if (path.length() > 0) path.append(' '); path(path, d, d.length / 2, x0, y0, false); }
+		OShape p = OShape.create(cd, shapeId(cd), "polygon");
+		p.pathData = path.toString();
+		p.left = (int) x0; p.top = (int) y0;
+		p.width = Math.max(1, (int) Math.ceil(x1 - x0)); p.height = Math.max(1, (int) Math.ceil(y1 - y0));
+		p.fillColor = new Color(0x40, 0xa0, 0xff, 0x60); p.strokeColor = null;
+		p.name = n.name;
+		p.walkable = true;
+		p.setVisible(false);
+		cd.shapeList.add(p);
+		done(cd, n, p, "shape", p.name, cd.shapeList.stream().filter(x -> x != p && x.name.equalsIgnoreCase(p.name)).count() == 0);
+		int cell = GodotNavigation.cell(at);
+		if (cell < 8) cd.walkCell = cd.walkCell > 0 ? Math.min(cd.walkCell, cell) : cell;
+		run.rep.taken.add(n.file + " → walkable shape \"" + n.name + "\" (hidden: where walk2D" + (run.logic == null ? "" : " and the game's agents") + " may go)");
 	}
 
 	private static List<OObject> objects(OCard cd, N n) {
@@ -2445,6 +2599,7 @@ final class GodotProjectImport {
 		try { g.read(); }
 		catch (IOException | xTalkException | RuntimeException x) { run.rep.left.add(sc.path + " — " + (x instanceof IllegalArgumentException ? ModelError.text(x) : String.valueOf(x.getMessage()))); }
 		run.ids3D = g.idsByPath;
+		run.follows3D = g.followLinks;
 		run.modelAssets.putAll(g.modelAssets);
 		run.modelChoice = c;
 		if (!had && run.rep.nodes.size() == nodes && g.boards == 0 && cd.world3d != null) cd.world3d = null; // (only tiles: no 3D space)
@@ -2474,7 +2629,7 @@ final class GodotProjectImport {
 		List<String> cardScenes = new ArrayList<>();
 		Map<String, String> cardNames = new LinkedHashMap<>();
 		for (Scene sc : cards) { sceneScripts(run.plan, sc.path, null, seen, paths, 0); cardScenes.add("res://" + sc.path); cardNames.put("res://" + sc.path, sc.name); }
-		GodotLogic.Result r = GodotLogic.convert(run.plan.folder, autoloads, seen, paths, run.plan.actions, cardScenes, cardNames);
+		GodotLogic.Result r = GodotLogic.convert(run.plan.folder, autoloads, seen, paths, run.plan.scriptActions, cardScenes, cardNames);
 		return r.script.isEmpty() ? null : r;
 	}
 
@@ -2754,6 +2909,24 @@ final class GodotProjectImport {
 		return b.append("  return empty\nend gd3Asset").toString();
 	}
 
+	/** The project's audio buses as sound channels: set as the stack opens, and what the scripts know of them (GodotAudio) */
+	private static void channels(Run run) {
+		String script = run.st.scriptList == null ? "" : String.join("\n", run.st.scriptList);
+		if (run.logic != null && script.contains("gdBus")) run.st.setUserProp("gdBuses", GodotAudio.property(run.plan.buses));
+		List<String> lines = GodotAudio.opening(run.plan.buses);
+		if (lines.isEmpty()) return;
+		run.st.setScript(GodotAudio.opens(script, lines));
+		run.st.changed = true;
+		for (GodotAudio.Bus b : run.plan.buses)
+			if (!b.others.isEmpty()) run.rep.notes.add("the audio bus \"" + b.name + "\": its " + String.join(", ", b.others) + " not in HyperZebra (a sound channel has a volume, muffle and reverb)");
+	}
+	/** The sound channel of a sound player's bus, written after play "…"; "" for one on Master as it is */
+	private static String onChannel(Run run, N n) {
+		String bus = n.get("bus") == null ? "Master" : n.get("bus").toString();
+		if (run.plan.buses.stream().noneMatch(b -> b.name.equals(bus))) return "";
+		return bus.equals("Master") && GodotAudio.plain(run.plan.buses, bus) ? "" : " on soundChannel " + GodotDraft.quote(bus);
+	}
+
 	/** The converted scripts into the stack's script, and what the report says of them */
 	private static void logicNotes(Run run) {
 		GodotLogic.Result lg = run.logic;
@@ -2810,6 +2983,7 @@ final class GodotProjectImport {
 		GodotDraft.Names names = new GodotDraft.Names() {
 			@Override public String part(String p) { N n = find(byPath, p); return n == null ? null : n.part; }
 			@Override public String kind(String p) { N n = find(byPath, p); return n == null ? "" : n.kind; }
+			@Override public String channel(String p) { N n = find(byPath, p); return n == null ? "" : onChannel(run, n); }
 			@Override public String card(String scene) { return cardsByScene.get(scene); }
 			@Override public GodotDraft.Autoload autoload(String name) { return run.autoloadScripts.get(name); }
 		};
@@ -2887,7 +3061,11 @@ final class GodotProjectImport {
 		List<String> binds = new ArrayList<>(), hide = new ArrayList<>();
 		String maker = lg.cardMakers.get(run.scene);
 		for (N n : byPath.values()) {
+			if (n.type.equals("NavigationRegion2D")) continue; // (its walkable shape: never shown, the agents go by it)
 			String[] w = n.ref == null ? new String[0] : n.ref.split(" ");
+			// (a tile layer the game's while it plays: the import's layers of it hidden, they have its name)
+			if (n.type.equals("TileMapLayer") && lg.live.contains(GodotLogic.nodeKey(top, n.path)))
+				for (OTileLayer l : cd.tileLayers) if (l.name.equals(n.name) || l.name.startsWith(n.name + " ")) hide.add("\"tileLayer2D " + l.id + "\"");
 			// (a node the card makes the game's as it opens: the part made of it hidden then, §9.6)
 			if (w.length == 4 && lg.live.contains(GodotLogic.nodeKey(top, n.path))) {
 				if (Set.of("button", "field", "shape", "sprite", "emitter2D").contains(w[2])) hide.add("\"" + w[2] + " " + w[3] + "\"");
@@ -2906,6 +3084,21 @@ final class GodotProjectImport {
 			hide.add("\"node3D " + e.getValue() + "\"");
 			three = true;
 		}
+		// (a camera of the import that follows a node the game's while it plays: the 3D object made of that; the SpringArm3D it is
+		// on, when the scripts know the arm or what it is on: its turn and length its follow… properties, FOLLOW-CAMERA-3D-SPEC-ja.md §8)
+		List<String> follows = new ArrayList<>();
+		for (String[] f : run.follows3D) {
+			String tk = f[1] == null ? null : GodotLogic.nodeKey(top, f[1]);
+			if (tk != null && lg.live.contains(tk)) follows.add("gd3FollowOn " + GodotDraft.quote(tk) + ", " + f[0]);
+			if (f[2] == null || f[3] == null) continue;
+			String ak = GodotLogic.nodeKey(top, f[2]), pk = GodotLogic.nodeKey(top, f[3]);
+			if (!lg.keys.contains(ak) && !lg.live.contains(pk)) continue;
+			List<String> also = new ArrayList<>();
+			for (Map.Entry<String, String> m : lg.memberNodes.entrySet()) if (m.getValue().equals(ak)) also.add(m.getKey());
+			follows.add("gd3Arm " + GodotDraft.quote(ak) + ", " + f[0] + ", " + GodotDraft.quote(pk) + ", \"" + f[4] + "\", " + f[5] + ", " + f[6]
+				+ ", " + GodotDraft.quote(String.join(",", also)));
+		}
+		if (!follows.isEmpty()) three = true;
 		// (a key on several parts is a script on several nodes: its one set of members cannot say which is meant, so none is bound)
 		Map<String, Integer> many = new HashMap<>();
 		for (String l : binds) many.merge(l.substring(0, l.lastIndexOf(", \"")), 1, Integer::sum);
@@ -2918,8 +3111,16 @@ final class GodotProjectImport {
 		for (String l : hide) card.append("  gdPartShow ").append(l).append(", false\n");
 		if (three) card.append("  gd3CamKeep\n");
 		if (maker != null) card.append("  ").append(maker).append('\n');
+		// (after the card's nodes are made: the maker starts the nodes afresh)
+		for (String l : follows) card.append("  ").append(l).append('\n');
 		card.append("  gdShown\n");
 		// (the nodes the scripts made: their parts made again on the card, GODOT-NODES-SPEC-ja.md §7)
+		// (particles of the scene: the look the import worked out for them, their sheet's frame, size curve and blend)
+		for (N n : byPath.values()) {
+			String[] w = n.ref == null ? new String[0] : n.ref.split(" ");
+			if (n.type.equals("CPUParticles2D") && w.length == 4 && w[2].equals("emitter2D") && lg.live.contains(GodotLogic.nodeKey(top, n.path)))
+				card.append("  gdPartLook ").append(GodotDraft.quote(GodotLogic.nodeKey(top, n.path))).append(", ").append(w[3]).append('\n');
+		}
 		if (lg.ui) card.append("  gdUiShown\n");
 		card.append("end openCard\n");
 		// (the scene's nodes freed as the card closes, as Godot frees a scene it changes; the parts shown again: the stack keeps them
@@ -2932,7 +3133,7 @@ final class GodotProjectImport {
 			card.append("  pass closeCard\nend closeCard\n");
 		}
 		if (lg.frame) card.append("\non stepFrame dt\n  gdFrame dt\nend stepFrame\n");
-		boolean mouse = lg.mouse && lg.frame;
+		boolean mouse = lg.mouse && lg.frame && lg.script.contains("on gdMouse down"); // (none without an _input function)
 		if (mouse || lg.ui) {
 			card.append("\non mouseDown\n");
 			if (lg.ui) card.append("  gdUiMouse true\n");

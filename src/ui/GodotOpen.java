@@ -225,6 +225,7 @@ final class GodotOpen {
 		table.getColumnModel().getColumn(0).setPreferredWidth(480);
 		table.getColumnModel().getColumn(1).setPreferredWidth(120);
 		JDialog d = new JDialog(PCARD.pc, International.t("Changed in Both"), true);
+		d.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
 		JPanel p = new JPanel(new BorderLayout(0, 8));
 		p.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
 		p.add(new JLabel(International.t("These were changed both in Godot and in the stack since the export. Choose which to keep:")), BorderLayout.NORTH);
@@ -280,6 +281,7 @@ final class GodotOpen {
 		}
 		// the scenes that become cards, and whose the project is
 		JDialog d = new JDialog(PCARD.pc, International.t("Make a Stack from a Godot Project"), true);
+		d.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
 		JPanel p = new JPanel();
 		p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
 		p.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
@@ -455,6 +457,7 @@ final class GodotOpen {
 			area.setFont(new java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, 12));
 			area.setCaretPosition(0);
 			JDialog d = new JDialog(PCARD.pc, "Godot", false);
+			d.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
 			JPanel p = new JPanel(new BorderLayout(0, 8));
 			p.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
 			p.add(new JLabel("<html>" + message.replace("&", "&amp;").replace("<", "&lt;").replace("\r", "<br>") + "</html>"), BorderLayout.NORTH);

@@ -986,29 +986,32 @@ class MessagePathPanel extends JPanel {
 		}
 	}
 
+	/** The title; its tooltip says what the path shown is (that was a line of its own under the path) */
+	private final JLabel title = new JLabel(International.t("Message Path"));
+
+	/**
+	 * One row under the script (it was three, about 140 px: a heading, stops 58 px high with a scroll bar, a line of
+	 * explanation): the message to follow, the stops in a line, Predicted / As Run. A stop's state shows in how it is drawn
+	 * (a handler: blue edge; where the message ends: filled; not reached: grey; an error: red) and in its tooltip in words;
+	 * stops that do not fit grow narrower ("…"), no scroll bar.
+	 */
 	MessagePathPanel(ScriptEditor editor){
-		super(new BorderLayout(0, 4));
+		super(new BorderLayout(8, 0));
 		this.editor = editor;
 		setBackground(ScriptWorkspace.BAR_BACK);
 		setBorder(BorderFactory.createCompoundBorder(
 				BorderFactory.createMatteBorder(1, 0, 0, 0, ScriptWorkspace.LINE),
-				BorderFactory.createEmptyBorder(6, 10, 6, 10)));
+				BorderFactory.createEmptyBorder(4, 10, 4, 10)));
 
-		JPanel head = new JPanel(new BorderLayout(8, 0));
-		head.setOpaque(false);
-		JLabel title = new JLabel(International.t("Message Path"));
-		title.setFont(ScriptWorkspace.font(12.5f, Font.BOLD));
-		head.add(title, BorderLayout.WEST);
+		JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+		left.setOpaque(false);
+		title.setFont(ScriptWorkspace.font(12f, Font.BOLD));
+		left.add(title);
 		subject.setFont(ScriptWorkspace.font(12f, Font.PLAIN));
 		subject.setForeground(new Color(70, 70, 70));
-		subject.setMinimumSize(new Dimension(20, 10));
-		head.add(subject, BorderLayout.CENTER);
-
-		JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
-		right.setOpaque(false);
 		messageBox.setEditable(true);
 		messageBox.setFont(ScriptWorkspace.font(12f, Font.PLAIN));
-		messageBox.setPrototypeDisplayValue("closeBackground");
+		messageBox.setPrototypeDisplayValue("mouseLeave"); //(a longer one scrolls in its box: the stops have the room)
 		messageBox.setToolTipText(International.t("The message to follow (the handler at the insertion point unless you choose one)"));
 		messageBox.addActionListener(e -> {
 			if(updatingBox) return;
@@ -1017,9 +1020,19 @@ class MessagePathPanel extends JPanel {
 			chosenMessage = m.isEmpty() ? null : m;
 			update();
 		});
-		right.add(messageBox);
+		left.add(messageBox);
+		eventBox.setFont(ScriptWorkspace.font(12f, Font.PLAIN));
+		eventBox.setPrototypeDisplayValue(new EventItem(null){ @Override public String toString(){ return "00:00:00  closeBackground → Button"; } });
+		eventBox.addActionListener(e -> { if(!updatingBox) update(); });
+		left.add(eventBox);
+		add(left, BorderLayout.WEST);
+
+		JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+		right.setOpaque(false);
 		predictedButton = segment(International.t("Predicted"));
 		asRunButton = segment(International.t("As Run"));
+		predictedButton.setToolTipText(International.t("The path the code being edited predicts"));
+		asRunButton.setToolTipText(International.t("The path as the message really went"));
 		ButtonGroup g = new ButtonGroup();
 		g.add(predictedButton); g.add(asRunButton);
 		predictedButton.setSelected(true);
@@ -1027,31 +1040,75 @@ class MessagePathPanel extends JPanel {
 		asRunButton.addActionListener(e -> update());
 		right.add(predictedButton);
 		right.add(asRunButton);
-		eventBox.setFont(ScriptWorkspace.font(12f, Font.PLAIN));
-		eventBox.setPrototypeDisplayValue(new EventItem(null){ @Override public String toString(){ return "00:00:00  closeBackground → Button “Answer”"; } });
-		eventBox.addActionListener(e -> { if(!updatingBox) update(); });
-		right.add(eventBox);
-		head.add(right, BorderLayout.EAST);
-		add(head, BorderLayout.NORTH);
+		add(right, BorderLayout.EAST);
 
+		steps.setLayout(new ShrinkRow());
 		steps.setOpaque(false);
-		JScrollPane scroll = new JScrollPane(steps, JScrollPane.VERTICAL_SCROLLBAR_NEVER, JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
-		scroll.setBorder(BorderFactory.createEmptyBorder());
-		scroll.setOpaque(false);
-		scroll.getViewport().setOpaque(false);
-		scroll.getHorizontalScrollBar().setUnitIncrement(24);
-		scroll.setPreferredSize(new Dimension(100, StepBox.HEIGHT+scroll.getHorizontalScrollBar().getPreferredSize().height+4));
-		add(scroll, BorderLayout.CENTER);
+		add(steps, BorderLayout.CENTER);
 
 		note.setFont(ScriptWorkspace.font(11f, Font.PLAIN));
 		note.setForeground(ScriptWorkspace.DETAIL_TEXT);
-		add(note, BorderLayout.SOUTH);
+		note.addPropertyChangeListener("text", e -> title.setToolTipText(note.getText()==null || note.getText().isBlank() ? null : note.getText()));
 
 		updateTimer = new Timer(180, e -> update());
 		updateTimer.setRepeats(false);
 		MessagePathTrace.listener = () -> {
 			if(isShowing() && asRunButton.isSelected() && MessagePathTrace.version()!=shownTraceVersion) update();
 		};
+	}
+
+	/** The stops in a row at their width; when they do not fit, the stops (not the arrows) narrower */
+	static final class ShrinkRow implements LayoutManager {
+		static final int MIN_STOP = 34;
+		/** The widest any of these widths may be for all to take {@code room} at most (the narrow ones as they are) */
+		static int capFor(java.util.List<Integer> widths, int room){
+			java.util.List<Integer> w = new ArrayList<Integer>(widths);
+			java.util.Collections.sort(w);
+			int left = Math.max(0, room), n = w.size();
+			for(int i=0; i<n; i++){
+				int each = left/(n-i);
+				if(w.get(i) > each) return each;
+				left -= w.get(i);
+			}
+			return Integer.MAX_VALUE;
+		}
+		@Override public void addLayoutComponent(String name, Component c){}
+		@Override public void removeLayoutComponent(Component c){}
+		@Override public Dimension preferredLayoutSize(Container p){
+			int w = 0, h = 0;
+			for(Component c : p.getComponents()){ Dimension d = c.getPreferredSize(); w += d.width; h = Math.max(h, d.height); }
+			Insets in = p.getInsets();
+			return new Dimension(w+in.left+in.right, h+in.top+in.bottom);
+		}
+		@Override public Dimension minimumLayoutSize(Container p){ return new Dimension(0, preferredLayoutSize(p).height); }
+		@Override public void layoutContainer(Container p){
+			Insets in = p.getInsets();
+			int room = p.getWidth()-in.left-in.right, h = p.getHeight()-in.top-in.bottom;
+			int fixed = 0, flexible = 0;
+			for(Component c : p.getComponents()){ int w = c.getPreferredSize().width; if(c instanceof StepBox) flexible += w; else fixed += w; }
+			// not enough room: first the stops the message does not reach (grey) narrower, then the others; of each the widest
+			// first, to a width all can have (short ones such as "Stack" stay whole)
+			int lowCap = Integer.MAX_VALUE, highCap = Integer.MAX_VALUE;
+			if(flexible > room-fixed){
+				java.util.List<Integer> low = new ArrayList<Integer>(), high = new ArrayList<Integer>();
+				int highNeed = 0;
+				for(Component c : p.getComponents()) if(c instanceof StepBox sb){
+					int w = c.getPreferredSize().width;
+					if(sb.step.state==ScriptIndex.NOT_REACHED) low.add(w); else { high.add(w); highNeed += w; }
+				}
+				int avail = Math.max(0, room-fixed);
+				if(highNeed+low.size()*MIN_STOP <= avail) lowCap = capFor(low, avail-highNeed);
+				else { lowCap = MIN_STOP; highCap = capFor(high, avail-low.size()*MIN_STOP); }
+			}
+			int x = in.left;
+			for(Component c : p.getComponents()){
+				Dimension d = c.getPreferredSize();
+				int cap = c instanceof StepBox sb && sb.step.state==ScriptIndex.NOT_REACHED ? lowCap : highCap;
+				int w = c instanceof StepBox ? Math.max(Math.min(d.width, MIN_STOP), Math.min(d.width, cap)) : Math.min(d.width, Math.max(0, room-x+in.left));
+				c.setBounds(x, in.top+Math.max(0, (h-d.height)/2), w, Math.min(h, d.height));
+				x += w;
+			}
+		}
 	}
 
 	private static JToggleButton segment(String text){
@@ -1103,9 +1160,10 @@ class MessagePathPanel extends JPanel {
 					if(pick==null && !events.isEmpty()) pick = events.get(0);
 				}
 				if(pick==null){
-					showSteps(new ArrayList<ScriptIndex.Step>(), null);
+					eventBox.setVisible(false); //(only "Latest" in it: the room is the words')
 					subject.setText(International.t("Nothing has run yet"));
 					note.setText(International.t("Use the stack (click, go to a card…): each message's handlers are shown here in the order they ran."));
+					showSteps(new ArrayList<ScriptIndex.Step>(), null);
 					return;
 				}
 				path = ScriptIndex.fromRun(pick);
@@ -1160,17 +1218,21 @@ class MessagePathPanel extends JPanel {
 		steps.removeAll();
 		ScriptArea area = ScriptEditor.selectedArea();
 		OObject editing = area==null ? null : area.object;
+		if(path.isEmpty() && note.getText()!=null && !note.getText().isBlank() && asRunButton.isSelected()){
+			// nothing to show: why, in its place (nothing has run yet: use the stack)
+			JLabel why = new JLabel(subject.getText()+" — "+note.getText());
+			why.setFont(ScriptWorkspace.font(11.5f, Font.PLAIN));
+			why.setForeground(ScriptWorkspace.DETAIL_TEXT);
+			why.setToolTipText(note.getText());
+			steps.add(why);
+		}
 		for(int i=0; i<path.size(); i++){
 			if(i>0){
 				JLabel arrow = new JLabel("→");
 				arrow.setForeground(new Color(160, 160, 160));
-				arrow.setBorder(BorderFactory.createEmptyBorder(0, 3, 0, 3));
-				arrow.setFont(ScriptWorkspace.font(13f, Font.PLAIN));
-				JPanel cell = new JPanel(new GridBagLayout());
-				cell.setOpaque(false);
-				cell.add(arrow);
-				cell.setPreferredSize(new Dimension(18, StepBox.HEIGHT));
-				steps.add(cell);
+				arrow.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 2));
+				arrow.setFont(ScriptWorkspace.font(12f, Font.PLAIN));
+				steps.add(arrow);
 			}
 			steps.add(new StepBox(i+1, path.get(i), target, path.get(i).object!=null && path.get(i).object==editing));
 		}
@@ -1178,46 +1240,32 @@ class MessagePathPanel extends JPanel {
 		steps.repaint();
 	}
 
-	/** One stop: its number and object, what happens there; click to read its handler */
-	final class StepBox extends JPanel {
+	/** One stop on one line: its number and object; what happens there in how it is drawn and in its tooltip; click to read
+	 *  its handler */
+	final class StepBox extends JLabel {
 		private static final long serialVersionUID = 1L;
-		static final int WIDTH = 158, HEIGHT = 58;
 		final ScriptIndex.Step step;
-		final Color border;
+		final Color border, fill;
 		final boolean strong;
 		StepBox(int number, ScriptIndex.Step step, OObject target, boolean editing){
 			super();
 			this.step = step;
-			setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
-			setOpaque(false);
 			int s = step.state;
 			boolean handler = s==ScriptIndex.DEFINED_PASS || s==ScriptIndex.DEFINED_MAYBE_PASS || s==ScriptIndex.DEFINED_ENDS
 					|| s==ScriptIndex.RAN_PASSED || s==ScriptIndex.RAN_ENDED;
 			boolean off = s==ScriptIndex.NOT_REACHED;
+			boolean ends = s==ScriptIndex.DEFINED_ENDS || s==ScriptIndex.RAN_ENDED;
 			border = s==ScriptIndex.RAN_ERROR ? new Color(200, 50, 50) : handler ? new Color(96, 132, 210) : new Color(200, 200, 200);
-			strong = s==ScriptIndex.DEFINED_ENDS || s==ScriptIndex.RAN_ENDED || editing;
-			String circled = number<=20 ? String.valueOf((char)('①'+number-1)) : number+".";
-			JLabel name = new JLabel(circled+" "+ScriptIndex.label(step.object));
-			name.setFont(ScriptWorkspace.font(12.5f, editing ? Font.BOLD : Font.PLAIN));
-			name.setForeground(off ? new Color(150, 150, 150) : Color.BLACK);
-			JLabel state = new JLabel(ScriptIndex.stateText(step));
-			state.setFont(ScriptWorkspace.font(11f, Font.PLAIN));
-			state.setForeground(off ? new Color(165, 165, 165) : handler ? new Color(40, 70, 150) : ScriptWorkspace.DETAIL_TEXT);
-			add(name);
-			add(Box.createVerticalStrut(2));
-			add(state);
-			if(step.role!=null){
-				JLabel role = new JLabel(step.role);
-				role.setFont(ScriptWorkspace.font(10.5f, Font.ITALIC));
-				role.setForeground(new Color(140, 140, 140));
-				add(role);
-			}
-			setBorder(BorderFactory.createEmptyBorder(6, 9, 5, 8));
-			Dimension d = new Dimension(WIDTH, HEIGHT);
-			setPreferredSize(d);
-			setMinimumSize(d);
-			setMaximumSize(d);
-			StringBuilder tip = new StringBuilder("<html><b>").append(ScriptWorkspace.html(ScriptIndex.label(step.object))).append("</b>");
+			fill = off ? new Color(250, 250, 250) : ends ? new Color(226, 235, 252) : Color.WHITE;
+			strong = ends || editing;
+			setText(ScriptIndex.label(step.object)); //(no ① ② …: the arrows say the order, and the room is the names')
+			setFont(ScriptWorkspace.font(12f, editing ? Font.BOLD : Font.PLAIN));
+			setForeground(off ? new Color(150, 150, 150) : handler ? new Color(40, 70, 150) : Color.BLACK);
+			setBorder(BorderFactory.createEmptyBorder(2, 8, 2, 8));
+			getAccessibleContext().setAccessibleDescription(ScriptIndex.stateText(step));
+			StringBuilder tip = new StringBuilder("<html><b>").append(number).append(". ").append(ScriptWorkspace.html(ScriptIndex.label(step.object))).append("</b>");
+			tip.append("<br>").append(ScriptWorkspace.html(ScriptIndex.stateText(step)));
+			if(step.role!=null) tip.append("<br><i>").append(ScriptWorkspace.html(step.role)).append("</i>");
 			if(step.object!=null){
 				tip.append("<br>me: ").append(ScriptWorkspace.html(ScriptIndex.label(step.object)));
 				tip.append("<br>the target: ").append(ScriptWorkspace.html(ScriptIndex.label(target)));
@@ -1243,11 +1291,11 @@ class MessagePathPanel extends JPanel {
 		@Override protected void paintComponent(Graphics g){
 			Graphics2D g2 = (Graphics2D)g.create();
 			g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-			g2.setColor(IdeTheme.adapt(this, step.state==ScriptIndex.NOT_REACHED ? new Color(250, 250, 250) : Color.WHITE));
-			g2.fillRoundRect(1, 1, getWidth()-3, getHeight()-3, 10, 10);
+			g2.setColor(IdeTheme.adapt(this, fill));
+			g2.fillRoundRect(1, 1, getWidth()-3, getHeight()-3, 9, 9);
 			g2.setColor(IdeTheme.adapt(this, border));
 			g2.setStroke(new BasicStroke(strong ? 1.6f : 1f));
-			g2.drawRoundRect(1, 1, getWidth()-3, getHeight()-3, 10, 10);
+			g2.drawRoundRect(1, 1, getWidth()-3, getHeight()-3, 9, 9);
 			g2.dispose();
 			super.paintComponent(g);
 		}

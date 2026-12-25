@@ -41,7 +41,7 @@ final class Sane68k {
 			case 0x1a:return unary(cpu,operation);
 			case 0x1c:return classify(cpu,format);
 			case 0x11:return copySign(cpu);
-			case 0x1e:return nextAfter(cpu,format);
+			case 0x13:case 0x1e:return nextAfter(cpu,format); // FONEXT is $0013 (pro Fit 5 calls FNEXTX)
 			case 0x09:return decimalToBinary(cpu,format);
 			case 0x0b:return binaryToDecimal(cpu,format);
 			case 0x01:case 0x03:return environment(cpu,operation);
@@ -99,9 +99,8 @@ final class Sane68k {
 	private boolean remainder(M68kCpu cpu,int format) throws M68kCpuException {
 		int sp=cpu.a[7],destination=memory.readLong(sp+2),source=memory.readLong(sp+6);
 		double divisor=read(source,format),dividend=readExtended(destination);
-		double quotient=Math.rint(dividend/divisor);
 		writeExtended(destination,Math.IEEEremainder(dividend,divisor));
-		int info=(int)Math.abs(quotient)&0x7f;if(quotient<0)info=-info;
+		int info=SaneMath.quotient7(dividend,divisor,true);if((dividend<0)!=(divisor<0))info=-info;
 		cpu.d[0]=(cpu.d[0]&0xffff0000)|(info&0xffff);cpu.a[7]+=10;return true;
 	}
 

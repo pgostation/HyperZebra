@@ -117,6 +117,8 @@ final class PixelEffects {
     }
     private static String key(String name) { return name.strip().toLowerCase(Locale.ROOT); }
     List<Definition> definitions() { return List.copyOf(programs.values()); }
+    /** The effect of that name, a filter or a transition (null: none) */
+    Definition named(String name) { return programs.get(key(name)); }
     Definition find(String name,boolean transition) {
         Definition def=programs.get(key(name));
         return def!=null && def.transition==transition?def:null;
@@ -132,6 +134,15 @@ final class PixelEffects {
         if (updated.size()>MAX_EFFECTS) throw new xTalkException("A stack can save up to 64 pixel effects");
         return new PixelEffects(updated);
     }
+    /** The effect of that name as {@code definition}, whose name may be another: it keeps its place in the list */
+    PixelEffects renamed(String name,Definition definition) {
+        var updated=new LinkedHashMap<String,Definition>();
+        for (var entry:programs.entrySet())
+            if (entry.getKey().equals(key(name))) updated.put(key(definition.name),definition);
+            else updated.put(entry.getKey(),entry.getValue());
+        return new PixelEffects(updated);
+    }
+    static boolean sameName(String a,String b) { return key(a).equals(key(b)); }
     PixelEffects without(String name) {
         var updated=new LinkedHashMap<>(programs);
         updated.remove(key(name));

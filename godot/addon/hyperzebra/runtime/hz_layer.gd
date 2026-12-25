@@ -34,6 +34,8 @@ extends Control
 ## left, top, right, bottom of the card the following view is seen in; empty: the whole card
 @export var follow_rect: PackedFloat64Array = PackedFloat64Array()
 @export var last_sprite_id: int = 0
+## The squares a card without tile layers is walked on in (walk2D, PATHFINDING-2D-SPEC-ja.md §4.1); 0: not its own
+@export var walk_cell: float = 0.0
 ## Steps a second of the game loop; -1: not its own (the background's, else 60)
 @export var step_rate: float = -1.0
 ## The view following a sprite has not got there yet (spriteFollowLag)

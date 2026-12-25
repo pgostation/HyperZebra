@@ -21,7 +21,21 @@ import javax.swing.SwingWorker;
  * background's while the background is edited) and starts editing it there; a sky button sets the card's sky. The pictures
  * are drawn in software the first time the shelf opens and kept.
  */
-final class Preset3DShelf extends JDialog {
+final class Preset3DShelf extends JDialog implements IdeHostable {
+	// the single-window IDE (GIde) shows it in the strip below the card (the card it puts things in stays in view)
+	@Override public void setVisible(boolean visible){
+		if(visible&&GIde.showHosted(this))return;
+		if(!visible&&GIde.isHosted(this))GIde.unhost(this);
+		super.setVisible(visible);
+	}
+	@Override public void toFront(){ if(GIde.showHosted(this))return; super.toFront(); }
+	@Override public void superSetVisible(boolean visible){ super.setVisible(visible); }
+	@Override public void dispose(){ GIde.unhost(this); super.dispose(); }
+	@Override public boolean belongsTo(OStack s){ return true; } // (it puts things in the stack in the card window)
+	@Override public boolean dockable(){ return true; }
+	@Override public boolean dockFirst(){ return true; }
+	@Override public void hostedShown(){ hintText(); }
+
 	private static Preset3DShelf shelf;
 	private static final java.util.Map<String,ImageIcon> ICONS=new java.util.concurrent.ConcurrentHashMap<>();
 	private static final int THUMB=88;
@@ -29,6 +43,7 @@ final class Preset3DShelf extends JDialog {
 	static void open(){
 		if(shelf==null||!shelf.isDisplayable())shelf=new Preset3DShelf();
 		shelf.ownPresets();
+		shelf.hintText();
 		shelf.setVisible(true);
 		shelf.toFront();
 	}
@@ -66,11 +81,23 @@ final class Preset3DShelf extends JDialog {
 		section(decor,Presets3D.DECOR,"road",International.t("Roads and Fences"));
 		tabs.addTab(International.t("Decoration"),scroll(decor));
 		getContentPane().add(tabs,BorderLayout.CENTER);
-		JLabel hint=new JLabel(International.t("Click one to put it in the card's 3D space. Its info window changes its sizes."));
 		hint.setBorder(BorderFactory.createEmptyBorder(4,8,6,8));
 		getContentPane().add(hint,BorderLayout.SOUTH);
 		setSize(new Dimension(560,520));
 		setLocationRelativeTo(PCARD.pc);
+	}
+
+	/** (words that wrap: the strip below the card in the IDE is narrower than the window, and a label was cut) */
+	private final javax.swing.JTextArea hint=new javax.swing.JTextArea();
+	{
+		hint.setEditable(false); hint.setFocusable(false); hint.setOpaque(false);
+		hint.setLineWrap(true); hint.setWrapStyleWord(true);
+		hint.setFont(javax.swing.UIManager.getFont("Label.font"));
+	}
+	/** What changes the sizes of what is put: the inspector in the IDE, its info window in the card window */
+	void hintText(){
+		hint.setText(GIde.active?International.t("Click one to put it in the card's 3D space. The inspector changes its sizes.")
+			:International.t("Click one to put it in the card's 3D space. Its info window changes its sizes."));
 	}
 
 	/** The stack's own presets (§8.3): its template3Ds made from a preset's model, at the top of the main things */
@@ -103,13 +130,15 @@ final class Preset3DShelf extends JDialog {
 	private static void putTemplate(OBehavior t){
 		OCardBase owner=Scene3DCardEdit.owner();
 		if(owner==null)return;
+		Scene3DWorld.of(owner,true); // (the card's space first: the step's snapshot holds it, so Undo takes back what is put in it)
 		AuthoringUndo.Snapshot undo=AuthoringUndo.capture();
 		try{
 			ONode3D n=Scene3DTemplates.instantiate(t,Scene3DWorld.of(owner,true).shape,"");
 			if(!n.recipe.isEmpty())Scene3DPresets.apply(n,n.recipe); // (its parts)
+			Scene3DWorld.standInView(owner,n); // (not where the template's model was: in the card's view, on the floor)
 			owner.changed=true;
 			AuthoringUndo.commit(undo);
-			Scene3DCardEdit.start(n);
+			Scene3DCardEdit.edit(owner,n);
 		}catch(xTalkException e){
 			java.awt.Toolkit.getDefaultToolkit().beep();
 		}
@@ -184,11 +213,12 @@ final class Preset3DShelf extends JDialog {
 	private static void put(String id){
 		OCardBase owner=Scene3DCardEdit.owner();
 		if(owner==null)return;
+		Scene3DWorld.of(owner,true); // (the card's space first: the step's snapshot holds it, so Undo takes back what is put in it)
 		AuthoringUndo.Snapshot undo=AuthoringUndo.capture();
 		try{
 			ONode3D n=Scene3DPresets.place(owner,id);
 			AuthoringUndo.commit(undo);
-			Scene3DCardEdit.start(n);
+			Scene3DCardEdit.edit(owner,n);
 		}catch(xTalkException e){
 			java.awt.Toolkit.getDefaultToolkit().beep();
 		}
@@ -196,6 +226,7 @@ final class Preset3DShelf extends JDialog {
 	private static void setSky(String value){
 		OCardBase owner=Scene3DCardEdit.owner();
 		if(owner==null)return;
+		Scene3DWorld.of(owner,true); // (the card's space first: the step's snapshot holds it, so Undo takes back what is put in it)
 		AuthoringUndo.Snapshot undo=AuthoringUndo.capture();
 		try{
 			Scene3DWorld.setProperty(owner,"sky3d",value);

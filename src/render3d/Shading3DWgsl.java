@@ -428,7 +428,9 @@ final class Shading3DWgsl {
 			c = c + em;
 			if (F.v[6].w > 0.5 && D.v[11].x < 1.5) { // (not over the sky: unlit 2)
 				let f = clamp((dist - F.v[8].x) / (F.v[8].y - F.v[8].x), 0.0, 1.0);
-				c = c + (F.v[7].xyz - c) * f;
+				// (what is added - blended, lighting add - fades to black: Shading3D.shade)
+				let fogTo = select(F.v[7].xyz, vec3f(0.0), D.v[13].y > 0.5 && D.v[15].z == 3.0);
+				c = c + (fogTo - c) * f;
 			}
 			c = grade(c, i.clip.xy);
 			// see-through (Shading3D.blended): its alpha, blended by the pipeline over what is there (or added: lighting add)
@@ -438,7 +440,7 @@ final class Shading3DWgsl {
 		// 3D particles (Particles3D.corners and draw: change them together): a square toward the eye, up the world's up, long
 		// along its velocity, flat on the ground or upright; coloured by its RGBA times its picture's cell (the atlas, or its own
 		// texture cut into cells: a flipbook) and its light (lit), faded near the eye, fogged by its distance. The emitter's
-		// uniform (particleUniform, in the draw's place): D.v[0] columns, rows, facing, the cell's inset; D.v[1] its light; D.v[2]
+		// uniform (particleUniform, in the draw's place): D.v[0] columns, rows, facing, the cell's inset; D.v[1] its light, added 0/1; D.v[2]
 		// the place they face when not the camera's (w 1: Render3DScene.particleEye)
 		struct PIn {
 			@builtin(vertex_index) vi: u32,
@@ -515,7 +517,7 @@ final class Shading3DWgsl {
 			var rgb = toLinear(vec3f(f32(b & 255u), f32((b >> 8u) & 255u), f32((b >> 16u) & 255u)) / 255.0) * D.v[1].xyz;
 			if (F.v[6].w > 0.5) {
 				let f = clamp((i.sfd.z - F.v[8].x) / (F.v[8].y - F.v[8].x), 0.0, 1.0);
-				rgb = rgb + (F.v[7].xyz - rgb) * f;
+				rgb = rgb + (select(F.v[7].xyz, vec3f(0.0), D.v[1].w > 0.5) - rgb) * f; // (added ones fade to black)
 			}
 			o.col = vec4f(rgb, f32(b >> 24u) / 255.0 * i.sfd.y);
 			return o;
@@ -585,11 +587,11 @@ final class Shading3DWgsl {
 
 	/** One draw's uniform (DRAW_VEC4S·4 floats) */
 	/** An emitter's particles' uniform, in a draw's place (vsParticle's D.v[0..2]): its picture's columns, rows, facing,
-	 *  the cells' inset; its light (Particles3D.light); the place they face when it is not the camera's (scene.particleEye: a
+	 *  the cells' inset; its light (Particles3D.light), added 0/1 (the fog then fades it to black); the place they face when it is not the camera's (scene.particleEye: a
 	 *  360°/VR180 capture's centre, so every face and both eyes see the same squares), w 1 then */
 	static float[] particleUniform(Render3DScene scene,Render3DScene.Particles ps){
 		float[] g=Particles3D.grid(ps),l=Particles3D.light(scene,ps),e=scene.particleEye;
-		return new float[]{g[0],g[1],ps.facing,g[2],l[0],l[1],l[2],0,e!=null?e[0]:0,e!=null?e[1]:0,e!=null?e[2]:0,e!=null?1:0};
+		return new float[]{g[0],g[1],ps.facing,g[2],l[0],l[1],l[2],ps.blend==Render3DScene.Particles.ADD?1:0,e!=null?e[0]:0,e!=null?e[1]:0,e!=null?e[2]:0,e!=null?1:0};
 	}
 
 	static float[] drawUniform(Render3DScene scene,float[] world,boolean mirrored,Render3DScene.Material m){

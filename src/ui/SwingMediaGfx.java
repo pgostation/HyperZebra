@@ -44,8 +44,21 @@ final class SwingMediaGfx implements Gfx {
         }
 	}
     @Override public double pixelScale() { return scale; }
+    /** Whether the card looks here as in the card window, not as in the browser: Swing draws its buttons, tables and outlines
+     *  (HostButtonLook, HostFieldLook; on the EDT), rounded corners are smooth (RoundedCornerButton), text has the desktop's
+     *  fonts and names its smoothing (FullButtonName). For the frames of a visual effect, shown between two pictures of that
+     *  window. */
+    private boolean cardWindow;
+    SwingMediaGfx asCardWindow() { cardWindow=true; return this; }
+    @Override public boolean hostButton(OButton button,OCard card,HzImage icon,boolean pictured) {
+        if (!cardWindow || !HostButtonLook.draws(button)) return false;
+        HostButtonLook.paint(g,button,card,icon==null?null:of(icon),pictured);
+        return true;
+    }
+    @Override public boolean hostField(OField field,OCard card) { return cardWindow && HostFieldLook.paint(g,field,card); }
 	public Gfx offscreen(int w,int h) {
         SwingMediaGfx layer=new SwingMediaGfx(new BufferedImage(w*scale,h*scale,BufferedImage.TYPE_INT_ARGB),frameLayers,scale);
+        layer.cardWindow=cardWindow;
         if (frameLayers!=null) frameLayers.add(layer);
         return layer;
     }
@@ -73,10 +86,15 @@ final class SwingMediaGfx implements Gfx {
 	// the paint mode itself)
 	public void setColor(int c) { color = c; g.setColor(new Color(c, true)); }
 	public void fillRect(int x, int y, int w, int h) { g.fillRect(x, y, w, h); }
-	public void fillRoundRect(int x, int y, int w, int h, int arc) { g.fill(new RoundRectangle2D.Float(x, y, w, h, arc, arc)); }
+	public void fillRoundRect(int x, int y, int w, int h, int arc) { rounded(() -> g.fill(new RoundRectangle2D.Float(x, y, w, h, arc, arc))); }
 	public void fillOval(int x, int y, int w, int h) { g.fillOval(x, y, w, h); }
 	public void drawRect(int x, int y, int w, int h) { g.drawRect(x, y, w - 1, h - 1); }
-	public void drawRoundRect(int x, int y, int w, int h, int arc) { g.drawRoundRect(x, y, w, h, arc, arc); }
+	public void drawRoundRect(int x, int y, int w, int h, int arc) { rounded(() -> g.drawRoundRect(x, y, w, h, arc, arc)); }
+	private void rounded(Runnable r) {
+		if (cardWindow) g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+		r.run();
+		if (cardWindow) g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+	}
 	public void drawOval(int x, int y, int w, int h) { g.drawOval(x, y, w - 1, h - 1); }
 	public void drawLine(int x1, int y1, int x2, int y2) { g.drawLine(x1, y1, x2, y2); }
 	private void xor(Runnable r) { Color c = g.getColor(); g.setXORMode(Color.WHITE); g.setColor(Color.BLACK); r.run(); g.setPaintMode(); g.setColor(c); }
@@ -114,11 +132,20 @@ final class SwingMediaGfx implements Gfx {
 	/** The font the browser takes: the first family of the player's CSS list (HzFonts.families) this computer has, the
 	 *  stack's own strike first (the desktop's OObject.stackFont, whose stand-ins need the desktop's font list) */
 	public void setFont(String name, int size, int style) {
-		String n = name == null || name.isEmpty() ? "Geneva" : name;
+		// (no name: the card window has the host's default font, OObject.stackFont)
+		String n = name == null || name.isEmpty() ? cardWindow ? "" : "Geneva" : name;
 		strike = HzStrikeFont.of(n, Math.max(1, size));
 		Font own = UiHost.get().stackStrikeFont(n, style & 3, Math.max(1, size));
-		String family = own != null ? null : browserFamily(n);
+		String family = own != null || cardWindow ? null : browserFamily(n);
 		g.setFont(own != null ? own : family != null ? new Font(family, style & 3, Math.max(1, size)) : OObject.stackFont(n, style & 3, Math.max(1, size)));
+	}
+	private boolean buttonName;
+	@Override public void buttonName(boolean on) {
+		if (!cardWindow) return;
+		buttonName = on;
+		Object hints = on ? java.awt.Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints") : null;
+		if (hints instanceof java.util.Map<?,?> m) g.addRenderingHints(m);
+		else g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
 	}
 	private static final java.util.Map<String, String> families = new java.util.concurrent.ConcurrentHashMap<>();
 	private static java.util.Set<String> installed;
@@ -139,7 +166,7 @@ final class SwingMediaGfx implements Gfx {
 	public int ascent() { return strike != null ? strike.ascent() : fm().getAscent(); }
 	public int descent() { return strike != null ? strike.descent() : fm().getDescent(); }
 	public int leading() { return strike != null ? strike.leading() : fm().getLeading(); }
-	public void drawText(String s, int x, int y) { if (strike != null) strike.draw(this, s, x, y, color); else g.drawString(s, x, y); }
+	public void drawText(String s, int x, int y) { if (strike != null) strike.draw(this, s, x, y, color); else if (cardWindow && !buttonName) MyTextArea.drawScreenText(g, s, x, y); else g.drawString(s, x, y); }
 	@Override public void drawTextOutline(String s, int x, int y, float width) {
 		if (s == null || s.isEmpty() || width <= 0) return;
 		if (strike != null) { strike.outline(this, s, x, y, color, width); return; }
@@ -182,7 +209,7 @@ final class SwingMediaGfx implements Gfx {
 			return;
 		}
 		int type = image.getType();
-		if (type == BufferedImage.TYPE_INT_ARGB && w > 0 && h > 0 && argb.length >= w * h) { image.getRaster().setDataElements(x + tx, y + ty, w, h, argb); return; }
+		if ((type == BufferedImage.TYPE_INT_ARGB || type == BufferedImage.TYPE_INT_RGB) && w > 0 && h > 0 && argb.length >= w * h) { image.getRaster().setDataElements(x + tx, y + ty, w, h, argb); return; }
 		image.setRGB(x + tx, y + ty, w, h, argb, 0, w);
 	}
 }

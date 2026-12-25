@@ -9,7 +9,7 @@ import java.nio.file.StandardOpenOption;
  * Where files deleted by hosted programs go. A real Mac's File Manager deletes for good; here a file outside HyperZebra HD
  * that was there before the program made it - the user's own documents beside an old program - is moved to HyperZebra HD's
  * "Deleted Files" folder instead (one folder per day, with an index naming where each file came from and who deleted it),
- * so a program that deleted the wrong file costs nothing. Files the program made itself this session (temporary files, the
+ * so a program that deleted the wrong file costs nothing (after 60 days KeptFiles moves a day's folder to the Trash). Files the program made itself this session (temporary files, the
  * half of a safe save) and anything inside HyperZebra HD (the virtual Mac's own disk) are deleted as before.
  */
 class DeletedFiles {

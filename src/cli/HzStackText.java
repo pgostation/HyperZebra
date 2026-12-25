@@ -37,10 +37,11 @@ final class HzStackText {
 		PrintStream out = new PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, StandardCharsets.UTF_8);
 		PrintStream err = new PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, StandardCharsets.UTF_8);
 		List<String> args = new ArrayList<>();
-		boolean fix = false;
+		boolean fix = false, json = false;
 		for (String s : a) {
 			if (s.equals("--help") || s.equals("-h")) { HzCli.printHelp(out); return HzCli.OK; }
 			if (s.equals("--fix") && command.equals("check")) { fix = true; continue; }
+			if (s.equals("--json") && command.equals("check")) { json = true; continue; }
 			if (s.startsWith("--")) { err.println("hz " + command + ": unknown option " + s); return HzCli.USAGE; }
 			args.add(s);
 		}
@@ -56,18 +57,28 @@ final class HzStackText {
 					if (args.size() != 1) return usage(err, "hz cat <stack>");
 					return cat(new File(args.get(0)), out);
 				case "check":
-					if (args.size() != 1) return usage(err, "hz check [--fix] <stack>");
-					return check(new File(args.get(0)), fix, out, err);
+					if (args.size() != 1) return usage(err, "hz check [--fix] [--json] <stack>");
+					return check(new File(args.get(0)), fix, json, out, err);
 				default:
 					return HzCli.USAGE;
 			}
 		} catch (StackFiles.NotAStack e) {
 			err.println("hz " + command + ": " + e.getMessage());
 			return HzCli.NO_STACK;
+		} catch (Refused e) {
+			err.println("hz " + command + ": " + e.getMessage());
+			return e.code;
 		} catch (IOException | XmlException e) {
 			err.println("hz " + command + ": " + e.getMessage());
 			return HzCli.FAILED;
 		}
+	}
+
+	/** What unpack, pack or check would not do, and the exit code it gives */
+	static final class Refused extends Exception {
+		private static final long serialVersionUID = 1L;
+		final int code;
+		Refused(int code, String message) { super(message); this.code = code; }
 	}
 
 	static int usage(PrintStream err, String line) {
@@ -77,35 +88,53 @@ final class HzStackText {
 
 	// ------------------------------------------------------------------------------------------------ unpack
 
-	static int unpack(File in, File into, PrintStream out, PrintStream err) throws IOException, XmlException, StackFiles.NotAStack {
+	static int unpack(File in, File into, PrintStream out, PrintStream err) throws IOException, XmlException, StackFiles.NotAStack, Refused {
+		Unpacked u = unpackTo(in, into, true);
+		out.println("Unpacked " + in.getPath() + " into " + u.to().getPath() + ": " + u.cards() + " card(s), " + u.scripts() + " script(s), " + u.textFiles() + " text file(s)");
+		return HzCli.OK;
+	}
+
+	/** What unpack made: where, whether in place or over a text-form folder that was there, and how much */
+	record Unpacked(File to, boolean inPlace, boolean replaced, int cards, int scripts, int textFiles, int otherFiles) {}
+
+	/**
+	 * A stack file (or an old .hzb folder) into the text form. into null: the old folder itself. A text-form folder given as
+	 * the place is made the same as the stack only when mayReplace (hz unpack does; hz mcp asks for replace).
+	 */
+	static Unpacked unpackTo(File in, File into, boolean mayReplace) throws IOException, XmlException, StackFiles.NotAStack, Refused {
 		StackFiles.Source src = new StackFiles.Source(in);
-		if (src.textForm) { err.println("hz unpack: " + src.path + " is in the text form already"); return HzCli.USAGE; }
-		if (into == null && src.zip) { err.println("hz unpack: give the folder to unpack " + in.getName() + " into (hz unpack <file.hzb> <folder>)"); return HzCli.USAGE; }
+		if (src.textForm) throw new Refused(HzCli.USAGE, src.path + " is in the text form already");
+		if (into == null && src.zip) throw new Refused(HzCli.USAGE, "give the folder to unpack " + in.getName() + " into (hz unpack <file.hzb> <folder>)");
 		// new parts, cards and backgrounds of this stack get ids that two people adding one each do not both get (§5)
 		LinkedHashMap<String, byte[]> files = StackText.split(StackText.withMergeSafeIds(StackFiles.openable(src.read("_stack.xml"))));
 		File target = into == null ? src.path : into.getAbsoluteFile();
-		boolean inPlace = target.getCanonicalFile().equals(src.path.getCanonicalFile());
+		boolean inPlace = target.getCanonicalFile().equals(src.path.getCanonicalFile()), replaced = false;
+		int others = 0;
 		if (inPlace) {
 			for (String p : files.keySet()) {
-				if (new File(target, p.replace('/', File.separatorChar)).exists()) { err.println("hz unpack: " + p + " is in the folder already: not overwritten"); return HzCli.FAILED; }
+				if (new File(target, p.replace('/', File.separatorChar)).exists()) throw new Refused(HzCli.FAILED, p + " is in the folder already: not overwritten");
 			}
 			for (Map.Entry<String, byte[]> e : files.entrySet()) if (!e.getKey().equals(StackText.MARKER)) StackFiles.write(target, e.getKey(), e.getValue());
 			StackFiles.write(target, StackText.MARKER, files.get(StackText.MARKER)); // the marker last: the folder is a text-form one from here
 			Files.delete(new File(target, "_stack.xml").toPath());
 		} else {
-			if (target.isFile()) { err.println("hz unpack: " + target + " is a file, not a folder"); return HzCli.USAGE; }
+			if (target.isFile()) throw new Refused(HzCli.USAGE, target + " is a file, not a folder");
 			String[] there = target.list();
 			if (there != null && there.length > 0) {
-				if (!new File(target, StackText.MARKER).isFile()) {
-					boolean onlyDot = true;
-					for (String n : there) if (!n.startsWith(".")) onlyDot = false;
-					if (!onlyDot) { err.println("hz unpack: " + target + " is not empty and not a stack in the text form: nothing written"); return HzCli.FAILED; }
-				}
+				boolean onlyDot = true;
+				for (String n : there) if (!n.startsWith(".")) onlyDot = false;
+				if (!onlyDot && !new File(target, StackText.MARKER).isFile())
+					throw new Refused(HzCli.FAILED, target + " is not empty and not a stack in the text form: nothing written");
+				if (!onlyDot && !mayReplace)
+					throw new Refused(HzCli.FAILED, target + " is a stack in the text form already (a git checkout?): replace makes it the same as the stack "
+						+ "(its files that are not the stack's go; git's own files at the top stay)");
+				replaced = !onlyDot;
 				// a text-form folder (a git checkout): made the same as the stack. git's own files at the top stay
 				for (String n : there) if (!n.startsWith(".")) CliSession.deleteTree(new File(target, n).toPath());
 			}
-			LinkedHashMap<String, byte[]> others = src.otherFiles();
-			for (Map.Entry<String, byte[]> e : others.entrySet()) StackFiles.write(target, e.getKey(), e.getValue());
+			LinkedHashMap<String, byte[]> otherFiles = src.otherFiles();
+			others = otherFiles.size();
+			for (Map.Entry<String, byte[]> e : otherFiles.entrySet()) StackFiles.write(target, e.getKey(), e.getValue());
 			for (Map.Entry<String, byte[]> e : files.entrySet()) if (!e.getKey().equals(StackText.MARKER)) StackFiles.write(target, e.getKey(), e.getValue());
 			StackFiles.write(target, StackText.MARKER, files.get(StackText.MARKER));
 		}
@@ -118,17 +147,23 @@ final class HzStackText {
 			if (p.startsWith("cards/") && p.endsWith("/card.xml")) cards++;
 			if (p.endsWith(".hts")) scripts++;
 		}
-		out.println("Unpacked " + in.getPath() + " into " + target.getPath() + ": " + cards + " card(s), " + scripts + " script(s), " + files.size() + " text file(s)");
-		return HzCli.OK;
+		return new Unpacked(target, inPlace, replaced, cards, scripts, files.size(), others);
 	}
 
 	// ------------------------------------------------------------------------------------------------ pack
 
-	static int pack(File in, File packed, PrintStream out, PrintStream err) throws IOException, XmlException, StackFiles.NotAStack {
+	static int pack(File in, File packed, PrintStream out, PrintStream err) throws IOException, XmlException, StackFiles.NotAStack, Refused {
+		packTo(in, packed);
+		out.println("Packed " + in.getPath() + " into " + packed.getAbsoluteFile().getPath());
+		return HzCli.OK;
+	}
+
+	/** A text-form (or old) folder into a stack file */
+	static void packTo(File in, File packed) throws IOException, XmlException, StackFiles.NotAStack, Refused {
 		StackFiles.Source src = new StackFiles.Source(in);
-		if (src.zip) { err.println("hz pack: " + in.getPath() + " is a stack file already"); return HzCli.USAGE; }
+		if (src.zip) throw new Refused(HzCli.USAGE, in.getPath() + " is a stack file already");
 		File target = packed.getAbsoluteFile();
-		if (target.isDirectory()) { err.println("hz pack: " + target + " is a folder"); return HzCli.USAGE; }
+		if (target.isDirectory()) throw new Refused(HzCli.USAGE, target + " is a folder");
 		if (target.getParentFile() != null) target.getParentFile().mkdirs();
 		byte[] xml = src.xml();
 		LinkedHashMap<String, byte[]> others = src.otherFiles();
@@ -142,8 +177,6 @@ final class HzStackText {
 		} finally {
 			CliSession.deleteTree(staging);
 		}
-		out.println("Packed " + in.getPath() + " into " + target.getPath());
-		return HzCli.OK;
 	}
 
 	// ------------------------------------------------------------------------------------------------ cat
@@ -188,17 +221,53 @@ final class HzStackText {
 
 	// ------------------------------------------------------------------------------------------------ check
 
-	static int check(File in, boolean fix, PrintStream out, PrintStream err) throws IOException, StackFiles.NotAStack {
-		StackFiles.Source src = new StackFiles.Source(in);
-		List<String> problems = new ArrayList<>(), warnings = new ArrayList<>();
+	static int check(File in, boolean fix, boolean json, PrintStream out, PrintStream err) throws IOException, StackFiles.NotAStack, Refused {
+		if (fix && !new StackFiles.Source(in).textForm) throw new Refused(HzCli.USAGE, "--fix: only a stack in the text form is fixed (hz unpack makes one)");
+		Checked c = checkStack(in, fix);
+		if (json) {
+			Map<String, Object> m = LspJson.obj("ok", c.problems.isEmpty(), "stack", in.getAbsoluteFile().getPath());
+			if (c.format != null) m.put("format", c.format);
+			if (c.counts != null) { m.put("cards", c.counts[0]); m.put("backgrounds", c.counts[1]); }
+			m.put("problems", new ArrayList<Object>(c.problems));
+			m.put("warnings", new ArrayList<Object>(c.warnings));
+			if (fix) m.put("fixed", new ArrayList<Object>(c.fixed));
+			out.println(LspJson.write(m));
+			return c.problems.isEmpty() ? HzCli.OK : HzCli.FAILED;
+		}
 		if (fix) {
-			if (!src.textForm) { err.println("hz check --fix: only a stack in the text form is fixed (hz unpack makes one)"); return HzCli.USAGE; }
+			for (String f : c.fixed) out.println("fixed: " + f);
+			if (c.fixed.isEmpty() && c.fixProblems == 0) out.println("nothing to fix");
+			else if (!c.fixed.isEmpty()) out.println("(the files are fixed in the work tree: git add them to mark the conflicts resolved)");
+		}
+		if (c.format != null) out.println(c.format);
+		for (String w : c.warnings) out.println("warning: " + w);
+		for (String p : c.problems) out.println("problem: " + p);
+		if (!c.problems.isEmpty()) { out.println(c.problems.size() + " problem(s) in " + in.getPath()); return HzCli.FAILED; }
+		out.println("ok: " + in.getPath() + (c.counts == null ? "" : " (" + c.counts[0] + " card(s), " + c.counts[1] + " background(s))")
+			+ (c.warnings.isEmpty() ? "" : ", " + c.warnings.size() + " warning(s)"));
+		return HzCli.OK;
+	}
+
+	/** What check found: the fixes made (--fix), the warnings and problems, the stack's format line and its counts */
+	static final class Checked {
+		final List<String> fixed = new ArrayList<>(), warnings = new ArrayList<>(), problems = new ArrayList<>();
+		/** Of the problems, those --fix gave */
+		int fixProblems;
+		String format;
+		int[] counts;
+	}
+
+	/** What a merge may have broken, and whether the stack opens (a headless session: hz mcp runs it as a child process) */
+	static Checked checkStack(File in, boolean fix) throws IOException, StackFiles.NotAStack {
+		StackFiles.Source src = new StackFiles.Source(in);
+		Checked c = new Checked();
+		List<String> problems = c.problems, warnings = c.warnings;
+		if (fix && src.textForm) {
 			HzStackFix.Outcome o = HzStackFix.fix(src.path.toPath());
-			for (String f : o.fixed) out.println("fixed: " + f);
+			c.fixed.addAll(o.fixed);
 			warnings.addAll(o.warnings);
 			problems.addAll(o.problems);
-			if (o.fixed.isEmpty() && o.problems.isEmpty()) out.println("nothing to fix");
-			else if (!o.fixed.isEmpty()) out.println("(the files are fixed in the work tree: git add them to mark the conflicts resolved)");
+			c.fixProblems = o.problems.size();
 		}
 		HashSet<String> used = new HashSet<>();
 		byte[] xml = null;
@@ -247,15 +316,11 @@ final class HzStackText {
 				String[] format = {null};
 				String failure = opens(src, xml, counts, format);
 				if (failure != null) problems.add(failure);
-				if (format[0] != null) out.println(format[0]);
+				c.format = format[0];
 			}
 		}
-		for (String w : warnings) out.println("warning: " + w);
-		for (String p : problems) out.println("problem: " + p);
-		if (!problems.isEmpty()) { out.println(problems.size() + " problem(s) in " + in.getPath()); return HzCli.FAILED; }
-		out.println("ok: " + in.getPath() + (counts == null ? "" : " (" + counts[0] + " card(s), " + counts[1] + " background(s))")
-			+ (warnings.isEmpty() ? "" : ", " + warnings.size() + " warning(s)"));
-		return HzCli.OK;
+		c.counts = counts;
+		return c;
 	}
 
 	/** Ids used twice, cards of a background that is not there, field texts of fields that are not there. */

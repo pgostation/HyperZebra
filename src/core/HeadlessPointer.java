@@ -34,7 +34,7 @@ final class HeadlessPointer {
 		}
 		if (str == "drag") {
 			// drag from p to q [with keys] (PointerUI's on the desktop): the button and field tools make or move parts
-			// (UiHost.authToolDrag); no drag of the browse or paint tools without a screen yet
+			// (UiHost.authToolDrag), a paint tool paints (HzPaint), the browse tool presses, moves and lets go (browseDrag)
 			int next = 1;
 			if (next >= stringList.size() || !stringList.get(next).equalsIgnoreCase("from")) throw new xTalkException("Missing from");
 			next++;
@@ -51,7 +51,10 @@ final class HeadlessPointer {
 			int[] to = TTalk.commandPoint(param, "Cannot interpret the coordinates for drag to", memData, object, target);
 			int[] modKeys = TTalk.clickModifierKeys(stringList, typeAry, next, memData, object, target);
 			if (HzPaint.active()) { HzPaint.drag(from[0], from[1], to[0], to[1], modKeys); PlayerLoop.scriptPainted(); return true; }
-			self.authToolDrag(from[0], from[1], to[0], to[1], modKeys, memData);
+			if (self.authToolDrag(from[0], from[1], to[0], to[1], modKeys, memData)) return true;
+			String[] held = hold(modKeys);
+			try { browseDrag(from[0], from[1], to[0], to[1]); }
+			finally { release(held); }
 			return true;
 		}
 		return false;
@@ -133,10 +136,135 @@ final class HeadlessPointer {
 		talk.ReceiveMessage("mouseUp", "", obj, null, false);
 	}
 
+	// ------------------------------------------------------------------------------------------------ drag, double click
+
+	/**
+	 * A drag going on (browseDrag): the pointer is down at its start and moves to its end a step at a time as scripts look:
+	 * each time the mouse is read it moves one step (down while steps remain, then up), so a mouseDown handler's
+	 * "repeat while the mouse is down … the mouseLoc" follows it to the end; a script that reads only the mouseLoc moves it
+	 * at every second read. Without a screen there is no time the pointer takes, only what the scripts read.
+	 */
+	private static final class DragPath {
+		final int sx, sy, ex, ey, steps;
+		int at;
+		boolean mouseRead, locRead;
+		DragPath(int sx, int sy, int ex, int ey, int steps) { this.sx = sx; this.sy = sy; this.ex = ex; this.ey = ey; this.steps = steps; }
+		int x() { return Math.round(sx + (ex - sx) * (float) at / steps); }
+		int y() { return Math.round(sy + (ey - sy) * (float) at / steps); }
+	}
+	private static volatile DragPath dragging;
+
+	/** HeadlessProps.get asks: the pointer while a drag goes on (null: no drag, or not the pointer's) */
+	static String dragRead(String name) {
+		DragPath d = dragging;
+		if (d == null) return null;
+		switch (name) {
+			case "mouse":
+				d.mouseRead = true;
+				if (d.at < d.steps) { d.at++; return "down"; }
+				return "up";
+			case "mouseloc": case "mouseh": case "mousev":
+				if (!d.mouseRead && d.locRead && d.at < d.steps) d.at++;
+				d.locRead = true;
+				d.mouseRead = false;
+				return name.equals("mouseloc") ? d.x() + "," + d.y() : Integer.toString(name.equals("mouseh") ? d.x() : d.y());
+			default: return null;
+		}
+	}
+
+	/**
+	 * A drag with the browse tool from (sx, sy) to (ex, ey), as the desktop's drag (a Robot's press, moves, release): mouseDown
+	 * to the part under the start (or the card), mouseStillDown for each step its handlers did not take, the pointer then at
+	 * the end; mouseUp when the end is inside the part (where it is then: a part the drag moved along). An unlocked field opens.
+	 */
+	static void browseDrag(int sx, int sy, int ex, int ey) throws xTalkException {
+		OStack stack = HZ.stack();
+		boolean[] absorbed = {false};
+		OObject obj = partAt(sx, sy, absorbed);
+		if (absorbed[0]) return;
+		if (obj == null && (stack == null || sx < 0 || sy < 0 || sx >= stack.width || sy >= stack.height)) return;
+		HeadlessProps.set("clickh", Integer.toString(sx));
+		HeadlessProps.set("clickv", Integer.toString(sy));
+		HeadlessProps.set("clickloc", sx + "," + sy);
+		HeadlessProps.set("mouseclick", "true");
+		int steps = Math.max(4, Math.min(40, (int) Math.round(Math.hypot(ex - sx, ey - sy) / 8)));
+		DragPath d = new DragPath(sx, sy, ex, ey, steps);
+		TTalk talk = TTalk.talk;
+		OObject to = obj == null ? stack.curCard : obj;
+		dragging = d;
+		try {
+			if (obj instanceof OField && !((OField) obj).enabled) {
+				OField f = (OField) obj;
+				HZ.clickField = f;
+				UiHost.get().fieldInsertionPointAt(f, sx, sy);
+				TTalk.openFieldNow(f, true);
+				return;
+			}
+			if (obj instanceof OButton && ((OButton) obj).style == 8) { talk.ReceiveMessage("mouseDown", "", obj, null, false); return; }
+			if (!(obj instanceof OField) && !(obj instanceof OButton && !((OButton) obj).getAutoHilite())) TTalk.closeOpenField(true, true);
+			talk.ReceiveMessage("mouseDown", "", to, null, false);
+			if (!(obj instanceof OButton) && !(obj instanceof OField) && !(obj instanceof OSprite) && (obj == null || obj.place3d == null)) Follow3D.lookPress(to, sx, sy); // (a drag may turn a camera that follows: FOLLOW-CAMERA-3D-SPEC-ja.md §3.3)
+			while (d.at < d.steps && !TTalk.stop) {
+				d.at++;
+				d.locRead = false; // (the step is this one: a handler's first look at the mouseLoc does not move it again)
+				Follow3D.lookDrag(d.x(), d.y());
+				talk.ReceiveMessage("mouseStillDown", "", to, null, false);
+			}
+			dragging = null;
+			pointerAt(ex, ey);
+			if (Follow3D.lookRelease(ex, ey)) return; // (it turned the camera: no mouseUp)
+			boolean inside = obj == null || ex >= obj.getLeft() && ey >= obj.getTop() && ex < obj.getLeft() + obj.getWidth() && ey < obj.getTop() + obj.getHeight();
+			if (inside) {
+				if (obj instanceof OButton) TTalk.clickHilite((OButton) obj);
+				talk.ReceiveMessage("mouseUp", "", to, null, false);
+			}
+		} finally {
+			dragging = null;
+			pointerAt(ex, ey);
+		}
+	}
+
+	/** The pointer (the mouseLoc) at a point of the card, the button up */
+	static void pointerAt(int x, int y) {
+		HeadlessProps.set("mouseloc", x + "," + y);
+		HeadlessProps.set("mouseh", Integer.toString(x));
+		HeadlessProps.set("mousev", Integer.toString(y));
+		HeadlessProps.set("mouse", "up");
+	}
+
+	/** Draws a field's text to find a point's character (CardRenderer.hitClick), where there is a way to draw (hz mcp sets it) */
+	static volatile java.util.function.Supplier<Gfx> textGfx;
+
+	/**
+	 * A double click at (x, y): the first click as click does, the second as HyperCard 2.4 sends it (GUI.doublePress): only
+	 * mouseDoubleClick at its release, to the part the first went to (or the card); in an unlocked field the word there is
+	 * selected (when the text can be measured), no message.
+	 */
+	static void doubleClick(int x, int y) throws xTalkException {
+		click(x, y);
+		OStack stack = HZ.stack();
+		boolean[] absorbed = {false};
+		OObject obj = partAt(x, y, absorbed);
+		if (absorbed[0] || stack == null) return;
+		if (obj == null && (x < 0 || y < 0 || x >= stack.width || y >= stack.height)) return;
+		if (obj instanceof OField && !((OField) obj).enabled) {
+			OField f = (OField) obj;
+			java.util.function.Supplier<Gfx> gs = textGfx;
+			Gfx g = gs == null ? null : gs.get();
+			if (g == null) return;
+			String text = f.getText() == null ? "" : f.getText().replace("\r\n", "\n").replace('\r', '\n');
+			int[] r = TUtil.clickedTextRange(f, text, CardRenderer.hitClick(g, f, stack, x - f.left, y - f.top), true);
+			if (r != null && r.length >= 2) { f.view().setSelectionStart(r[0]); f.view().setSelectionEnd(Math.min(r[1], text.length())); }
+			return;
+		}
+		if (obj instanceof OButton && ((OButton) obj).style == 8) return;
+		TTalk.talk.ReceiveMessage("mouseDoubleClick", "", obj == null ? stack.curCard : obj, null, false);
+	}
+
 	// the modifier keys of "with shiftKey, …" are down while the click goes on (the shiftKey function says so)
 	private static final String[] KEY_NAMES = new String[15];
 	static { KEY_NAMES[11] = "shiftkey"; KEY_NAMES[12] = "optionkey"; KEY_NAMES[13] = "controlkey"; KEY_NAMES[14] = "commandkey"; }
-	private static String[] hold(int[] keys) {
+	static String[] hold(int[] keys) {
 		String[] was = new String[15];
 		for (int k : keys) {
 			if (k < 0 || k >= KEY_NAMES.length || KEY_NAMES[k] == null) continue;
@@ -146,7 +274,7 @@ final class HeadlessPointer {
 		}
 		return was;
 	}
-	private static void release(String[] was) {
+	static void release(String[] was) {
 		for (int k = 0; k < was.length; k++) {
 			if (was[k] == null) continue;
 			HeadlessProps.set(KEY_NAMES[k], was[k]);

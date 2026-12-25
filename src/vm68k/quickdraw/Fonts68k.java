@@ -410,6 +410,16 @@ final class Fonts68k {
 		String family=font.getFamily().toLowerCase();
 		return family.contains("times")||family.contains("serif")||family.contains("georgia")||family.contains("palatino")||family.contains("book")||family.contains("mincho");
 	}
+	/**
+	 * Draws a PICT's text (PictureFile) with the host font of its classic font number, the baseline's left end at x,y, and returns
+	 * its width. The characters that font has no glyph for come from a Japanese family: Windows drew the credits of はいぱあれもん
+	 * Vol.6's opening (丸ゴシック−Ｍ, a number without a host font of its own) in Arial alone, a box for every character.
+	 */
+	static int drawPictureText(Graphics2D g,int id,int size,int style,String text,int x,int y){
+		Font font=hostFont(id,size,style);
+		drawString(g,font,text,x,y);
+		return width(font,text);
+	}
 	private static final Map<String,String> familyCache=new HashMap<String,String>();
 	static String familyFor(int id){
 		String key=id+(japaneseSystem?"/J":"");

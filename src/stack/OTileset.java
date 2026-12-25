@@ -53,11 +53,11 @@ public class OTileset extends OObject {
 		Map<String, String> m = tiles.get(n);
 		String v = m == null ? null : m.get(p);
 		if (v != null) return v;
-		return p.equals("solid") || p.equals("platform") ? "false" : "";
+		return p.equals("solid") || p.equals("platform") ? "false" : p.equals("walkcost") ? "1" : "";
 	}
 	void setTileProperty(int n, String p, String v) {
 		Map<String, String> m = tiles.computeIfAbsent(n, k -> new LinkedHashMap<>());
-		boolean empty = v == null || v.isEmpty() || (p.equals("solid") || p.equals("platform")) && v.equalsIgnoreCase("false");
+		boolean empty = v == null || v.isEmpty() || (p.equals("solid") || p.equals("platform")) && v.equalsIgnoreCase("false") || p.equals("walkcost") && v.equals("1");
 		if (empty) m.remove(p); else m.put(p, p.equals("solid") || p.equals("platform") ? "true" : v);
 		if (m.isEmpty()) tiles.remove(n);
 		changed();
@@ -67,6 +67,18 @@ public class OTileset extends OObject {
 	String type(int n) { Map<String, String> m = tiles.get(n); String t = m == null ? null : m.get("type"); return t == null ? "" : t; }
 	/** Whether any tile has solid or platform (its layers count for the sprites' collisions) */
 	boolean anyHits() { for (Map<String, String> m : tiles.values()) if (m.containsKey("solid") || m.containsKey("platform") || m.containsKey("type")) return true; return false; }
+
+	/** How dear a tile is to walk on for walk2D (0: nothing walks there, 1: as usual), -1 when nothing is said of it (PATHFINDING-2D-SPEC-ja.md §3.2) */
+	float walkCost(int n) {
+		Map<String, String> m = tiles.get(n);
+		String v = m == null ? null : m.get("walkcost");
+		if (v == null) return -1;
+		double c;
+		try { c = Double.parseDouble(v.trim()); } catch (NumberFormatException e) { return -1; } // (an author's property of that name from before)
+		return !(c >= 0) ? -1 : c == 0 ? 0 : (float) Math.max(0.01, Math.min(1000, c));
+	}
+	/** Whether its layers count for walk2D: they stop sprites, or a tile has a walkCost */
+	boolean anyGround() { if (anyHits()) return true; for (Map<String, String> m : tiles.values()) if (m.containsKey("walkcost")) return true; return false; }
 
 	void changed() {
 		revision++;

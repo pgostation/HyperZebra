@@ -37,6 +37,8 @@ class QTAtoms68k {
 		int sp=cpu.a[7];
 		switch(selector){
 			case 0x020c:{int ptr=memory.readLong(sp);cpu.a[7]+=4;int h=tb.api.createHandle(serialize(new Atom(SEAN,1)));if(ptr!=0)memory.writeLong(ptr,h);memory.writeWord(cpu.a[7],0);return true;} // QTNewAtomContainer(container*)
+			// QTGetEffectsList(container*, minSources, maxSources, options): the effects installed - none here (Iconographer 2.4 makes its menu of them)
+			case 0x02c9:{int ptr=memory.readLong(sp+12);cpu.a[7]+=16;int h=tb.api.createHandle(serialize(new Atom(SEAN,1)));if(ptr!=0)memory.writeLong(ptr,h);memory.writeWord(cpu.a[7],0);return true;}
 			case 0x020d:{int h=memory.readLong(sp);cpu.a[7]+=4;if(h!=0)tb.api.disposeHandleAndFree(h);memory.writeWord(cpu.a[7],0);return true;} // QTDisposeAtomContainer
 			case 0x020e:{int current=memory.readLong(sp),parent=memory.readLong(sp+4),h=memory.readLong(sp+8);cpu.a[7]+=12; // QTGetNextChildType(container, parent, currentChildType): the type after currentChildType (0 = first)
 				Atom p=find(parse(h),parent);int result=0;

@@ -46,6 +46,9 @@ final class TileLayers {
 		if (tw < 1 || th < 1 || tw > 1024 || th > 1024) throw new xTalkException("tileSize is 1 to 1024");
 		int id = 1;
 		for (OTileset t : st.tilesets2d) id = Math.max(id, t.id + 1);
+		Integer again = GivenIds.partAgain(); // (hz mcp doing a change again: the id it gave the first time, when free)
+		if (again != null && again > 0 && tileset(st, again) == null) id = again;
+		GivenIds.gavePart(id);
 		OTileset t = new OTileset(st, id, name);
 		t.picture = picture == null ? "" : picture.trim();
 		t.tileW = tw; t.tileH = th;

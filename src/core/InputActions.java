@@ -36,7 +36,10 @@ final class InputActions {
 		"move y: up down, w s, pad up down, pad y, touch",
 		"ok: space, z, return, pad 1, touch, \"OK\"",
 		"cancel: x, escape, backspace, pad 2, touch, \"Cancel\"",
-		"start: p, pad 10, \"Start\"");
+		"start: p, pad 10, \"Start\"",
+		// a camera that follows and that the player turns (FOLLOW-CAMERA-3D-SPEC-ja.md §3.3): the right stick
+		"look x: pad rx",
+		"look y: pad ry");
 
 	static final float DEAD_ZONE = 0.2f;
 
@@ -291,6 +294,103 @@ final class InputActions {
 		return a;
 	}
 
+	// ================================================================== a dialogue's input (DIALOGUE-SPEC-ja.md §3.5)
+
+	/** The actions that are a dialogue's while its window shows: the game reads them as not held */
+	private static final java.util.Set<String> DIALOGUE = java.util.Set.of("ok", "cancel", "up", "down", "left", "right", "move x", "move y");
+	/** Those of them not let go yet since the window went: the press that ended the dialogue is not one in the game */
+	private static final java.util.Set<String> muted = new java.util.HashSet<>();
+
+	static void mute() { synchronized (muted) { muted.addAll(DIALOGUE); } }
+	static boolean muting() { synchronized (muted) { return !muted.isEmpty(); } }
+	/** Whether the action is still not the game's */
+	static boolean muted(String name) {
+		synchronized (muted) {
+			if (!muted.contains(name)) return false;
+			if (GameInput.inTick()) return true; // (released() looks, at the start of a tick)
+			Action a = of(HZ.stack()).get(name);
+			if (a != null && a.held(false)) return true;
+			muted.remove(name);
+			return false;
+		}
+	}
+	/** A tick took its picture: an action let go in it and in the one before is the game's again */
+	static void released() {
+		synchronized (muted) {
+			if (muted.isEmpty()) return;
+			Map<String, Action> all = of(HZ.stack());
+			muted.removeIf(n -> { Action a = all.get(n); return a == null || !a.held(false) && !a.held(true); });
+		}
+	}
+	/**
+	 * An action's value now, -1 to 1, without the stack counting it as read: the engine's own look at it (a camera that follows
+	 * reads look x and look y, Follow3D) leaves the controller as keys and mouse for a stack that does not read it (§3.4); 0
+	 * when the stack has no such action
+	 */
+	static double peek(String name) {
+		OStack st = HZ.stack();
+		if (st == null) return 0;
+		Action a;
+		try { a = of(st).get(key(name)); } catch (RuntimeException e) { return 0; }
+		return a == null || taken(a.name) ? 0 : a.value(false);
+	}
+
+	private static boolean taken(String name) {
+		String k = key(name);
+		return DIALOGUE.contains(k) && (Dialogues.holds() || muted(k));
+	}
+
+	/** Whether an action is held now by the keys (when {@code keys}), the controllers or the touch controls; the mouse is a
+	 *  click for a dialogue, not an action */
+	static boolean heldNow(OStack st, String name, boolean keys) {
+		Action a = of(st).get(name);
+		if (a == null) return false;
+		String bits = keys ? GameInput.keysNow() : "";
+		long pad = UiHost.get().padButtonsNow();
+		float[] axes = null;
+		for (Binding b : a.bindings) {
+			switch (b.kind) {
+				case KEY: if (b.a < bits.length() && bits.charAt(b.a) == '1') return true; break;
+				case PAD: if ((pad & b.bitA) != 0) return true; break;
+				case PAD_SIDE:
+					if (axes == null) axes = UiHost.get().padAxesNow();
+					if (axis(axes, b.a) * b.sign >= 0.5) return true;
+					break;
+				default: break;
+			}
+		}
+		return a.touch && Math.abs(TouchInput.actionValue(key(a.name), false)) >= 0.5;
+	}
+	static boolean keyNow(int place) { String bits = GameInput.keysNow(); return place >= 0 && place < bits.length() && bits.charAt(place) == '1'; }
+	static boolean keyNow(char c) { return keyNow(keyPlace(c)); }
+	/** The place of the key a keyDown's character comes from (return, an arrow, a letter …), -1: none */
+	static int keyPlace(char c) {
+		String k;
+		switch (c) {
+			case '\n': case '\r': case 3: k = "return"; break;
+			case 28: k = "left"; break;
+			case 29: k = "right"; break;
+			case 30: k = "up"; break;
+			case 31: k = "down"; break;
+			case 27: k = "escape"; break;
+			case '\b': k = "backspace"; break;
+			case ' ': k = "space"; break;
+			default:
+				if (!(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z')) return -1;
+				k = String.valueOf(c);
+		}
+		try { return GameInput.key("key", new String[] {k}); } catch (xTalkException e) { return -1; }
+	}
+	/** Which of a dialogue's actions the key is bound to, or null */
+	static String dialogueAction(OStack st, int place) {
+		Map<String, Action> all = of(st);
+		for (String n : new String[] {"ok", "up", "down", "left", "right", "cancel", "move x", "move y"}) {
+			Action a = all.get(n);
+			if (a != null) for (Binding b : a.bindings) if (b.kind == KEY && b.a == place || b.kind == KEYS && (b.a == place || b.b == place)) return n;
+		}
+		return null;
+	}
+
 	/** Whether a key (as keyHeld names it: escape, left …) is bound to an action the stack's scripts have read while the game
 	 *  loop runs the card: HyperCard's own card moves for the key (Esc's go back, the arrows' go next / prev / back / forward)
 	 *  are not done then (§3.7). The standard cancel is Esc: a game that went to its title on cancel was taken back by go back */
@@ -318,14 +418,16 @@ final class InputActions {
 	static String function(String name, String[] params) throws xTalkException {
 		switch (name) {
 			case "actiondevice": return device;
-			case "actionheld": return Boolean.toString(action(params, "actionHeld").held(false));
-			case "actionpressed": { Action a = action(params, "actionPressed"); return Boolean.toString(GameInput.inTick() && a.held(false) && !a.held(true)); }
-			case "actionreleased": { Action a = action(params, "actionReleased"); return Boolean.toString(GameInput.inTick() && !a.held(false) && a.held(true)); }
-			case "actionaxis": return ONode3D.num(round(action(params, "actionAxis").value(false)));
+			case "actionheld": { Action a = action(params, "actionHeld"); return Boolean.toString(!taken(a.name) && a.held(false)); }
+			case "actionpressed": { Action a = action(params, "actionPressed"); return Boolean.toString(GameInput.inTick() && !taken(a.name) && a.held(false) && !a.held(true)); }
+			case "actionreleased": { Action a = action(params, "actionReleased"); return Boolean.toString(GameInput.inTick() && !taken(a.name) && !a.held(false) && a.held(true)); }
+			case "actionaxis": { Action a = action(params, "actionAxis"); return ONode3D.num(taken(a.name) ? 0 : round(a.value(false))); }
 			case "actionvector": {
 				if (params == null || params.length < 1 || params[0].trim().isEmpty()) throw new xTalkException("{0} needs an action", "actionVector");
 				String n = params[0].trim();
 				double x = action(new String[]{n + " x"}, "actionVector").value(false), y = action(new String[]{n + " y"}, "actionVector").value(false);
+				if (taken(n + " x")) x = 0;
+				if (taken(n + " y")) y = 0;
 				double len = Math.hypot(x, y);
 				if (len > 1) { x /= len; y /= len; }
 				return ONode3D.num(round(x)) + "," + ONode3D.num(round(y));

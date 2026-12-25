@@ -2,13 +2,15 @@
 class_name HZField
 extends HZPart
 ## A field: its frame (transparent, opaque, rectangle, shadow, scrolling) drawn here, its text shown by a Label (locked,
-## not scrolling) or a TextEdit (typed into, or scrolling) made when it is ready.
+## not scrolling), a TextEdit (typed into, or scrolling), or, locked and in more than one style or with rubies, an
+## HZFieldText, made when it is ready.
 
 @export_multiline var text: String = "":
 	set(value):
 		if text == value:
 			return
 		_follow_runs(text, value)
+		_follow_rubies(text, value)
 		text = value
 		# (the text changed while it revealed: it all shows, no revealDone; Reveals.textChanged)
 		if _revealing or _shown_fixed >= 0:
@@ -16,6 +18,17 @@ extends HZPart
 			_shown_fixed = -1
 			set_process(false)
 		_show_text()
+## The styles of its text where they are not the field's own: {from, to, style, font, size, color} (each only when it is
+## another; to not in it). They move with the text as it changes; a script reads and sets them (the textStyle of word 2 of …)
+@export var runs: Array = []:
+	set(value):
+		runs = value
+		_look_changed()
+## The readings over its text: [start, length, reading], in order (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §6.1)
+@export var rubies: Array = []:
+	set(value):
+		rubies = value
+		_look_changed()
 @export var lock_text: bool = false:
 	set(value):
 		lock_text = value
@@ -32,7 +45,10 @@ extends HZPart
 	set(value):
 		wide_margins = value
 		_build()
-@export var fixed_line_height: bool = false
+@export var fixed_line_height: bool = false:
+	set(value):
+		fixed_line_height = value
+		_look_changed()
 @export var auto_tab: bool = false
 ## A background field: its text is the same on every card (false: each card has its own)
 @export var shared_text: bool = false
@@ -71,10 +87,23 @@ var _reveal_sound_at := -1e9
 
 var _label: Label
 var _edit: TextEdit
-## Runs of the text a script styled (set the textStyle of word 2 of fld 1 to bold): {from, to, style, font, size} in its
-## characters (to not in it). They move with the text as it changes. Scripts read them back; Godot draws the field's text
-## in its one style for now.
-var runs: Array = []
+var _rich: HZFieldText
+var _hold := false
+
+
+## The styles or the readings changed: the view that shows them now
+func _look_changed() -> void:
+	if _hold or not is_inside_tree():
+		return
+	if (_rich != null) != _is_rich():
+		_build()
+	elif _rich != null:
+		_rich.changed()
+
+
+## Shown with its styles and readings (HZFieldText): a locked field that has some, in its own words (a translation has none)
+func _is_rich() -> bool:
+	return lock_text and not (runs.is_empty() and rubies.is_empty()) and _shown() == text
 
 
 ## A run's value (key: style, font, size) at a character, or null where the field's own goes
@@ -85,8 +114,9 @@ func run_at(i: int, key: String) -> Variant:
 	return null
 
 
-## A value (key: style, font, size) for characters from…to: the runs there are cut round it
-func set_run(from: int, to: int, key: String, value: String) -> void:
+## A value (key: style, font, size, color) for characters from…to (null: the field's own again): the runs there are cut
+## round it, their other values kept
+func set_run(from: int, to: int, key: String, value: Variant) -> void:
 	if to <= from:
 		return
 	var out: Array = []
@@ -94,51 +124,162 @@ func set_run(from: int, to: int, key: String, value: String) -> void:
 		if r.to <= from or r.from >= to or not r.has(key):
 			out.append(r)
 			continue
-		if r.from < from:
-			var a: Dictionary = r.duplicate()
-			a.to = from
-			out.append(a)
-		if r.to > to:
-			var b: Dictionary = r.duplicate()
-			b.from = to
-			out.append(b)
-	var made := {"from": from, "to": to}
-	made[key] = value
-	out.append(made)
+		for cut in [[r.from, from], [maxi(r.from, from), mini(r.to, to)], [to, r.to]]:
+			if cut[1] <= cut[0]:
+				continue
+			var part: Dictionary = r.duplicate()
+			part.from = cut[0]
+			part.to = cut[1]
+			if cut[0] >= from and cut[1] <= to:
+				part.erase(key)
+				if part.size() == 2:
+					continue
+			out.append(part)
+	if value != null:
+		out.append({"from": from, "to": to, key: value})
 	runs = out
 
 
-## The runs after the text changed from old to now: what is before the change stays, what is after it moves
-func _follow_runs(old: String, now: String) -> void:
-	if runs.is_empty():
-		return
-	var pre := 0
+## Where two texts differ: [start, the end of what went, how many came] (OField.textChange)
+static func _change(old: String, now: String) -> Array:
 	var most := mini(old.length(), now.length())
+	var pre := 0
 	while pre < most and old.unicode_at(pre) == now.unicode_at(pre):
 		pre += 1
 	var post := 0
 	while post < most - pre and old.unicode_at(old.length() - 1 - post) == now.unicode_at(now.length() - 1 - post):
 		post += 1
-	var old_end := old.length() - post
+	return [pre, old.length() - post, now.length() - post - pre]
+
+
+## The runs after the text changed from old to now: what the change leaves keeps its look, what is new takes that of the
+## character after it, at the end the last one's (OField.splicedRuns)
+func _follow_runs(old: String, now: String) -> void:
+	if runs.is_empty():
+		return
+	var ch := _change(old, now)
+	var pre: int = ch[0]
+	var old_end: int = ch[1]
+	var came: int = ch[2]
 	var delta := now.length() - old.length()
+	var next := mini(old_end, old.length() - 1)
 	var out: Array = []
 	for r in runs:
-		var a: int = r.from
-		var b: int = r.to
-		if b <= pre:
-			out.append(r)
-			continue
-		if a >= old_end:
-			r.from = a + delta
-			r.to = b + delta
-			out.append(r)
-			continue
-		# (a run over the change: what is left of it)
-		r.from = mini(a, pre)
-		r.to = maxi(pre, b + delta) if b > old_end else pre
-		if r.to > r.from:
-			out.append(r)
+		var pieces: Array = []
+		if r.from < pre:
+			pieces.append([r.from, mini(r.to, pre)])
+		if came > 0 and next >= r.from and next < r.to:
+			pieces.append([pre, pre + came])
+		if r.to > old_end:
+			pieces.append([maxi(r.from, old_end) + delta, r.to + delta])
+		var last = null
+		for piece in pieces:
+			if piece[1] <= piece[0]:
+				continue
+			if last != null and last.to == piece[0]:
+				last.to = piece[1]
+				continue
+			last = r.duplicate()
+			last.from = piece[0]
+			last.to = piece[1]
+			out.append(last)
 	runs = out
+
+
+## The readings after the text changed from old to now (Ruby.spliced): one whose base the change touches is gone
+func _follow_rubies(old: String, now: String) -> void:
+	if rubies.is_empty():
+		return
+	var ch := _change(old, now)
+	var pre: int = ch[0]
+	var old_end: int = ch[1]
+	var out: Array = []
+	for r in rubies:
+		if old_end <= r[0]:
+			out.append([r[0] + now.length() - old.length(), r[1], r[2]])
+		elif pre >= r[0] + r[1]:
+			out.append(r)
+	rubies = out
+
+
+## The reading over characters from…to ("": none there any more); the readings it overlaps go
+func set_ruby(from: int, to: int, reading: String) -> void:
+	var out := rubies.filter(func(r: Array) -> bool: return r[0] + r[1] <= from or r[0] >= to)
+	if reading != "" and to > from:
+		out.append([from, to - from, reading])
+		out.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	rubies = out
+
+
+## The reading of characters from…to: one ruby's, "" with none there, "mixed" over different ones (Ruby.over)
+func ruby_over(from: int, to: int) -> String:
+	var first = _ruby_at(from)
+	for i in range(from + 1, to):
+		if not is_same(_ruby_at(i), first):
+			return "mixed"
+	return first[2] if first != null else ""
+
+
+func _ruby_at(i: int) -> Variant:
+	for r in rubies:
+		if i >= r[0] and i < r[0] + r[1]:
+			return r
+	return null
+
+
+## A text with its own styles and readings, in place of all the field had
+func set_all(now: String, with_runs: Array = [], with_rubies: Array = []) -> void:
+	_hold = true
+	runs = []
+	rubies = []
+	text = now
+	runs = with_runs
+	rubies = with_rubies
+	_hold = false
+	_look_changed()
+
+
+## The text of a notation (|漢字《かんじ》) and its readings, in place of all it had
+func set_ruby_text(notation: String) -> void:
+	var got := from_notation(notation)
+	set_all(got[0], [], got[1])
+
+
+# ---- the scroll
+
+## How far the text is scrolled, in card pixels (0 unless it is a scrolling field)
+func scroll_now() -> int:
+	if style_name() != "scrolling":
+		return 0
+	if _edit != null and _rich == null and is_inside_tree():
+		var bar := _edit.get_v_scroll_bar()
+		if bar != null and bar.max_value > bar.page:
+			# (a TextEdit scrolls by lines: its scroll is lines, the field's pixels)
+			set_meta(&"hz_scroll", roundi(_edit.scroll_vertical * _edit.get_line_height()))
+	return int(get_meta(&"hz_scroll", 0))
+
+
+## set the scroll of the field
+func set_scroll(to: int) -> void:
+	to = maxi(0, to)
+	if _rich != null:
+		to = mini(to, _rich.most())
+	set_meta(&"hz_scroll", to)
+	_show_scroll()
+
+
+## The bar or the wheel moved the text
+func scrolled(to: int) -> void:
+	set_meta(&"hz_scroll", clampi(to, 0, _rich.most()) if _rich != null else to)
+	if _rich != null:
+		_rich.changed()
+
+
+func _show_scroll() -> void:
+	if _rich != null:
+		_rich.changed()
+	elif _edit != null and style_name() == "scrolling":
+		_edit.scroll_vertical = float(get_meta(&"hz_scroll", 0)) / maxf(1.0, _edit.get_line_height())
 
 
 func _ready() -> void:
@@ -156,11 +297,19 @@ func style_name() -> String:
 	return s if s != "" else "transparent"
 
 
+## The distance between its lines: the textHeight only when they are fixed, else the font's own (OField.rowHeight)
 func line_height() -> int:
-	if text_height > 0:
-		return text_height
-	var f := hz_font()
-	return int(ceil(f.get_height(text_size)))
+	if fixed_line_height:
+		return maxi(1, maxi(text_height, text_size))
+	var m := HZDraw.metrics(text_font, hz_font(), text_size)
+	return int(m.x + m.y)
+
+
+## How far Godot's Label and TextEdit put a line's baseline below where HyperZebra has it
+func _lower() -> float:
+	var h := line_height()
+	var up := float(h - h / 4) if fixed_line_height else HZDraw.metrics(text_font, hz_font(), text_size).x
+	return roundf(hz_font().get_ascent(text_size)) - up
 
 
 ## The lines of the text as the field lays them out: [{start (its first character), text}], wrapped at its width unless
@@ -195,6 +344,8 @@ func laid_lines() -> Array:
 ## Where a click at a point of the field (its own coordinates) falls, as HyperZebra's CardRenderer.hitClick: [the character
 ## (-1: no text), 1 when the click is right of it (past its line's end), the lines below the last line]
 func hit_click(p: Vector2) -> Array:
+	if _rich != null:
+		return _rich.hit(p)
 	var x := p.x
 	var y := p.y
 	var scrolling := style_name() == "scrolling"
@@ -208,7 +359,7 @@ func hit_click(p: Vector2) -> Array:
 	var top := 5 if wide_margins else 1
 	var lines := laid_lines()
 	var lh: int = maxi(1, line_height())
-	var yy: int = top - (int(get_meta(&"hz_scroll", 0)) if scrolling else 0)
+	var yy: int = top - scroll_now()
 	var f := hz_font()
 	for li in lines.size():
 		var line: Dictionary = lines[li]
@@ -238,29 +389,57 @@ func hit_click(p: Vector2) -> Array:
 
 
 func _inset() -> Rect2:
-	var m := 6.0 if wide_margins else 3.0
-	var r := Rect2(Vector2(m, 1), size - Vector2(2 * m, 2))
-	if style_name() == "scrolling":
-		r.size.x -= 0.0  # the TextEdit's own scroll bar takes its place
-	return r
+	var left := 8.0 if wide_margins else 3.0
+	var top := 5.0 if wide_margins else 1.0
+	var right := 8.0 if wide_margins else 4.0
+	match style_name():
+		"scrolling":
+			# (HyperZebra's view starts 2 in; the TextEdit's own scroll bar takes its place at the right)
+			left += 2.0
+			top += 2.0
+			right = 1.0
+		"shadow":
+			right += 2.0
+	return Rect2(left, top, maxf(0.0, size.x - left - right), maxf(0.0, size.y - top - 1.0))
+
+
+## Where the Label or TextEdit goes: its lines' baselines where HyperZebra has them
+func _place_text(c: Control) -> void:
+	var r := _inset()
+	var lower := _lower()
+	c.position = r.position - Vector2(0, lower)
+	c.size = r.size + Vector2(0, lower)
 
 
 ## The Label or TextEdit that shows the text, made again when the field's kind changes
 func _build() -> void:
 	if not is_inside_tree():
 		return
-	var editable := not lock_text or style_name() == "scrolling"
+	var rich := _is_rich()
+	var editable := not rich and (not lock_text or style_name() == "scrolling")
 	_text_due = false
-	if editable and _label != null:
+	if not rich and _rich != null:
+		_rich.queue_free()
+		_rich = null
+	if (editable or rich) and _label != null:
 		_label.queue_free()
 		_label = null
 	if not editable and _edit != null:
 		_edit.queue_free()
 		_edit = null
+	if rich:
+		if _rich == null:
+			_rich = HZFieldText.new()
+			_rich.name = "Text"
+			_rich.field = self
+			add_child(_rich, false, Node.INTERNAL_MODE_BACK)
+		_rich.position = Vector2.ZERO
+		_rich.size = size
+		_rich.changed()
+		queue_redraw()
+		return
 	var f := hz_font()
-	var spacing := 0.0
-	if text_height > 0:
-		spacing = text_height - f.get_height(text_size)
+	var spacing := roundi(line_height() - f.get_height(text_size))
 	if editable:
 		if _edit == null:
 			_edit = TextEdit.new()
@@ -276,7 +455,7 @@ func _build() -> void:
 		_edit.wrap_mode = TextEdit.LINE_WRAPPING_NONE if dont_wrap else TextEdit.LINE_WRAPPING_BOUNDARY
 		_edit.add_theme_font_override("font", f)
 		_edit.add_theme_font_size_override("font_size", text_size)
-		_edit.add_theme_constant_override("line_spacing", int(spacing))
+		_edit.add_theme_constant_override("line_spacing", spacing)
 		var fc := posed_color("text", fore_color)
 		_edit.add_theme_color_override("font_color", fc)
 		_edit.add_theme_color_override("font_readonly_color", fc)
@@ -284,11 +463,11 @@ func _build() -> void:
 		_edit.add_theme_color_override("selection_color", Color(0.65, 0.8, 1.0))
 		_outline(_edit)
 		_edit.mouse_filter = Control.MOUSE_FILTER_STOP if not Engine.is_editor_hint() else Control.MOUSE_FILTER_IGNORE
-		var r := _inset()
-		_edit.position = r.position
-		_edit.size = r.size
+		_place_text(_edit)
 		if _edit.text != _shown():
 			_edit.text = _shown()
+		if int(get_meta(&"hz_scroll", 0)) != 0:
+			_show_scroll.call_deferred()
 	else:
 		if _label == null:
 			_label = Label.new()
@@ -303,12 +482,10 @@ func _build() -> void:
 		_label.horizontal_alignment = hz_align("left")
 		_label.add_theme_font_override("font", f)
 		_label.add_theme_font_size_override("font_size", text_size)
-		_label.add_theme_constant_override("line_spacing", int(spacing))
+		_label.add_theme_constant_override("line_spacing", spacing)
 		_label.add_theme_color_override("font_color", posed_color("text", fore_color))
 		_outline(_label)
-		var r := _inset()
-		_label.position = r.position
-		_label.size = r.size
+		_place_text(_label)
 		_label.text = _shown()
 		_show_chars()
 	queue_redraw()
@@ -348,6 +525,12 @@ func _show_text_now() -> void:
 	if not _text_due:
 		return
 	_text_due = false
+	if (_rich != null) != _is_rich():
+		_build()
+		return
+	if _rich != null:
+		_rich.changed()
+		return
 	if _label != null:
 		_label.text = _shown()
 	if _edit != null and _edit.text != _shown():
@@ -402,6 +585,111 @@ static func ruby_base(notation: String) -> String:
 		out += c
 		k += 1
 	return out
+
+
+## 漢字 for the notation without |: a CJK ideograph, 々 〆 ヶ ヵ 〇
+static func _kanji(c: int) -> bool:
+	return (c >= 0x4E00 and c <= 0x9FFF) or (c >= 0x3400 and c <= 0x4DBF) or (c >= 0xF900 and c <= 0xFAFF) \
+		or c in [0x3005, 0x3006, 0x30F6, 0x30F5, 0x3007]
+
+
+## The text and its readings from the notation (Ruby.fromNotation): [text, [[start, length, reading]…]]
+static func from_notation(s: String) -> Array:
+	var out := ""
+	var found: Array = []
+	var bar := -1
+	var k := 0
+	while k < s.length():
+		var c := s[k]
+		if (c == "|" or c == "｜") and k + 1 < s.length():
+			if s[k + 1] in ["《", "|", "｜"]:
+				out += s[k + 1]
+				k += 2
+				continue
+			bar = out.length()
+			k += 1
+			continue
+		if c == "《":
+			var close := s.find("》", k + 1)
+			if close > k:
+				var reading := s.substr(k + 1, close - k - 1)
+				var from := bar
+				if from < 0:
+					from = out.length()
+					while from > 0 and _kanji(out.unicode_at(from - 1)):
+						from -= 1
+				if not found.is_empty():
+					from = maxi(from, found.back()[0] + found.back()[1])
+				if from < out.length() and reading != "":
+					found.append([from, out.length() - from, reading])
+				bar = -1
+				k = close + 1
+				continue
+		if c == "\n" or c == "\r":
+			bar = -1
+		out += c
+		k += 1
+	# (a base does not go over a line break)
+	return [out, found.filter(func(r: Array) -> bool:
+		var base := out.substr(r[0], r[1])
+		return not base.contains("\n") and not base.contains("\r"))]
+
+
+## The text with its readings in the notation (Ruby.toNotation): the | left out when the base is the kanji just before 《
+func ruby_text() -> String:
+	var out := ""
+	var at := 0
+	for r in rubies:
+		out += ruby_escape(text.substr(at, r[0] - at))
+		var base := text.substr(r[0], r[1])
+		var bare: bool = r[0] == 0 or not _kanji(text.unicode_at(r[0] - 1)) or out.ends_with("》")
+		for c in base:
+			bare = bare and _kanji(c.unicode_at(0))
+		out += ("" if bare else "|") + base + "《" + r[2] + "》"
+		at = r[0] + r[1]
+	return out + ruby_escape(text.substr(at))
+
+
+## The field's htmlText: its paragraphs, its readings as <ruby>base<rt>reading</rt></ruby> (Ruby.toHtml)
+func html_text() -> String:
+	var html := html_of_text(text)
+	if rubies.is_empty():
+		return html
+	var out := "<p>"
+	var at := 0
+	for r in rubies:
+		out += _html_inside(text.substr(at, r[0] - at)) + "<ruby>" + _html_inside(text.substr(r[0], r[1])) \
+			+ "<rt>" + _html_inside(r[2]) + "</rt></ruby>"
+		at = r[0] + r[1]
+	return out + _html_inside(text.substr(at)) + "</p>"
+
+
+## A text's HTML without the <p> it starts with and the </p> it ends with
+static func _html_inside(t: String) -> String:
+	return html_of_text(t).trim_prefix("<p>").trim_suffix("</p>")
+
+
+## HTML into the field: its text, and the readings of its <ruby>s (Ruby.fromHtml; <rp> dropped)
+func set_html(html: String) -> void:
+	html = RegEx.create_from_string("(?is)<\\s*rp\\b[^>]*>.*?<\\s*/\\s*rp\\s*>").sub(html, "", true)
+	var each := RegEx.create_from_string("(?is)<\\s*ruby\\b[^>]*>(.*?)<\\s*/\\s*ruby\\s*>")
+	var rt := RegEx.create_from_string("(?is)<\\s*rt\\b[^>]*>(.*?)(?:<\\s*/\\s*rt\\s*>|$)")
+	var out := ""
+	var found: Array = []
+	var at := 0
+	for m in each.search_all(html):
+		# (the mark keeps the line ends before a ruby: text_of_html drops those at the end)
+		out += text_of_html(html.substr(at, m.get_start() - at) + "\u0001").trim_suffix("\u0001")
+		var reading := ""
+		for t in rt.search_all(m.get_string(1)):
+			reading += text_of_html(t.get_string(1))
+		var base := text_of_html(rt.sub(m.get_string(1), "", true))
+		if base != "" and reading != "" and not base.contains("\n"):
+			found.append([out.length(), base.length(), reading])
+		out += base
+		at = m.get_end()
+	out += text_of_html(html.substr(at))
+	set_all(out, [], found)
 
 
 ## OpenXTalk's htmlText of a text (TUtil.htmlOfText): a <p> paragraph a line, < > & and the characters past ~ as entities
@@ -473,17 +761,9 @@ func reveal(speed: float, from: int) -> void:
 	from = clampi(from, 0, n)
 	if not (speed > 0):
 		speed = reveal_speed if reveal_speed > 0 else 30.0
-	var pauses := pauses_of(reveal_pause)
-	_reveal_at = PackedFloat64Array()
+	_reveal_at = _out_times(speed, from)
+	var t := _reveal_at[-1]
 	_reveal_at.resize(n - from)
-	var t := 0.0
-	var each := 1.0 / speed
-	for i in range(from, n):
-		_reveal_at[i - from] = t
-		t += each
-		var k := pause_key(text[i])
-		if pauses.has(k):
-			t += pauses[k]
 	_reveal_from = from
 	_reveal_total = n
 	_reveal_start = _clock()
@@ -494,6 +774,26 @@ func reveal(speed: float, from: int) -> void:
 		_reveal_start -= t + 1.0
 	set_process(true)
 	_show_chars()
+
+
+## When each character from a place on comes out, and when all have: seconds after the start
+func _out_times(speed: float, from: int) -> PackedFloat64Array:
+	var pauses := pauses_of(reveal_pause)
+	var out := PackedFloat64Array()
+	var t := 0.0
+	for i in range(from, text.length()):
+		out.append(t)
+		t += 1.0 / speed
+		var k := pause_key(text[i])
+		if pauses.has(k):
+			t += pauses[k]
+	out.append(t)
+	return out
+
+
+## How long its text takes to come out at its own revealSpeed (a dialogue's line shown at once: HZDialogue)
+func reveal_time() -> float:
+	return _out_times(reveal_speed if reveal_speed > 0 else 30.0, 0)[-1]
 
 
 ## set the shownChars to n (-1: all; a reveal going on ends, and revealDone goes)
@@ -564,6 +864,9 @@ static func _quiet(c: String) -> bool:
 
 ## Draws the characters shown (the lines laid out with all the text: they do not move as they fill)
 func _show_chars() -> void:
+	if _rich != null:
+		_rich.queue_redraw()
+		return
 	if _label == null:
 		return
 	if _text_due:
@@ -645,11 +948,12 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_TRANSLATION_CHANGED and is_inside_tree() and not Engine.is_editor_hint():
 		_show_text()
 	if what == NOTIFICATION_RESIZED and is_inside_tree():
-		var r := _inset()
 		for c in [_label, _edit]:
 			if c != null:
-				c.position = r.position
-				c.size = r.size
+				_place_text(c)
+		if _rich != null:
+			_rich.size = size
+			_rich.changed()
 
 
 func _draw() -> void:

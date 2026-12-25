@@ -217,7 +217,7 @@ public class GPictWindow extends JDialog {
 
 	/** 表示中のモーダルダイアログ(answer/askなど)。なければnull */
 	static Dialog visibleModalDialog() {
-		for(Window window : Window.getWindows()){
+		for(Window window : OwnWindows.all()){
 			if(window instanceof Dialog && ((Dialog)window).isModal() && window.isVisible() &&
 				!(window instanceof GPictWindow)) return (Dialog)window;
 		}

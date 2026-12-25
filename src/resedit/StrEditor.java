@@ -185,7 +185,7 @@ class StrResourceEditor extends JDialog {
 		appliedName = nameField.getText();
 
 		setSize(520, type.equals("STR#") ? 480 : 220);
-		setLocationRelativeTo(owner);
+		setLocationRelativeTo(DialogPlace.over(owner));
 		setVisible(true);
 	}
 
@@ -374,6 +374,30 @@ class StrResourceEditor extends JDialog {
 	}
 
 	//255バイトを超えるPascal文字列がある場合は、黙って切り詰めず確認する。
+	/** The characters the encoding chosen does not have are said before they become "?" (a Roman string given Japanese) */
+	private boolean confirmLostCharacters(StackTextEncoding encoding) {
+		StringBuilder all = new StringBuilder();
+		if(type.equals("STR#")) for(int i=0; i<listModel.size(); i++) all.append(listModel.get(i)).append('\n');
+		else all.append(textArea.getText());
+		String lost = lostCharacters(all.toString(), encoding);
+		if(lost.isEmpty()) return true;
+		return JOptionPane.showConfirmDialog(this,
+			International.t("“{0}” has no such characters: {1}. They are saved as “?”. Continue?", encoding.displayName, lost),
+			StrUI.typeLabel(type), JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION;
+	}
+	/** The characters of the text that the encoding has not, each once, the first ten */
+	static String lostCharacters(String text, StackTextEncoding encoding) {
+		if(encodes(text, encoding)) return "";
+		StringBuilder s = new StringBuilder();
+		int[] chars = text.codePoints().distinct().filter(c -> !encodes(new String(Character.toChars(c)), encoding)).toArray();
+		for(int i=0; i<chars.length && i<10; i++) s.append(i>0 ? " " : "").appendCodePoint(chars[i]);
+		return chars.length>10 ? s+" …" : s.toString();
+	}
+	private static boolean encodes(String text, StackTextEncoding encoding) {
+		try { encoding.encode(text); return true; }
+		catch(java.nio.charset.CharacterCodingException e) { return false; }
+	}
+
 	private boolean confirmTruncationIfNeeded(StackTextEncoding encoding) {
 		if(type.equals("STR#")) {
 			for(int i=0; i<listModel.size(); i++) {
@@ -400,13 +424,12 @@ class StrResourceEditor extends JDialog {
 
 	//書き込み先はリソースエディタの作業用コピー(スタックには保存(Cmd-S)で書き戻される)。反映できたらtrue
 	private boolean save() {
-		int id;
-		try {
-			id = Integer.parseInt(idField.getText().trim());
-		} catch(NumberFormatException error) {
-			JOptionPane.showMessageDialog(this, StrUI.dialogText("Please enter a valid numeric ID."));
+		Integer typed = ResEdit.typedId(idField.getText());
+		if(typed==null || (resource==null || typed!=resource.id) && ResEdit.idProblem(typed)!=null) {
+			JOptionPane.showMessageDialog(this, ResEdit.idProblem(typed));
 			return false;
 		}
+		int id = typed;
 		//ほかのリソースのIDへは変えない(黙って置き換えない。リソース情報ダイアログと同じ)
 		if((resource==null || id!=resource.id) && owner.rsrc.getResource1(id, type)!=null) {
 			JOptionPane.showMessageDialog(this, StrUI.dialogText("A resource with this ID already exists."));
@@ -414,10 +437,15 @@ class StrResourceEditor extends JDialog {
 		}
 
 		StackTextEncoding encoding = currentEncoding();
-		if(!confirmTruncationIfNeeded(encoding)) return false;
+		//本文を変えていなければ元のバイト列のまま(読んだ文字コードで書き直すと、読めない文字などが変わってしまう)
+		boolean asItWas = !contentEdited && resource!=null && originalBytes.length>0;
+		if(!asItWas && (!confirmLostCharacters(encoding) || !confirmTruncationIfNeeded(encoding))) return false;
 
 		byte[] data;
-		if(type.equals("STR#")) {
+		if(asItWas) {
+			data = originalBytes;
+		}
+		else if(type.equals("STR#")) {
 			String[] items = new String[listModel.size()];
 			for(int i=0; i<items.length; i++) items[i] = listModel.get(i);
 			data = StrResourceCodec.encodeStringList(items, encoding);

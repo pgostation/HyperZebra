@@ -7,12 +7,9 @@
 `build.sh` / `build.ps1` は `src/` の下の `*.java` を全部
 (`src/ffm` を除いて)コンパイルする。
 
-この公開リポジトリには jar のビルドに要るものだけを置いている。下の表と説明に出てくる仕様書(`../*-ja.md` など)、
-テスト(`../tests/`)、開発用の道具(`../tools/` の `tools/jdk.ps1` 以外)、層の定義(`layers.txt`)は開発用のツリーにあり、ここには無い。
-
 | フォルダ | 中身 | 主なファイル |
 |---|---|---|
-| `app/` | 起動、アプリ全体の設定・状態、サンドボックス、UI言語、終了処理、ゲームパッド | HyperZebra, PCARD, Sandbox, International, QuitSequence |
+| `app/` | 起動、アプリ全体の設定・状態、サンドボックス、UI言語、終了処理、ゲームパッド、複数のスタックを同時に動かす環境([MULTI-STACK-ja.md](../MULTI-STACK-ja.md)) | HyperZebra, PCARD, StackSpaces, StackSpace, OwnWindows, Sandbox, International, QuitSequence |
 | `launcher/` | ランチャーのウインドウと、そこから開く設定・情報ダイアログ | GLauncher, LauncherStore, GPreferencesDialog, GHelpWindow |
 | `stack/` | スタックのモデル(スタック/カード/背景/部品)と読み書き・保存。macOS の翻訳機能での翻訳(`Translation`: 訳のキャッシュと補助プログラム hz-translate。スタックも VM のプログラムも使う) | OStack, OCard, OButton, OField, XMLRead, XMLwrite, StackBundle, Translation, StackTranslation |
 | `hypercard/` | 本物の HyperCard スタック(.stak)の読み込み・書き出しと文字コード | HCData, HCConvert, HCExport, StackEncodingDetector |
@@ -37,14 +34,15 @@
 | `ppc/runtime/` | PowerPC CPU、PEF/CFM、標準ライブラリ | PpcCpu, Pef, PpcRuntime, PpcStdCLib |
 | `ppc/carbon/` | CarbonLib とその周辺のライブラリ | PpcCarbon, PpcCoreFoundation, PpcNavServices |
 | `ppc/graphics3d/` | QuickDraw 3D, RAVE, OpenGL, Game Sprockets | PpcQuickDraw3D, Q3View, PpcRave, PpcOpenGL |
-| `extension/` | 公式拡張(スタックが宣言して使う。Web出力は宣言したものだけ同梱: `../EXTENSIONS-ja.md`)。`box2d/` 物理演算、`timeline/` アニメーション・タイムラインの再生、`pixels/` 画素スクリプト。拡張の Wasm をデスクトップで動かすインタプリタ | Extensions, Timelines, Pixels, Physics2D, WasmVm |
+| `extension/` | 公式拡張(スタックが宣言して使う。Web出力は宣言したものだけ同梱: `../EXTENSIONS-ja.md`)。`box2d/` 物理演算、`timeline/` アニメーション・タイムラインの再生、`pixels/` 画素スクリプト、`rtc/` 通話・通信対戦の語と部屋(`../RTC-ja.md`)。拡張の Wasm をデスクトップで動かすインタプリタ | Extensions, Timelines, Pixels, Physics2D, WasmVm |
+| `webrtc/` | デスクトップの WebRTC(自前の Java: STUN・TURN・ICE、DTLS、SCTP、SRTP、G.722、マイクとスピーカー)と、シグナリングサーバー(`hz signal`・`rtcHost`)。`extension/rtc/` の `RtcBackend` として働く。層は jvm | RtcDesktop, RtcPeer, RtcIce, RtcDtls, RtcSctp, RtcAudio, RtcSignalServer |
 | `physics3d/` | 3D の物理(自前のエンジン: 球・カプセル・凸多面体、接触・摩擦・反発・眠り。`../3D-BASIC-SPEC-ja.md` §14) | Physics3D, ScenePhysics3D |
 | `cli/` | コマンドライン `hz run` / `hz test`(ウインドウなしでスタックを動かす・HyperTalk の単体テスト。`../COMMAND-LINE-ja.md`)。`hz` の各コマンドは app 層、ウインドウなしでスタックを動かす `CliSession`・`CliUiHost` は core 層(デスクトップのフォルダ・URL・画像・68K のパスは app 層の `CliDesktopHost` が足す) | HzCli, HzTest, CliSession, CliUiHost, CliDesktopHost |
 | `godot/` | スタックと Godot 4 のプロジェクトの行き来(書き出し、読み戻し、HyperZebraTalk → GDScript。`../GODOT-INTEROP-SPEC-ja.md`)。プロジェクトに入るランタイムは `../godot/addon/hyperzebra/` | GodotExport, GodotReturn, GodotScriptCompiler, GodotRuntime |
 | `web/` | Web 用の書き出し:スタックやクラシック Mac のプログラムをブラウザのプレーヤーで遊べるフォルダにする(プレーヤーのファイル、スクリプトの事前コンパイル、スマートフォン用のアプリ(PWA)、テスト用サーバー)。メニューのダイアログは app 層の `ui/WebExportDialog` | WebExport, WebAotBuild, ClassicAppWebExport, PwaExport, WebTestServer |
 | `ffm/` | Java 22 以降の Foreign Function API を使う補助クラス(別にコンパイルし、リフレクションで読む) | NativeGamepadHid, NativeXattr, NativeCoreMidi |
 
-テストと開発用の道具は開発用のツリーの `tests/`・`tools/` にある(この公開リポジトリには無い)。
+テストは `../tests/`、開発用の道具は `../tools/` にある。
 
 ## 層
 
@@ -59,7 +57,8 @@
 | web | Web 用の書き出し(`web/`)。ダイアログは持たない | core, jvm, classic |
 | app | プログラム: デスクトップのアプリ(ウインドウ、エディタ、ランチャー)と `hz` のコマンド。ほかの層を組み立てる | すべて |
 
-どのクラスがどの層かは開発用のツリーの `src/layers.txt` が決める(フォルダ、ファイル、クラスの単位。決めていないものは core)。
-開発用のツリーの `build.sh` / `build.ps1` はコンパイルのあとにクラスファイルを読んで確かめ、下の層から上の層への参照が
-新しく増えていればビルドを止める。すでにある参照は作業リストとして持っていて、減らすだけにする(コードを正しい層へ移す、
-または `UiHost`・`Host`・`Platform` の窓口を通す)。この公開リポジトリのビルドスクリプトはこの確認をしない。
+どのクラスがどの層かは `layers.txt` が決める(フォルダ、ファイル、クラスの単位。決めていないものは core)。
+`build.sh` / `build.ps1` はコンパイルのあとにクラスファイルを読んで確かめ(`../tools/layers/LayerCheck.java`)、
+下の層から上の層への参照が新しく増えていればビルドを止める。すでにある参照は `../tools/layers/baseline.txt` に載っている作業リストで、
+減らすだけにする(コードを正しい層へ移す、または `UiHost`・`Host`・`Platform` の窓口を通す。減ったら
+`java tools/layers/LayerCheck.java build/classes --save-baseline` で基準を縮める)。参照の一覧は `build/layers/edges.txt`。

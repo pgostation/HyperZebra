@@ -1,4 +1,3 @@
-import java.awt.AlphaComposite;
 import java.awt.Font;
 import java.awt.Color;
 import java.awt.FontMetrics;
@@ -310,7 +309,6 @@ public class OButton extends OObject implements Cloneable {
 		top=v;
 		UiHost.get().setTopLeftView286(this, h, v, oldLeft, oldTop);
 		partChanged();
-		((OCardBase)parent).movePanelPeers(this, h-oldLeft, v-oldTop);
 		UiHost.get().cardWindow68kPartMoved(this, oldTop, oldLeft, oldTop+height, oldLeft+width); //an external's drawing there goes
 	}
 	public void setRect(int v1, int v2, int v3, int v4) {
@@ -735,6 +733,7 @@ public class OButton extends OObject implements Cloneable {
 						if(tmpstr.contains("group")) this.textStyle+=128;
 	            	}
 	            	else if(elm.equals("reserved25")){ reserved25 = reader.getElementText(); }
+	            	else if(elm.equals("obstacle")){ this.obstacle = reader.getElementText().trim().equals("true"); }
 	            	else if(elm.equals("cooldown")){ try{ this.cooldown = Math.max(0, Double.parseDouble(reader.getElementText().trim())); }catch(NumberFormatException e){ this.cooldown = 0; } }
 	            	else if(elm.equals("iconAspect")){ this.iconAspect = XMLRead.bool(reader);reader.next(); }
 	            	else if(elm.equals("scaleIcon") || elm.equals("scalingIcon")){ this.scaleIcon = XMLRead.bool(reader);reader.next(); }
@@ -970,16 +969,8 @@ public class OButton extends OObject implements Cloneable {
         writer.writeEndElement();
         writer.writeCharacters("\n\t\t\t");
 
-        int textFontID = 0;
-        for(int i=0; i<((OCardBase)parent).stack.fontList.size(); i++){
-        	OStack.fontClass fontinfo = ((OCardBase)parent).stack.fontList.get(i);
-        	if(fontinfo.name.equals(textFont)){
-        		textFontID = fontinfo.id;
-        		break;
-        	}
-        }
         writer.writeStartElement("textFontID");
-        writer.writeCharacters(Integer.toString(textFontID));
+        writer.writeCharacters(Integer.toString(((OCardBase)parent).stack.partFontId(textFont)));
         writer.writeEndElement();
         writer.writeCharacters("\n\t\t\t");
 
@@ -1106,6 +1097,7 @@ public class OButton extends OObject implements Cloneable {
 	        writer.writeCharacters("\n\t\t\t");
         }
         
+        WalkParts.write(this, writer);
         if(cooldown > 0){
         	writer.writeStartElement("cooldown");
         	writer.writeCharacters(OButton.number(cooldown));
@@ -1543,6 +1535,9 @@ class MyButton extends JButton {
 	boolean autoHilite=true;
 	boolean hilite=false;
 	OButton btnData=null;
+	/** In no window: it draws its button into a visual effect's frame (HostButtonLook), also of a card that is not the current
+	 *  one; the frame applies the button's blend and its waiting shadow itself */
+	boolean standIn=false;
 	
 	//Swingの標準描画中は名前を空白1文字に見せ、名前はFullButtonNameで自前描画する(下のpaintSwingButton)。
 	private boolean hidingName=false;
@@ -1568,24 +1563,18 @@ class MyButton extends JButton {
 		return accessibleContext;
 	}
 
-	/** Painting the button alone into its picture for a blend over the card */
+	/** Painting the button alone into its picture for a blend over the card (ButtonBlend) */
 	private boolean blendPass;
 	@Override
 	public void paint(Graphics g){
+		if(standIn){ super.paint(g); return; }
 		if(HZ.partsHeld()) return;
-		// a blendingMode over the card (add, multiply, screen …): the button drawn whole into a picture, then put over what is
-		// under it pixel by pixel (BlendComposite: the same as the card renderer, an exported movie and the browser)
-		if(btnData!=null && !blendPass && BlendModes.drawn(btnData.blendMode) && getWidth()>0 && getHeight()>0 && g instanceof Graphics2D g2){
-			double density=Math.max(1,Math.abs(g2.getTransform().getScaleX()));
-			int w=getWidth(),h=getHeight();
-			BufferedImage picture=new BufferedImage((int)Math.ceil(w*density),(int)Math.ceil(h*density),BufferedImage.TYPE_INT_ARGB);
-			Graphics2D pg=picture.createGraphics();
-			pg.scale(density,density);
+		// see-through, or a blendingMode over the card (add, multiply, screen …): the button drawn whole into a picture, then put
+		// over what is under it (the same as the card renderer, an exported movie and the browser)
+		if(!blendPass && ButtonBlend.applies(btnData) && g instanceof Graphics2D g2){
+			if(btnData.blendMode==BlendModes.BLEND && paintsOnCurrentCard()) paintSeeThroughInversion(g2);
 			blendPass=true;
-			try{ paint(pg); }finally{ blendPass=false; pg.dispose(); }
-			Graphics2D bg=(Graphics2D)g.create();
-			try{ bg.setComposite(new BlendComposite(btnData.blendMode,Math.max(0,Math.min(100,btnData.blendLevel))/100f)); bg.drawImage(picture,0,0,w,h,null); }
-			finally{ bg.dispose(); }
+			try{ ButtonBlend.paint(this, btnData, g2, this::paint); }finally{ blendPass=false; }
 			return;
 		}
 		if(btnData!=null&&btnData.media.active()&&btnData.style<8){
@@ -1597,6 +1586,14 @@ class MyButton extends JButton {
 		if(dimsDisabled() && paintsOnCurrentCard()) dimDisabled(g);
 		if(btnData!=null && btnData.cooldownUntil!=0 && paintsOnCurrentCard()) paintCooldown(g);
 	}
+	/** Over the card as a picture: the card shows through it, so it must be painted first (some look-and-feels' buttons are opaque) */
+	@Override
+	public boolean isOpaque(){
+		return super.isOpaque() && (blendPass || standIn || !ButtonBlend.applies(btnData));
+	}
+	/** A hilited see-through button that inverts the card (transparent, oval): its picture has none of the card to invert, so the
+	 *  card is inverted here, as far as the button's level (nothing for the other styles: their hilite is in the picture) */
+	void paintSeeThroughInversion(Graphics2D g){}
 	/** The shadow while it waits after a press (Cooldowns: the card renderer draws the same) */
 	private void paintCooldown(Graphics g){
 		int w=getWidth(), h=getHeight();
@@ -1618,11 +1615,12 @@ class MyButton extends JButton {
 	boolean dimsDisabled(){
 		return btnData!=null && !isEnabled() && btnData.style>=1 && btnData.style<=7 && btnData.style!=6;
 	}
-	private boolean paintsOnCurrentCard(){
-		if(!isVisible() || PCARD.pc.bit != 1) return false;
-		if(HZ.editBackground && btnData.parent.objectType.equals("card")) return false;
+	private boolean paintsOnCurrentCard(){ return paintsOnCurrentCard(this, btnData); }
+	static boolean paintsOnCurrentCard(JComponent view, OButton b){
+		if(!view.isVisible() || PCARD.pc.bit != 1) return false;
+		if(HZ.editBackground && b.parent.objectType.equals("card")) return false;
 		OCard cd = HZ.stack()==null ? null : HZ.stack().curCard;
-		return cd!=null && (btnData.card==cd || btnData.card==cd.bg);
+		return cd!=null && (b.card==cd || b.card==cd.bg);
 	}
 	/** 2x2 tile: white where the grey is cleared, clear elsewhere */
 	private static final BufferedImage DIM_TILE = new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB);
@@ -1771,10 +1769,12 @@ class MyButton extends JButton {
     
 	@Override
 	protected void paintComponent(Graphics g) {
-		if(!isVisible() || HZ.partsHeld()) return;
-		if(PCARD.pc.bit != 1) return;
-		if(HZ.editBackground && btnData.parent.objectType.equals("card")) return;
-		if(HZ.stack().curCard == null || btnData.card!=HZ.stack().curCard && btnData.card!=HZ.stack().curCard.bg) return;
+		if(!standIn){
+			if(!isVisible() || HZ.partsHeld()) return;
+			if(PCARD.pc.bit != 1) return;
+			if(HZ.editBackground && btnData.parent.objectType.equals("card")) return;
+			if(HZ.stack().curCard == null || btnData.card!=HZ.stack().curCard && btnData.card!=HZ.stack().curCard.bg) return;
+		}
 
 		if(btnData.showName && HZ.stack().createdByVersion.startsWith("2")){
 			//HyperCard 2.x系から変換されたスタックは、元のMac OSとのフォントメトリクスの
@@ -1799,10 +1799,6 @@ class MyButton extends JButton {
 			}
 		}
 
-		if(btnData.blendMode==1){
-			((Graphics2D)g).setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, btnData.blendLevel/100.0f));
-		}
-		
 		if(autoHilite || hilite==getModel().isArmed()) {
         	Icon curIcon = this.getIcon();
         	//アイコンがボタン本体より大きい場合、Swing標準のアイコン+ラベルの
@@ -1957,6 +1953,17 @@ class RoundedCornerButton extends MyButton {
 	protected Shape hiliteShape(){
 		return shape;
 	}
+	@Override
+	void paintSeeThroughInversion(Graphics2D g){
+		if(btnData.style!=1 && btnData.style!=7 || !getHilite() || btnData.fillsHilite() || invertsIconOnly()) return;
+		initShape();
+		Graphics2D g2 = (Graphics2D)g.create();
+		try{
+			g2.setComposite(new BlendComposite(BlendModes.DIFFERENCE, ButtonBlend.level(btnData)));
+			g2.setColor(Color.WHITE);
+			g2.fill(hiliteShape());
+		}finally{ g2.dispose(); }
+	}
     /*private void paintFocusAndRollover(Graphics2D g2, Color color) {
         g2.setPaint(new GradientPaint(0, 0, color, getWidth()-1, getHeight()-1, color.brighter(), true));
         g2.fill(shape);
@@ -2070,7 +2077,7 @@ class RoundedCornerButton extends MyButton {
 		if(Host.get().authToolActive() && ButtonGUI.gui.target == this){
 			ButtonGUI.drawSelectBorder(this);
 		}
-		else if((btnData.style==1 || btnData.style==2) && Host.get().authToolActive() && AuthTool.tool.getClass()==ButtonTool.class ){
+		else if((btnData.style==1 || btnData.style==2) && Host.get().authToolActive() && AuthTool.tool.getClass()==ButtonTool.class && !ButtonBlend.applies(btnData) ){ //(ButtonBlend outlines those itself)
 			g.setColor(Color.BLACK);
 			// Component dimensions are already converted to physical pixels by setBounds().
 			// Using the logical part dimensions here made the tool outline half-sized at 2x zoom.
@@ -2362,10 +2369,21 @@ class MyRadio extends JRadioButton {
 		};
 		return accessibleContext;
 	}
+	/** Painting itself alone into its picture for a blend over the card (ButtonBlend) */
+	private boolean blendPass;
 	@Override
 	public void paint(Graphics g){
 		if(HZ.partsHeld()) return;
+		if(!blendPass && ButtonBlend.applies(btnData) && g instanceof Graphics2D g2){
+			blendPass=true;
+			try{ ButtonBlend.paint(this, btnData, g2, this::paint); }finally{ blendPass=false; }
+			return;
+		}
 		super.paint(g);
+	}
+	@Override
+	public boolean isOpaque(){
+		return super.isOpaque() && (blendPass || !ButtonBlend.applies(btnData));
 	}
 	@Override
 	public String getText(){
@@ -2440,10 +2458,21 @@ class MyCheck extends JCheckBox {
 		};
 		return accessibleContext;
 	}
+	/** Painting itself alone into its picture for a blend over the card (ButtonBlend) */
+	private boolean blendPass;
 	@Override
 	public void paint(Graphics g){
 		if(HZ.partsHeld()) return;
+		if(!blendPass && ButtonBlend.applies(btnData) && g instanceof Graphics2D g2){
+			blendPass=true;
+			try{ ButtonBlend.paint(this, btnData, g2, this::paint); }finally{ blendPass=false; }
+			return;
+		}
 		super.paint(g);
+	}
+	@Override
+	public boolean isOpaque(){
+		return super.isOpaque() && (blendPass || !ButtonBlend.applies(btnData));
 	}
 	@Override
 	public String getText(){
@@ -2573,9 +2602,22 @@ class MyPopup extends JComboBox {
 		updateNarrowLook();
 	}
 
+	/** In no window: drawn into a visual effect's frame (HostButtonLook), which applies the button's blend itself */
+	boolean standIn;
+	/** Painting itself alone into its picture for a blend over the card (ButtonBlend) */
+	private boolean blendPass;
+	@Override
+	public boolean isOpaque(){
+		return super.isOpaque() && (blendPass || standIn || !ButtonBlend.applies(btnData));
+	}
 	@Override
 	public void paint(Graphics g){
 		if(HZ.partsHeld()) return;
+		if(!blendPass && !standIn && ButtonBlend.applies(btnData) && g instanceof Graphics2D g2){
+			blendPass=true;
+			try{ ButtonBlend.paint(this, btnData, g2, this::paint); }finally{ blendPass=false; }
+			return;
+		}
 		String own = narrowValueText();
 		ownValue = own!=null;
 		try{ super.paint(g); }
@@ -2687,9 +2729,21 @@ class MyPopupNameLabel extends JLabel {
 		return btnData==null ? t : StackTranslation.buttonName(btnData, t);
 	}
 
+	/** As MyPopup's */
+	boolean standIn;
+	private boolean blendPass;
+	@Override
+	public boolean isOpaque(){
+		return super.isOpaque() && (blendPass || standIn || !ButtonBlend.applies(btnData));
+	}
 	@Override
 	public void paint(Graphics g){
 		if(HZ.partsHeld()) return;
+		if(!blendPass && !standIn && ButtonBlend.applies(btnData) && g instanceof Graphics2D g2){
+			blendPass=true;
+			try{ ButtonBlend.paint(this, btnData, g2, this::paint); }finally{ blendPass=false; }
+			return;
+		}
 		super.paint(g);
 	}
 

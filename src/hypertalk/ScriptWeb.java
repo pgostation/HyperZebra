@@ -25,74 +25,32 @@ final class ScriptWeb {
 
 	private ScriptWeb() {}
 
-	/** The file of a "file:" or "binfile:" URL (LiveCode): file:/path, file:///path or a name beside the stack; null for others */
-	static java.io.File localFile(String address) {
-		String a = address.trim();
-		String rest;
-		if(a.regionMatches(true, 0, "binfile:", 0, 8)) rest = a.substring(8);
-		else if(a.regionMatches(true, 0, "file:", 0, 5)) rest = a.substring(5);
-		else return null;
-		if(rest.startsWith("///")) rest = rest.substring(2);
-		else if(rest.startsWith("//localhost/")) rest = rest.substring(11);
-		if(rest.contains("%")) {
-			try { rest = java.net.URLDecoder.decode(rest.replace("+", "%2B"), StandardCharsets.UTF_8); }
-			catch(IllegalArgumentException e) { /* a name with a % of its own */ }
-		}
-		return new java.io.File(TTalk.resolveFilePath(rest));
-	}
-
-	static boolean isBinary(String address) { return address.trim().regionMatches(true, 0, "binfile:", 0, 8); }
-
-	/** URL "binfile:…" (the bytes, TalkBinary) or "file:…" (text as read from file reads it) */
-	private static String readLocal(java.io.File file, boolean binary) throws xTalkException {
-		//LiveCode/OpenXTalk: URL "file:…" of a file that is not there is empty (scripts load their saved state this way and
-		//fall back to defaults); only a directory or an unreadable file is an error
-		if(!file.exists()) return "";
-		if(!file.isFile()) throw new xTalkException("No such file: {0}", file.getPath());
-		if(!Sandbox.allowFile(file, Sandbox.Access.READ, Sandbox.scriptRequester())) throw new xTalkException("File access was denied: {0}", file.getPath());
-		if(file.length() > TalkBinary.MAX_BYTES) throw new xTalkException("The file is too large: {0}", file.getPath());
-		byte[] b;
-		try { b = java.nio.file.Files.readAllBytes(file.toPath()); }
-		catch(IOException e) { throw new xTalkException("Cannot read the file: {0}", e.getMessage()); }
-		if(binary) return TalkBinary.string(b);
-		OpenFile f = new OpenFile();
-		f.sniff(file);
-		String text = f.decode(b);
-		if(!text.isEmpty() && text.charAt(0) == '\uFEFF') text = text.substring(1);
-		return text.replace("\r\n", "\n").replace('\r', '\n');
-	}
-
 	/** put … into|after URL "file:…"|"binfile:…" */
-	static void store(String address, String value, boolean append) throws xTalkException {
-		java.io.File file = localFile(address);
-		if(file == null) throw new xTalkException("put into URL writes only file: and binfile: URLs");
-		if(file.isDirectory()) throw new xTalkException("Can't create that file.");
-		java.io.File parent = file.getAbsoluteFile().getParentFile();
-		if(parent != null && !parent.isDirectory()) throw new xTalkException("Can't create that file.");
-		if(!UiHost.get().allowScriptFile(file,"WRITE")) throw new xTalkException("File access was denied: {0}", file.getPath());
-		boolean created = !file.exists();
-		byte[] b;
-		if(isBinary(address)) b = TalkBinary.bytes(value);
-		else {
-			OpenFile f = new OpenFile();
-			if(!created) f.sniff(file);
-			b = f.encode(value.replace("\r\n", "\n").replace("\n", f.utf8 ? f.newline : "\r"));
-		}
-		try {
-			if(append) java.nio.file.Files.write(file.toPath(), b, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
-			else java.nio.file.Files.write(file.toPath(), b);
-		}catch(IOException e) { throw new xTalkException("Cannot write the file: {0}", e.getMessage()); }
-		if(created && !isBinary(address)) FinderInfo68k.markNewTextFile(file);
-	}
+	static void store(String address, String value, boolean append) throws xTalkException { ScriptFiles.store(address, value, append); }
 
 	static String fetch(String address) throws xTalkException {
-		java.io.File local = localFile(address);
-		if(local != null) return readLocal(local, isBinary(address));
+		java.io.File local = ScriptFiles.file(address);
+		if(local != null) {
+			if(local.isFile() && !Sandbox.allowFile(local, Sandbox.Access.READ, Sandbox.scriptRequester())) throw new xTalkException("File access was denied: {0}", local.getPath());
+			return ScriptFiles.read(local, ScriptFiles.isBinary(address));
+		}
 		try {
-			Body body = get(address, Sandbox.scriptRequester(), MAX_BYTES, Duration.ofSeconds(30), null);
+			Body body = send(WebRequest.get(address), Sandbox.scriptRequester(), MAX_BYTES, Duration.ofSeconds(30), null);
 			return decode(body.bytes, body.contentType);
 		}catch(ScriptTasks.Failure f) {
 			throw f.error;
+		}
+	}
+
+	/** post … to URL … and get URL … with headers …: the script waits for the answer. A host the user refuses is an error at once
+	 *  (as get URL has it); anything else that goes wrong comes back in the answer. */
+	static WebRequest.Answer request(WebRequest request) throws xTalkException {
+		try {
+			Body body = send(request, Sandbox.scriptRequester(), MAX_BYTES, Duration.ofMillis(ScriptTasks.timeoutMillis(request)), null);
+			return new WebRequest.Answer(ScriptTasks.decode(body.bytes, body.contentType), null);
+		}catch(ScriptTasks.Failure f) {
+			if(f.code.equals(ScriptTasks.PERMISSION_DENIED) || Thread.currentThread().isInterrupted()) throw f.error; //(stopped with Command-period)
+			return new WebRequest.Answer(f.body, f.error);
 		}
 	}
 
@@ -103,13 +61,13 @@ final class ScriptWeb {
 	}
 
 	/**
-	 * GET of an http(s) URL, following up to 5 redirects; each host (the redirects' too) must be allowed for the requester
-	 * (Sandbox). The failure's code is taskFailed's (ScriptTasks), its error get URL's. work: a task's (null: get URL), whose
-	 * cancel stops it at the next piece of the body.
+	 * Sends a request to an http(s) URL, following up to 5 redirects (WebRequest.redirected says what goes on to each); each host
+	 * (the redirects' too) must be allowed for the requester (Sandbox). The failure's code is taskFailed's (ScriptTasks), its error
+	 * get URL's. work: a task's (null: the script waits), whose cancel stops it at the next piece of the body.
 	 */
-	static Body get(String address, String requester, int maxBytes, Duration timeout, ScriptTasks.Work work) throws ScriptTasks.Failure {
+	static Body send(WebRequest ask, String requester, int maxBytes, Duration timeout, ScriptTasks.Work work) throws ScriptTasks.Failure {
 		URI uri;
-		try { uri = new URI(address.trim()); }
+		try { uri = new URI(ask.url.trim()); }
 		catch(NullPointerException | URISyntaxException e) { throw new ScriptTasks.Failure(ScriptTasks.NETWORK_ERROR, new xTalkException("Invalid URL")); }
 		for(int redirects=0; redirects<=MAX_REDIRECTS; redirects++) {
 			try { validate(uri); }
@@ -119,30 +77,44 @@ final class ScriptWeb {
 			if(!Sandbox.allowNetwork(requester, Sandbox.NET_CONNECT, uri.getHost(), port))
 				throw new ScriptTasks.Failure(ScriptTasks.PERMISSION_DENIED, new xTalkException("URL access was denied: {0}", uri.getHost()));
 			try {
-				HttpRequest request=HttpRequest.newBuilder(uri)
-					.timeout(timeout)
-					.header("Accept", "text/plain, application/json, */*")
-					.GET().build();
-				HttpResponse<InputStream> response=CLIENT.send(request, HttpResponse.BodyHandlers.ofInputStream());
+				HttpRequest.Builder request=HttpRequest.newBuilder(uri).timeout(timeout);
+				if(ask.header("Accept")==null) request.header("Accept", "text/plain, application/json, */*");
+				for(String[] h:ask.headers) request.header(h[0], h[1]);
+				if(ask.method.equals("GET")) request.GET();
+				else {
+					request.method(ask.method, ask.body==null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofByteArray(ask.body));
+					//(without TLS the client asks to go on in HTTP/2 with the data: small servers answer that with an error)
+					if(uri.getScheme().equalsIgnoreCase("http")) request.version(HttpClient.Version.HTTP_1_1);
+				}
+				HttpResponse<InputStream> response=CLIENT.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
 				try(InputStream body=response.body()) {
 					int status=response.statusCode();
 					if(status==301 || status==302 || status==303 || status==307 || status==308) {
 						String location=response.headers().firstValue("Location").orElse(null);
 						if(location==null) throw new ScriptTasks.Failure(ScriptTasks.HTTP_ERROR, new xTalkException("Missing redirect destination (HTTP {0})", status));
 						if(redirects==MAX_REDIRECTS) throw new ScriptTasks.Failure(ScriptTasks.HTTP_ERROR, new xTalkException("Too many redirects"));
-						uri=uri.resolve(location);
+						URI next=uri.resolve(location);
+						ask=ask.redirected(status, next.toString(), sameServer(uri, next));
+						//(data that was to go encrypted does not go on in the open)
+						if(ask.body!=null && "https".equalsIgnoreCase(uri.getScheme()) && "http".equalsIgnoreCase(next.getScheme()))
+							throw new ScriptTasks.Failure(ScriptTasks.HTTP_ERROR, new xTalkException("The server sends the data on to an address without encryption: {0}", next.getHost()));
+						uri=next;
 						continue;
 					}
-					if(status<200 || status>=300) throw new ScriptTasks.Failure(ScriptTasks.HTTP_ERROR, new xTalkException("Could not fetch URL (HTTP {0})", status));
+					boolean ok=status>=200 && status<300;
 					ByteArrayOutputStream bytes=new ByteArrayOutputStream();
 					byte[] buffer=new byte[8192];
 					for(int count; (count=body.read(buffer))!=-1;) {
 						if(work!=null && work.cancelled) throw new InterruptedException();
+						if((long)bytes.size()+count>maxBytes && !ok) { bytes.reset(); break; } //(the error is what counts)
 						if((long)bytes.size()+count>maxBytes)
 							throw new ScriptTasks.Failure(ScriptTasks.TOO_LARGE, maxBytes==MAX_BYTES ? new xTalkException("URL content is too large (16 MB limit)") : new xTalkException("URL content is too large ({0} bytes at most)", maxBytes)); //(ScriptTasks.tooLargeText)
 						bytes.write(buffer, 0, count);
 					}
-					return new Body(bytes.toByteArray(), response.headers().firstValue("Content-Type").orElse(""));
+					String type=response.headers().firstValue("Content-Type").orElse("");
+					if(!ok) throw new ScriptTasks.Failure(ScriptTasks.HTTP_ERROR, new xTalkException("Could not fetch URL (HTTP {0})", status),
+						ScriptTasks.errorBody(bytes.toByteArray(), type));
+					return new Body(bytes.toByteArray(), type);
 				}
 			}catch(InterruptedException e) {
 				Thread.currentThread().interrupt();
@@ -185,21 +157,24 @@ final class ScriptWeb {
 				return;
 			}
 			String requester = Sandbox.scriptRequester();
+			//(an extension's permissions go with its task: the thread that fetches asks in its name, a redirect's host too)
+			StackExtensions.Loaded extension = StackExtensions.running();
 			java.util.concurrent.atomic.AtomicBoolean timedOut = new java.util.concurrent.atomic.AtomicBoolean();
 			Runnable fetch = () -> {
 				ScriptTasks.Outcome outcome;
 				try {
-					Body body = get(work.input, requester, work.maxBytes, Duration.ofMillis(work.timeoutMillis), work);
+					Body body = send(work.request, requester, work.maxBytes, Duration.ofMillis(work.timeoutMillis), work);
 					outcome = ScriptTasks.Outcome.done(ScriptTasks.decode(body.bytes, body.contentType));
 				}catch(ScriptTasks.Failure f) {
 					outcome = timedOut.get() ? ScriptTasks.Outcome.failed(ScriptTasks.TIMEOUT, ScriptTasks.timeoutText(work.timeoutMillis))
-						: ScriptTasks.Outcome.failed(f.code, f.getMessage());
+						: ScriptTasks.Outcome.failed(f.code, f.getMessage(), f.body);
 				}catch(RuntimeException e) {
 					outcome = ScriptTasks.Outcome.failed(ScriptTasks.NETWORK_ERROR, String.valueOf(e));
 				}
 				if(!work.cancelled) ScriptTasks.report(work, outcome);
 			};
-			java.util.concurrent.Future<?> f = threads.submit(fetch);
+			java.util.concurrent.Future<?> f = threads.submit(extension == null ? fetch
+				: () -> StackExtensions.runningAs(extension, () -> { fetch.run(); return null; }));
 			work.handle = f;
 			clock.schedule(() -> { if(!f.isDone()) { timedOut.set(true); f.cancel(true); } }, work.timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
 		}
@@ -211,6 +186,10 @@ final class ScriptWeb {
 			if(h instanceof java.util.concurrent.Future) ((java.util.concurrent.Future<?>)h).cancel(true);
 		}
 	};
+
+	private static boolean sameServer(URI a, URI b) {
+		return a.getScheme().equalsIgnoreCase(b.getScheme()) && a.getHost()!=null && a.getHost().equalsIgnoreCase(b.getHost()) && a.getPort()==b.getPort();
+	}
 
 	private static void validate(URI uri) throws xTalkException {
 		String scheme=uri.getScheme();

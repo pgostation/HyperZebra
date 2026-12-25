@@ -28,6 +28,8 @@ final class Reveals {
 		/** the characters shown when it is not revealing (-1: all) */
 		int fixed = -1;
 		boolean running;
+		/** nothing shows until the next reveal, whatever text is put in (hold) */
+		boolean held;
 		int from, total;
 		/** seconds after the start that character from+i comes out */
 		double[] at;
@@ -75,17 +77,10 @@ final class Reveals {
 		int n = text.length();
 		from = Math.max(0, Math.min(from, n));
 		if (!(speed > 0)) speed = f.revealSpeed > 0 ? f.revealSpeed : 30;
-		java.util.Map<Character, Double> pauses = pauses(f.revealPause);
 		State s = new State(f);
 		s.from = from; s.total = n;
 		s.at = new double[n - from];
-		double t = 0, each = 1 / speed;
-		for (int i = from; i < n; i++) {
-			s.at[i - from] = t;
-			t += each;
-			Double wait = pauses.get(pauseKey(text.charAt(i)));
-			if (wait != null) t += wait;
-		}
+		double t = times(text, from, speed, f.revealPause, s.at);
 		s.startNanos = GameClock.now();
 		s.running = true;
 		synchronized (running) {
@@ -96,6 +91,31 @@ final class Reveals {
 		UiHost.get().revealStarted();
 		if (instant || n == from) { s.startNanos -= (long) ((t + 1) * 1e9); } // (all out now; poll sends revealDone)
 		repaint(f);
+	}
+
+	/** When each character from one on comes out, in seconds ({@code at}, null: not asked); returns when all are */
+	private static double times(String text, int from, double speed, String revealPause, double[] at) {
+		java.util.Map<Character, Double> pauses = pauses(revealPause);
+		double t = 0, each = 1 / speed;
+		for (int i = from; i < text.length(); i++) {
+			if (at != null) at[i - from] = t;
+			t += each;
+			Double wait = pauses.get(pauseKey(text.charAt(i)));
+			if (wait != null) t += wait;
+		}
+		return t;
+	}
+	/** How long the field's text takes to come out, shown now or not (nanos) */
+	static long nanos(OField f) { return (long) (times(f.getText(), 0, f.revealSpeed > 0 ? f.revealSpeed : 30, f.revealPause, null) * 1e9); }
+
+	/** Nothing of the field shows until the reveal that comes next: before its new text is put in (a picture drawn between the
+	 *  text and the reveal showed all of it for a moment) */
+	static void hold(OField f) {
+		synchronized (running) { running.removeIf(r -> r.field == f); }
+		State none = new State(f);
+		none.fixed = 0;
+		none.held = true;
+		f.reveal = none;
 	}
 
 	/** set the shownChars of field … to n (-1: all; a reveal going on ends, and revealDone goes) */
@@ -116,6 +136,8 @@ final class Reveals {
 
 	/** The text was changed while it revealed: it all shows, no revealDone (another text to reveal comes with its own) */
 	static void textChanged(OField f) {
+		State s = f.reveal;
+		if (s != null && s.held) return;
 		synchronized (running) { running.removeIf(r -> r.field == f); }
 		f.reveal = null;
 	}
@@ -176,7 +198,7 @@ final class Reveals {
 		s.lastSoundNanos = now;
 		String[] notes = new String[7];
 		java.util.Arrays.fill(notes, "");
-		try { UiHost.get().playNotes(HZ.stack(), name, notes, 120, 100); } catch (xTalkException e) { /* (a sound it cannot find: quiet) */ }
+		try { SoundChannels.play(HZ.stack(), SoundChannels.current(), name, java.util.List.of(new SoundChannels.Written(notes, 120, 100)), SoundChannels.NO_FADE); } catch (xTalkException e) { /* (a sound it cannot find: quiet) */ }
 	}
 	private static boolean quiet(char c) {
 		int t = Character.getType(c);

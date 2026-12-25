@@ -210,7 +210,6 @@ public class OField extends OObject implements Cloneable {
 		top=v;
 		UiHost.get().setTopLeftView181(this, h, v, oldLeft, oldTop);
 		partChanged();
-		((OCardBase)parent).movePanelPeers(this, h-oldLeft, v-oldTop);
 		UiHost.get().cardWindow68kPartMoved(this, oldTop, oldLeft, oldTop+height, oldLeft+width); //an external's drawing there goes
 	}
 	public void setRect(int v1, int v2, int v3, int v4) {
@@ -260,7 +259,9 @@ public class OField extends OObject implements Cloneable {
 	static void typedChangeForNextText(int start, int oldEnd, int insLen){ exactChange.set(new int[]{start, oldEnd, insLen, 1}); }
 	public void setText(String in) {
 		StackLanguages.record(in);
-		UiHost.get().gUIDropSelectedRange();
+		//a selected range ends when a field's text changes, not at a put of the same text (HC J-2.3 probe A Small9 Diag Dec 14
+		//2026: put char 1 to 3 of fld "Log" into char 1 to 3 of fld "Log" keeps the word selected in Scratch; FM c)
+		if(in==null || !in.equals(getText())) UiHost.get().gUIDropSelectedRange();
 		TTalk.putIntoField(this); //a script's put closes this field if it is open
 		Integer edit = putEdit.get();
 		putEdit.remove();
@@ -1129,6 +1130,7 @@ public class OField extends OObject implements Cloneable {
 	            		this.styleList = runs;
 	            	}
 	            	else if(elm.equals("rubies")) rubyList = readRubies(reader, "rubies"); //(TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §7)
+	            	else if(elm.equals("obstacle")){ this.obstacle = reader.getElementText().trim().equals("true"); }
 	            	else if(elm.equals("textOutlineWidth")){ try{ textOutlineWidth = Math.max(0, Math.min(100, Float.parseFloat(reader.getElementText().trim()))); }catch(NumberFormatException e){ textOutlineWidth = 0; } }
 	            	else if(elm.equals("textOutlineColor")){ Color c = OShape.color(reader.getElementText().trim()); textOutlineColor = c!=null ? c : Color.BLACK; }
 	            	else if(elm.equals("revealSpeed")){ try{ revealSpeed = Double.parseDouble(reader.getElementText().trim()); }catch(NumberFormatException e){ revealSpeed = 30; } }
@@ -1372,16 +1374,8 @@ public class OField extends OObject implements Cloneable {
         writer.writeEndElement();
         writer.writeCharacters("\n\t\t\t");
 
-        int textFontID = 0;
-        for(int i=0; i<((OCardBase)parent).stack.fontList.size(); i++){
-        	OStack.fontClass fontinfo = ((OCardBase)parent).stack.fontList.get(i);
-        	if(fontinfo.name.equals(textFont)){
-        		textFontID = fontinfo.id;
-        		break;
-        	}
-        }
         writer.writeStartElement("textFontID");
-        writer.writeCharacters(Integer.toString(textFontID));
+        writer.writeCharacters(Integer.toString(((OCardBase)parent).stack.partFontId(textFont)));
         writer.writeEndElement();
         writer.writeCharacters("\n\t\t\t");
 
@@ -1531,6 +1525,7 @@ public class OField extends OObject implements Cloneable {
         if(!REVEAL_PAUSE.equals(revealPause)){ writer.writeStartElement("revealPause"); writer.writeCharacters(revealPause); writer.writeEndElement(); writer.writeCharacters("\n\t\t\t"); }
         if(revealSound!=null && !revealSound.isEmpty()){ writer.writeStartElement("revealSound"); writer.writeCharacters(revealSound); writer.writeEndElement(); writer.writeCharacters("\n\t\t\t"); }
         //the outline round the letters: only when there is one, or its colour is not the default black
+        WalkParts.write(this, writer);
         if(textOutlineWidth>0){ writer.writeStartElement("textOutlineWidth"); writer.writeCharacters(OSprite.num(textOutlineWidth)); writer.writeEndElement(); writer.writeCharacters("\n\t\t\t"); }
         if(textOutlineColor!=null && !Color.BLACK.equals(textOutlineColor)){ writer.writeStartElement("textOutlineColor"); writer.writeCharacters(OShape.hex(textOutlineColor)); writer.writeEndElement(); writer.writeCharacters("\n\t\t\t"); }
 
@@ -2399,11 +2394,13 @@ class MyTextArea extends JTextArea implements FieldView { //(FieldView: its JTex
 			drawUnsmoothed((Graphics2D)g, str, x, y);
 			return;
 		}
-		if(g instanceof Graphics2D g2 && rasterizesLargeText(g2)){
-			drawLargeScreenText(g2, str, x, y);
-			return;
-		}
-		g.drawString(str, x, y);
+		if(g instanceof Graphics2D g2) drawScreenText(g2, str, x, y);
+		else g.drawString(str, x, y);
+	}
+	/** A field's smoothed text in the card window, and in the frames of a visual effect over it (SwingMediaGfx) */
+	static void drawScreenText(Graphics2D g, String str, int x, int y){
+		if(rasterizesLargeText(g)) drawLargeScreenText(g, str, x, y);
+		else g.drawString(str, x, y);
 	}
 	/** Include large logical text when Swing's back-buffer transform is 1x. Image-backed painting must use the same
 	 * workaround as native surfaces; excluding image surfaces left buffered window painting with missing glyphs. */

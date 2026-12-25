@@ -25,7 +25,7 @@ class PpcLibraryParts {
 		// CarbonLib's other managers (after the above)
 		l.coreFoundation=new PpcCoreFoundation(rt);l.coreFoundation.define(l);
 		new PpcNavServices(rt).define(l);new PpcPrinting(rt).define(l);new PpcDataBrowser(rt).define(l);
-		new PpcCarbonUtilities(rt).define(l);new PpcCarbonToolbox(rt).define(l);new PpcMultiprocessing(rt).define(l);
+		new PpcCarbonUtilities(rt).define(l);l.carbonToolbox=new PpcCarbonToolbox(rt);l.carbonToolbox.define(l);new PpcMultiprocessing(rt).define(l);
 		new PpcAtsui(rt).define(l);new PpcAppearance(rt).define(l);urlAccess(l,rt);new PpcKeychainIc(rt).define(l);new PpcNameRegistry(rt).define(l);
 		new PpcAppleEventHelpers(rt).define(l);html(l,rt);new PpcQuickDrawExtras(rt).define(l); // CarbonLib 1.6 additions
 	}

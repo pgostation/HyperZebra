@@ -1,0 +1,30 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://player.gd" id="1_p"]
+
+[sub_resource type="BoxMesh" id="FloorMesh"]
+size = Vector3(20, 0.2, 20)
+
+[sub_resource type="BoxMesh" id="BodyMesh"]
+size = Vector3(0.6, 1.8, 0.6)
+
+[node name="World" type="Node3D"]
+
+[node name="Floor" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.1, 0)
+mesh = SubResource("FloorMesh")
+
+[node name="Player" type="CharacterBody3D" parent="."]
+script = ExtResource("1_p")
+
+[node name="Body" type="MeshInstance3D" parent="Player"]
+position = Vector3(0, 0.9, 0)
+mesh = SubResource("BodyMesh")
+
+[node name="Arm" type="SpringArm3D" parent="Player"]
+position = Vector3(0, 1.5, 0)
+rotation = Vector3(-0.3490659, 0, 0)
+spring_length = 4.0
+
+[node name="Cam" type="Camera3D" parent="Player/Arm"]
+current = true

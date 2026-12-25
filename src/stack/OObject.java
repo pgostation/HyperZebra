@@ -13,6 +13,9 @@ public class OObject {
 	/** Made by spawn while playing (SPRITE-GAMELOOP-SPEC-ja.md §4.1: a sprite, a 3D node, a button, field or shape): never
 	 *  saved, gone when its card is left */
 	transient boolean spawned;
+	/** In the way of those that walk by themselves: a sprite, button, field or shape of walk2D (PATHFINDING-2D-SPEC-ja.md §3.2),
+	 *  a model3D of walk3D */
+	boolean obstacle;
 	/**
 	 * A host font for a stack object's font name. The stacks were laid out with the classic Japanese system fonts, whose
 	 * two-byte glyphs all take a full em: macOS's own "Osaka" is the proportional face (kana narrower than an em, full-width
@@ -113,13 +116,19 @@ public class OObject {
 		userProps.put(name.toLowerCase(java.util.Locale.ROOT), value);
 		TUtil.userPropertyChanged(this);
 	}
-	/** Writes the custom properties as <userProps><p n="name">value</p>…</userProps> (nothing when there are none) */
+	/** The object's state machine (States, STATE-MACHINE-SPEC-ja.md): null until a script gives it a state */
+	States.Rec stateRec;
+	/** Writes the custom properties as <userProps><p n="name">value</p>…</userProps>, and the state and the states in the same
+	 *  element after them (<state>walk</state><states>…</states>: an older HyperZebra reads only the <p>s); nothing when there
+	 *  are none */
 	void writeUserProps(XmlOut w) throws XmlException {
-		if(userProps==null || userProps.isEmpty()) return;
+		boolean state = States.saved(this);
+		if((userProps==null || userProps.isEmpty()) && !state) return;
 		w.writeStartElement("userProps");
-		for(java.util.Map.Entry<String,String> e : userProps.entrySet()){
+		if(userProps!=null) for(java.util.Map.Entry<String,String> e : userProps.entrySet()){
 			w.writeStartElement("p"); w.writeAttribute("n", e.getKey()); w.writeCharacters(e.getValue()); w.writeEndElement();
 		}
+		if(state) States.write(this, w);
 		w.writeEndElement();
 	}
 	/** Reads what writeUserProps wrote; the reader is at <userProps> and is left at its end */
@@ -130,6 +139,9 @@ public class OObject {
 				String name=r.getAttributeValue(null,"n");
 				String value=r.getElementText();
 				if(name!=null){ if(userProps==null) userProps=new java.util.LinkedHashMap<String,String>(); userProps.put(name.toLowerCase(java.util.Locale.ROOT), value); }
+			}else if(event==XmlIn.START_ELEMENT && (r.getLocalName().equals("state") || r.getLocalName().equals("states") || r.getLocalName().equals("stateTimeout"))){
+				String element=r.getLocalName();
+				States.read(this, element, r.getElementText());
 			}else if(event==XmlIn.END_ELEMENT && r.getLocalName().equals("userProps")) break;
 		}
 	}
@@ -138,6 +150,8 @@ public class OObject {
 	ArrayList<String>[] stringList;
 	/** The compiled blocks of this script (TalkJit); dropped with the script. */
 	TalkJit.ScriptCode jit;
+	/** The functions a script of this object may have compiled in place (TalkJit.Inline.of): kept here, so they go with the object */
+	TalkJit.InlineCache jitInlines;
 	TalkWasmStatements.Cache wasmStatements;
 	TalkWasmLoops.Cache wasmLoops;
 	/** {@link hypertalk.TTalk}'s first declaring line of the words of each handler, by script line; for the lines of scopeOf */
@@ -164,6 +178,9 @@ public class OObject {
 	/** Kinds of a deferred Swing update already queued for this part (PCARD.runOnEDTWhenShown under lock screen,
 	 *  PCARD.runOnEDTDeferred for a hidden field's text). */
 	volatile int queuedEdt;
+	/** Kinds whose queued update the EDT is applying now, and kinds changed again meanwhile so that it runs once more
+	 *  (PCARD.runOnEDTSoon: a second put while the EDT set the first text was lost from the view) */
+	int applyingEdt, rerunEdt;
 	int left=0; int top=0;
 	int width=0; int height=0;
 
@@ -392,15 +409,17 @@ public class OObject {
 	public void setScript(String str) {
 		ArrayList<String> oldScript = scriptList==null ? new ArrayList<String>() : scriptList;
 		//a new list: a handler of this object that is running keeps its own lines (AOL UserTracker: set script of me to it in
-		//the button's mouseDown, whose next line was then read from the new 3-line script)
-		scriptList = new ArrayList<String>();
+		//the button's mouseDown, whose next line was then read from the new 3-line script); set when it is whole, as the Script
+		//Editor reads it on its own thread
+		ArrayList<String> lines = new ArrayList<String>();
 		
 		//末尾の空行も残す(HyperCard: 「…end mouseUp」の後に空行のあるフィールドの内容を set the script すると、
 		//the script もその空行で終わる)
 		String[] strArray = str.split("\n", -1);
 		for(int i=0; i<strArray.length; i++){
-			scriptList.add(strArray[i]);
+			lines.add(strArray[i]);
 		}
+		scriptList = lines;
 		checkpoints = remapCheckpoints(checkpoints, oldScript, scriptList);
 		lastErrorLine = -1;
 		lastErrorMessage = null;
@@ -855,7 +874,34 @@ class OHcWindow extends OObject {
 	//Anniversary: set the loc of window "answer" to 173,196 before an answer
 	static final OHcWindow answer = new OHcWindow("Answer", 0, 0, 400, 120);
 	static final OHcWindow ask = new OHcWindow("Ask", 0, 0, 335, 103);
+	//the debugger's windows where there are none (the browser player, hz run): a script may show, place and fill them, nothing
+	//comes up (show window "Variable Watcher"; set the hBarLoc of window "Variable Watcher" to 58)
+	static final OHcWindow messageWatcher = new OHcWindow("Message Watcher", 0, 0, 240, 161);
+	static final OHcWindow variableWatcher = new OHcWindow("Variable Watcher", 0, 0, 240, 161);
 	boolean shown;
+	/** the watchers: hideIdle, hideUnused, text, nextLine, hBarLoc and vBarLoc as scripts set them */
+	final java.util.Map<String, String> settings = new java.util.HashMap<>();
+	boolean isWatcher(){ return this==messageWatcher || this==variableWatcher; }
+	/** a watcher's own property, or null */
+	String setting(String property){
+		if(!isWatcher()) return null;
+		switch(property){
+			case "hideidle": case "hideunused": return settings.getOrDefault(property, "false");
+			case "hbarloc": case "vbarloc": return settings.getOrDefault(property, "0");
+			case "text": case "nextline": return settings.getOrDefault("text", "");
+		}
+		return null;
+	}
+	boolean setSetting(String property, String value){
+		if(setting(property)==null) return false;
+		if(property.equals("nextline")){
+			String text = settings.getOrDefault("text", "");
+			if(text.length()>30000) text = text.substring(text.length()-20000);
+			settings.put("text", text+value);
+		}
+		else settings.put(property, value);
+		return true;
+	}
 	/** answer/ask: a script gave it a place (else the dialog is centred on the card window) */
 	boolean placed;
 	private OHcWindow(String name, int left, int top, int width, int height) {
@@ -870,6 +916,8 @@ class OHcWindow extends OObject {
 		if(n.equalsIgnoreCase("fatbits") || n.equalsIgnoreCase("fat bits")) return fatbits;
 		if(n.equalsIgnoreCase("answer")) return answer;
 		if(n.equalsIgnoreCase("ask")) return ask;
+		if(n.equalsIgnoreCase("message watcher") || n.equals("メッセージ表示")) return messageWatcher;
+		if(n.equalsIgnoreCase("variable watcher") || n.equals("変数表示")) return variableWatcher;
 		return null;
 	}
 	/** the answer/ask dialog's window, which "there is a window" does not find */

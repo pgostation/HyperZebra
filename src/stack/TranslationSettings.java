@@ -13,6 +13,15 @@ final class TranslationSettings {
 	static String translateTo68k = prefs.get("translateTo68k", Translation.defaultTarget());
 	static String translateEngine68k = prefs.get("translateEngine68k", Translation.ENGINE_TRANSLATION);
 
+	/** Changed by another space's launcher (StackSpaces): read from the preferences again. False: nothing new. */
+	static boolean readAgain(){
+		boolean on = prefs.getBoolean("translate68k", false);
+		String to = prefs.get("translateTo68k", Translation.defaultTarget()), engine = prefs.get("translateEngine68k", Translation.ENGINE_TRANSLATION);
+		if(on==translate68k && to.equals(translateTo68k) && engine.equals(translateEngine68k)) return false;
+		translate68k = on; translateTo68k = to; translateEngine68k = engine;
+		return true;
+	}
+
 	static void set(boolean on, String to, String engine){
 		translate68k = on; translateTo68k = to; translateEngine68k = engine;
 		prefs.putBoolean("translate68k", on); prefs.put("translateTo68k", to); prefs.put("translateEngine68k", engine);

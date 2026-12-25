@@ -80,7 +80,7 @@ final class ScriptHistory {
 	private static final Map<OStack,ScriptHistory> unnamed = new java.util.WeakHashMap<OStack,ScriptHistory>();
 
 	/** The folder this history is kept in, or null: in memory only */
-	final File dir;
+	volatile File dir;
 	final ArrayList<Save> saves = new ArrayList<Save>();
 	/** Drafts read from disk and not yet back in the editor */
 	final LinkedHashMap<String,Draft> pendingDrafts = new LinkedHashMap<String,Draft>();
@@ -108,6 +108,25 @@ final class ScriptHistory {
 		return h;
 	}
 
+	/** A stack's file was renamed ({@link #identityOf}: what it was called and is called now): its history goes with it. */
+	static synchronized void stackMoved(String was, String now){
+		if(was==null || now==null || was.equals(now)) return;
+		ScriptHistory h = open.remove(was);
+		File from = folderFor(was), to = folderFor(now);
+		if(from!=null && to!=null){
+			//(a history already there is that of a stack of this name that is gone: set aside)
+			String[] there = to.list();
+			boolean free = there!=null && there.length<=1 ? new File(to, "stack.txt").delete() | to.delete()
+				: to.renameTo(new File(to.getPath()+"-"+System.currentTimeMillis()));
+			if(free && from.renameTo(to)){
+				try{ Files.write(new File(to, "stack.txt").toPath(), (now+"\n").getBytes(StandardCharsets.UTF_8)); }catch(IOException ignored){}
+				if(h!=null) h.dir = to;
+			}
+		}
+		open.remove(now);
+		if(h!=null) open.put(now, h);
+	}
+
 	/** Tests: forget what was read, as a new launch would */
 	static synchronized void forgetAll(){
 		open.clear();
@@ -116,11 +135,41 @@ final class ScriptHistory {
 
 	private static String identity(OStack stack){
 		if(stack==null || stack.path==null || stack.path.isEmpty()) return null;
+		return identityOf(new File(stack.path));
+	}
+
+	/** The name a stack's history is kept under, given its file (a .hzb, its working folder, a folder stack or its _stack.xml):
+	 *  the launcher's (LauncherStore.identity: the stack file, canonical), so that the app and hz mcp keep one history */
+	private static String identityOf(File f){
 		try{
-			String id = UiHost.get().launcherStoreIdentity(new File(stack.path));
+			String id = UiHost.get().launcherStoreIdentity(f);
 			if(id!=null) return id;
 		}catch(RuntimeException e){ /* no host in a test: the path itself */ }
-		return new File(stack.path).getAbsolutePath();
+		return f.getAbsolutePath();
+	}
+
+	/**
+	 * What is on record for the stack in this file now, read from disk each time (another program's saves too: the app's
+	 * beside hz mcp's), in memory only: nothing is written, not even a broken tail mended. Empty when there is none.
+	 */
+	static ScriptHistory peek(File stackFile){
+		ScriptHistory h = new ScriptHistory(null);
+		if(stackFile==null) return h;
+		File root = rootOverride;
+		if(root==null){
+			try{ root = new File(AppPaths.stateDirectory(), "ScriptHistory"); }
+			catch(RuntimeException e){ return h; }
+		}
+		File log = new File(new File(root, hash(identityOf(stackFile))), "history.dat");
+		if(log.isFile()) readLog(log, h.saves);
+		h.trim();
+		return h;
+	}
+
+	/** The save made at this time (its id: get_script_history), or null */
+	synchronized Save saveAt(long time){
+		for(int i=saves.size()-1; i>=0; i--) if(saves.get(i).time==time) return saves.get(i);
+		return null;
 	}
 
 	private static File folderFor(String identity){
@@ -252,26 +301,30 @@ final class ScriptHistory {
 	private void readSaves(){
 		File f = logFile();
 		if(!f.isFile()) return;
-		boolean broken = false;
-		try(DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(f)))){
-			while(true){
-				int magic;
-				try{ magic = in.readInt(); }catch(EOFException e){ break; }
-				if(magic!=MAGIC){ broken = true; break; }
-				Save s = new Save(in.readLong(), in.readBoolean());
-				int n = in.readInt();
-				if(n<0 || n>100000){ broken = true; break; }
-				for(int i=0; i<n; i++) s.changes.add(new Change(str(in), str(in), str(in), str(in)));
-				saves.add(s);
-			}
-		}catch(IOException e){
-			//a record cut off by a crash: the ones before it stand
-			broken = true;
-		}
+		boolean broken = readLog(f, saves);
 		int before = saves.size();
 		trim();
 		//a broken tail would hide every record appended after it: the good ones are written again
 		if(saves.size()<before || broken) rewrite();
+	}
+
+	/** The records of a log, into saves; whether its tail is broken */
+	private static boolean readLog(File f, List<Save> saves){
+		try(DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(f)))){
+			while(true){
+				int magic;
+				try{ magic = in.readInt(); }catch(EOFException e){ return false; }
+				if(magic!=MAGIC) return true;
+				Save s = new Save(in.readLong(), in.readBoolean());
+				int n = in.readInt();
+				if(n<0 || n>100000) return true;
+				for(int i=0; i<n; i++) s.changes.add(new Change(str(in), str(in), str(in), str(in)));
+				saves.add(s);
+			}
+		}catch(IOException e){
+			//a record cut off by a crash (or being written by another program now): the ones before it stand
+			return true;
+		}
 	}
 
 	private void rewrite(){

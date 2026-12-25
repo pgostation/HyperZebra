@@ -15,6 +15,8 @@ var card: HZCard = null
 var frames := 0
 var seconds := 0.0
 var paused := false
+## The game's window is in the back (HZ's notifications)
+var in_back := false
 ## A tick runs (its handlers): the next ones wait (dropped as HyperZebra drops those due while one is queued)
 var _in_tick := false
 ## The game clock (seconds; still while the game is paused): the shakes
@@ -79,6 +81,12 @@ func nodes3d(cd: HZCard) -> Array:
 	return out
 
 
+## The game stands still: paused (pause game), or its window is in the back and the stack's pauseWhenInactive says so (no
+## message then; GameLoop.inactive)
+func still() -> bool:
+	return paused or in_back and bool(hz.stack_setting(&"pausewheninactive"))
+
+
 ## A new card shown: its counts, pause and input start again; what was spawned on the card left goes
 func follow(cd: HZCard) -> void:
 	if cd != card:
@@ -90,13 +98,17 @@ func follow(cd: HZCard) -> void:
 		_shake_cam = null
 		_shake_whole = null
 		_shake_count = 0
+		if cd != null:
+			hz.tweens.visit(cd) # (those of the card left that still go on end: TWEEN-SPEC-ja.md §5)
+		HZFollow3D.visit(cd) # (the cameras that follow start again where they should be: FOLLOW-CAMERA-3D-SPEC-ja.md §4.1)
+		hz.states.follow() # (the states of what is no longer shown stop counting: STATE-MACHINE-SPEC-ja.md §4.2)
 	_follow_spawn(cd)
 
 
 ## Whether the card's game runs (GameLoop.pollCard): it shows 3D nodes, sprites (or animated tiles), a shake, a view
 ## settling, particles, or has a stepRate of its own; and there is something to step
 func _runs(cd: HZCard) -> bool:
-	if cd == null or paused:
+	if cd == null or still():
 		return false
 	var sprites := _any_own(cd)
 	var camera := _camera_busy(cd) or emitters_busy(cd)
@@ -106,7 +118,8 @@ func _runs(cd: HZCard) -> bool:
 		return false
 	if camera or sprites and (_moving(cd) or hit_groups(cd) != ""):
 		return true
-	return not _targets(cd).is_empty()
+	# (the tweens of a card with sprites or nodes are stepped in its ticks)
+	return not _targets(cd).is_empty() or not hz.tweens.none()
 
 
 func _physics_process(delta: float) -> void:
@@ -114,13 +127,21 @@ func _physics_process(delta: float) -> void:
 		return
 	var cd: HZCard = hz.this_card
 	follow(cd)
-	if not paused:
+	if not still():
 		clock += delta
 	var r := rate_of(cd)
 	if r > 0 and absf(r - _rate) > 0.001:
 		_rate = r
 		Engine.physics_ticks_per_second = maxi(1, int(round(r)))
-	if _in_tick or hz._busy > 0 or not _runs(cd):
+	if _in_tick or hz._busy > 0:
+		if not still():
+			hz.tweens.wait_step() # (a handler waits: the properties go on, the messages are for later)
+			hz.walks.wait_step()
+		return
+	if not _runs(cd):
+		if not still():
+			hz.tweens.step_alone(cd) # (a card whose game does not run: TWEEN-SPEC-ja.md §7.2)
+			hz.states.timeouts_alone() # (STATE-MACHINE-SPEC-ja.md §15)
 		return
 	_tick(cd, 1.0 / r)
 
@@ -132,11 +153,15 @@ func step(n: int = 1) -> void:
 		return
 	follow(cd)
 	for i in n:
-		if paused or not _runs(cd) or hz.this_card != cd:
+		if still() or hz.this_card != cd or not _runs(cd) and hz.tweens.none() and not hz.states.pending():
 			return
-		var r := rate_of(cd)
+		var r := rate_of(cd) if rate_of(cd) > 0 else 60.0
 		clock += 1.0 / r
-		await _tick(cd, 1.0 / r)
+		if _runs(cd):
+			await _tick(cd, 1.0 / r)
+		else:
+			await hz.tweens.step_alone(cd)
+			await hz.states.timeouts_alone()
 
 
 ## Where a tick's stepFrame goes: the 3D nodes whose script handles it (in their order), the sprites whose script or
@@ -160,6 +185,8 @@ func _tick(cd: HZCard, dt: float) -> void:
 	# (a long loop in the handlers lets a frame be drawn after 8 ms of its own: the tick's time counts from here, not from
 	# the frame before, else every repeat in a stepFrame would wait for the next frame, HZ.tick)
 	hz._frame_start = Time.get_ticks_usec()
+	var counted: bool = hz.stats != null and hz.stats.showing()
+	var began := Time.get_ticks_usec()
 	var targets := _targets(cd)
 	var dt_text := seconds_text(dt)
 	take_input(true)
@@ -173,8 +200,18 @@ func _tick(cd: HZCard, dt: float) -> void:
 		if t is HZNode3D and (not is_instance_valid(t) or not t.is_shown()):
 			continue
 		await hz._system(t, &"stepFrame", [dt_text])
+	# (the stateTimeouts due: after the stepFrames, before the tweens; an error ends the step, STATE-MACHINE-SPEC-ja.md §15)
+	var going := true
 	if hz.this_card == cd and not _stopped():
+		going = await hz.states.timeouts()
+	if going and hz.this_card == cd and not _stopped():
+		await hz.tweens.step(cd) # (before what hits, follows and draws: TWEEN-SPEC-ja.md §7.2)
+	if going and hz.this_card == cd and not _stopped():
+		await hz.walks.step(cd) # (those that walk by themselves: PATHFINDING-2D-SPEC-ja.md §5)
+	if going and hz.this_card == cd and not _stopped():
 		await _after_steps(cd, dt)
+	if counted:
+		hz.stats.stepped(Time.get_ticks_usec() - began)
 	in_tick = false
 	_in_tick = false
 
@@ -188,6 +225,7 @@ func _after_steps(cd: HZCard, dt: float) -> void:
 	step_sprites(cd, dt)
 	step_emitters(cd, dt)
 	follow_camera(cd, dt)
+	HZFollow3D.poll(hz.view3d) # (the 3D cameras that follow, after what the step moved: FOLLOW-CAMERA-3D-SPEC-ja.md §4.1)
 	_shake_step()
 	step_picture_layers(cd, dt)
 	for t in touches(cd):
@@ -448,6 +486,7 @@ func take_input(first: bool) -> void:
 		controls_before = controls
 	in_tick = true
 	_note_device()
+	hz.dialogue.released()
 
 
 func key_bit(k: int, before: bool) -> bool:
@@ -501,6 +540,15 @@ func key_index(name: String) -> int:
 	return n if n >= 0 else -1
 
 
+## The place of a key of the keyboard in the keysDown order, or -1
+func key_place(code: int) -> int:
+	var all := _key_list()
+	for i in all.size():
+		if code in all[i]:
+			return i
+	return -1
+
+
 ## A pad button by number (1-32) or a direction of the hat: its bit, or 0
 static func pad_bit(name: String) -> int:
 	var k := name.strip_edges().to_lower()
@@ -550,7 +598,7 @@ func _note_device() -> void:
 
 # ---------------------------------------------------------------------------------------------- actions (INPUT-TOUCH-PWA-SPEC-ja.md §3)
 
-const STANDARD_ACTIONS := "left: left, a, pad left, pad x-, touch\nright: right, d, pad right, pad x+, touch\nup: up, w, pad up, pad y-, touch\ndown: down, s, pad down, pad y+, touch\nmove x: left right, a d, pad left right, pad x, touch\nmove y: up down, w s, pad up down, pad y, touch\nok: space, z, return, pad 1, touch, \"OK\"\ncancel: x, escape, backspace, pad 2, touch, \"Cancel\"\nstart: p, pad 10, \"Start\""
+const STANDARD_ACTIONS := "left: left, a, pad left, pad x-, touch\nright: right, d, pad right, pad x+, touch\nup: up, w, pad up, pad y-, touch\ndown: down, s, pad down, pad y+, touch\nmove x: left right, a d, pad left right, pad x, touch\nmove y: up down, w s, pad up down, pad y, touch\nok: space, z, return, pad 1, touch, \"OK\"\ncancel: x, escape, backspace, pad 2, touch, \"Cancel\"\nstart: p, pad 10, \"Start\"\nlook x: pad rx\nlook y: pad ry"
 const DEAD_ZONE := 0.2
 enum {B_KEY, B_KEYS, B_PAD, B_PADS, B_PAD_SIDE, B_PAD_AXIS, B_MOUSE}
 var _actions: Variant = null
@@ -743,7 +791,7 @@ const FUNCTIONS := ["keyheld", "keypressed", "keyreleased", "mouseheld", "mousep
 	"actionheld", "actionpressed", "actionreleased", "actionaxis", "actionvector", "actiondevice",
 	"spritesat", "spritesin", "spritesof", "nearestsprite", "spritehits", "spritestouch", "clicksprite",
 	"tileat", "tiletypeat", "solidat", "cellat", "cellrect", "tilemapfromtext", "stageloc", "cardloc",
-	"savedvalue", "savedata", "saveslot", "saveslots"]
+	"savedvalue", "savedata", "saveslot", "saveslots", "tweens", "soundchannels", "currentdialogue", "walkpath2d", "walkpoint2d", "cellpath", "cellreach"]
 
 
 ## A game function's value; [error text] when it fails; null when the name is not one
@@ -793,6 +841,14 @@ func function(m: HZMessage, name: String, args: Array) -> Variant:
 			return HZSprite.num(v[i] if i < v.size() else 0.0)
 		"gamepaused":
 			return paused
+		"soundchannels":
+			return hz.channels.list()
+		"tweens":
+			return hz.tweens.list()
+		"currentdialogue":
+			return hz.dialogue.property(name)
+		"walkpath2d", "walkpoint2d", "cellpath", "cellreach":
+			return walk_function(name, p)
 		"framecount":
 			return frame_count()
 		"gametime":
@@ -809,6 +865,8 @@ func function(m: HZMessage, name: String, args: Array) -> Variant:
 			var a = action(p[0] if not p.is_empty() else "")
 			if a is String:
 				return [a]
+			if hz.dialogue.taken(a.name):
+				return "0" if name == "actionaxis" else false
 			match name:
 				"actionheld":
 					return action_held(a, false)
@@ -827,8 +885,8 @@ func function(m: HZMessage, name: String, args: Array) -> Variant:
 				return [ax]
 			if ay is String:
 				return [ay]
-			var x := action_value(ax, false)
-			var y := action_value(ay, false)
+			var x := 0.0 if hz.dialogue.taken(ax.name) else action_value(ax, false)
+			var y := 0.0 if hz.dialogue.taken(ay.name) else action_value(ay, false)
 			var l := sqrt(x * x + y * y)
 			if l > 1:
 				x /= l
@@ -839,6 +897,72 @@ func function(m: HZMessage, name: String, args: Array) -> Variant:
 		"tileat", "tiletypeat", "solidat", "cellat", "cellrect", "tilemapfromtext", "stageloc", "cardloc":
 			return tile_function(name, p)
 	return sprite_function(name, p)
+
+
+# ---------------------------------------------------------------------------------------------- ways (PATHFINDING-2D-SPEC-ja.md §3.4, §3.5)
+
+## The numbers among the parameters from one on, so many (a point or a cell may be one parameter: "3,4"), and the next
+## parameter: [values, at]; an error's text
+func _walk_numbers(p: Array, from: int, count: int, usage: String) -> Variant:
+	var v := PackedFloat64Array()
+	var at := from
+	while v.size() < count:
+		if at >= p.size():
+			return usage
+		for s: String in p[at].split(","):
+			if v.size() == count:
+				return usage
+			if not s.strip_edges().is_valid_float():
+				return hz._t("Expected a number here: %s", "ここには数が要ります: %s") % s
+			v.append(s.strip_edges().to_float())
+		at += 1
+	return [v, at]
+
+
+## walkPath2D, walkPoint2D, cellPath, cellReach (Walk2DWords.run): the value, or [error]
+func walk_function(name: String, p: Array) -> Variant:
+	if name == "walkpoint2d":
+		var usage: String = hz._t("Use walkPoint2D(x, y [, width, height])", "walkPoint2D(x, y [, 幅, 高さ]) と書いてください")
+		var n = _walk_numbers(p, 0, 2, usage)
+		if n is String:
+			return [n]
+		var size := PackedFloat64Array([0, 0])
+		if n[1] < p.size():
+			var more = _walk_numbers(p, n[1], 2, usage)
+			if more is String:
+				return [more]
+			size = more[0]
+		return hz.walks.point(n[0][0], n[0][1], size[0], size[1])
+	var usage: String = hz._t("Use walkPath2D(sprite, x, y)", "walkPath2D(スプライト, x, y) と書いてください")
+	if name == "cellpath":
+		usage = hz._t("Use cellPath(map, column, row, toColumn, toRow [, walls [, 4 or 8]])",
+			"cellPath(地図, 列, 行, 行き先の列, 行き先の行 [, 壁の字 [, 4 か 8]]) と書いてください")
+	elif name == "cellreach":
+		usage = hz._t("Use cellReach(map, column, row, steps [, walls [, 4 or 8]])",
+			"cellReach(地図, 列, 行, 歩数 [, 壁の字 [, 4 か 8]]) と書いてください")
+	if p.size() < 2:
+		return [usage]
+	var n = _walk_numbers(p, 1, {"walkpath2d": 2, "cellpath": 4, "cellreach": 3}[name], usage)
+	if n is String:
+		return [n]
+	if name == "walkpath2d":
+		var sp := sprite_of_text(p[0])
+		if sp == null:
+			return [hz._t("No such sprite: %s", "そのスプライトはありません: %s") % p[0]]
+		return hz.walks.path(sp, n[0][0], n[0][1])
+	var ways := 4
+	var w: String = p[n[1] + 1].strip_edges() if n[1] + 1 < p.size() else ""
+	if w == "8":
+		ways = 8
+	elif w != "" and w != "4":
+		return [hz._t("The ways to step are 4 or 8: %s", "進む向きの数は 4 か 8 です: %s") % w]
+	var g := HZPathGrid2D.board(p[0], p[n[1]] if n[1] < p.size() and p[n[1]] != "" else "#")
+	if g == null:
+		return [hz._t("This map is too big to walk on: %s cells at most", "この地図は大きすぎて歩く道を探せません。マスは %s までです") % str(HZPathGrid2D.MAX_CELLS)]
+	var c := PackedInt32Array()
+	for x in n[0]:
+		c.append(int(floorf(x)))
+	return g.cell_path(c[0], c[1], c[2], c[3], ways) if name == "cellpath" else g.cell_reach(c[0], c[1], c[2], ways)
 
 
 # ---------------------------------------------------------------------------------------------- sprites (§3, §4)
@@ -922,7 +1046,11 @@ func _moving(cd: HZCard) -> bool:
 	for sp in shown(cd):
 		if sp.vx != 0 or sp.vy != 0 or sp.tile_collide:
 			return true
-	return tiles_animated(cd)
+		if sp.animation != "" and sp.frame == 0:
+			var a := animation(sp.animation)
+			if a != null and a.plays(sp):
+				return true
+	return tiles_animated(cd) or hz.walks.on(cd)
 
 
 func alive(sp: Variant) -> bool:
@@ -979,7 +1107,8 @@ func _find_in(owner: Node, r: String, by_id: bool) -> HZSprite:
 	return null
 
 
-## A sprite in a text: [card|bkgnd] sprite <"name"|number|id n> [of …] (a long id too); null: none
+## A sprite in a text: [card|bkgnd] [sprite] <"name"|number|id n> [of …] (a long id, a name alone: spriteHits("Hero", "star"));
+## null: none (SpriteWords.sprite)
 func sprite_of_text(text: String) -> HZSprite:
 	var t := text.strip_edges()
 	var lower := t.to_lower()
@@ -994,10 +1123,9 @@ func sprite_of_text(text: String) -> HZSprite:
 			layer = "background"
 			t = t.substr(w.length()).strip_edges()
 			lower = t.to_lower()
-	if not lower.begins_with("sprite "):
-		return null
-	t = t.substr(7).strip_edges()
-	lower = t.to_lower()
+	if lower.begins_with("sprite "):
+		t = t.substr(7).strip_edges()
+		lower = t.to_lower()
 	var by_id := lower.begins_with("id ")
 	if by_id:
 		t = t.substr(3).strip_edges()
@@ -1039,13 +1167,19 @@ var _hits := {}
 func _follow_spawn(cd: HZCard) -> void:
 	if cd == _visit:
 		return
-	for o in _spawned:
-		if o is HZSprite and is_instance_valid(o) and not o.dead:
+	# (a copy: remove_sprite and remove_emitter take theirs out of the list)
+	for o in _spawned.duplicate():
+		# (one already gone, an emitter that ended: asked what it is, it would stop this here, every frame)
+		if not is_instance_valid(o):
+			continue
+		if o is HZSprite and not o.dead:
 			remove_sprite(o, true)
-		elif o is HZEmitter2D and is_instance_valid(o):
+		elif o is HZEmitter2D:
 			remove_emitter(o, true)
-		elif o is HZNode3D and is_instance_valid(o) and o.world() != null:
+		elif o is HZNode3D and o.world() != null:
 			o.world().remove_node(o)
+		elif o is HZPart:
+			remove_part(o)
 	_spawned.clear()
 	_hits.clear()
 	_tile_hits.clear()
@@ -1056,8 +1190,7 @@ func _follow_spawn(cd: HZCard) -> void:
 
 
 func spawn_limit() -> int:
-	var n: int = hz.stack.data.spawn_limit if hz.stack != null else 0
-	return MAX_SPAWNED if n <= 0 else n
+	return int(hz.stack_setting(&"spawnlimit"))
 
 
 ## The next id of a spawned thing (the spawnLimit checked): -1 when there are too many
@@ -1096,6 +1229,33 @@ func spawn_sprite(owner: Node, sprite_name: String, template_id: int) -> HZSprit
 	return sp
 
 
+## duplicate sprite: a kept copy over it with the next id, with its name, values, template and script (OSprite.copy)
+func duplicate_sprite(sp: HZSprite) -> HZSprite:
+	var owner := sp.owner_layer()
+	if owner == null:
+		return null
+	# (made by its script: the handlers the export gave it)
+	var gd: Script = sp.get_script()
+	var c: HZSprite = gd.new()
+	sp.copy_values_to(c)
+	c.hz_id = next_id(owner)
+	c.hz_name = sp.hz_name
+	c.template_id = sp.template_id
+	if sp.has_meta(&"hz_script_text"):
+		c.set_meta(&"hz_script_text", sp.get_meta(&"hz_script_text"))
+	_holder_made(owner).add_child(c)
+	depth_changed()
+	return c
+
+
+## A button, field or shape spawn made, taken off its card without a message (SpriteLayer.remove)
+func remove_part(p: HZPart) -> void:
+	_spawned.erase(p)
+	if p.get_parent() != null:
+		p.get_parent().remove_child(p)
+	hz.free_node(p)
+
+
 ## create sprite: a kept one with the next id of the owner
 func create_sprite(owner: Node, sprite_name: String, template_id: int) -> HZSprite:
 	var sp := _from_template(template_id) if template_id != 0 else HZSprite.new()
@@ -1109,24 +1269,28 @@ func create_sprite(owner: Node, sprite_name: String, template_id: int) -> HZSpri
 	return sp
 
 
+## The next id of an owner's sprites, tile layers, picture layers and emitters, counted together (SpriteLayer.nextId)
 func next_id(owner: Node) -> int:
 	var id: int = owner.last_sprite_id + 1
 	var h := holder(owner)
 	if h != null:
 		for k in h.get_children():
-			if (k is HZSprite and not k.spawned) or (k is HZEmitter2D and not k.spawned) or k is HZTileLayer:
+			if (k is HZSprite and not k.spawned) or (k is HZEmitter2D and not k.spawned) or k is HZTileLayer or k is HZPictureLayer2D:
 				id = maxi(id, int(k.hz_id) + 1)
 	owner.last_sprite_id = id
 	return id
 
 
 func _from_template(template_id: int) -> HZSprite:
-	var i: int = hz.stack.data.template_ids.find(template_id)
+	var t := _template2d(template_id)
 	var sp: HZSprite = null
-	if i >= 0:
-		var scene := load(hz.stack.data.template_scenes[i]) as PackedScene
+	if t.has("scene"):
+		var scene := load(t.scene) as PackedScene
 		if scene != null:
 			sp = scene.instantiate() as HZSprite
+	elif t.has("made"):
+		sp = HZSprite.new()
+		(t.made as HZTemplate).sprite.copy_values_to(sp)
 	if sp == null:
 		sp = HZSprite.new()
 	sp.template_id = template_id
@@ -1148,7 +1312,7 @@ func remove_sprite(sp: HZSprite, quiet: bool = false) -> void:
 		var o = p.get_parent() if p != null else null
 		if o != null:
 			hz.changes.dirty = true
-	sp.queue_free()
+	hz.free_node(sp)
 
 
 ## delete sprite (and delete me, other): a spawned one gets despawned first
@@ -1159,16 +1323,23 @@ func delete_sprite(sp: HZSprite) -> void:
 		remove_sprite(sp)
 
 
-## delete spawned: everything spawn made on this card, in the order made
+## delete spawned: everything spawn made on this card, in the order made, the buttons, fields and shapes last (no
+## deleteButton or deleteField: SpriteLayer.removeParts)
 func delete_spawned() -> void:
-	for o in _spawned.duplicate():
+	var all := _spawned.duplicate()
+	for o in all:
+		if not is_instance_valid(o):
+			continue
 		if o is HZSprite and alive(o):
 			await delete_sprite(o)
-		elif o is HZEmitter2D and is_instance_valid(o):
+		elif o is HZEmitter2D:
 			remove_emitter(o)
-		elif o is HZNode3D and is_instance_valid(o) and o.world() != null:
+		elif o is HZNode3D and o.world() != null:
 			o.world().delete_node(o)
-	_spawned = _spawned.filter(func(o): return is_instance_valid(o) and not (o is HZNode3D and o.is_queued_for_deletion()))
+	for o in all:
+		if is_instance_valid(o) and o is HZPart and not hz.is_leaving(o):
+			remove_part(o)
+	_spawned = _spawned.filter(func(o): return is_instance_valid(o) and not (o is HZNode3D and hz.is_leaving(o)))
 
 
 ## delete sprites of group g: the spawned ones of the group
@@ -1183,14 +1354,164 @@ func delete_group(g: String) -> void:
 # ---- templates (§4.3)
 
 var _template_objs := {}
+## The stack's template2Ds in their order (null: not read yet): [{id, name, scene, script}] of the export, then those
+## create template2D makes while the game runs: {id, name, made: its HZTemplate}
+var _templates2d = null
+## The last id a behavior or template got (OStack.lastBehaviorId: a deleted one's is not given again)
+var _last_behavior_id := 0
+
+
+func templates2d() -> Array:
+	if _templates2d == null:
+		_templates2d = []
+		var d = hz.stack.data
+		for i in d.template_ids.size():
+			_templates2d.append({"id": int(d.template_ids[i]), "name": d.template_names[i], "scene": d.template_scenes[i],
+				"script": d.template_scripts[i]})
+	return _templates2d
+
+
+func _template2d(id: int) -> Dictionary:
+	for t in templates2d():
+		if t.id == id:
+			return t
+	return {}
+
+
+## The object of a template2D (its name, id, number and script: the template2D "Enemy"); null: no such template
+func template2d_object(id: int) -> HZTemplate:
+	var t := _template2d(id)
+	if t.is_empty():
+		return null
+	if t.has("made"):
+		return t.made
+	var obj := _behavior_obj(id)
+	if obj == null:
+		# (an exported one with no script of its own)
+		obj = HZTemplate.new()
+		obj.hz_id = id
+		obj.hz_name = t.name
+		obj.name = "Template " + str(id)
+		add_child(obj)
+		_template_objs[id] = obj
+	return obj
+
+
+## The place of a template among the stack's template2Ds (from 1), 0: none of them (a template3D)
+func template2d_number(t: HZTemplate) -> int:
+	var all := templates2d()
+	for i in all.size():
+		if all[i].id == t.hz_id:
+			return i + 1
+	return 0
+
+
+func rename_template2d(t: HZTemplate, nm: String) -> void:
+	_template2d(t.hz_id).name = nm
+	t.hz_name = nm
+
+
+## Why a behavior or template cannot have the name (OBehavior.checkName: the stack's behaviors and templates have names of
+## their own), "": it can
+func behavior_name_refused(nm: String, but: HZTemplate = null) -> String:
+	var n := nm.strip_edges()
+	if n.is_empty():
+		return HZ._t("A behavior needs a name", "ビヘイビアには名前が必要です")
+	if n.contains("\n") or n.contains("\r") or n.contains("\""):
+		return HZ._t("Behavior names cannot contain quotes or returns", "ビヘイビアの名前に引用符や改行は使えません")
+	var lower := n.to_lower()
+	var taken := false
+	for x in hz.stack.data.behavior_names:
+		taken = taken or str(x).to_lower() == lower
+	for t in templates2d():
+		taken = taken or (str(t.name).to_lower() == lower and (but == null or t.id != but.hz_id))
+	for t in templates3d():
+		taken = taken or (t.hz_name.to_lower() == lower and t != but)
+	return HZ._t("There is already a behavior named %s" % n, "%s という名前のビヘイビアは既にあります" % n) if taken else ""
+
+
+## The id of a new behavior or template (OBehavior.create)
+func _next_behavior_id() -> int:
+	var id: int = maxi(_last_behavior_id, hz.stack.data.last_behavior_id) + 1
+	for x in hz.stack.data.behavior_ids:
+		id = maxi(id, int(x) + 1)
+	for t in templates2d():
+		id = maxi(id, t.id + 1)
+	for x in _template_objs:
+		id = maxi(id, int(x) + 1)
+	_last_behavior_id = id
+	return id
+
+
+## create template2D "name" from sprite …: a template of the sprite as it is now (SpriteLayer.makeTemplate); the sprite's
+## script becomes the template's, and the sprite one made from it. The template, or the error's text
+func make_template2d(nm: String, from: HZSprite) -> Variant:
+	var n := nm if not nm.strip_edges().is_empty() else (from.hz_name if from.hz_name != "" else "Sprite")
+	var why := behavior_name_refused(n)
+	if why != "":
+		return why
+	var t := HZTemplate.new()
+	t.hz_id = _next_behavior_id()
+	t.hz_name = n.strip_edges()
+	t.name = "Template " + str(t.hz_id)
+	hz.set_script_text(t, hz.script_of(from))
+	hz.set_script_text(from, "")
+	t.sprite = HZSprite.new()
+	from.copy_values_to(t.sprite)
+	# (HyperZebra keeps it as text: its numbers with four decimals, ONode3D.num)
+	for pr in t.sprite.get_property_list():
+		if pr.usage & PROPERTY_USAGE_SCRIPT_VARIABLE and pr.usage & PROPERTY_USAGE_STORAGE:
+			var v: Variant = t.sprite.get(pr.name)
+			if v is float:
+				t.sprite.set(pr.name, _four(v))
+			elif v is PackedFloat64Array:
+				for i in v.size():
+					v[i] = _four(v[i])
+				t.sprite.set(pr.name, v)
+	add_child(t)
+	_template_objs[t.hz_id] = t
+	templates2d().append({"id": t.hz_id, "name": t.hz_name, "made": t})
+	from.template_id = t.hz_id
+	return t
+
+
+static func _four(v: float) -> float:
+	return floorf(v * 10000.0 + 0.5) / 10000.0
+
+
+## delete template2D: not while kept sprites are made from it (OBehavior.delete; those spawned go with the card). "" or why not
+func delete_template2d(t: HZTemplate) -> String:
+	var users := PackedStringArray()
+	for o in layers_using(hz.stack.data.template_ids.has(t.hz_id)):
+		for sp in sprites_of(o):
+			if sp.template_id == t.hz_id and not sp.spawned:
+				users.append(("bkgnd" if o is HZBackground else "card") + " sprite " + ("\"" + sp.hz_name + "\"" if sp.hz_name != "" else "id " + str(sp.hz_id)))
+	if not users.is_empty():
+		return HZ._t("Behavior %s is still used by %s", "ビヘイビア %s は %s が使用中です") % [t.hz_name,
+			", ".join(users.slice(0, 5)) + (", …" if users.size() > 5 else "")]
+	templates2d().erase(_template2d(t.hz_id))
+	_template_objs.erase(t.hz_id)
+	hz.free_node(t)
+	return ""
+
+
+## The cards and backgrounds whose sprites and layers may use a template or tileset: those made so far, or every one (a
+## template or tileset of the export: a card not shown yet may have it; HyperZebra has all the stack's cards at hand)
+func layers_using(of_export: bool) -> Array:
+	if of_export:
+		for i in hz.stack.data.card_ids.size():
+			hz._card_node(i)
+	return hz.shared_bg.values() + hz.cards.values()
 
 
 ## The template2D object whose script runs for the sprite, or the template3D's for a 3D node (OBehavior.of; null: none)
 func template_of(sp: Variant) -> HZTemplate:
 	var id := 0
+	if not is_instance_valid(sp):
+		return null
 	if sp is HZSprite:
 		id = sp.template_id
-	elif sp is HZNode3D and is_instance_valid(sp):
+	elif sp is HZNode3D:
 		id = sp.behavior_id
 	return null if id == 0 else _behavior_obj(id)
 
@@ -1209,7 +1530,7 @@ func behavior_of(obj: Variant) -> HZTemplate:
 	if have != null:
 		obj.remove_meta(&"behavior_code")
 		if is_instance_valid(have):
-			have.queue_free()
+			hz.free_node(have)
 	if id == 0:
 		return null
 	var made := _behavior_new(id)
@@ -1240,12 +1561,12 @@ func _behavior_new(id: int) -> HZTemplate:
 	var d = hz.stack.data
 	var path := ""
 	var nm := ""
-	var i: int = d.template_ids.find(id)
-	if i >= 0:
-		path = d.template_scripts[i]
-		nm = d.template_names[i]
+	var t2 := _template2d(id)
+	if not t2.is_empty():
+		path = t2.get("script", "")
+		nm = t2.name
 	else:
-		i = d.behavior_ids.find(id)
+		var i: int = d.behavior_ids.find(id)
 		if i >= 0:
 			path = d.behavior_scripts[i]
 			nm = d.behavior_names[i]
@@ -1270,9 +1591,9 @@ func behavior_name(id: int) -> String:
 	var i: int = d.behavior_ids.find(id)
 	if i >= 0:
 		return d.behavior_names[i]
-	i = d.template_ids.find(id)
-	if i >= 0:
-		return d.template_names[i]
+	var t2 := _template2d(id)
+	if not t2.is_empty():
+		return t2.name
 	var t = _template_objs.get(id)
 	return t.hz_name if t != null else ""
 
@@ -1290,8 +1611,8 @@ func set_behavior(obj: Node, value: String) -> String:
 		if d.behavior_names[i].to_lower() == lower:
 			obj.behavior_id = d.behavior_ids[i]
 			return ""
-	for i in d.template_ids.size():
-		if d.template_names[i].to_lower() == lower:
+	for t in templates2d():
+		if t.name.to_lower() == lower:
 			return HZ._t("%s is a template2D: set the template of a sprite to it" % v, "%s は template2D です。スプライトの template に設定してください" % v)
 	for t in templates3d():
 		if t.hz_name.to_lower() == lower:
@@ -1329,22 +1650,10 @@ func make_template3d(nm: String, from: HZNode3D) -> Variant:
 	if from.kind != HZNode3D.MODEL:
 		return HZ._t("A template3D is made from a model3D", "template3D はモデル(model3D)から作ります")
 	var n := nm.strip_edges() if not nm.strip_edges().is_empty() else from.hz_name.strip_edges()
-	if n.is_empty():
-		return HZ._t("A behavior needs a name", "ビヘイビアには名前が必要です")
-	if n.contains("\n") or n.contains("\r") or n.contains("\""):
-		return HZ._t("Behavior names cannot contain quotes or returns", "ビヘイビアの名前に引用符や改行は使えません")
-	var taken := false
-	for x in hz.stack.data.template_names + hz.stack.data.behavior_names:
-		taken = taken or str(x).to_lower() == n.to_lower()
-	for t in templates3d():
-		taken = taken or t.hz_name.to_lower() == n.to_lower()
-	if taken:
-		return HZ._t("There is already a behavior named %s" % n, "%s という名前のビヘイビアは既にあります" % n)
-	var id := 1
-	for x in hz.stack.data.template_ids + hz.stack.data.behavior_ids:
-		id = maxi(id, int(x) + 1)
-	for x in _template_objs:
-		id = maxi(id, int(x) + 1)
+	var why := behavior_name_refused(n)
+	if why != "":
+		return why
+	var id := _next_behavior_id()
 	var t := HZTemplate.new()
 	t.hz_id = id
 	t.hz_name = n
@@ -1393,20 +1702,19 @@ func template_id_of(ref: String) -> int:
 		r = r.substr(3).strip_edges()
 	if r.length() > 1 and r.begins_with("\"") and r.ends_with("\""):
 		r = r.substr(1, r.length() - 2)
-	var d = hz.stack.data
-	for i in d.template_ids.size():
-		if by_id and str(d.template_ids[i]) == r or not by_id and d.template_names[i].to_lower() == r.to_lower():
-			return d.template_ids[i]
+	var all := templates2d()
+	for t in all:
+		if by_id and str(t.id) == r or not by_id and t.name.to_lower() == r.to_lower():
+			return t.id
 	if not by_id and r.is_valid_int() and r.length() < 9:
 		var n := r.to_int()
-		if n >= 1 and n <= d.template_ids.size():
-			return d.template_ids[n - 1]
+		if n >= 1 and n <= all.size():
+			return all[n - 1].id
 	return 0
 
 
 func template_name(id: int) -> String:
-	var i: int = hz.stack.data.template_ids.find(id) if hz.stack != null else -1
-	return hz.stack.data.template_names[i] if i >= 0 else ""
+	return _template2d(id).get("name", "") if hz.stack != null else ""
 
 
 # ---- pictures
@@ -1425,6 +1733,18 @@ func icon_texture(ref: String) -> Texture2D:
 		t = load(path) as Texture2D
 	_textures[k] = t
 	return t
+
+
+var _animations := {}
+
+
+## A stack animation by name or id (null: none, or not one it can read)
+func animation(ref: String) -> HZAnimation:
+	var k := ref.strip_edges().to_lower()
+	if not _animations.has(k):
+		var path = hz.stack.data.animations.get(k) if hz.stack != null else null
+		_animations[k] = null if path == null else HZAnimation.read(FileAccess.get_file_as_bytes(path))
+	return _animations[k]
 
 
 ## A colour as an author types it: r,g,b (0-255), a name, #RGB, #RRGGBB, #AARRGGBB; null when not one
@@ -1469,7 +1789,9 @@ func step_sprites(cd: HZCard, dt: float) -> void:
 				s.x += s.vx * dt
 				s.y += s.vy * dt
 			if s.frame == 0 and s.animation != "":
-				s.animation_time += dt
+				var a := animation(s.animation)
+				if a != null and a.ends.size() > 1:
+					s.animation_time += dt
 	step_tiles(cd, dt)
 
 
@@ -1758,7 +2080,8 @@ func _front(cd: HZCard) -> Array:
 # ---- the layer's settings: card and background properties (§3.2)
 
 const LAYER_PROPS := ["spritelayer", "spritescroll", "hitgroups", "spritezoom", "spritefollow", "camerashake",
-	"spritefollowlag", "spritedeadzone", "spritelookahead", "spritepixelsnap", "spritebounds", "spritefollowrect", "steprate"]
+	"spritefollowlag", "spritedeadzone", "spritelookahead", "spritepixelsnap", "spritebounds", "spritefollowrect", "steprate",
+	"walkcell"]
 
 
 ## A card's or background's layer property, or null when the name is not one
@@ -1802,6 +2125,8 @@ func layer_property(o: HZLayer, p: String) -> Variant:
 				var w := HZWorld3D.of(o, false)
 				r = w.step_rate if w != null else 60.0
 			return n.call(r)
+		"walkcell":
+			return n.call(hz.walks.cell_of(o) if o is HZCard else (o.walk_cell if o.walk_cell > 0 else HZWalk2D.DEFAULT_CELL))
 	return null
 
 
@@ -1897,6 +2222,13 @@ func set_layer_property(o: HZLayer, p: String, value: String) -> Variant:
 			if v.to_float() < 0 or v.to_float() > 1000:
 				return HZ._t("stepRate must be 0 to 1000", "stepRate は 0 から 1000 です")
 			o.step_rate = v.to_float()
+			return ""
+		"walkcell":
+			if v != "" and not v.is_valid_float():
+				return hz._t("%s requires a number", "%sには数値が必要です") % "walkCell"
+			if v != "" and not (v.to_float() >= 2 and v.to_float() <= 1000):
+				return hz._t("walkCell is 2 to 1000", "walkCell は 2 から 1000 までです")
+			o.walk_cell = v.to_float() if v != "" else 0.0
 			return ""
 		"camerashake":
 			return "Can't set the cameraShake"
@@ -2015,6 +2347,14 @@ func shake(whole_card: bool, strength: float, secs: float, frequency: float, rot
 		_shake_whole = s
 	else:
 		_shake_cam = s
+
+
+## stop shaking camera | card: still now (CameraShake.stop)
+func stop_shaking(whole_card: bool) -> void:
+	if whole_card:
+		_shake_whole = null
+	else:
+		_shake_cam = null
 
 
 func _shake_step() -> void:
@@ -2332,10 +2672,65 @@ func _save_changed() -> void:
 func _process(_delta: float) -> void:
 	if _save_dirty and Time.get_ticks_msec() - _save_dirty_at >= 1000:
 		save_flush()
+	if _read_at >= 0 and Time.get_ticks_msec() - _read_at >= 1000:
+		_read_flush()
 
 
 func _exit_tree() -> void:
 	save_flush()
+	_read_flush()
+
+
+# ---- the lines of dialogues read (DIALOGUE-SPEC-ja.md §7): for all the slots, beside them
+
+## The most lines kept
+const MOST_READ := 80000
+## The lines (HZDialogue.print_of) in the order they were read; null: the file was not looked at yet
+var _read: Variant = null
+## When the first one not written yet was read (ms; -1: all are written)
+var _read_at := -1
+## Something asks for them (the dialogueSkip): a stack whose scripts never say it leaves no file
+var keep_read := false
+
+
+func _read_ensure() -> void:
+	if _read != null:
+		return
+	_read = {}
+	var path := _slot_path(".read")
+	if not FileAccess.file_exists(path):
+		return
+	var o = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if o is Dictionary and o.get("read") is String:
+		var all: String = o.read
+		for i in range(0, all.length() - 10, 11):
+			_read[all.substr(i, 11)] = true
+
+
+func was_read(mark: String) -> bool:
+	_read_ensure()
+	return _read.has(mark)
+
+
+func read_line(mark: String) -> void:
+	_read_ensure()
+	if _read.has(mark) or _read.size() >= MOST_READ:
+		return
+	_read[mark] = true
+	if _read_at < 0:
+		_read_at = Time.get_ticks_msec()
+
+
+func _read_flush() -> void:
+	if _read_at < 0 or hz.stack == null or not (keep_read or hz.stack.data.dialogue_skip):
+		return
+	_read_at = -1
+	var path := _slot_path(".read")
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f != null:
+		f.store_string("{\"format\":1,\"read\":\"" + "".join(PackedStringArray(_read.keys())) + "\"}")
+		f.close()
 
 
 func save_function(name: String, p: Array) -> Variant:
@@ -2361,7 +2756,8 @@ func save_function(name: String, p: Array) -> Variant:
 			var dir := DirAccess.open("user://Saves/" + _safe(save_id()))
 			if dir != null:
 				for f in dir.get_files():
-					if not f.ends_with(".json"):
+					# (beside the slots: the lines of dialogues read)
+					if not f.ends_with(".json") or _unsafe(f).begins_with("."):
 						continue
 					var o = JSON.parse_string(FileAccess.get_file_as_string(dir.get_current_dir() + "/" + f))
 					var saved := 0
@@ -2629,6 +3025,61 @@ func tilesets() -> Array:
 					if d is Dictionary and int(d.get("id", 0)) > 0:
 						_tilesets.append(HZTileset.from_dict(d))
 	return _tilesets
+
+
+## create tileset2D: a tileset of the stack with the next id (TileLayers.createTileset). The tileset, or the error's text
+func create_tileset(nm: String, picture: String, tw: int, th: int) -> Variant:
+	var id := 1
+	for t in tilesets():
+		if nm != "" and t.name.to_lower() == nm.to_lower():
+			return HZ._t("There is already a tileset2D named %s", "%s という tileset2D はもうある") % nm
+		id = maxi(id, t.id + 1)
+	if tw < 1 or th < 1 or tw > 1024 or th > 1024:
+		return HZ._t("tileSize is 1 to 1024", "tileSize は 1 から 1024")
+	var ts := HZTileset.new()
+	ts.id = id
+	ts.name = nm
+	ts.picture = picture.strip_edges()
+	ts.tile_w = tw
+	ts.tile_h = th
+	tilesets().append(ts)
+	return ts
+
+
+## delete tileset2D: not while a layer uses it (TileLayers.deleteTileset). "" or why not
+func delete_tileset(ts: HZTileset) -> String:
+	for o in layers_using(ts.exported):
+		for l in tile_layers_of(o):
+			if l.tileset_id == ts.id:
+				return HZ._t("%s is used by %s", "%s は %s が使っている") % [ts.short_name(),
+					("bkgnd " if o is HZBackground else "card ") + l.short_name()]
+	tilesets().erase(ts)
+	return ""
+
+
+## create tileLayer2D: an empty layer of cols by rows cells of a card or background, with the owner's next id
+## (TileLayers.create). The layer, or the error's text
+func create_tile_layer(owner: Node, nm: String, tileset_id: int, cols: int, rows: int) -> Variant:
+	var l := HZTileLayer.new()
+	var why := l.resize(cols, rows)
+	if why != "":
+		l.free()
+		return why
+	l.hz_id = next_id(owner)
+	l.hz_name = nm
+	l.tileset_id = tileset_id
+	_holder_made(owner).add_child(l)
+	return l
+
+
+## create pictureLayer2D: a picture layer of a card or background with the owner's next id (PictureLayers.create)
+func create_picture_layer(owner: Node, nm: String, picture: String) -> HZPictureLayer2D:
+	var l := HZPictureLayer2D.new()
+	l.hz_id = next_id(owner)
+	l.hz_name = nm
+	l.picture = picture
+	_holder_made(owner).add_child(l)
+	return l
 
 
 func tileset_by_id(id: int) -> HZTileset:
@@ -3403,7 +3854,7 @@ func remove_emitter(e: Node, quiet: bool = false) -> void:
 	_spawned.erase(em)
 	if not quiet and not em.spawned:
 		hz.changes.dirty = true
-	em.queue_free()
+	hz.free_node(em)
 
 
 ## emitter2D "Rain", card emitter2D 2, emitter2D id 7 (Emitters.find: an id, a name, a number; the card's, then its

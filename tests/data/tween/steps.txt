@@ -1,0 +1,297 @@
+# The steps of the tween checks (TWEEN-SPEC-ja.md §14): the same stack played by HyperZebra (tests/TweenExportCheck.java), by
+# Godot (tests/data/godot/tween.gd) and, the cards it has, by OpenXTalk (tools/oxt-export/tween-check.sh).
+#   card <name>      goes there
+#   case <handler>   clean and putBack, then the handler: what follows is about it
+#   send <handler>   another handler, with nothing cleaned
+#   do <line>        a line of its own
+#   ticks <n>        so many 60ths of a second go by
+#   real <s>         so many seconds of the real clock (Godot's frames here are not real time; its 3D particles go by it)
+#   show <expr>      the value has to be the same
+#   near <d> <expr>  its numbers may differ by d (a moment on the way: the steps are not at the same instant)
+# (the last values and the order of the messages are with show)
+card Plain
+case toPlace
+ticks 15
+near 20 the loc of card button "B"
+show the tweening of card button "B"
+show the tweens
+ticks 30
+show the loc of card button "B"
+show the tweening of card button "B"
+show gLog
+case byPlace
+ticks 30
+show the loc of card button "B"
+show gLog
+case together
+ticks 30
+show gLog
+show gSaw
+show gValue
+show the height of card shape "Box"
+show the fill of card shape "Box"
+show the width of card shape "Box"
+show the rect of card shape "Box"
+case manyParts
+ticks 25
+show the rect of card shape "Box"
+show the opacity of card shape "Box"
+show the stroke of card shape "Box"
+show the textSize of card field "F"
+show the topLeft of card field "F"
+show gLog
+case sizes
+ticks 30
+show the rect of card button "B"
+show the rect of card field "F"
+show gLog
+case widthAndLeft
+ticks 30
+show the rect of card button "B"
+show the rect of card shape "Box"
+show gLog
+case thereAndBack
+ticks 45
+show the loc of card button "B"
+show gLog
+case twice
+ticks 25
+show the loc of card button "B"
+show gLog
+case forever
+ticks 100
+show the tweens
+near 45 the left of card button "B"
+send forever
+ticks 20
+show the number of lines in the tweens
+do stop tweens
+ticks 10
+show the tweens
+show gLog
+case later
+show the loc of card button "B"
+show the tweening of card button "B"
+ticks 10
+show the loc of card button "B"
+ticks 35
+show the loc of card button "B"
+show gLog
+case laterNow
+ticks 5
+do set the width of card button "B" to 60
+do set the loc of card button "B" to 30,30
+ticks 45
+show the loc of card button "B"
+show gLog
+case axes
+ticks 25
+show the topLeft of card button "B"
+show gLog
+case atOnce
+ticks 5
+show the loc of card button "B"
+show gLog
+case score
+ticks 30
+show gValue
+show gLog
+case scoreBy
+ticks 30
+show gLog
+show gValue
+case colourValue
+ticks 30
+show gValue
+show gLog
+case waitForIt
+ticks 30
+show gSaw
+show gLog
+case spinForIt
+ticks 30
+show gSaw
+show gLog
+case ownProperty
+ticks 20
+show the power of card button "B"
+show the glowColor of card button "B"
+show gLog
+case chain
+ticks 30
+show the topLeft of card button "B"
+show gLog
+case longOne
+ticks 20
+do set the left of card button "B" to 50
+ticks 5
+show the left of card button "B"
+show the tweens
+do stop tween "longValue"
+show the tweens
+ticks 10
+show gLog
+case longOne
+ticks 20
+do stop tweens of card button "B" at end
+show the loc of card button "B"
+show the tweens
+do stop tween "longValue" at end
+ticks 5
+show gLog
+case longOne
+ticks 20
+do tween the loc of card button "B" to 80,90 in 0.1 seconds as "instead"
+ticks 15
+show the loc of card button "B"
+show gLog
+do stop tweens
+case longOne
+ticks 30
+send pauseIt
+ticks 5
+do put the loc of card button "B" into gSaw
+ticks 60
+show the loc of card button "B" is gSaw
+show the tweening of card button "B"
+send resumeIt
+ticks 100
+show the loc of card button "B"
+show gLog
+case underWay
+ticks 10
+card Other
+show the tweens
+ticks 40
+show the loc of bkgnd button "Shared"
+show gLog
+card Plain
+show the loc of card button "B"
+show the rect of card shape "Box"
+show the tweens
+ticks 20
+show gLog
+case underWay
+ticks 10
+card Far
+show the tweens
+card Plain
+show the loc of bkgnd button "Shared"
+show the loc of card button "B"
+show gLog
+# the errors are the statement's
+case clean
+do tween the loc of card button "B" to 10 in 1 second
+show gErr
+do tween the name of card button "B" to 3 in 1 second
+show gErr
+do tween the loc of card button "B" to 10,20 in 1
+show gErr
+do tween the loc of card button "B" to 10,20
+show gErr
+do tween the loc of card button "B" to 10,20 in 1 second with easing "quick"
+show gErr
+do tween the loc of card button "B" to 10,20 in "x" seconds
+show gErr
+do tween the fill of card shape "Box" to "nothing" in 1 second
+show gErr
+do tween the opacity of card shape "Box" to 120 in 1 second
+show gErr
+do tween the loc of card button "B" to 10,20 in 0 seconds looping
+show gErr
+do tween the loc of card button "B" to 10,20 in 1 second looping 0 times
+show gErr
+do tween the mood of card button "B" to 3 in 1 second
+show gErr
+do tween "x" from 1 to "a" in 1 second
+show gErr
+do tween "x" to 5 in 1 second
+show gErr
+do stop tween
+show gErr
+do stop tweens card button "B"
+show gErr
+show the tweens
+card Game
+case sprites
+ticks 12
+near 25 the loc of sprite "Boy"
+near 15 the rotation of sprite "Boy"
+show the tweens
+ticks 45
+show the loc of sprite "Boy"
+show the rotation of sprite "Boy"
+show the scale of sprite "Boy"
+show the opacity of sprite "Boy"
+show gLog
+show gTicks > 30
+case spriteParts
+ticks 25
+show the rect of sprite "Boy"
+show the tint of sprite "Boy"
+show gLog
+case gone
+ticks 5
+do delete sprite "Gone"
+ticks 25
+show the loc of sprite "Boy"
+show the tweens
+show gLog
+show gErr
+case nodes
+ticks 9
+near 0.35 the position of model3D "Crate"
+near 4 the rotation of model3D "Crate"
+near 25 the color of model3D "Crate"
+show the tweens
+ticks 25
+show the position of model3D "Crate"
+near 0.001 the rotation of model3D "Crate"
+show the scale of model3D "Crate"
+show the color of model3D "Crate"
+show the position of camera3D "Eye"
+show gLog
+case spin3D
+ticks 35
+near 0.001 the rotation of model3D "Crate"
+show gLog
+case quaternion
+ticks 20
+near 0.0001 the quaternion of model3D "Crate"
+show gLog
+case worldTurn
+ticks 20
+near 0.001 the worldRotation of model3D "Crate"
+near 0.001 the worldPosition of model3D "Crate"
+show gLog
+case axes3D
+ticks 20
+show the scale of model3D "Crate"
+show gLog
+case material
+ticks 20
+show the color of material3D 1 of model3D "Crate"
+show the short name of material3D 1 of model3D "Crate"
+show the name of material3D 1 of model3D "Crate"
+show gLog
+case clean
+do tween the position of model3D "Crate" to 1,2 in 1 second
+show gErr
+do tween the rotation of model3D "Crate" to 1,2 in 1 second
+show gErr
+do tween the color of model3D "Crate" by 3 in 1 second
+show gErr
+do tween the loc of sprite "Nobody" to 1,2 in 1 second
+# (Godot's runtime has a text of its own for every statement about an object that is not there)
+show gErr is empty
+# a spawned emitter that ended by itself, then another card: the runtime goes on there
+case oneBurst
+real 1
+show there is a emitter3D "Pop"
+show gLog
+card Plain
+ticks 5
+case toPlace
+ticks 40
+show the loc of card button "B"
+show gLog

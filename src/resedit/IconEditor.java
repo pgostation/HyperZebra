@@ -58,7 +58,7 @@ import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingUtilities;
 
 
-public class IconEditor extends PCARDFrame implements IdeHostable {
+public class IconEditor extends PCARDFrame implements IdeHostable, UnappliedEdits {
 	private static final long serialVersionUID = 1L;
 
 	// the single-window IDE (GIde) shows the editor as one of its tabs. The constructor shows the window before its canvas
@@ -84,13 +84,28 @@ public class IconEditor extends PCARDFrame implements IdeHostable {
 	@Override public void superSetVisible(boolean visible){ super.setVisible(visible); }
 	@Override public boolean belongsTo(OStack stack){ return rsrc!=null && rsrc.ownerstack==stack; }
 	/** The picture as edited goes into the resource editor's working copy (Save Stack writes it to the stack). */
-	@Override public void applyDraft(){ if(rsrc!=null && !draftDropped) save(); }
-	private boolean draftDropped;
-	/** The picture differs from what the working copy has (the IDE's close question lists it). */
+	@Override public void applyDraft(){ if(hasDraft()) save(); }
+	/** The picture (its size too), its name, ID or hot spot differs from what the working copy has (the close questions list it). */
 	boolean hasDraft(){
-		if(rsrc==null || draftDropped || mainImg==null) return false;
-		return keptPixels==null || !samePixels(mainImg, keptPixels);
+		if(rsrc==null || mainImg==null) return false;
+		return keptPixels==null || !samePixels(mainImg, keptPixels) || !fieldTexts().equals(keptTexts);
 	}
+	/** The name, ID and hot spot as they were opened or last written into the working copy. */
+	private String keptTexts = "";
+	private String fieldTexts(){
+		StringBuilder s = new StringBuilder();
+		for(JTextField f : new JTextField[]{namefld, idfld, hotXfld, hotYfld}) s.append(f==null ? "" : f.getText()).append('\n');
+		return s.toString();
+	}
+	private void markKept(){
+		keptPixels = copyOf(mainImg);
+		keptTexts = fieldTexts();
+	}
+	// closing the stack asks about it with the other edits that are not applied (UnappliedEdits)
+	@Override public String unapplied(){ return hasDraft() ? UnappliedQuestion.line(tabTitle()) : null; }
+	@Override public boolean applyEdits(){ applyDraft(); return !hasDraft(); }
+	@Override public void dropEdits(){ dropDraft(); }
+	@Override public boolean keptWhenParked(){ return true; }
 	/** The picture as it was opened or last written into the working copy (a resource saved in fewer colours than it is
 	 *  painted with reads back differently, so the file is no measure). */
 	private BufferedImage keptPixels;
@@ -101,7 +116,7 @@ public class IconEditor extends PCARDFrame implements IdeHostable {
 		return c;
 	}
 	/** Don't Save in the IDE's close question: the picture is not written into the working copy. */
-	void dropDraft(){ draftDropped = true; }
+	void dropDraft(){ markKept(); }
 	/** The editor paints: tool changes, menus and keys act on it (a tab chosen, not a window activated). */
 	@Override public void hostedShown(){ PaintTool.owner = this; }
 	/** In the IDE the tab reads like the resource list: ICON  #128  “star” (the window's title is the file's name). */
@@ -114,7 +129,7 @@ public class IconEditor extends PCARDFrame implements IdeHostable {
 	IconEditor iconeditor;
 	Rsrc rsrc;
 	int rsrcid; //現在のid。可変。
-	int orgrsrcid; //最初に開いたときに記録。不変。
+	int orgrsrcid; //開いたとき、またはIDを変えて保存したときのid。save()はこのidのリソースへ書く
 	JTextField namefld;
 	JTextField idfld;
 	JFrame owner;
@@ -184,6 +199,7 @@ public class IconEditor extends PCARDFrame implements IdeHostable {
 		//画像を読み込む
 		BufferedImage bi = null;
 		BufferedImage srcimg = rsrc.getImage(id, type);
+		boolean resized = width>0 && height>0 && (srcimg==null || srcimg.getWidth()!=width || srcimg.getHeight()!=height);
 		if(srcimg==null){
 			if(width==0 || height == 0){
 				width = 32;
@@ -576,6 +592,7 @@ public class IconEditor extends PCARDFrame implements IdeHostable {
 			/*DropTarget drop = */new DropTarget(mainPane, droplistener);
 		}
 
+		IEMenu.marks(this);
 		setVisible(true);
 		
 		//閉じるときは編集内容を作業用コピーへ反映してから閉じる(IEWindowListener参照)
@@ -587,7 +604,9 @@ public class IconEditor extends PCARDFrame implements IdeHostable {
         addKeyListener(new IEKeyListener());
 		// The initial activation can precede listener registration.
 		PaintTool.owner = this;
-		keptPixels = copyOf(mainImg);
+		markKept();
+		//a picture opened at another size (Image Size…) is not in the working copy yet
+		if(resized) keptPixels = null;
         
 		System.gc();
 	}
@@ -609,6 +628,7 @@ public class IconEditor extends PCARDFrame implements IdeHostable {
 			}
 		}
 		bit = newBit;
+		IEMenu.marks(this);
 
 		Dimension size = getSize();
 		int sw = size.width-160;
@@ -779,10 +799,30 @@ public class IconEditor extends PCARDFrame implements IdeHostable {
 		}
 	}
 
+	/** Writes the picture, name, ID and hot spot into the working copy. False when the ID cannot be used (told, and the field
+	 *  shows the resource's own ID again): nothing is written then. */
 	boolean save(){
+		String problem = rsrc==null ? null : idProblem();
+		if(problem!=null){
+			new GDialog(this, problem, null, "OK", null, null);
+			if(idfld!=null) idfld.setText(Integer.toString(orgrsrcid));
+			return false;
+		}
 		boolean ok = save0();
-		if(ok) keptPixels = copyOf(mainImg);
+		if(ok) markKept();
 		return ok;
+	}
+	/** The number in the ID field, or null when it holds none */
+	private Integer typedId(){
+		if(idfld==null) return orgrsrcid;
+		return ResEdit.typedId(idfld.getText());
+	}
+	/** Why the ID typed cannot be the picture's: no number, or another resource of the type has it (it would be written over) */
+	private String idProblem(){
+		Integer id = typedId();
+		if(id!=null && id==orgrsrcid) return null;
+		if(ResEdit.idProblem(id)!=null) return ResEdit.idProblem(id);
+		return rsrc.getResource1(id, type)!=null ? ResEdit.dialogText("A resource with this ID already exists.") : null;
 	}
 	private boolean save0(){
 		if(this.rsrc==null) return true;
@@ -790,10 +830,7 @@ public class IconEditor extends PCARDFrame implements IdeHostable {
 		
 		this.tool.end();
 
-		int id = 0;
-		try{
-			id = Integer.valueOf(this.idfld.getText());
-		}catch(Exception e2){ }
+		int id = typedId();
 
 		if(hasHotSpot(type)){
 			applyHotSpotFields();
@@ -803,10 +840,8 @@ public class IconEditor extends PCARDFrame implements IdeHostable {
 		{
 			Rsrc.rsrcClass iconres;
 
-			if(this.orgrsrcid == id){
-				iconres = this.rsrc.getResource1(this.orgrsrcid, type);
-			}
-			else{
+			iconres = this.orgrsrcid==id ? this.rsrc.getResource1(id, type) : null;
+			if(iconres==null){
 				String prefix;
 				if(type.equals("ICON")){
 					prefix = "ICON_";
@@ -965,10 +1000,6 @@ public class IconEditor extends PCARDFrame implements IdeHostable {
 		
 		if(owner.getClass() == IconTypeEditor.class){
 			IconTypeEditor typeeditor = (IconTypeEditor)owner;
-			/*int id = 0;
-			try{
-				id = Integer.valueOf(this.idfld.getText());
-			}catch(Exception e2){ }*/
 			if(this.orgrsrcid!=id){
 				//開き直す
 				typeeditor.reload();
@@ -978,6 +1009,8 @@ public class IconEditor extends PCARDFrame implements IdeHostable {
 				typeeditor.updateContent(this.rsrcid);
 			}
 		}
+		//これからは保存したIDのリソースを編集する(次の保存で、自分が書いたものを「既にあるID」としない)
+		this.rsrcid = this.orgrsrcid = id;
 		
 		OCard.reloadCurrentCard();
 
@@ -1148,7 +1181,7 @@ class IEWindowListener implements WindowListener
 	@Override
 	public void windowClosing(WindowEvent arg0) {
 		PaintTool.owner = owner;
-		owner.save();
+		if(!owner.save()) return; //(使えないID: 直すまで開いたまま)
 		//セッション最後のウインドウなら、未保存の変更を保存するか尋ねる(キャンセルなら開いたまま)
 		ResSession session = ResSession.ofRsrc(owner.rsrc);
 		if(session!=null && !session.confirmClose(owner)) return;
@@ -1462,24 +1495,37 @@ class IEActionListener implements ActionListener
 	
 
 class IEMenu {
-	static JMenuItem undoMenu = null;
-	static JMenuItem redoMenu = null;
-	static IconEditor owner;
-
-	public static boolean changeEnabled(String menu, String item, boolean enabled){
-		JMenuItem mi = GMenu.searchMenuItem(owner.getJMenuBar(), menu, item);
-		if(mi==null) return false;
-		
-		mi.setEnabled(enabled);
-		return true;
+	/** An item of that editor's own menu bar (two editors may be open: the last one opened had both's Undo) */
+	static void changeEnabled(IconEditor editor, String menu, String item, boolean enabled){
+		JMenuItem mi = GMenu.searchMenuItem(editor.getJMenuBar(), menu, item);
+		if(mi!=null) mi.setEnabled(enabled);
 	}
-	
-	IEMenu(IconEditor in_owner){
-		owner = in_owner;
-		
+
+	/** The check marks as the settings are: they are the program's (another editor or the card changed them) and the picture's zoom */
+	static void marks(IconEditor editor){
+		JMenuBar mb = editor.getJMenuBar();
+		if(mb==null) return;
+		mark(mb, "Paint", "FatBits", editor.bit>1);
+		mark(mb, "Paint", "Antialias", PaintTool.antialias);
+		mark(mb, "Paint", "Use Grid", IconEditor.useGrid);
+		mark(mb, "Options", "Grid Snap", PaintTool.drawingGrid);
+		for(int size : PaintTool.GRID_SIZES) mark(mb, "Options", "Drawing Grid Size "+size, PaintTool.drawingGridSize==size);
+		mark(mb, "Options", "Draw Centered", PaintTool.drawCentered);
+		mark(mb, "Options", "Draw Filled", editor.fill);
+		mark(mb, "Options", "Draw Multiple", PaintTool.drawMultiple);
+		for(int space=1; space<=PaintTool.MULTI_SPACE_MAX; space++) mark(mb, "Options", "Multiple Space "+space, PaintTool.multiSpace==space);
+		String[] symmetry = {"Symmetry Off", "Vertical Symmetry", "Horizontal Symmetry", "Quadrant Symmetry", "Radial Symmetry…"};
+		for(int i=0; i<symmetry.length; i++) mark(mb, "Options", symmetry[i], PaintTool.symmetry==i);
+		mark(mb, "Options", "Power Keys", PaintTool.powerKeys);
+	}
+	private static void mark(JMenuBar mb, String menu, String item, boolean on){
+		if(GMenu.searchMenuItem(mb, menu, item) instanceof JCheckBoxMenuItem cb) cb.setSelected(on);
+	}
+
+	IEMenu(IconEditor owner){
 		ActionListener listener=null;
 		
-		listener = new IEMenuListener(in_owner);
+		listener = new IEMenuListener(owner);
 		
     	// メニューバーの設定
 		JMenuBar mb=new JMenuBar();
@@ -1504,10 +1550,8 @@ class IEMenu {
 	    m=new JMenu(PCARD.pc.intl.getText("Edit"));
 	    mb.add(m);
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Undo Paint")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_Z, s));mi.addActionListener(listener);
-	    undoMenu = mi;
 	    mi.setEnabled(!owner.paintHistory.past.isEmpty());
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Redo Paint")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_Z, s_shift));mi.addActionListener(listener);
-	    redoMenu = mi;
 	    mi.setEnabled(!owner.paintHistory.future.isEmpty());
 	    m.addSeparator();
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Cut Picture")));mi.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_X, s));mi.addActionListener(listener);
@@ -1579,6 +1623,11 @@ class IEMenu {
 	    m.add(mi = new JMenuItem(PCARD.pc.intl.getText("Perspective")));mi.addActionListener(listener);
 	    GMenu.addPaintOptionsMenu(mb, listener);
 
+	    for(int i=0; i<mb.getMenuCount(); i++) mb.getMenu(i).addMenuListener(new javax.swing.event.MenuListener(){
+	    	@Override public void menuSelected(javax.swing.event.MenuEvent e){ marks(owner); }
+	    	@Override public void menuDeselected(javax.swing.event.MenuEvent e){}
+	    	@Override public void menuCanceled(javax.swing.event.MenuEvent e){}
+	    });
 	}
 }
 
@@ -1596,8 +1645,7 @@ class IEMenuListener implements ActionListener {
 		String cmd = PCARD.pc.intl.getEngText(in_cmd);
 		
 		if(cmd.equalsIgnoreCase("Image Size…")){
-			editor.save();
-			new IconSizeDialog(editor);
+			if(editor.save()) new IconSizeDialog(editor);
 		}
 		else if(cmd.equalsIgnoreCase("Hot Spot…")){
 			new HotSpotDialog(editor);
@@ -1607,7 +1655,7 @@ class IEMenuListener implements ActionListener {
 		}
 		else if(cmd.equalsIgnoreCase("Save")){
 			//編集内容を作業用コピーへ反映し、そのままスタックへ書き戻す
-			editor.save();
+			if(!editor.save()) return;
 			ResSession session = ResSession.ofRsrc(editor.rsrc);
 			if(session!=null) session.save();
 		}
@@ -1616,6 +1664,7 @@ class IEMenuListener implements ActionListener {
 		}
 		else{
 			GMenuPaint.doMenu(cmd);
+			IEMenu.marks(editor);
 		}
 	}
 }
@@ -1684,9 +1733,10 @@ class IconSizeDialog extends JDialog implements ActionListener {
 		getContentPane().add("South",btmPanel);
 
 		{
-			JButton btn1 = new JButton("Cancel");
+			JButton btn1 = DialogPlace.cancelButton();
 			btn1.addActionListener(this);
 			btmPanel.add(btn1);
+			DialogPlace.escape(this, btn1);
 		}
 		
 		{
@@ -1697,7 +1747,7 @@ class IconSizeDialog extends JDialog implements ActionListener {
 			defaultButton = btn2;
 		}
 
-		setBounds(owner.getX()+owner.getWidth()/2-120,owner.getY()+owner.getHeight()/2-120,240,160);
+		DialogPlace.center(this, owner, 240, 160, -40);
 		setUndecorated(true);//タイトルバー非表示
 		
 		SwingUtilities.invokeLater(new Runnable() {
@@ -1715,8 +1765,8 @@ class IconSizeDialog extends JDialog implements ActionListener {
 			int width = 0;
 			int height = 0;
 			try{
-				width = Integer.valueOf(widthField.getText());
-				height = Integer.valueOf(heightField.getText());
+				width = Integer.valueOf(widthField.getText().trim());
+				height = Integer.valueOf(heightField.getText().trim());
 			}catch(Exception e2){
 
 			}
@@ -1727,9 +1777,10 @@ class IconSizeDialog extends JDialog implements ActionListener {
 				width = fixedSize.width;
 				height = fixedSize.height;
 			}
-			if(width<=0 || height <=0 || width*height >= 5000*5000){
+			if(width<=0 || height <=0 || (long)width*height >= 5000L*5000){ //(65536 × 65536 is 0 in an int)
 	    		new GDialog(editor, PCARD.pc.intl.getDialogText("Illegal size.")
 	    				,null,"OK",null,null);
+	    		return; //(what was typed stays, to be put right)
 			}
 			else
 			{
@@ -1795,9 +1846,10 @@ class HotSpotDialog extends JDialog implements ActionListener {
 		getContentPane().add("South",btmPanel);
 
 		{
-			JButton btn1 = new JButton("Cancel");
+			JButton btn1 = DialogPlace.cancelButton();
 			btn1.addActionListener(this);
 			btmPanel.add(btn1);
+			DialogPlace.escape(this, btn1);
 		}
 		
 		{
@@ -1808,7 +1860,7 @@ class HotSpotDialog extends JDialog implements ActionListener {
 			defaultButton = btn2;
 		}
 
-		setBounds(owner.getX()+owner.getWidth()/2-120,owner.getY()+owner.getHeight()/2-120,240,160);
+		DialogPlace.center(this, owner, 240, 160, -40);
 		setUndecorated(true);//タイトルバー非表示
 		
 		SwingUtilities.invokeLater(new Runnable() {
@@ -1837,6 +1889,7 @@ class HotSpotDialog extends JDialog implements ActionListener {
 			if(x<0 || y<0 || x>=w || y>=h){
 	    		new GDialog(editor, PCARD.pc.intl.getDialogText("Illegal point.")
 	    				,null,"OK",null,null);
+	    		return; //(what was typed stays, to be put right)
 			}
 			else
 			{

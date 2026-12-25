@@ -19,7 +19,13 @@ public class GFontDialog extends JDialog implements ActionListener {
 	
 	GFontDialog(PCARDFrame owner, String defaultFont, int defaultSize, int defaultStyle, int defaultAlign) {
 		super(owner,true);
+		setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 		this.owner = owner;
+		//what the dialog opens with is what it ends with unless something is chosen: also a size the list lacks (144, 200)
+		selectedFont = defaultFont;
+		selectedSize = defaultSize;
+		selectedStyle = defaultStyle;
+		selectedAlign = defaultAlign;
 		getContentPane().setLayout(null);
 		setTitle(PCARD.pc.intl.getDialogText("Font"));
 		
@@ -92,12 +98,12 @@ public class GFontDialog extends JDialog implements ActionListener {
 		fontList.addListSelectionListener(this::fontSelectionChanged);
 		scrl.setViewportView(fontList);
 
-		//行選択: the first row of the font (the top part when it is there), not the stale font of the last dialog
-		selectedFont = defaultFont;
+		//行選択: the first row of the font (the top part when it is there)
 	    for(int i=0; i<fontFamilyNames.length;i++) {
 	    	if(defaultFont.equalsIgnoreCase(fontFamilyNames[i])){
                 fontList.setSelectedIndex(i);
                 fontList.ensureIndexIsVisible(i);
+                selectedFont = defaultFont; //(as it was written: "geneva" stays "geneva")
                 break;
 	    	}
 	    }
@@ -110,10 +116,11 @@ public class GFontDialog extends JDialog implements ActionListener {
 		getContentPane().add(sizeScrl);
 
 		//サイズリスト(フォントリストと同じ理由でJListにしてある)
-	    final String sizeStrings[] = new String[127];
+	    final String sizeStrings[] = new String[defaultSize>127 ? 128 : 127];
 	    for(int i=1; i<=127;i++) {
             sizeStrings[i-1] = String.valueOf(i);
 	    }
+	    if(defaultSize>127) sizeStrings[127] = String.valueOf(defaultSize);
 	    JList<String> sizeList = new JList<String>(sizeStrings);
 	    sizeList.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
 	    sizeList.setSelectionBackground(SystemColor.textHighlight);
@@ -122,8 +129,9 @@ public class GFontDialog extends JDialog implements ActionListener {
 	    sizeScrl.setViewportView(sizeList);
 
 		//行選択
-	    sizeList.setSelectedIndex(defaultSize-1);
-	    sizeList.ensureIndexIsVisible(defaultSize-1);
+	    int sizeRow = Math.min(defaultSize, sizeStrings.length)-1;
+	    sizeList.setSelectedIndex(sizeRow);
+	    sizeList.ensureIndexIsVisible(sizeRow);
 
 		//パネル
 	    JPanel stylePanel = new JPanel();
@@ -133,46 +141,52 @@ public class GFontDialog extends JDialog implements ActionListener {
 		
 		//スタイル
 	    JCheckBox check = new JCheckBox(PCARD.pc.intl.getDialogText("Bold"));
+		check.setActionCommand("Bold");
 		check.setSelected((defaultStyle&1)>0);
 		check.addActionListener(this);
 		stylePanel.add(check);
 		
 	    check = new JCheckBox(PCARD.pc.intl.getDialogText("Italic"));
+		check.setActionCommand("Italic");
 		check.setSelected((defaultStyle&2)>0);
 		check.addActionListener(this);
 		stylePanel.add(check);
 		
 	    check = new JCheckBox(PCARD.pc.intl.getDialogText("Underline"));
+		check.setActionCommand("Underline");
 		check.setSelected((defaultStyle&4)>0);
 		check.addActionListener(this);
 		stylePanel.add(check);
 		
 	    check = new JCheckBox(PCARD.pc.intl.getDialogText("Outline"));
+		check.setActionCommand("Outline");
 		check.setSelected((defaultStyle&8)>0);
 		check.addActionListener(this);
 		stylePanel.add(check);
 		
 	    check = new JCheckBox(PCARD.pc.intl.getDialogText("Shadow"));
+		check.setActionCommand("Shadow");
 		check.setSelected((defaultStyle&16)>0);
 		check.addActionListener(this);
 		stylePanel.add(check);
 		
 	    check = new JCheckBox(PCARD.pc.intl.getDialogText("Condensed"));
+		check.setActionCommand("Condensed");
 		check.setSelected((defaultStyle&32)>0);
 		check.addActionListener(this);
 		stylePanel.add(check);
 		
 	    check = new JCheckBox(PCARD.pc.intl.getDialogText("Extend"));
+		check.setActionCommand("Extend");
 		check.setSelected((defaultStyle&64)>0);
 		check.addActionListener(this);
 		stylePanel.add(check);
 
 	    check = new JCheckBox(PCARD.pc.intl.getDialogText("Group"));
+		check.setActionCommand("Group");
 		check.setSelected((defaultStyle&128)>0);
 		check.addActionListener(this);
 		stylePanel.add(check);
-		
-		selectedStyle = defaultStyle;
 
 		if(defaultAlign!=-1){
 			//パネル
@@ -185,6 +199,7 @@ public class GFontDialog extends JDialog implements ActionListener {
 		    
 		    JRadioButton radio = new JRadioButton(PCARD.pc.intl.getDialogText("Align Left"));
 		    radio.setName("Align Left");
+		    radio.setActionCommand("Align Left");
 		    radio.setSelected(defaultAlign==0);
 		    radio.addActionListener(this);
 		    group.add(radio);
@@ -192,6 +207,7 @@ public class GFontDialog extends JDialog implements ActionListener {
 			
 		    radio = new JRadioButton(PCARD.pc.intl.getDialogText("Align Center"));
 		    radio.setName("Align Center");
+		    radio.setActionCommand("Align Center");
 		    radio.setSelected(defaultAlign==1);
 		    radio.addActionListener(this);
 		    group.add(radio);
@@ -199,15 +215,14 @@ public class GFontDialog extends JDialog implements ActionListener {
 			
 		    radio = new JRadioButton(PCARD.pc.intl.getDialogText("Align Right"));
 		    radio.setName("Align Right");
+		    radio.setActionCommand("Align Right");
 		    radio.setSelected(defaultAlign==2);
 		    radio.addActionListener(this);
 		    group.add(radio);
 		    alignPanel.add(radio);
-			
-			selectedAlign = defaultAlign;
 		}
 	    
-		setBounds(owner.getX()+owner.getWidth()/2-200,owner.getY()+owner.getHeight()/2-160+12,400,320);
+		DialogPlace.center(this, owner, 400, 320, 12);
 
 		setResizable(false);
 		setVisible(true);
@@ -221,8 +236,7 @@ public class GFontDialog extends JDialog implements ActionListener {
 
 	@Override
 	public void actionPerformed(ActionEvent e) {
-		String in_name = e.getActionCommand();
-		String name = PCARD.pc.intl.getDialogEngText(in_name);
+		String name = e.getActionCommand();
 		if(name.equals("Bold")){
 			selectedStyle = (selectedStyle&(~1))|
 				(((JCheckBox)e.getSource()).isSelected()?1:0);
@@ -296,7 +310,7 @@ public class GFontDialog extends JDialog implements ActionListener {
 		if((1&style)>0){
 			javaStyle |= Font.BOLD;
 		}
-		else if((2&style)>0){
+		if((2&style)>0){
 			javaStyle |= Font.ITALIC;
 		}
 		Font ffont = new Font(font, javaStyle, size);

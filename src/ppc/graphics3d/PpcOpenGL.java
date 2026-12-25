@@ -139,6 +139,7 @@ final class PpcOpenGL {
 			for(int y=0;y<h;y++){int o=y*rb,i=y*w;for(int xx=0;xx<w;xx++,o+=4){int v=c[i+xx];b[o]=(byte)0xff;b[o+1]=(byte)(v>>>16);b[o+2]=(byte)(v>>>8);b[o+3]=(byte)v;}}
 		}
 		memory.load(x.base,b,0,rb*h);
+		Stereo68k.frame(g.stereoTarget(),x.base,0,0,w,h); // (where the frame is now: a headset's right eye follows it on)
 		int tmp=rt.allocate(64,4);
 		try{
 			int src=tmp+36,dst=tmp+44;

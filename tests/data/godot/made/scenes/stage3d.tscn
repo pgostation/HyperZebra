@@ -1,0 +1,28 @@
+[gd_scene load_steps=4 format=3 uid="uid://bstage3d00001"]
+
+[ext_resource type="Script" path="res://game/stage3d.gd" id="1_s3"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_1"]
+
+[sub_resource type="StandardMaterial3D" id="Material_1"]
+albedo_color = Color(0.9, 0.4, 0.2, 1)
+
+[node name="Stage3D" type="Node3D"]
+script = ExtResource("1_s3")
+
+[node name="Box" type="MeshInstance3D" parent="."]
+mesh = SubResource("BoxMesh_1")
+surface_material_override/0 = SubResource("Material_1")
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 4)
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.7071, 0.7071, 0, -0.7071, 0.7071, 0, 4, 0)
+
+[node name="Caption" type="Label" parent="."]
+offset_left = 8.0
+offset_top = 8.0
+offset_right = 200.0
+offset_bottom = 31.0
+text = "3D stage"

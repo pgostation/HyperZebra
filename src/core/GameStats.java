@@ -231,6 +231,12 @@ final class GameStats {
 		if (s[0] > 0) b.append("  sprites ").append(s[0]);
 		int pc = Emitters.particles(cd); // (TILE-PARTICLE-CAMERA-RUBY-SPEC-ja.md §4.4)
 		if (pc > 0) b.append("  particles ").append(pc);
+		int tw = Tweens.count(); // (TWEEN-SPEC-ja.md §10 stage 2)
+		if (tw > 0) b.append("  tweens ").append(tw);
+		int wk = Walk2D.count(); // (PATHFINDING-2D-SPEC-ja.md §9)
+		if (wk > 0) b.append("  walkers ").append(wk);
+		int so = SoundChannels.sounding(); // (SOUND-MIXER-SPEC-ja.md §9)
+		if (so > 0) b.append("  sounds ").append(so);
 		int n = nodes(cd);
 		if (n > 0) b.append("  nodes ").append(n);
 		return b.toString();
@@ -262,8 +268,15 @@ final class GameStats {
 		for (Row r : handlerRows())
 			b.append(objectName(r.object)).append('\t').append(r.handler).append('\t').append(r.calls).append('\t').append(ms(r.total / 1e6))
 				.append('\t').append(ms(r.own / 1e6)).append('\t').append(ms(r.calls == 0 ? 0 : r.total / 1e6 / r.calls)).append('\t').append(ms(r.longest / 1e6)).append('\n');
+		List<SoundChannels.Shown> channels = SoundChannels.shown(); // (SOUND-MIXER-SPEC-ja.md §9)
+		if (!channels.isEmpty()) b.append("\nsound channel\tvolume\tmuted\tsounds\tplaying\n");
+		for (SoundChannels.Shown c : channels)
+			b.append(c.channel().name).append('\t').append(ONode3D.num(c.channel().volume)).append('\t').append(c.channel().muted)
+				.append('\t').append(c.playing().size()).append('\t').append(String.join(", ", c.playing())).append('\n');
 		int[] s = sprites(cd);
-		b.append("\nfps\t").append(fps()).append("\nsprites\t").append(s[0]).append("\nspawned\t").append(s[1]).append("\nnodes\t").append(nodes(cd)).append("\nparticles\t").append(Emitters.particles(cd)).append('\n');
+		b.append("\nfps\t").append(fps()).append("\nsprites\t").append(s[0]).append("\nspawned\t").append(s[1]).append("\nnodes\t").append(nodes(cd)).append("\nparticles\t").append(Emitters.particles(cd))
+			.append("\nsounds\t").append(SoundChannels.sounding()).append("\ntweens\t").append(Tweens.count())
+			.append("\nwalkers\t").append(Walk2D.count()).append("\ncells searched\t").append(Walk2D.searched()).append('\n');
 		return b.toString();
 	}
 	/** ms with 3 decimals */

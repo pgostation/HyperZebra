@@ -12,7 +12,7 @@ import java.util.Arrays;
  * sampled there, and texture v runs up from the image's bottom row. The depth kept is Z, or -1/w with kQAPerspectiveZ_On (a larger invW is nearer), so that
  * a smaller value is nearer either way and the Z functions read as RAVE states them.
  * <p>
- * With a graphics card ({@link Gpu3d#current}: the browser's WebGL) the same primitives and state are the card's to draw
+ * With a graphics card ({@link Gpu3d#card}: the browser's WebGL, the desktop's Metal or Vulkan) the same primitives and state are the card's to draw
  * (the section at the end): {@link #color} is then only what was last read back ({@link #pixels}) and what the program
  * writes into it is given to the card again ({@link #pixelsChanged}).
  */
@@ -389,7 +389,7 @@ final class RaveRenderer {
 	// ================================================================== drawn by the graphics card (Gpu3d)
 
 	/** The card this renderer draws with (null: the rasterizer above) */
-	final Gpu3d gpu=Gpu3d.current;
+	final Gpu3d gpu=Gpu3d.card();
 	private int gpuTarget;
 	/** The card drew since {@link #color} was read back */
 	private boolean gpuDrawn;
@@ -411,7 +411,9 @@ final class RaveRenderer {
 	/** The colour buffer as a 32-bit GWorld's bytes (rowBytes a row, alpha kept), made by the card: null without one */
 	byte[] gpuFrameBytes(int rowBytes){return gpu!=null&&gpuTarget!=0?gpu.readGWorld(gpuTarget,width,height,rowBytes,false,false):null;}
 	/** The context is gone: so are its buffers on the card */
-	void dispose(){if(gpu!=null&&gpuTarget!=0){gpu.drop(gpuTarget);gpuTarget=0;}}
+	void dispose(){if(gpu!=null&&gpuTarget!=0){Stereo68k.gone(gpuTarget);gpu.drop(gpuTarget);gpuTarget=0;}}
+	/** The card's target the frames are drawn in (0: none, drawn in Java): a headset's right eye follows it (Stereo68k) */
+	int stereoTarget(){return gpu!=null?gpuTarget:0;}
 	/** The card draws into this context's buffers (made on first use; rows as here: row 0 first) */
 	private void gpuUse(){
 		if(gpuTarget==0)gpuTarget=gpu.newTarget();

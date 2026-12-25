@@ -1,0 +1,49 @@
+-- Text Kit: an example third-party extension for HyperZebra (EXTENSION-AUTHORING-ja.md).
+-- The words listed in hzext.json are what a stack that declares example.textkit gets; the other handlers are its own.
+
+-- titleCase("the quick fox") → "The Quick Fox"
+function titleCase txt
+  put empty into out
+  repeat with i = 1 to the number of words of txt
+    if i > 1 then put space after out
+    put capital(word i of txt) after out
+  end repeat
+  return out
+end titleCase
+
+-- slugify("Hello, World!") → "hello-world"
+function slugify txt
+  put empty into out
+  put false into dash
+  repeat with i = 1 to the length of txt
+    put char i of txt into c
+    if c is in "abcdefghijklmnopqrstuvwxyz0123456789" then
+      if dash and out is not empty then put "-" after out
+      put false into dash
+      put toLower(c) after out
+    else
+      put true into dash
+    end if
+  end repeat
+  return out
+end slugify
+
+-- gcdOf(12, 18) → 6, worked out by the extension's WebAssembly module
+function gcdOf a, b
+  return moduleCall("gcd", a, b)
+end gcdOf
+
+-- reverseText("abc") → "cba", in the module (a text in, a text out)
+function reverseText txt
+  return moduleText("reverse", txt)
+end reverseText
+
+function textKitVersion
+  return "1.0.0"
+end textKitVersion
+
+-- a helper only the extension's own handlers reach
+function capital w
+  if w is empty then return empty
+  return toUpper(char 1 of w) & char 2 to (the length of w) of w
+end capital

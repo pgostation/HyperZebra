@@ -46,6 +46,14 @@ final class SvgFilter {
 		case "feGaussianBlur","feDropShadow","feOffset","feFlood","feComposite","feMerge","feColorMatrix","feComponentTransfer","feMorphology","feBlend" -> true;
 		default -> false;
 	};}
+	/** Whether a browser's own SVG filter draws every step as apply does: only the SVG steps read here, none of HyperZebra's
+	 *  own (a screen effect). The player's page applies such a filter itself over the layers it composes with the card's 3D
+	 *  space (VisualEffects.pageFilter) */
+	boolean browserDrawn(){
+		if(primitives.isEmpty())return false;
+		for(Primitive p:primitives)if(!supported(p.type))return false;
+		return true;
+	}
 	int padding(){
 		float pad=0;
 		for(Primitive p:primitives){
@@ -450,8 +458,10 @@ final class SvgFilter {
 	private static double[] numbers(String text){String[] parts=text.trim().split("[ ,]+",-1);ArrayList<Double> values=new ArrayList<>();for(String part:parts)try{double value=Double.parseDouble(part);if(Double.isFinite(value))values.add(value);}catch(Exception ignored){}double[] out=new double[values.size()];for(int i=0;i<out.length;i++)out[i]=values.get(i);return out;}
 
 	/** The filter as SVG markup (the filter property of a shape): a filter element whose steps are its primitives. */
-	String toSvg(){
-		StringBuilder b=new StringBuilder("<filter xmlns=\"http://www.w3.org/2000/svg\">");
+	String toSvg(){ return toSvg(""); }
+	/** The same with attributes of the filter element itself (each " name=\"value\"") */
+	String toSvg(String attributes){
+		StringBuilder b=new StringBuilder("<filter xmlns=\"http://www.w3.org/2000/svg\"").append(attributes).append('>');
 		for(Primitive p:primitives){
 			b.append('\n').append('<').append(p.type);
 			LinkedHashMap<String,LinkedHashMap<String,String>> functions=new LinkedHashMap<>();

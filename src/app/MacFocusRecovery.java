@@ -26,7 +26,7 @@ final class MacFocusRecovery {
 
 	/** Watches the presses in HyperZebra's windows (once; macOS only). */
 	static synchronized void install(){
-		if(installed||!ENABLED||!GMenu.isMacOSX()||java.awt.GraphicsEnvironment.isHeadless())return;installed=true;
+		if(StackSpace.EXTRA||installed||!ENABLED||!GMenu.isMacOSX()||java.awt.GraphicsEnvironment.isHeadless())return;installed=true;
 		Toolkit.getDefaultToolkit().addAWTEventListener(e->{
 			if(e.getID()!=MouseEvent.MOUSE_PRESSED||KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow()!=null)return;
 			Object source=e.getSource();Window w=source instanceof Window?(Window)source:source instanceof Component?SwingUtilities.getWindowAncestor((Component)source):null;

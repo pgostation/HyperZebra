@@ -6,7 +6,8 @@ import java.util.Map;
 /**
  * Animal bases (3D-MODELER-SPEC-ja.md §5.4, version 3): one four-legged generator whose numbers make a dog, a cat, a horse, a
  * cow, a deer, a sheep, a pig, a rabbit or a bear (each a preset of its own: the same bones and motions with other values),
- * a bird and a fish. Built like the human (Figure3D: a skeleton, lofted rings weighted to the bones, motions made from
+ * a bird and a fish. The makers here are version 1's (recipes saved before version 2 keep them); Beast3D, Bird3D and Fish3D
+ * make version 2 with the parameters and motions here. Built like the human (Figure3D: a skeleton, lofted rings weighted to the bones, motions made from
  * numbers); the body faces +Z and stands on y = 0.
  */
 final class Animals3D {
@@ -59,12 +60,12 @@ final class Animals3D {
 				n("neck",0,1,a.neck,""),n("head",0.15f,0.6f,a.head,""),n("snout",0,1,a.snout,""),n("tail",0,1.5f,a.tail,""),n("tailthick",0.05f,1,a.tailThick,""),
 				c("ears",a.ears,"up","down","side","round","long"),c("feet",a.feet,"paws","hooves"),c("pattern",a.pattern,"plain","belly","patches","spots"),
 				c("horns",a.horns,"none","horns","antlers"),col("fur",a.fur),col("second",a.second)};
-			Presets3D.register(new Presets3D.Info("figure/"+a.id,Presets3D.MAIN,a.what,"",Animals3D::quadruped,join(p,style())));
+			Presets3D.register(new Presets3D.Info("figure/"+a.id,2,Presets3D.MAIN,a.what,"",r->r.version>=2?Beast3D.make(r):quadruped(r),join(p,style())));
 		}
-		Presets3D.register(new Presets3D.Info("figure/bird",Presets3D.MAIN,"A bird: flies, flaps its wings, walks","",Animals3D::bird,join(new Recipe3D.Param[]{
+		Presets3D.register(new Presets3D.Info("figure/bird",2,Presets3D.MAIN,"A bird: flies, flaps its wings, walks","",r->r.version>=2?Bird3D.make(r):bird(r),join(new Recipe3D.Param[]{
 			n("size",0.06f,1.5f,0.25f,"m"),n("wings",1,4,2.2f,""),n("beak",0,1,0.35f,""),n("tail",0,1.5f,0.6f,""),n("legs",0,1,0.4f,""),n("neck",0,1,0.3f,""),
-			col("body",0x3C6EB4),col("wing",0x284C80),col("belly",0xE8E0D0),col("beak",0xF0A828)},style())));
-		Presets3D.register(new Presets3D.Info("figure/fish",Presets3D.MAIN,"A fish: swims","",Animals3D::fish,join(new Recipe3D.Param[]{
+			col("body",0x3C6EB4),col("wing",0x284C80),col("belly",0xE8E0D0),col("beakcolor",0xF0A828)},style())));
+		Presets3D.register(new Presets3D.Info("figure/fish",2,Presets3D.MAIN,"A fish: swims","",r->r.version>=2?Fish3D.make(r):fish(r),join(new Recipe3D.Param[]{
 			n("length",0.05f,3,0.35f,"m"),n("height",0.1f,0.7f,0.3f,""),n("width",0.15f,1,0.45f,""),n("fins",0,1.5f,1,""),n("tail",0.3f,1.5f,1,""),
 			col("body",0xE07828),col("second",0xF4E8D8),Recipe3D.Param.choice("pattern","belly","plain","stripes")},style())));
 	}
@@ -280,7 +281,7 @@ final class Animals3D {
 	}
 
 	/** The four-legged motions (the same for every animal: the timing follows the size) */
-	private static final class FourLegs {
+	static final class FourLegs {
 		final Figure3D.Rig rig; final float S,legLen,ry,beat;
 		FourLegs(Figure3D.Rig rig,float S,float legLen,float ry){ this.rig=rig; this.S=S; this.legLen=legLen; this.ry=ry; beat=(float)Math.sqrt(Math.max(0.1f,S)/0.55f); }
 		float length(String n){
@@ -393,6 +394,8 @@ final class Animals3D {
 
 	// ================================================================== a bird
 
+	/** version 1 had two parameters called beak, so its length and its colour could not be set: every saved one has these */
+	private static final int BEAK=0xF0A828;
 	private static Presets3D.Made bird(Recipe3D r){
 		float L=r.number("size");
 		boolean low=r.text("style").equals("lowpoly");
@@ -415,7 +418,7 @@ final class Animals3D {
 			rig.bone(S+"Eye","head",sg*L*0.1f,hd[1]+L*0.03f,hd[2]+L*0.07f);
 		}
 		Figure3D.Body body=new Figure3D.Body(rig,fur(r.colour("body")));
-		int sBody=0,sWing=body.slot(fur(r.colour("wing"))),sBelly=body.slot(fur(r.colour("belly"))),sBeak=body.slot(Human3D.look("plain",r.colour("beak")));
+		int sBody=0,sWing=body.slot(fur(r.colour("wing"))),sBelly=body.slot(fur(r.colour("belly"))),sBeak=body.slot(Human3D.look("plain",BEAK));
 		int hips=rig.of("hips"),neck=rig.of("neck"),head=rig.of("head"),tail=rig.of("tail");
 		MeshBuilder3D b=body.b;
 		// the body: an egg along z
@@ -432,7 +435,7 @@ final class Animals3D {
 		m=body.mark();
 		b.add(Primitives3D.sphere(L*0.15f,side+2,side/2+2),Math3D.trs(hd,Math3D.quatIdentity(),v(0.95f,1,1.05f)));
 		body.bind(m,head,head,0);
-		float beak=L*(0.06f+0.3f*r.number("beak"));
+		float beak=L*0.06f;
 		Figure3D.limb(body,Figure3D.add(hd,v(0,-0.2f,1),L*0.12f),Figure3D.add(hd,Figure3D.unit(v(0,-0.25f,1)),L*0.13f+beak),L*0.05f,L*0.004f,0,3,low?5:8,head,head,v(1,0,0),i->sBeak,true,true,0.75f);
 		int sEye=body.slot("figure/pupil");
 		for(int s=0;s<2;s++){
@@ -495,6 +498,16 @@ final class Animals3D {
 	}
 
 	// ================================================================== a fish
+
+	/** A fish's stroke: a wave from the head to the tail (both versions') */
+	static void swim(float t,Figure3D.Pose p){
+		p.set("body",0,4*Figure3D.sin(t),0);
+		p.set("body1",0,8*Figure3D.sin(t-0.15f),0);
+		p.set("body2",0,14*Figure3D.sin(t-0.3f),0);
+		p.set("tail",0,24*Figure3D.sin(t-0.45f),0);
+		p.set("leftFin",0,0,20*Figure3D.sin(t*2)); p.set("rightFin",0,0,-20*Figure3D.sin(t*2));
+		p.set("dorsal",0,0,5*Figure3D.sin(t-0.2f));
+	}
 
 	private static Presets3D.Made fish(Recipe3D r){
 		float L=r.number("length"),H=L*r.number("height"),W=H*r.number("width");
@@ -565,16 +578,8 @@ final class Animals3D {
 			}
 		}
 		Map<String,Figure3D.Motion> motions=new LinkedHashMap<>();
-		Figure3D.Motion swim=(t,p)->{
-			p.set("body",0,4*Figure3D.sin(t),0);
-			p.set("body1",0,8*Figure3D.sin(t-0.15f),0);
-			p.set("body2",0,14*Figure3D.sin(t-0.3f),0);
-			p.set("tail",0,24*Figure3D.sin(t-0.45f),0);
-			p.set("leftFin",0,0,20*Figure3D.sin(t*2)); p.set("rightFin",0,0,-20*Figure3D.sin(t*2));
-			p.set("dorsal",0,0,5*Figure3D.sin(t-0.2f));
-		};
-		motions.put("swim",swim);
-		motions.put("idle",(t,p)->{ swim.pose(t*0.25f,p); p.set("leftFin",0,0,15*Figure3D.sin(t*3)); p.set("rightFin",0,0,-15*Figure3D.sin(t*3)); });
+		motions.put("swim",Animals3D::swim);
+		motions.put("idle",(t,p)->{ swim(t*0.25f,p); p.set("leftFin",0,0,15*Figure3D.sin(t*3)); p.set("rightFin",0,0,-15*Figure3D.sin(t*3)); });
 		Presets3D.Made made=Figure3D.finish(body,motions,new float[]{0.8f,3},new boolean[]{true,true});
 		made.flat=low;
 		made.paces=new LinkedHashMap<>();

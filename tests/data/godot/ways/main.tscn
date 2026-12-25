@@ -1,0 +1,47 @@
+[gd_scene format=4]
+
+[ext_resource type="Script" path="res://main.gd" id="1_1bvp3"]
+[ext_resource type="Texture2D" path="res://walls.png" id="2_lquwl"]
+[ext_resource type="NavigationPolygon" path="res://island.res" id="3_7mycd"]
+[ext_resource type="Script" path="res://walker.gd" id="4_272bh"]
+
+[sub_resource type="TileSetAtlasSource" id="TileSetAtlasSource_5vw27"]
+texture = ExtResource("2_lquwl")
+0:0/0 = 0
+0:0/0/physics_layer_0/polygon_0/points = PackedVector2Array(-8, -8, 8, -8, 8, 8, -8, 8)
+1:0/0 = 0
+
+[sub_resource type="TileSet" id="TileSet_kek77"]
+physics_layer_0/collision_layer = 1
+sources/0 = SubResource("TileSetAtlasSource_5vw27")
+
+[sub_resource type="NavigationPolygon" id="NavigationPolygon_4c57u"]
+vertices = PackedVector2Array(200, 210, 310, 230, 10, 230, 100, 210, 10, 130, 100, 150, 310, 130, 200, 150)
+polygons = Array[PackedInt32Array]([PackedInt32Array(0, 1, 2, 3), PackedInt32Array(3, 2, 4, 5), PackedInt32Array(5, 4, 6, 7), PackedInt32Array(6, 1, 0, 7)])
+outlines = Array[PackedVector2Array]([PackedVector2Array(10, 130, 310, 130, 310, 230, 10, 230), PackedVector2Array(100, 210, 200, 210, 200, 150, 100, 150)])
+agent_radius = 0.0
+
+[node name="Main" type="Node2D" unique_id=71304]
+script = ExtResource("1_1bvp3")
+
+[node name="Map" type="TileMapLayer" parent="." unique_id=468989526]
+tile_map_data = PackedByteArray("AAADAAAAAAAAAAAAAAADAAEAAAAAAAAAAAADAAIAAAAAAAAAAAADAAMAAAAAAAAAAAADAAQAAAAAAAAAAAAGAAYAAAAAAAAAAAAGAAUAAAAAAAAAAAAGAAQAAAAAAAAAAAAGAAMAAAAAAAAAAAAGAAIAAAAAAAAAAAAAAAUAAAAAAAAAAAABAAUAAAAAAAAAAAA=")
+tile_set = SubResource("TileSet_kek77")
+
+[node name="Ground" type="NavigationRegion2D" parent="." unique_id=1993370046]
+navigation_polygon = SubResource("NavigationPolygon_4c57u")
+
+[node name="Island" type="NavigationRegion2D" parent="." unique_id=508236286]
+position = Vector2(340, 150)
+navigation_polygon = ExtResource("3_7mycd")
+
+[node name="Walker" type="CharacterBody2D" parent="." unique_id=1759415038]
+position = Vector2(30, 180)
+script = ExtResource("4_272bh")
+
+[node name="Agent" type="NavigationAgent2D" parent="Walker" unique_id=580553734]
+
+[node name="Sprite" type="Sprite2D" parent="Walker" unique_id=1063000574]
+texture = ExtResource("2_lquwl")
+hframes = 2
+frame = 1

@@ -1,28 +1,20 @@
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
-import java.awt.print.PageFormat;
-import java.awt.print.Printable;
-import java.awt.print.PrinterException;
-import java.awt.print.PrinterJob;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import javax.print.attribute.HashPrintRequestAttributeSet;
-import javax.print.attribute.PrintRequestAttributeSet;
-import javax.print.attribute.standard.Copies;
-import javax.print.attribute.standard.PageRanges;
-
 /**
  * The Printing Manager (_PrGlue $A8FD; the selector long's high byte is the routine, bits 8-15 the argument bytes) on
- * the host's printers: PrStlDialog/PrJobDialog are the host's page setup and print dialogs, whose results fill the
+ * a PrintDevice68k - the host's printers on the desktop, the browser's print dialog in the web player: PrStlDialog/PrJobDialog
+ * are its page setup and print dialogs, whose results fill the
  * TPrint record (72 dpi unless the program picked a higher resolution through PrGeneral's setRsl - the printer offers
- * 72 dpi up to the print resolution preference, PrintSettings.printDpi - the paper and imageable area of the chosen page format,
+ * 72 dpi up to the print resolution preference, PrintDevice68k.maxDpi - the paper and imageable area of the chosen page format,
  * copies and page range). PrOpenDoc
  * gives the program a printing port whose GrafPort is a 32-bit offscreen page (an 8-bit one when memory is short);
  * every PrOpenPage/PrClosePage pair captures the page the program drew as an image, and PrCloseDoc prints the pages
- * through a PrinterJob. The draft loop is reported (bJDocLoop = 0) so programs draw pages directly; PrPicFile has
+ * on the device. The draft loop is reported (bJDocLoop = 0) so programs draw pages directly; PrPicFile has
  * nothing left to do.
  */
 class PrintManager68k {
@@ -34,12 +26,10 @@ class PrintManager68k {
 	 *  sideways and cut); bit 0 is HyperZebra's own landscape mark. */
 	static final int W_DEV=0x0100,W_DEV_PORTRAIT=0x0002,W_DEV_LANDSCAPE=0x0001;
 	private static final int TPRINT_SIZE=120,TPRPORT_SIZE=178,TPRDLG_SIZE=200;
-	private final Toolbox68k tb;private final M68kMemory memory;
+	private final Toolbox68k tb;private final M68kMemory memory;private final PrintDevice68k device;
 
-	/** What one TPrint Handle carries on the host side: its page format and dialog results, and the document open on it. */
-	private static final class Session {
-		PageFormat format;PrintRequestAttributeSet attributes=new HashPrintRequestAttributeSet();int copies=1,firstPage=1,lastPage=9999;
-		int xDpi=72,yDpi=72; // the resolution PrGeneral setRsl chose (rPage and the page image are in these dots)
+	/** What one TPrint Handle carries on the host side: the device's job (paper, dialog results, resolution) and the dialog record. */
+	private static final class Session extends PrintDevice68k.Job {
 		int dialog;int lastDialogInit; // the fake TPrDlg record and which Init built it last (0x3c style, 0x44 job)
 	}
 	/** A document opened with PrOpenDoc: the printing port and its offscreen page. */
@@ -48,14 +38,10 @@ class PrintManager68k {
 	}
 	private final Map<Integer,Session> sessions=new HashMap<Integer,Session>();
 	private final Map<Integer,Document> documents=new HashMap<Integer,Document>();
-	private PrinterJob job;
 
-	PrintManager68k(Toolbox68k tb){this.tb=tb;memory=tb.memory;}
+	PrintManager68k(Toolbox68k tb,PrintDevice68k device){this.tb=tb;memory=tb.memory;this.device=device;}
 
-	private PrinterJob job(){if(job==null)job=PrinterJob.getPrinterJob();return job;}
-	private Session session(int hPrint){Session s=sessions.get(hPrint);if(s==null){s=new Session();sessions.put(hPrint,s);}if(s.format==null)s.format=defaultFormat();return s;}
-	private PageFormat defaultFormat(){try{return job().defaultPage();}catch(RuntimeException e){PageFormat f=new PageFormat();return f;}}
-	private static boolean headless(){return java.awt.GraphicsEnvironment.isHeadless();}
+	private Session session(int hPrint){Session s=sessions.get(hPrint);if(s==null){s=new Session();sessions.put(hPrint,s);}if(s.paper==null)s.paper=device.defaultPaper();return s;}
 	private void setError(int error) throws M68kCpuException {memory.writeWord(PRINT_ERR,error);}
 
 	boolean dispatch(M68kCpu cpu) throws M68kException {
@@ -64,7 +50,7 @@ class PrintManager68k {
 		if(Mac68kApi.TRACE)System.err.println("[68K] PrGlue routine $"+Integer.toHexString(routine)+" args "+argBytes);
 		switch(routine){
 			case 0xc8:case 0xd0:case 0x80:case 0x88:case 0xa8:case 0xb0:setError(NO_ERR);break; // PrOpen/PrClose/PrDrvrOpen/PrDrvrClose/PrPurge/PrNoPurge
-			case 0x20:{int h=memory.readLong(sp);Session s=session(h);s.format=defaultFormat();s.copies=1;s.firstPage=1;s.lastPage=9999;s.xDpi=s.yDpi=72;fillRecord(h,s);setError(NO_ERR);break;} // PrintDefault
+			case 0x20:{int h=memory.readLong(sp);Session s=session(h);s.paper=device.defaultPaper();s.copies=1;s.firstPage=1;s.lastPage=9999;s.xDpi=s.yDpi=72;fillRecord(h,s);setError(NO_ERR);break;} // PrintDefault
 			case 0x52:{int h=memory.readLong(sp);boolean changed=!recordValid(h);Session s=session(h);if(changed)fillRecord(h,s);else readJob(h,s);setError(NO_ERR);cpu.a[7]=result;memory.writeWord(result,changed?0x0100:0);return true;} // PrValidate
 			case 0x2a:{int h=memory.readLong(sp);cpu.a[7]=result;tb.writeBoolean(result,styleDialog(h));return true;} // PrStlDialog
 			case 0x32:{int h=memory.readLong(sp);cpu.a[7]=result;tb.writeBoolean(result,jobDialog(h));return true;}   // PrJobDialog
@@ -155,7 +141,7 @@ class PrintManager68k {
 			case 2:endDraftPage();break; // lPrPageEnd (lPrPageClose)
 			case 4:break; // lPrPageOpen
 			case 5:if(draftLine.length()>0||!draftLines.isEmpty())endDraftPage(); // lPrDocClose
-				if(!draftPages.isEmpty()){if(draftSession==null){draftSession=new Session();draftSession.format=defaultFormat();}print(new ArrayList<BufferedImage>(draftPages),draftSession);}
+				if(!draftPages.isEmpty()){if(draftSession==null){draftSession=new Session();draftSession.paper=device.defaultPaper();draftSession.xDpi=draftSession.yDpi=144;}print(new ArrayList<BufferedImage>(draftPages),draftSession);}
 				draftPages.clear();break;
 			default:break;
 		}
@@ -188,8 +174,8 @@ class PrintManager68k {
 		// stack - "resized", the record went to a new block and its own stayed zero (page height 0: division by zero at start)
 		if(tb.api.isHandle(h)&&tb.api.handleSize(h)<TPRINT_SIZE)tb.api.resizeHandle(h,TPRINT_SIZE);
 		int p=memory.readLong(h);if(p==0)return;
-		PageFormat f=s.format;int paperW=(int)Math.round(f.getWidth()),paperH=(int)Math.round(f.getHeight());
-		int ix=(int)Math.round(f.getImageableX()),iy=(int)Math.round(f.getImageableY()),iw=(int)Math.round(f.getImageableWidth()),ih=(int)Math.round(f.getImageableHeight());
+		PrintDevice68k.Paper f=s.paper;int paperW=(int)Math.round(f.width),paperH=(int)Math.round(f.height);
+		int ix=(int)Math.round(f.x),iy=(int)Math.round(f.y),iw=(int)Math.round(f.imageWidth),ih=(int)Math.round(f.imageHeight);
 		if(iw<=0||ih<=0){ix=18;iy=18;iw=Math.max(1,paperW-36);ih=Math.max(1,paperH-36);}
 		// rPage and rPaper are in printer dots: points scaled by the resolution
 		int kx=s.xDpi,ky=s.yDpi;
@@ -198,7 +184,7 @@ class PrintManager68k {
 		memory.writeWord(p,3);                                                                                      // iPrVersion
 		for(int info:new int[]{p+2,p+32}){memory.writeWord(info,0);memory.writeWord(info+2,ky);memory.writeWord(info+4,kx);memory.writeWord(info+6,0);memory.writeWord(info+8,0);memory.writeWord(info+10,ph);memory.writeWord(info+12,pw);} // prInfo/prInfoPT: iDev, iVRes, iHRes, rPage
 		memory.writeWord(p+16,-py);memory.writeWord(p+18,-px);memory.writeWord(p+20,pH-py);memory.writeWord(p+22,pW-px); // rPaper, relative to the page
-		boolean landscape=f.getOrientation()!=PageFormat.PORTRAIT;
+		boolean landscape=!f.portrait;
 		memory.writeWord(p+24,W_DEV|(landscape?W_DEV_LANDSCAPE:W_DEV_PORTRAIT));memory.writeWord(p+26,paperH*120/72);memory.writeWord(p+28,paperW*120/72);memory.writeByte(p+30,0);memory.writeByte(p+31,1); // prStl: wDev, iPageV, iPageH (1/120 inch), bPort, feed
 		int rowBytes=((pw+31)/32)*4;
 		memory.writeWord(p+46,rowBytes);memory.writeWord(p+48,ph);memory.writeWord(p+50,pw);memory.writeWord(p+52,(short)Math.min(32767,rowBytes*ph));memory.writeWord(p+54,1);memory.writeByte(p+56,0);memory.writeByte(p+57,1);memory.writeByte(p+58,1);memory.writeByte(p+59,0); // prXInfo
@@ -232,22 +218,13 @@ class PrintManager68k {
 
 	private boolean styleDialog(int h) throws M68kCpuException {
 		Session s=session(h);readJob(h,s);
-		if(headless()||!dialogs){fillRecord(h,s);return true;}
-		PageFormat chosen;try{chosen=job().pageDialog(s.format);}catch(RuntimeException e){chosen=s.format;}
-		if(chosen==s.format)return false; // cancelled: the same object comes back
-		s.format=chosen;fillRecord(h,s);return true;
+		if(device.available()&&dialogs&&!device.pageSetup(s))return false;
+		fillRecord(h,s);return true;
 	}
 	private boolean jobDialog(int h) throws M68kCpuException {
 		Session s=session(h);readJob(h,s);
-		// no dialog shown: as a confirmed one with no range - all pages (PrintReport calls PrJobDialog on a fresh record and
-		// prints while iLstPage >= the page: the record's uninitialised 0 ended the report after its first row)
-		if(headless()||!dialogs){s.firstPage=1;s.lastPage=9999;s.copies=Math.max(1,s.copies);fillRecord(h,s);return true;}
-		s.attributes=new HashPrintRequestAttributeSet();s.attributes.add(new Copies(s.copies));
-		boolean ok;try{ok=job().printDialog(s.attributes);}catch(RuntimeException e){ok=false;}
-		if(!ok)return false;
-		Copies copies=(Copies)s.attributes.get(Copies.class);s.copies=copies==null?1:Math.max(1,copies.getValue());
-		PageRanges ranges=(PageRanges)s.attributes.get(PageRanges.class);
-		if(ranges!=null&&ranges.getMembers().length>0){int[][] m=ranges.getMembers();s.firstPage=m[0][0];s.lastPage=m[m.length-1][1];}else{s.firstPage=1;s.lastPage=9999;}
+		if(!device.available()||!dialogs)PrintDevice68k.allPages(s); // no dialog shown: as a confirmed one
+		else if(!device.jobDialog(s))return false;
 		fillRecord(h,s);return true;
 	}
 
@@ -327,34 +304,20 @@ class PrintManager68k {
 		int saved=cpu.a[7];cpu.pushLong(d.gWorld);cpu.d[0]=0x00040004;tb.api.quickDraw().handle(cpu,0xb1d);cpu.a[7]=saved; // DisposeGWorld
 		if(d.ownPort)memory.free(d.port);
 	}
-	/** Sends the pages to the printer chosen in the job dialog (or the default one), each scaled to the imageable area. */
+	/** Sends the pages to the device's printer. */
 	private void print(final List<BufferedImage> pages,Session s) throws M68kCpuException {
-		String snapshot=System.getProperty("hz68k.snapshot");
-		if(snapshot!=null){try{java.io.File dir=new java.io.File(snapshot);dir.mkdirs();for(int i=0;i<pages.size();i++)javax.imageio.ImageIO.write(pages.get(i),"png",new java.io.File(dir,"printed-"+(++snapshotPages)+".png"));}catch(java.io.IOException ignored){}} // debug: the pages as PNGs
-		if(headless()||!enabled){lastPrinted=new ArrayList<BufferedImage>(pages);return;}
-		PrinterJob j=job();
-		j.setPrintable(new Printable(){@Override public int print(java.awt.Graphics g,PageFormat pf,int index){
-			if(index>=pages.size())return NO_SUCH_PAGE;BufferedImage page=pages.get(index);Graphics2D g2=(Graphics2D)g;
-			double sx=pf.getImageableWidth()/page.getWidth(),sy=pf.getImageableHeight()/page.getHeight(),scale=Math.min(sx,sy);
-			g2.translate(pf.getImageableX(),pf.getImageableY());g2.scale(scale,scale);
-			g2.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-			g2.drawImage(page,0,0,null);return PAGE_EXISTS;}},s.format);
-		try{j.setCopies(s.copies);j.print(s.attributes);lastPrinted=new ArrayList<BufferedImage>(pages);}
-		catch(PrinterException e){System.err.println("[68K] printing failed: "+e.getMessage());setError(I_IO_ABORT);}
-		catch(RuntimeException e){System.err.println("[68K] printing failed: "+e);setError(I_IO_ABORT);}
+		device.snapshot(pages);
+		if(!device.available()||!enabled||device.print(pages,s))lastPrinted=new ArrayList<BufferedImage>(pages);else setError(I_IO_ABORT);
 	}
 	/** The pages of the last document printed (tests, and headless runs where nothing can be printed). */
-	List<BufferedImage> lastPrinted;private int snapshotPages;
+	List<BufferedImage> lastPrinted;
 	/** -Dhz68k.noprint=true: pages are captured but never sent to a printer (tests, scripted runs). */
 	static boolean enabled=!Boolean.getBoolean("hz68k.noprint");
 	/** -Dhz68k.noprintdialogs=true: the page setup and print dialogs are skipped as if confirmed (scripted runs). */
 	static boolean dialogs=!Boolean.getBoolean("hz68k.noprintdialogs");
 
-	/** The highest resolution offered to programs: the print resolution preference (72 dpi keeps the classic single resolution). */
-	static int maxDpi(){return Math.max(72,PrintSettings.printDpi);}
-
 	/**
-	 * PrGeneral: getRslData offers every multiple of 72 dpi up to {@link #maxDpi()} (discrete records, like the
+	 * PrGeneral: getRslData offers every multiple of 72 dpi up to {@link PrintDevice68k#maxDpi} (discrete records, like the
 	 * ImageWriter's 72/144 dpi, and the same values as a range); setRsl picks one for the TPrint record, whose rPage and
 	 * page image are then in those dots. Other opcodes succeed without effect.
 	 */
@@ -362,11 +325,11 @@ class PrintManager68k {
 		if(data==0)return;int opcode=memory.readWord(data);
 		if(Mac68kApi.TRACE)System.err.println("[68K] PrGeneral opcode "+opcode);
 		memory.writeWord(data+2,0);
-		if(opcode==4){int max=maxDpi(),count=Math.min(27,max/72); // TGetRslBlk: iRgType, xRslRg, yRslRg, iRslRecCnt, rgRslRec[27]
+		if(opcode==4){int max=device.maxDpi(),count=Math.min(27,max/72); // TGetRslBlk: iRgType, xRslRg, yRslRg, iRslRecCnt, rgRslRec[27]
 			memory.writeWord(data+8,1);memory.writeWord(data+10,72);memory.writeWord(data+12,max);memory.writeWord(data+14,72);memory.writeWord(data+16,max);memory.writeWord(data+18,count);
 			for(int i=0;i<count;i++){memory.writeWord(data+20+i*4,72*(i+1));memory.writeWord(data+22+i*4,72*(i+1));}}
 		else if(opcode==5){int h=memory.readLong(data+8),x=(short)memory.readWord(data+12),y=(short)memory.readWord(data+14); // TSetRslBlk: hPrint, iXRsl, iYRsl
-			int max=maxDpi();
+			int max=device.maxDpi();
 			if(x<72||y<72||x>max||y>max||h==0){memory.writeWord(data+2,1);} // noSuchRsl: the record keeps its resolution
 			else{Session s=session(h);readJob(h,s);s.xDpi=x;s.yDpi=y;fillRecord(h,s);}}
 		else if(opcode==8){memory.writeWord(data+8,0);} // getRotnOp: portrait

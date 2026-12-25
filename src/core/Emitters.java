@@ -312,6 +312,10 @@ final class Emitters {
 
 	private static boolean isPicture(OEmitter e) { return !java.util.Set.of("circle", "square", "spark", "star").contains(e.particle); }
 
+	/** The pictures of particles, their places and what is drawn again go by this many card pixels: few sizes reach the GPU */
+	static final int STEP = 64;
+	private static int stepUp(int v) { return (v + STEP - 1) / STEP * STEP; }
+
 	/** An emitter's particles painted into one picture (kept for each emitter) and where it goes on the card */
 	private static final class Canvas {
 		HzImage image;
@@ -329,16 +333,19 @@ final class Emitters {
 		int cw = cd.stack.width, ch = cd.stack.height;
 		int l = Math.max(0, r[0]), t = Math.max(0, r[1]), rr = Math.min(cw, r[2]), b = Math.min(ch, r[3]);
 		if (rr <= l || b <= t) return null;
+		// (its place in steps too: a picture put anywhere stuck out past the card's edge by another amount each frame, and Java2D
+		// keeps a texture on the GPU for each size it has sent: Hozuki Night 2's title took 30 MB a second, up to 2 GB)
+		l = l / STEP * STEP; t = t / STEP * STEP;
 		Canvas c;
 		synchronized (CANVASES) { c = CANVASES.computeIfAbsent(e, k -> new Canvas()); }
 		long key = ((long) e.steps << 20) ^ Double.doubleToLongBits(SpriteLayer.viewX(cd, 1)) * 31 ^ Double.doubleToLongBits(SpriteLayer.viewY(cd, 1)) * 17
 			^ Double.doubleToLongBits(cd.spriteZoom) ^ (long) l << 40 ^ (long) t << 50;
 		synchronized (c) {
 			if (c.image != null && c.key == key) return new TileLayers.Piece(c.image, c.x, c.y, c.image.width, c.image.height);
-			// (the picture grows in steps of 64 pixels and is used again while it is big enough: the browser makes few canvases)
+			// (the picture grows in steps of 64 pixels (STEP) and is used again while it is big enough: the browser makes few canvases)
 			int w = rr - l, h = b - t;
 			if (c.image == null || c.image.width < w || c.image.height < h || c.image.width > Math.max(w, 64) * 2 + 64 || c.image.height > Math.max(h, 64) * 2 + 64) {
-				int aw = Math.min(cw, (w + 63) / 64 * 64), ah = Math.min(ch, (h + 63) / 64 * 64);
+				int aw = Math.min(cw, stepUp(w)), ah = Math.min(ch, stepUp(h));
 				c.image = new HzImage(Math.max(aw, w), Math.max(ah, h));
 				c.buf = new float[c.image.width * c.image.height * 4];
 			}
@@ -522,6 +529,7 @@ final class Emitters {
 		if (r == null) return;
 		int l = Math.max(0, r[0] - 1), t = Math.max(0, r[1] - 1), rr = Math.min(cd.stack.width, r[2] + 1), b = Math.min(cd.stack.height, r[3] + 1);
 		if (rr <= l || b <= t) return;
+		l = l / STEP * STEP; t = t / STEP * STEP; rr = Math.min(cd.stack.width, stepUp(rr)); b = Math.min(cd.stack.height, stepUp(b)); // (piece)
 		UiHost.get().spritesChanged(cd, l, t, rr - l, b - t);
 	}
 }

@@ -166,7 +166,9 @@ final class SpriteExport {
 		java.util.List<String> s = new java.util.ArrayList<>(java.util.List.of(
 			"-- HyperZebra's action names for OpenXTalk (tools/oxt-export, INPUT-TOUCH-PWA-SPEC-ja.md §6): keys only, no controller or touch",
 			"local sHzWasP, sHzWasR",
-			"function hzActionValue pName",
+			"function hzActionValue pName"));
+		if (DialogueExport.in(st)) s.add("  if hzTalkMutes(pName) then return 0 -- (a dialogue's window has it)");
+		s.addAll(java.util.List.of(
 			"  put \",\" & the keysDown & \",\" into tDown",
 			"  switch pName"));
 		for (java.util.Map.Entry<String, InputActions.Action> e : InputActions.of(st).entrySet()) {

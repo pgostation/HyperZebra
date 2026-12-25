@@ -1,0 +1,38 @@
+-- HyperTalk's log2, ln1, exp1, annuity and compound as SANE works them out (SaneMath): the digits a small argument keeps, whole
+-- logarithms of the powers of two, a rate of zero and one below -1. Run by test.sh, or with:
+--   hz test tests/hts/math-functions.test.hts --stack tests/data/stacktext/Sample.hzb
+-- (the numberFormat lasts as long as the handler that sets it; the colon keeps both sides texts)
+
+on testSmallArguments
+  set the numberFormat to "0.############"
+  -- (exp(x)-1 and ln(1+x) worked out like that gave 1.00000008274)
+  assertEqual ":" & exp1(1e-10)*1e10, ":1.00000000005"
+  assertEqual ":" & ln1(1e-10)*1e10, ":0.99999999995"
+  assertEqual ":" & exp1(1), ":1.718281828459"
+  assertEqual ":" & ln1(1), ":0.69314718056"
+  assertEqual ":" & ln1(0), ":0"
+end testSmallArguments
+
+on testPowersOfTwo
+  set the numberFormat to "0.################"
+  repeat with n = -60 to 200
+    assertEqual ":" & log2(2^n), ":" & n -- (log2(2^29) was 29.000000000000004)
+  end repeat
+  assertEqual trunc(log2(2^29)), 29
+end testPowersOfTwo
+
+on testAnnuity
+  set the numberFormat to "0.############"
+  assertEqual ":" & annuity(0.1, 10), ":6.144567105705"
+  assertEqual ":" & annuity(0, 5), ":5" -- (the number of periods: was NAN)
+  assertEqual ":" & annuity(1e-10, 12), ":11.9999999922"
+  assertEqual ":" & annuity(-2, 3), ":NAN"
+end testAnnuity
+
+on testCompound
+  set the numberFormat to "0.############"
+  assertEqual ":" & compound(0.1, 10), ":2.5937424601"
+  assertEqual ":" & compound(1e-10, 1e10), ":2.718281828323" -- (was 2.718282053235)
+  assertEqual ":" & compound(0, 5), ":1"
+  assertEqual ":" & compound(-3, 2), ":NAN" -- (a rate below -1: was 4)
+end testCompound

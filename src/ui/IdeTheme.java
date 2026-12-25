@@ -150,7 +150,7 @@ final class IdeTheme {
 		if(installed || java.awt.GraphicsEnvironment.isHeadless()) return;
 		installed = true;
 		dark = wantDark();
-		Toolkit.getDefaultToolkit().addAWTEventListener(e -> {
+		OwnWindows.listen(e -> {
 			if(e.getID()==ContainerEvent.COMPONENT_ADDED){
 				//what is added to a styled window later (an editor's tab, the inspector's settings for another part) as it comes
 				if(!dark) return;
@@ -176,7 +176,7 @@ final class IdeTheme {
 	static void setDark(boolean on) {
 		install();
 		dark = on;
-		for(java.awt.Window w : java.awt.Window.getWindows()){
+		for(java.awt.Window w : OwnWindows.all()){
 			JRootPane rp = w instanceof javax.swing.RootPaneContainer ? ((javax.swing.RootPaneContainer)w).getRootPane() : null;
 			boolean themed = rp!=null && rp.getClientProperty(THEMED)==Boolean.TRUE;
 			if(on && !themed && themeable(w)) styleWindow(w);
@@ -187,7 +187,7 @@ final class IdeTheme {
 	static boolean isDark() { return dark; }
 
 	/** Whether a window follows the appearance (see {@link #install}). */
-	static boolean themeable(java.awt.Window w) { return w.isDisplayable() && follows(w); }
+	static boolean themeable(java.awt.Window w) { return w.isDisplayable() && OwnWindows.ours(w) && follows(w); }
 
 	private static boolean follows(java.awt.Window w) {
 		if(!(w instanceof javax.swing.RootPaneContainer)) return false;

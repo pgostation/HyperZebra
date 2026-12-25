@@ -230,6 +230,14 @@ final class WebAotBuild {
 		return o;
 	}
 
+	/** The player built for the page as the page downloads it: gzip-compressed, about a third (worker.js unpacks it with the
+	 *  browser's DecompressionStream, as it does the prebuilt players, which come Brotli-compressed): a server that compresses
+	 *  nothing sends that much less. The cache keeps it as TeaVM made it. */
+	static void writeForPage(File built, File wasm) throws IOException { writeForPage(Files.readAllBytes(built.toPath()), wasm); }
+	static void writeForPage(byte[] module, File wasm) throws IOException {
+		try (java.io.OutputStream out = ParallelDeflater.gzip(new java.io.FileOutputStream(wasm))) { out.write(module); }
+	}
+
 	/** TeaVM over the classes in {@code gen} (the player's own before the compiler's) with the main class {@code entry}: the
 	 *  module {@code name} into {@code wasm}; o.failure says why not */
 	private static void teavm(File player, java.util.Map<String, byte[]> classes, File gen, String entry, String name, boolean with68k, File wasm,
@@ -242,7 +250,7 @@ final class WebAotBuild {
 			// the same classes, the same compiler: the same player (TeaVM's output depends on nothing else)
 			File cached = new File(cacheFolder(), cacheKey(classes, c, name, names) + ".wasm");
 			if (cached.isFile()) {
-				Files.copy(cached.toPath(), wasm.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				writeForPage(cached, wasm);
 				cached.setLastModified(System.currentTimeMillis()); // (recently used)
 				o.cached = true;
 				p.report(entry.startsWith("WebClassic") ? International.t("The code is unchanged: using the player built before.") : International.t("The scripts are unchanged: using the player built before."), 1);
@@ -281,7 +289,7 @@ final class WebAotBuild {
 				if (thrown[0] != null) { o.failure = thrown[0].toString(); return; }
 				File built = new File(out, name);
 				if (!Boolean.TRUE.equals(result[0]) || !built.isFile()) { o.failure = lastLines(log.toString(StandardCharsets.UTF_8), 3); return; }
-				Files.copy(built.toPath(), wasm.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				writeForPage(built, wasm);
 				putInCache(built, cached);
 				p.report(writing(), 1);
 			}

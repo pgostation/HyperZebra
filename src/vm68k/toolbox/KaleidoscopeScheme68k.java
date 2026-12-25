@@ -287,7 +287,7 @@ class KaleidoscopeScheme68k {
 			int[] argb=new int[w*h];
 			for(int y=0;y<h;y++)for(int x=0;x<w;x++){
 				if(pixelSize<=8){int bit=pixelSize*x;int v=(b[data+y*rowBytes+bit/8]&255)>>(8-pixelSize-bit%8)&((1<<pixelSize)-1);Integer c=colours.get(v);argb[y*w+x]=c==null?0xff000000:c;}
-				else if(pixelSize==16){int v=u16(b,data+y*rowBytes+2*x);argb[y*w+x]=0xff000000|((v>>10&31)*255/31)<<16|((v>>5&31)*255/31)<<8|(v&31)*255/31;}
+				else if(pixelSize==16){int v=u16(b,data+y*rowBytes+2*x);argb[y*w+x]=0xff000000|ColorMatch.rgb555(v);}
 				else{int o=data+y*rowBytes+4*x;argb[y*w+x]=0xff000000|(b[o+1]&255)<<16|(b[o+2]&255)<<8|(b[o+3]&255);}
 			}
 			return new Img(w,h,argb);
@@ -343,7 +343,7 @@ class KaleidoscopeScheme68k {
 				if(!opaque)continue;
 				int v;
 				if(pixelSize<=8){int bit=pixelSize*x;v=(b[data+y*rowBytes+bit/8]&255)>>(8-pixelSize-bit%8)&((1<<pixelSize)-1);Integer c=colours.get(v);argb[y*w+x]=c==null?0xff000000:c;}
-				else if(pixelSize==16){v=u16(b,data+y*rowBytes+2*x);argb[y*w+x]=0xff000000|((v>>10&31)*255/31)<<16|((v>>5&31)*255/31)<<8|(v&31)*255/31;}
+				else if(pixelSize==16){v=u16(b,data+y*rowBytes+2*x);argb[y*w+x]=0xff000000|ColorMatch.rgb555(v);}
 				else{int o=data+y*rowBytes+4*x;argb[y*w+x]=0xff000000|(b[o+1]&255)<<16|(b[o+2]&255)<<8|(b[o+3]&255);}
 			}
 			return new Img(w,h,argb);

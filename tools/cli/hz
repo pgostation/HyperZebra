@@ -1,0 +1,32 @@
+#!/usr/bin/env sh
+# hz: HyperZebra's command line (stacks without a window: hz run, hz test; hz help lists the options).
+# Finds HyperZebra.jar and a Java to run it:
+#   $HZ_JAR, or HyperZebra.jar beside this script (the jar ZIP), HyperZebra.app beside it (the Mac ZIP: its own Java),
+#   app/ and runtime/ beside it (the Windows folder, from a POSIX shell), HyperZebra/lib/app (a Linux app image), or
+#   build/HyperZebra.jar of a source tree.
+#   Java: $HZ_JAVA, the release's own runtime, $JAVA_HOME, then java on the PATH (17 or later).
+set -eu
+here="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+jar="${HZ_JAR:-}"
+java_command="${HZ_JAVA:-}"
+if [ -z "$jar" ]; then
+	for candidate in "$here/HyperZebra.jar" "$here/HyperZebra.app/Contents/app/HyperZebra.jar" "$here/app/HyperZebra.jar" \
+		"$here/HyperZebra/lib/app/HyperZebra.jar" "$here/build/HyperZebra.jar" "$here/../../build/HyperZebra.jar"; do
+		if [ -f "$candidate" ]; then jar="$candidate"; break; fi
+	done
+fi
+if [ -z "$jar" ]; then
+	echo "hz: HyperZebra.jar not found next to $0 (set HZ_JAR)" >&2
+	exit 2
+fi
+if [ -z "$java_command" ]; then
+	jar_dir="$(dirname -- "$jar")"
+	for candidate in "$jar_dir/../runtime/Contents/Home/bin/java" "$jar_dir/../runtime/bin/java"; do
+		if [ -x "$candidate" ]; then java_command="$candidate"; break; fi
+	done
+fi
+if [ -z "$java_command" ]; then
+	if [ -n "${JAVA_HOME:-}" ]; then java_command="$JAVA_HOME/bin/java"; else java_command=java; fi
+fi
+exec "$java_command" -Djava.awt.headless=true -Dapple.awt.UIElement=true --enable-native-access=ALL-UNNAMED \
+	${HZ_JAVA_OPTIONS:-} -cp "$jar" HzCli "$@"

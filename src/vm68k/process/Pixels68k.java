@@ -2,7 +2,7 @@
 final class Pixels68k {
 	private Pixels68k() {}
 	private static final int[] RGB555=new int[32768];
-	static{for(int v=0;v<32768;v++)RGB555[v]=(v>>>10&31)*255/31<<16|(v>>>5&31)*255/31<<8|(v&31)*255/31;}
+	static{for(int v=0;v<32768;v++)RGB555[v]=ColorMatch.rgb555(v);}
 	/** Expands one row of a window buffer (xRGB, 16-bit or indexed through {@code clut}) to packed RGB at {@code row[offset]}. */
 	static void readPixels(byte[] raw,int rowStart,int depth,int[] clut,int width,int[] row,int offset){
 		if(depth==32){for(int x=0,o=rowStart,p=offset;x<width;x++,o+=4,p++)row[p]=(raw[o+1]&0xff)<<16|(raw[o+2]&0xff)<<8|(raw[o+3]&0xff);return;}

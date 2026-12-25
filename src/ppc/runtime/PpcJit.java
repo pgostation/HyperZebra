@@ -1091,45 +1091,44 @@ final class PpcJit implements M68kMemory.CodeListener, PpcCpu.Jit {
 
 		// ---- floating point
 
-		private void fma(int a,int cc,int b,boolean negateB,boolean negateResult){
-			ldF(a);ldF(cc);ldF(b);if(negateB)op(JitClassFile.DNEG);
-			if(aotClass!=null)c.invokestatic("PpcHost","fma","(DDD)D");else c.invokestatic("java/lang/Math","fma","(DDD)D");
-			if(negateResult)op(JitClassFile.DNEG);
-		}
+		/** The arithmetic of an A-form instruction on two operands (PpcCode's helper {@code name}: the interpreter's, with the PowerPC's NaN) */
+		private void fop(String name,int a,int b){ldF(a);ldF(b);c.invokestatic(JIT,name,"(DD)D");}
+		/** fmadd and its kin: frA*frC and frB (PpcCode's helper {@code name}) */
+		private void fma(String name,int a,int cc,int b){ldF(a);ldF(cc);ldF(b);c.invokestatic(JIT,name,"(DDD)D");}
 		private void op59(int op){
 			int d=(op>>>21)&31,a=(op>>>16)&31,b=(op>>>11)&31,cc=(op>>>6)&31;boolean rc=(op&1)!=0;
 			switch((op>>>1)&31){
-				case 18:ldF(a);ldF(b);op(JitClassFile.DDIV);setS(d,rc);return; // fdivs
-				case 20:ldF(a);ldF(b);op(JitClassFile.DSUB);setS(d,rc);return; // fsubs
-				case 21:ldF(a);ldF(b);op(JitClassFile.DADD);setS(d,rc);return; // fadds
-				case 22:ldF(b);c.invokestatic("java/lang/Math","sqrt","(D)D");setS(d,rc);return; // fsqrts
-				case 24:c.dconst(1.0);ldF(b);op(JitClassFile.DDIV);setS(d,rc);return; // fres
-				case 25:ldF(a);ldF(cc);op(JitClassFile.DMUL);setS(d,rc);return; // fmuls
-				case 28:fma(a,cc,b,true,false);setS(d,rc);return; // fmsubs
-				case 29:fma(a,cc,b,false,false);setS(d,rc);return; // fmadds
-				case 30:fma(a,cc,b,true,true);setS(d,rc);return; // fnmsubs
-				case 31:fma(a,cc,b,false,true);setS(d,rc);return; // fnmadds
+				case 18:fop("fdiv",a,b);setS(d,rc);return; // fdivs
+				case 20:fop("fsub",a,b);setS(d,rc);return; // fsubs
+				case 21:fop("fadd",a,b);setS(d,rc);return; // fadds
+				case 22:ldF(b);c.invokestatic(JIT,"fsqrt","(D)D");setS(d,rc);return; // fsqrts
+				case 24:ldF(b);c.invokestatic(JIT,"fres","(D)D");setS(d,rc);return; // fres
+				case 25:fop("fmul",a,cc);setS(d,rc);return; // fmuls
+				case 28:fma("fmsub",a,cc,b);setS(d,rc);return; // fmsubs
+				case 29:fma("fmadd",a,cc,b);setS(d,rc);return; // fmadds
+				case 30:fma("fnmsub",a,cc,b);setS(d,rc);return; // fnmsubs
+				case 31:fma("fnmadd",a,cc,b);setS(d,rc);return; // fnmadds
 				default:throw new IllegalStateException();
 			}
 		}
 		private void op63(int op){
 			int d=(op>>>21)&31,a=(op>>>16)&31,b=(op>>>11)&31,cc=(op>>>6)&31;boolean rc=(op&1)!=0;
 			switch((op>>>1)&31){ // A-form
-				case 18:ldF(a);ldF(b);op(JitClassFile.DDIV);setF(d,rc);return; // fdiv
-				case 20:ldF(a);ldF(b);op(JitClassFile.DSUB);setF(d,rc);return; // fsub
-				case 21:ldF(a);ldF(b);op(JitClassFile.DADD);setF(d,rc);return; // fadd
-				case 22:ldF(b);c.invokestatic("java/lang/Math","sqrt","(D)D");setF(d,rc);return; // fsqrt
+				case 18:fop("fdiv",a,b);setF(d,rc);return; // fdiv
+				case 20:fop("fsub",a,b);setF(d,rc);return; // fsub
+				case 21:fop("fadd",a,b);setF(d,rc);return; // fadd
+				case 22:ldF(b);c.invokestatic(JIT,"fsqrt","(D)D");setF(d,rc);return; // fsqrt
 				case 23:{JitClassFile.Label other=c.label(),done=c.label(); // fsel (NaN selects frB)
 					ldF(a);c.dconst(0);op(JitClassFile.DCMPL);c.jump(JitClassFile.IFLT,other);
 					ldF(cc);stF(d);c.jump(JitClassFile.GOTO,done);
 					c.bind(other);ldF(b);stF(d);c.bind(done);
 					if(rc)cr1();return;}
-				case 25:ldF(a);ldF(cc);op(JitClassFile.DMUL);setF(d,rc);return; // fmul
-				case 26:c.dconst(1.0);ldF(b);c.invokestatic("java/lang/Math","sqrt","(D)D");op(JitClassFile.DDIV);setF(d,rc);return; // frsqrte
-				case 28:fma(a,cc,b,true,false);setF(d,rc);return; // fmsub
-				case 29:fma(a,cc,b,false,false);setF(d,rc);return; // fmadd
-				case 30:fma(a,cc,b,true,true);setF(d,rc);return; // fnmsub
-				case 31:fma(a,cc,b,false,true);setF(d,rc);return; // fnmadd
+				case 25:fop("fmul",a,cc);setF(d,rc);return; // fmul
+				case 26:ldF(b);c.invokestatic(JIT,"frsqrte","(D)D");setF(d,rc);return; // frsqrte
+				case 28:fma("fmsub",a,cc,b);setF(d,rc);return; // fmsub
+				case 29:fma("fmadd",a,cc,b);setF(d,rc);return; // fmadd
+				case 30:fma("fnmsub",a,cc,b);setF(d,rc);return; // fnmsub
+				case 31:fma("fnmadd",a,cc,b);setF(d,rc);return; // fnmadd
 				default:break;
 			}
 			switch((op>>>1)&0x3ff){ // X-form

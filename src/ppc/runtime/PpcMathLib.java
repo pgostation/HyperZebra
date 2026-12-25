@@ -14,34 +14,35 @@ final class PpcMathLib {
 		d1(l,"acos",Math::acos);d1(l,"asin",Math::asin);d1(l,"atan",Math::atan);
 		d1(l,"cos",Math::cos);d1(l,"sin",Math::sin);d1(l,"tan",Math::tan);
 		d1(l,"cosh",Math::cosh);d1(l,"sinh",Math::sinh);d1(l,"tanh",Math::tanh);
-		d1(l,"acosh",x->Math.log(x+Math.sqrt(x*x-1)));d1(l,"asinh",x->x==0?x:Math.log(x+Math.sqrt(x*x+1)));d1(l,"atanh",x->0.5*Math.log((1+x)/(1-x)));
+		d1(l,"acosh",SaneMath::acosh);d1(l,"asinh",SaneMath::asinh);d1(l,"atanh",SaneMath::atanh);
 		d1(l,"exp",Math::exp);d1(l,"expm1",Math::expm1);d1(l,"exp2",x->Math.pow(2,x));
-		d1(l,"log",Math::log);d1(l,"log10",Math::log10);d1(l,"log1p",Math::log1p);d1(l,"log2",x->Math.log(x)/Math.log(2));
-		d1(l,"logb",x->x==0?Double.NEGATIVE_INFINITY:Double.isInfinite(x)?Double.POSITIVE_INFINITY:Math.getExponent(x));
+		d1(l,"log",Math::log);d1(l,"log10",Math::log10);d1(l,"log1p",Math::log1p);d1(l,"log2",SaneMath::log2);
+		d1(l,"logb",SaneMath::logb);
 		d1(l,"sqrt",Math::sqrt);d1(l,"fabs",Math::abs);d1(l,"ceil",Math::ceil);d1(l,"floor",Math::floor);
-		d1(l,"rint",Math::rint);d1(l,"nearbyint",Math::rint);
-		d1(l,"round",x->Double.isNaN(x)||Double.isInfinite(x)?x:Math.copySign(Math.floor(Math.abs(x)+0.5),x));
+		for(String name:new String[]{"rint","nearbyint"})l.register(LIB,name,(r,c)->r.retD(SaneMath.rint(r.farg(0),c.fpscr))); // in the direction fesetround chose
+		d1(l,"round",SaneMath::round);
 		d1(l,"trunc",x->x<0?Math.ceil(x):Math.floor(x));
-		d1(l,"erf",PpcMathLib::erf);d1(l,"erfc",x->1-erf(x));
-		d1(l,"gamma",PpcMathLib::gamma);d1(l,"lgamma",x->Math.log(Math.abs(gamma(x))));
+		d1(l,"erf",SaneMath::erf);d1(l,"erfc",SaneMath::erfc);
+		d1(l,"gamma",SaneMath::gamma);d1(l,"lgamma",SaneMath::lgamma);
 		d2(l,"atan2",Math::atan2);d2(l,"pow",Math::pow);d2(l,"fmod",(x,y)->x%y);d2(l,"remainder",Math::IEEEremainder);
-		d2(l,"copysign",Math::copySign);d2(l,"fdim",(x,y)->x>y?x-y:0);d2(l,"fmax",(x,y)->Double.isNaN(x)?y:Double.isNaN(y)?x:Math.max(x,y));
+		d2(l,"copysign",Math::copySign);d2(l,"fdim",(x,y)->Double.isNaN(x)?x:Double.isNaN(y)?y:x>y?x-y:0);d2(l,"fmax",(x,y)->Double.isNaN(x)?y:Double.isNaN(y)?x:Math.max(x,y));
 		d2(l,"fmin",(x,y)->Double.isNaN(x)?y:Double.isNaN(y)?x:Math.min(x,y));d2(l,"hypot",Math::hypot);d2(l,"nextafterd",Math::nextAfter);
 		d2(l,"nextafterf",(x,y)->(double)Math.nextAfter((float)x,y));
 		// integer arguments after one double: the double takes r3-r4, the int is r5
 		l.register(LIB,"ldexp",(r,c)->r.retD(Math.scalb(r.farg(0),r.arg(2))));
 		l.register(LIB,"scalb",(r,c)->r.retD(Math.scalb(r.farg(0),r.arg(2))));
 		l.register(LIB,"frexp",(r,c)->{double x=r.farg(0);int e=0;double m=x;
-			if(x!=0&&!Double.isNaN(x)&&!Double.isInfinite(x)){e=Math.getExponent(x)+1;m=x/Math.scalb(1.0,e);if(Math.abs(m)<0.5){m*=2;e--;}}
+			if(x!=0&&Double.isFinite(x)){e=SaneMath.exponent(x)+1;m=Math.scalb(x,-e);}
 			if(r.arg(2)!=0)r.memory.writeLong(r.arg(2),e);r.retD(m);});
 		l.register(LIB,"modf",(r,c)->{double x=r.farg(0);double i=x<0?Math.ceil(x):Math.floor(x);int p=r.arg(2);
 			if(p!=0){long b=Double.doubleToRawLongBits(i);r.memory.writeLong(p,(int)(b>>>32));r.memory.writeLong(p+4,(int)b);}
-			r.retD(Double.isInfinite(x)?Math.copySign(0,x):x-i);});
-		l.register(LIB,"remquo",(r,c)->{double x=r.farg(0),y=r.farg(1);double q=Math.rint(x/y);if(r.arg(4)!=0)r.memory.writeLong(r.arg(4),(int)q&0x7f);r.retD(Math.IEEEremainder(x,y));});
-		l.register(LIB,"rinttol",(r,c)->r.ret(toLong(Math.rint(r.farg(0)))));
-		l.register(LIB,"roundtol",(r,c)->{double x=r.farg(0);r.ret(toLong(Math.copySign(Math.floor(Math.abs(x)+0.5),x)));});
+			r.retD(Math.copySign(Double.isInfinite(x)?0:x-i,x));}); // both parts have the sign of x
+		l.register(LIB,"remquo",(r,c)->{double x=r.farg(0),y=r.farg(1);int q=SaneMath.quotient7(x,y,true); // -127 to 127
+			if(r.arg(4)!=0)r.memory.writeLong(r.arg(4),(x<0)!=(y<0)?-q:q);r.retD(Math.IEEEremainder(x,y));});
+		l.register(LIB,"rinttol",(r,c)->r.ret(toLong(SaneMath.rint(r.farg(0),c.fpscr))));
+		l.register(LIB,"roundtol",(r,c)->r.ret(toLong(SaneMath.round(r.farg(0)))));
 		l.register(LIB,"__fpclassifyd",(r,c)->r.ret(classify(r.farg(0))));
-		l.register(LIB,"__fpclassifyf",(r,c)->r.ret(classify(r.farg(0))));
+		l.register(LIB,"__fpclassifyf",(r,c)->{double x=r.farg(0);r.ret(x!=0&&Math.abs(x)<Float.MIN_NORMAL?5:classify(x));}); // a float below the normal ones is a normal double
 		l.register(LIB,"__fpclassify",(r,c)->r.ret(classify(r.farg(0))));
 		l.register(LIB,"__isfinite",(r,c)->r.ret(Double.isFinite(r.farg(0))?1:0));
 		l.register(LIB,"__isfinitef",(r,c)->r.ret(Double.isFinite(r.farg(0))?1:0));
@@ -87,19 +88,6 @@ final class PpcMathLib {
 		if(Double.isNaN(x))return (Double.doubleToRawLongBits(x)&0x0008000000000000L)!=0?1:0;
 		if(Double.isInfinite(x))return 2;if(x==0)return 3;return Math.abs(x)<Double.MIN_NORMAL?5:4;
 	}
-	private static double erf(double x){ // Abramowitz-Stegun 7.1.26 refined with a series near zero
-		double ax=Math.abs(x);
-		if(ax<0.5){double s=0,t=x,n=0;for(int k=0;k<30;k++){s+=t/(2*k+1);t*=-x*x/(k+1);}return 2/Math.sqrt(Math.PI)*s;}
-		double t=1/(1+0.5*ax);
-		double y=1-t*Math.exp(-ax*ax-1.26551223+t*(1.00002368+t*(0.37409196+t*(0.09678418+t*(-0.18628806+t*(0.27886807+t*(-1.13520398+t*(1.48851587+t*(-0.82215223+t*0.17087277)))))))));
-		return x>=0?y:-y;
-	}
-	private static double gamma(double x){ // Lanczos
-		if(x<0.5)return Math.PI/(Math.sin(Math.PI*x)*gamma(1-x));
-		double[] g={0.99999999999980993,676.5203681218851,-1259.1392167224028,771.32342877765313,-176.61502916214059,12.507343278686905,-0.13857109526572012,9.9843695780195716e-6,1.5056327351493116e-7};
-		x-=1;double a=g[0];double t=x+7.5;for(int i=1;i<9;i++)a+=g[i]/(x+i);
-		return Math.sqrt(2*Math.PI)*Math.pow(t,x+0.5)*Math.exp(-t)*a;
-	}
 	private static void writeDouble(PpcRuntime r,int p,double v) throws M68kCpuException {long b=Double.doubleToRawLongBits(v);r.memory.writeLong(p,(int)(b>>>32));r.memory.writeLong(p+4,(int)b);}
 	/** The 68K 80-bit extended (sign+exponent word, 64-bit mantissa with explicit integer bit) to double. */
 	static double x80ToDouble(PpcRuntime r,int p) throws M68kCpuException {
@@ -107,18 +95,11 @@ final class PpcMathLib {
 		boolean neg=(se&0x8000)!=0;int exp=se&0x7fff;
 		if(exp==0x7fff)return (mant<<1)!=0?Double.NaN:neg?Double.NEGATIVE_INFINITY:Double.POSITIVE_INFINITY;
 		if(mant==0)return neg?-0.0:0.0;
-		double v=Math.scalb((double)(mant>>>11),exp-16383-52);
+		double v=Math.scalb((double)(mant>>>1|mant&1),exp-16383-62); // rounded to the nearest (the lowest bit stays to tell a half from more)
 		return neg?-v:v;
 	}
 	static void doubleToX80(PpcRuntime r,double v,int p) throws M68kCpuException {
-		int sign=Double.doubleToRawLongBits(v)<0?0x8000:0;
-		if(Double.isNaN(v)){r.memory.writeWord(p,0x7fff);r.memory.writeLong(p+2,0xc0000000);r.memory.writeLong(p+6,0);return;}
-		if(Double.isInfinite(v)){r.memory.writeWord(p,sign|0x7fff);r.memory.writeLong(p+2,0x80000000);r.memory.writeLong(p+6,0);return;}
-		if(v==0){r.memory.writeWord(p,sign);r.memory.writeLong(p+2,0);r.memory.writeLong(p+6,0);return;}
-		double a=Math.abs(v);int e=Math.getExponent(a);
-		if(e<Double.MIN_EXPONENT){e=Double.MIN_EXPONENT;} // subnormal: normalize via scaling below
-		long m=(long)(Math.scalb(a,63-e));while(m>0&&(m&0x8000000000000000L)==0){m<<=1;e--;}
-		r.memory.writeWord(p,sign|(e+16383));r.memory.writeLong(p+2,(int)(m>>>32));r.memory.writeLong(p+6,(int)m);
+		Sane68k.writeExtended(r.memory,p,v);
 	}
 	// decimal record: sgn (byte), unused, exp (short), sig: length byte + 36 digits + unused = 42 bytes; decform: style byte, unused, digits short
 	static void num2dec(PpcRuntime r,int form,double x,int d) throws M68kCpuException {

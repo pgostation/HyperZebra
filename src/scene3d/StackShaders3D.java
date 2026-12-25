@@ -93,6 +93,13 @@ final class StackShaders3D {
 		e.custom.set(null);
 		return true;
 	}
+	/** One given up (remove) is the stack's again, at its place in the list and drawn with its graph (Undo); false when the name is taken since */
+	synchronized boolean putBack(Entry e,int at,ShaderGraph3D graph){
+		if(get(e.name())!=null)return false;
+		entries.add(Math.max(0,Math.min(at,entries.size())),e);
+		e.custom.set(graph);
+		return true;
+	}
 	/** A name no shader has (the built-in ones' included): base, base 2, base 3 … */
 	synchronized String unusedName(String base){
 		String b=base.trim().isEmpty()?"shader":base.trim();

@@ -40,9 +40,9 @@ import java.util.zip.ZipOutputStream;
  * is written back; one left by a HyperZebra that did not quit holds the changes that did not reach the file, and is
  * used (and written back) when that stack is opened again, as long as the file did not change meanwhile.
  */
-final class StackBundle {
-	static final String MIME_TYPE = "application/x-hyperzebra-stack";
-	static final String MIME_ENTRY = "mimetype";
+public final class StackBundle {
+	public static final String MIME_TYPE = "application/x-hyperzebra-stack";
+	public static final String MIME_ENTRY = "mimetype";
 	private static final String MARKER = "bundle.properties";
 	/** Movies converted by ffmpeg (TQTMovie) are made again when needed: not carried in the file. */
 	private static final String MOVIE_CACHE = "_qtmovie_cache";
@@ -50,17 +50,17 @@ final class StackBundle {
 	private static final long WATCH_MS = 3000;
 
 	/** A packed stack and its working folder. */
-	static final class Bundle {
-		final File packed, folder, root;
+	public static final class Bundle {
+		public final File packed, folder, root;
 		/** packed is a folder in the text form for git (StackText, hzstack.txt), not a ZIP */
-		final boolean text;
+		public final boolean text;
 		/** The .hzb file as this bundle last read or wrote it (size and time), "" before it is first written. */
-		String packedStamp = "";
+		public String packedStamp = "";
 		/** The working folder's contents when they were last written to (or read from) the file. */
-		String signature = "";
+		public String signature = "";
 		/** Why the last write-back failed, or null. */
-		volatile String lastError;
-		Bundle(File packed, File folder, File root){ this.packed = packed; this.folder = folder; this.root = root; this.text = isTextForm(packed); }
+		public volatile String lastError;
+		public Bundle(File packed, File folder, File root){ this.packed = packed; this.folder = folder; this.root = root; this.text = isTextForm(packed); }
 	}
 
 	private static final Map<String, Bundle> byFolder = new LinkedHashMap<String, Bundle>();
@@ -72,7 +72,7 @@ final class StackBundle {
 	// ------------------------------------------------------------------ recognising
 
 	/** A .hzb (or other) file that is a packed stack: a ZIP archive named .hzb, or one whose first entry says it is one. */
-	static boolean isPacked(File f){
+	public static boolean isPacked(File f){
 		if(f==null || !f.isFile()) return false;
 		byte[] head = new byte[30+MIME_ENTRY.length()+MIME_TYPE.length()];
 		int n;
@@ -86,12 +86,12 @@ final class StackBundle {
 
 	/** A folder that is a stack in the text form for git (GIT-TEXT-FORMAT-SPEC-ja.md): it has hzstack.txt. It opens as a
 	 *  stack file does: a working folder with the _stack.xml put together, written back into the folder's files. */
-	static boolean isTextForm(File f){
+	public static boolean isTextForm(File f){
 		return f!=null && f.isDirectory() && new File(f, StackText.MARKER).isFile();
 	}
 
 	/** The text-form folder {@code f} names (the folder, or its stack.xml or hzstack.txt), or null. */
-	static File textFormOf(File f){
+	public static File textFormOf(File f){
 		if(f==null) return null;
 		if(isTextForm(f)) return f;
 		String n = f.getName();
@@ -101,20 +101,20 @@ final class StackBundle {
 	}
 
 	/** A stack file (ZIP) or a text-form folder: what {@link #open} takes. */
-	static boolean opensAsBundle(File f){ return isPacked(f) || textFormOf(f)!=null; }
+	public static boolean opensAsBundle(File f){ return isPacked(f) || textFormOf(f)!=null; }
 
-	static boolean hasHzbExtension(File f){
+	public static boolean hasHzbExtension(File f){
 		return f!=null && f.getName().toLowerCase(Locale.ROOT).endsWith(".hzb") && f.getName().length()>4;
 	}
 
 	/** The packed stack whose working folder holds {@code f} (the folder itself, its _stack.xml or any file in it), or null. */
-	static File packedOf(File f){
+	public static File packedOf(File f){
 		Bundle b = bundleOf(f);
 		return b==null ? null : b.packed;
 	}
 
 	/** The working folder of a packed stack that is open, or null. */
-	static File folderOf(File packed){
+	public static File folderOf(File packed){
 		Bundle b;
 		synchronized(StackBundle.class){ b = byPacked.get(key(packed)); }
 		return b==null ? null : b.folder;
@@ -124,7 +124,7 @@ final class StackBundle {
 	 * Where {@code f} is as far as the user and scripts are concerned: a path in a packed stack's working folder is the same
 	 * path under the .hzb file ("…/X.hzb/_stack.xml" with the .hzb beside the user's other files); anything else is itself.
 	 */
-	static File host(File f){
+	public static File host(File f){
 		if(f==null) return null;
 		Bundle b = bundleOf(f);
 		if(b==null) return f;
@@ -133,14 +133,14 @@ final class StackBundle {
 	}
 
 	/** {@link #host} of a path string (null stays null). */
-	static String host(String path){
+	public static String host(String path){
 		if(path==null) return null;
 		File h = host(new File(path));
 		return h==null ? path : h.getPath();
 	}
 
 	/** The folder the stack is kept in, given the stack's file (_stack.xml), its folder or a packed .hzb. */
-	static File folderAround(File stackFile){
+	public static File folderAround(File stackFile){
 		File f = host(stackFile);
 		if(f==null) return null;
 		f = f.getAbsoluteFile();
@@ -154,7 +154,7 @@ final class StackBundle {
 	 * its working folder when the stack is open, otherwise those entries read out of the file into a small cache that is
 	 * read again when the file changes. Null when the file cannot be read.
 	 */
-	static File iconFolder(File packed){
+	public static File iconFolder(File packed){
 		File open = folderOf(packed);
 		if(open!=null && open.isDirectory()) return open;
 		File dir = new File(new File(AppPaths.stateDirectory(), ICON_CACHE), digest(key(packed)).substring(0, 16));
@@ -190,18 +190,18 @@ final class StackBundle {
 	 * A folder for what HyperZebra makes from a stack file and keeps between sessions without putting it in the file
 	 * ({@code kind}: "Movie Cache" for TQTMovie's converted movies), one per stack file.
 	 */
-	static File cacheFolder(File packed, String kind){
+	public static File cacheFolder(File packed, String kind){
 		File dir = new File(new File(AppPaths.stateDirectory(), kind), digest(key(packed.getAbsoluteFile())).substring(0, 16));
 		dir.mkdirs();
 		if(!new File(dir, SOURCE).isFile()) try{ writeSource(dir, packed.getAbsoluteFile()); }catch(IOException ignored){}
 		return dir;
 	}
 
-	static final String ICON_CACHE = "Stack Icons", MOVIE_CACHE_KIND = "Movie Cache";
+	public static final String ICON_CACHE = "Stack Icons", MOVIE_CACHE_KIND = "Movie Cache";
 	/** In a cache folder: the path of the stack file it was made from (purgeCaches). */
 	private static final String SOURCE = ".source";
 	/** A cache folder made before {@link #SOURCE} was written goes when it was not used for this long. */
-	static final long UNKNOWN_CACHE_MILLIS = 30L*24*60*60*1000;
+	public static final long UNKNOWN_CACHE_MILLIS = 30L*24*60*60*1000;
 
 	private static void writeSource(File dir, File packed) throws IOException {
 		Files.write(new File(dir, SOURCE).toPath(), packed.getPath().getBytes(StandardCharsets.UTF_8));
@@ -212,7 +212,7 @@ final class StackBundle {
 	 * they piled up in the state folder. A folder without its source (made before the source was kept) goes once it was
 	 * not used for {@link #UNKNOWN_CACHE_MILLIS}.
 	 */
-	static void purgeCaches(long now){
+	public static void purgeCaches(long now){
 		for(String kind: new String[]{ ICON_CACHE, MOVIE_CACHE_KIND }){
 			File[] dirs = new File(AppPaths.stateDirectory(), kind).listFiles(File::isDirectory);
 			if(dirs==null) continue;
@@ -251,7 +251,7 @@ final class StackBundle {
 	// ------------------------------------------------------------------ opening and making
 
 	/** Opens a packed stack: its working folder (made from the file, or the one already in use), to be opened as a .hzb folder. */
-	static File open(File packed) throws IOException {
+	public static File open(File packed) throws IOException {
 		File textForm = textFormOf(packed);
 		if(textForm!=null) packed = textForm;
 		packed = canonical(packed);
@@ -299,7 +299,7 @@ final class StackBundle {
 	 * A new packed stack {@code packed} (not there yet): an empty working folder to write the stack into. The file is made
 	 * by the first {@link #sync}. Returns the working folder.
 	 */
-	static File create(File packed) throws IOException {
+	public static File create(File packed) throws IOException {
 		packed = canonical(packed);
 		synchronized(StackBundle.class){
 			Bundle known = byPacked.get(key(packed));
@@ -319,8 +319,52 @@ final class StackBundle {
 	 * converting an older stack). Temporary files of unfinished writes are left out. Throws when it could not be written;
 	 * nothing is then left at {@code packed}.
 	 */
-	static void packFolder(File folder, File packed) throws IOException {
+	public static void packFolder(File folder, File packed) throws IOException {
 		pack(folder, packed.getAbsoluteFile());
+	}
+
+	/**
+	 * The open packed stack {@code packed} is called {@code to} from now on (in the same folder, no file there yet but itself
+	 * in other letters' case): the file is renamed and the working folder with it. The working folder's new place, or null
+	 * when it could not be done; everything is as it was then.
+	 */
+	public static File rename(File packed, File to){
+		synchronized(StackBundle.class){
+			Bundle b = byPacked.get(key(canonical(packed)));
+			if(b==null) return null;
+			synchronized(b){
+				File target = new File(canonical(to.getAbsoluteFile().getParentFile()), to.getName());
+				File root = workRoot(target);
+				boolean same = root.equals(b.root); //(the name in another form of the same characters, "が" as one or as two)
+				if(!same){
+					//another stack open under that name (here, in another space or another HyperZebra) whose file is gone or was
+					//never written: its working folder is all there is of it
+					if(byPacked.containsKey(key(target))) return null;
+					Properties marker = readMarker(root);
+					if(marker!=null && heldByOtherProcess(marker)) return null;
+				}
+				Bundle now = new Bundle(target, new File(root, target.getName()), root);
+				boolean onDisk = b.packed.exists(); //(not before a new stack's first write)
+				if(onDisk && !b.packed.renameTo(target)) return null;
+				if(!same) deleteTree(root); //left by a stack of that name that is gone, as for a new stack (create)
+				if(!same && !b.root.renameTo(root)){
+					if(onDisk) target.renameTo(b.packed);
+					return null;
+				}
+				if(!new File(root, b.folder.getName()).renameTo(now.folder)){
+					if(!same) root.renameTo(b.root);
+					if(onDisk) target.renameTo(b.packed);
+					return null;
+				}
+				now.packedStamp = b.packedStamp;
+				now.signature = b.signature;
+				now.lastError = b.lastError;
+				unregister(b);
+				register(now);
+				writeMarker(now);
+				return now.folder;
+			}
+		}
 	}
 
 	/**
@@ -328,7 +372,7 @@ final class StackBundle {
 	 * or failed, a copy that could not be written): the working folder goes, the .hzb file (if any) stays as it is. False
 	 * when {@code f} is not in a working folder.
 	 */
-	static boolean discard(File f){
+	public static boolean discard(File f){
 		Bundle b = bundleOf(f);
 		if(b==null) return false;
 		synchronized(StackBundle.class){
@@ -345,7 +389,7 @@ final class StackBundle {
 	 * anything in the working folder (the stack's _stack.xml). Null when written, unchanged, or not a packed stack;
 	 * otherwise why it could not be written (in XMLwrite's words: "The disk is full: …").
 	 */
-	static String sync(File f){
+	public static String sync(File f){
 		Bundle b = bundleOf(f);
 		if(b==null) return null;
 		UiHost.get().pictureSaverFlush();
@@ -377,7 +421,7 @@ final class StackBundle {
 	}
 
 	/** Writes every open packed stack back (quitting); the first failure, or null. */
-	static String syncAll(){
+	public static String syncAll(){
 		String first = null;
 		for(Bundle b: bundles()){
 			String why = sync(b);
@@ -387,7 +431,7 @@ final class StackBundle {
 	}
 
 	/** Flushes packed stacks inside a mounted disk before comparing or exporting its working copy. */
-	static String syncUnder(File directory){
+	public static String syncUnder(File directory){
 		UiHost.get().pictureSaverFlush();
 		java.nio.file.Path root=canonical(directory).toPath();
 		for(Bundle b:bundles())if(b.packed.toPath().startsWith(root)){
@@ -398,7 +442,7 @@ final class StackBundle {
 	}
 
 	/** Quitting: every open packed stack is written back, and the working folders that reached their files are removed. */
-	static void shutDown(){
+	public static void shutDown(){
 		UiHost.get().pictureSaverFlush();
 		for(Bundle b: bundles()){
 			String why = sync(b);
@@ -409,21 +453,21 @@ final class StackBundle {
 	}
 
 	/** Forgets the open stack files without writing them back, as a HyperZebra that stopped without quitting (tests). */
-	static synchronized void forgetAll(){ byFolder.clear(); byPacked.clear(); }
+	public static synchronized void forgetAll(){ byFolder.clear(); byPacked.clear(); }
 
 	/**
 	 * At start-up: working folders left behind that hold nothing more than their files (or whose files were changed
 	 * elsewhere since) are removed; ones with changes that never reached their file stay for the next open. The icon and
 	 * movie caches of stack files that are gone go too ({@link #purgeCaches}).
 	 */
-	static void purgeStaleInBackground(){
+	public static void purgeStaleInBackground(){
 		Thread t = new Thread(() -> { purgeStale(); purgeCaches(System.currentTimeMillis()); }, "stack working copies");
 		t.setDaemon(true);
 		t.setPriority(Thread.MIN_PRIORITY);
 		t.start();
 	}
 
-	static void purgeStale(){
+	public static void purgeStale(){
 		File base = workBase();
 		File[] roots = base.listFiles();
 		if(roots==null) return;
@@ -445,6 +489,21 @@ final class StackBundle {
 				if(!unsaved || !fileSame && packed.exists()) deleteTree(root);
 			}
 		}
+	}
+
+	/**
+	 * Whether another HyperZebra running now (the app) has a working folder of this stack file or text-form folder: it opened
+	 * the stack since it started and may still have it open. Its saves write its own copy over the file then (its stack file
+	 * writer within seconds of each autosave), so hz mcp writes nothing over such a stack. What it has not saved yet is in its
+	 * memory: the working folder cannot tell.
+	 */
+	public static boolean heldElsewhere(File f){
+		File textForm = textFormOf(f);
+		File packed = textForm!=null ? textForm : f;
+		if(!packed.isFile() && textForm==null) return false;
+		packed = canonical(packed);
+		Properties marker = readMarker(workRoot(packed));
+		return marker!=null && heldByOtherProcess(marker) && packed.getPath().equals(marker.getProperty("packed"));
 	}
 
 	/** The marker names a HyperZebra process other than this one that is still running. */
@@ -674,7 +733,7 @@ final class StackBundle {
 	 * only the files that changed written, the ones the stack no longer has removed (git's files at the top stay). A
 	 * stack sealed with a password is not written (its scripts and texts would be readable).
 	 */
-	static void writeTextForm(File folder, File textDir) throws IOException {
+	public static void writeTextForm(File folder, File textDir) throws IOException {
 		byte[] xml = Files.readAllBytes(new File(folder, "_stack.xml").toPath());
 		int i = 0;
 		while(i<xml.length && (xml[i]==' ' || xml[i]=='\n' || xml[i]=='\r' || xml[i]=='\t')) i++;
@@ -804,10 +863,23 @@ final class StackBundle {
 	}
 
 	/** Where the working folders are: "Open Stacks" in HyperZebra's state folder. */
-	static File workBase(){
+	public static File workBase(){
 		File base = new File(AppPaths.stateDirectory(), "Open Stacks");
 		base.mkdirs();
 		return base;
+	}
+
+	/** Whether {@code f} is the "Open Stacks" folder or in it: HyperZebra's own working copies, which only the process that
+	 *  holds each writes (hz migrate and the MCP file tools stay out). Nothing is made. */
+	public static boolean inWorkBase(File f){
+		if(f==null) return false;
+		File base = new File(AppPaths.stateDirectory(), "Open Stacks");
+		try {
+			java.nio.file.Path b = base.getCanonicalFile().toPath(), p = f.getCanonicalFile().toPath();
+			return p.startsWith(b);
+		} catch(IOException|java.nio.file.InvalidPathException e){
+			return false;
+		}
 	}
 
 	private static File workRoot(File packed){
@@ -820,7 +892,7 @@ final class StackBundle {
 	}
 
 	/** The working folder's files, sizes and times in one digest (what the archive holds when it equals the last written one). */
-	static String signature(File folder){
+	public static String signature(File folder){
 		List<String> names = new ArrayList<String>();
 		collect(folder, "", names);
 		Collections.sort(names);

@@ -1,0 +1,21 @@
+; Engine configuration file.
+; A test project for GodotInteropTest.byScripts (GODOT-NODES-SPEC-ja.md §11): two sprites of a sheet on a magenta background,
+; one with a ShaderMaterial whose key parameter the script turns on (sheet.png is made by the test).
+
+config_version=5
+
+[application]
+
+config/name="Keyed"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.4")
+
+[display]
+
+window/size/viewport_width=320
+window/size/viewport_height=180
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

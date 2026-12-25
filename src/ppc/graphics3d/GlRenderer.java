@@ -14,7 +14,7 @@ import java.util.Map;
  * bottom left, pixel centres at x + 0.5, y + 0.5); {@link #color} is stored top row first, so row {@code height - 1 - y}
  * holds window row y. Texture images are stored as given, first row = t 0.
  * <p>
- * With a graphics card ({@link Gpu3d#current}: the browser's WebGL) everything up to the window's primitives stays here and
+ * With a graphics card ({@link Gpu3d#card}: the browser's WebGL, the desktop's Metal or Vulkan) everything up to the window's primitives stays here and
  * the pixels are the card's (the section at the end): {@link #colorBuffer} reads them back.
  */
 final class GlRenderer {
@@ -1114,7 +1114,7 @@ final class GlRenderer {
 	// ================================================================== drawn by the graphics card (Gpu3d)
 
 	/** The card this renderer draws with (null: the rasterizer above) */
-	final Gpu3d gpu=Gpu3d.current;
+	final Gpu3d gpu=Gpu3d.card();
 	private int gpuTarget;
 	/** The card drew since {@link #color} was read back */
 	private boolean gpuDrawn;
@@ -1132,7 +1132,9 @@ final class GlRenderer {
 	/** The colour buffer as a 32-bit GWorld's bytes (rowBytes a row, top row first, opaque), made by the card: null without one */
 	byte[] gpuFrameBytes(int rowBytes){return gpu!=null&&gpuTarget!=0?gpu.readGWorld(gpuTarget,width,height,rowBytes,true,true):null;}
 	/** The context is gone: so are its buffers on the card */
-	void dispose(){if(gpu!=null&&gpuTarget!=0){gpu.drop(gpuTarget);gpuTarget=0;}}
+	void dispose(){if(gpu!=null&&gpuTarget!=0){Stereo68k.gone(gpuTarget);gpu.drop(gpuTarget);gpuTarget=0;}}
+	/** The card's target the frames are drawn in (0: none, drawn in Java): a headset's right eye follows it (Stereo68k) */
+	int stereoTarget(){return gpu!=null?gpuTarget:0;}
 	/** The card draws into this context's buffers (window rows: row 0 at the bottom) */
 	private void gpuUse(){
 		if(gpuTarget==0)gpuTarget=gpu.newTarget();

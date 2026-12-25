@@ -5,9 +5,7 @@ import java.util.ArrayList;
 import javax.swing.SwingUtilities;
 
 /**
- * HyperTalk の print 系コマンドの印刷ジョブ。
- * open printing … close printing の間の print はページとして溜め、close printing で1つのジョブとして印刷する。
- * open printing 無しの print は単独のジョブになる。
+ * HyperTalk の print 系コマンド(PrintCommands)のデスクトップ側: 渡されたページを溜め、1つのジョブとしてプリンタへ送る。
  * ページはカードの画像(print card / print N cards)か、テキスト(print field / print <式>)。
  * カードは印刷解像度の設定(PrintSettings.printDpi: 72〜288dpi)に合わせて論理座標の pixelsPerPoint() 倍で描き、紙には 72dpi の大きさで置く。
  */
@@ -72,19 +70,21 @@ class Printing {
 		}
 	}
 
-	static boolean open = false;          //open printing 中
-	static boolean withDialog = false;    //open printing with dialog
 	static final ArrayList<Page> pages = new ArrayList<Page>();
 	/** テストなどで実際のプリンタへ送らないときは、ここに最後のジョブのページを残すだけにする */
 	static boolean dryRun = false;
 	static ArrayList<Page> lastJob = new ArrayList<Page>();
 
-	static void add(Page page){
-		pages.add(page); //open printing 中でなければ呼び出し側が flush する
+	/** 表示中のカード(rect が非nullならその部分)を1ページ加える(UiHost.printCardPage) */
+	static boolean cardPage(Rectangle rect){
+		BufferedImage img = captureCurrentCard(rect);
+		if(img==null) return false;
+		pages.add(new ImagePage(img, pixelsPerPoint()));
+		return true;
 	}
 
 	/** 溜めたページを1つのジョブとして印刷する。失敗/キャンセルなら理由を返す(成功は空) */
-	static String flush(){
+	static String flush(boolean withDialog){
 		ArrayList<Page> job = new ArrayList<Page>(pages);
 		pages.clear();
 		lastJob = job;

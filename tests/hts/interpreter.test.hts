@@ -1,0 +1,40 @@
+-- What runs the script, in OpenXION's words as LibreXTalk has them: the interpreter gives "HyperZebra". Run by test.sh, or with:
+--   hz test tests/hts/interpreter.test.hts --stack tests/data/stacktext/Sample.hzb
+
+on testName
+  assertEqual the interpreter, "HyperZebra"
+  assertEqual the name of the interpreter, "HyperZebra"
+  assertEqual the name of interpreter, "HyperZebra", "without the second the"
+  assertEqual the short name of the interpreter, "HyperZebra"
+  assertEqual the xionName, "HyperZebra"
+  assertEqual interpreter(), "HyperZebra", "as a call"
+  assertEqual "[" & the name of the interpreter & "]", "[HyperZebra]", "inside an expression"
+  get the interpreter
+  assertEqual it, "HyperZebra"
+  if the interpreter is "libreXTalk" then assertEqual "libreXTalk", "HyperZebra"
+  assertEqual char 1 to 5 of the interpreter, "Hyper", "a chunk of it"
+  assertEqual the length of the name of the interpreter, 10
+end testName
+
+on testVersion
+  assertEqual the version of the interpreter, the version
+  assertEqual the xionVersion, the version
+  assertEqual the long version of the interpreter, the long version
+  assertEqual the version of the interpreter is the version of HyperCard, true
+end testVersion
+
+on testInALoop
+  put 0 into n
+  repeat with i = 1 to 300
+    if the interpreter is "HyperZebra" and the name of the interpreter is "HyperZebra" then add 1 to n
+  end repeat
+  assertEqual n, 300
+end testInALoop
+
+on testVariableOfThatName
+  -- a stack's own variable called interpreter stays its own
+  put "mine" into interpreter
+  assertEqual interpreter, "mine"
+  put the long name of this card into interpreter
+  assertEqual the name of interpreter, the name of this card, "the object the variable names"
+end testVariableOfThatName

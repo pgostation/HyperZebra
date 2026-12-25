@@ -15,7 +15,13 @@ final class HeadlessStacks {
 	/** The files a stack was read from (its pictures and resources are read there too), or null for a desktop stack. */
 	static StackSource sourceOf(OStack s) { synchronized (sources) { return sources.get(s); } }
 	/** The stacks opened here, the one opened last at the end (PlayerSaving writes the ones with changes) */
-	static java.util.List<OStack> openedStacks() { synchronized (sources) { return new ArrayList<>(sources.keySet()); } }
+	static java.util.List<OStack> openedStacks() {
+		synchronized (sources) {
+			ArrayList<OStack> all = new ArrayList<>(origins.keySet()); // (in no order of its own: the map goes by hash)
+			all.sort(java.util.Comparator.comparingLong(s -> origins.get(s).turn));
+			return all;
+		}
+	}
 
 	/** A stack's _stack.xml the browser kept (PlayerSaving): read in place of the stack's own when the stack is the one it was
 	 *  saved from (the same fingerprint); by storage name */
@@ -61,6 +67,9 @@ final class HeadlessStacks {
 	/** Where an opened stack came from: its storage name and the fingerprint of the _stack.xml it was given */
 	static final class Origin {
 		final String name, fingerprint; final boolean restored;
+		/** the order the stacks were opened in (openedStacks) */
+		final long turn = ++turns;
+		private static long turns;
 		Origin(String name, String fingerprint, boolean restored) { this.name = name; this.fingerprint = fingerprint; this.restored = restored; }
 	}
 	private static final java.util.Map<OStack, Origin> origins = new java.util.WeakHashMap<>();
@@ -132,12 +141,14 @@ final class HeadlessStacks {
 		return null;
 	}
 
-	private static File unpacked(File hzb, StackSource source) {
+	private static File unpacked(File hzb, StackSource source, String store) {
 		File dir = new File(new File(hzb.getAbsoluteFile().getParentFile(), "_unpacked"), hzb.getName());
 		if (new File(dir, "_stack.xml").isFile()) return dir;
 		try {
 			for (String path : source.paths()) {
 				if (path.equals("mimetype")) continue; // the archive's own marker: packing writes it again, first
+				// (a file the page downloads later: read through the source when asked for, not all of them now)
+				if (LaterFiles.later(store, path)) continue;
 				File out = new File(dir, path.replace('/', File.separatorChar));
 				File parent = out.getParentFile();
 				if (parent != null) parent.mkdirs();
@@ -162,8 +173,35 @@ final class HeadlessStacks {
 		return open(s, inpath, false);
 	}
 
+	/** Where a stack the scripts open (go, open, start using, send to it) is read from, given its file (null: the file itself).
+	 *  hz run, hz test and hz mcp (CliSession) give the copy of it in their work folder, made the first time: the stacks their
+	 *  scripts reach are copies too, as the one they started with, so nothing is written beside the user's stacks and the
+	 *  user's files are never changed. What the tools themselves open (hz import, save_stack) is opened as it is. */
+	static volatile java.util.function.UnaryOperator<File> opening;
+	/** The path a stack the scripts open is read from (opening) */
+	static String forScripts(String path) {
+		java.util.function.UnaryOperator<File> copy = opening;
+		return copy == null || path == null ? path : copy.apply(new File(path)).getPath();
+	}
+	/** A stack the scripts opened, told on the script thread before they use it (hz mcp: the changes its tools made to that
+	 *  stack put into it, when it was read as its copy has it) */
+	static volatile java.util.function.Consumer<OStack> opened;
+	/** A stack the scripts open (go, open, start using, send to it): read from where opening says, then told (opened) */
+	static boolean openForScripts(OStack s, String path, boolean isUsingOnly) {
+		boolean ok = open(s, forScripts(path), isUsingOnly);
+		java.util.function.Consumer<OStack> then = opened;
+		if (ok && then != null) then.accept(s);
+		return ok;
+	}
+
 	/** OStack.openStackFileInThread: the stack at inpath read into s (its scripts' tables only, when it is only used). */
-	static boolean open(OStack s, String inpath, boolean isUsingOnly) {
+	static boolean open(OStack s, String inpath, boolean isUsingOnly) { return open(s, inpath, isUsingOnly, true); }
+
+	/** The stack as its file has it, whatever the session kept of a stack of that name as the scripts left it (hz mcp's
+	 *  save_stack: the tools' changes are done again on the file, not on what the runs made of it) */
+	static boolean openAsFiled(OStack s, String inpath) { return open(s, inpath, false, false); }
+
+	private static boolean open(OStack s, String inpath, boolean isUsingOnly, boolean asKept) {
 		File f = new File(inpath);
 		// a stack's _stack.xml (a path the desktop keeps): its .hzb
 		if (f.getName().equals("_stack.xml") && f.getParentFile() != null) f = f.getParentFile();
@@ -173,12 +211,16 @@ final class HeadlessStacks {
 		catch (IOException e) { System.err.println("Could not open the stack file " + inpath + ": " + e.getMessage()); s.name = ""; return false; }
 		// what the browser kept of it (the page gave it: WebMain), when it is the same stack
 		String store = storageName(f), print;
+		// with the files the page downloads after the stack has started (Export for Web: WebLater), read when asked for
+		source = LaterFiles.with(source, store);
 		try { print = fingerprint(source.read("_stack.xml")); }
 		catch (IOException e) { print = "0"; }
-		if (PlayerLoop.current != null) PlayerSaving.beforeOpen(PlayerLoop.current.host, store);
+		if (!asKept) { /* (the file's own: nothing in use is written first) */ }
+		else if (PlayerLoop.current != null) PlayerSaving.beforeOpen(PlayerLoop.current.host, store);
+		else if (PlayerSaving.keptInSession) PlayerSaving.beforeOpen(null, store); // (a copy in use: its changes first)
 		Saved kept;
 		synchronized (saved) { kept = saved.get(store); }
-		boolean restored = kept != null && kept.fingerprint.equals(print);
+		boolean restored = asKept && kept != null && kept.fingerprint.equals(print);
 		if (restored) source = with(source, kept.xml);
 		java.util.Map<String, byte[]> keptFiles = restored && !kept.files.isEmpty() ? new java.util.LinkedHashMap<>(kept.files) : null;
 		if (keptFiles != null) source = overlay(source, keptFiles);
@@ -186,7 +228,7 @@ final class HeadlessStacks {
 			sources.put(s, source); origins.put(s, new Origin(store, print, restored));
 			if (keptFiles != null) written.put(s, keptFiles); else written.remove(s);
 		}
-		if (unpack && f.isFile()) f = unpacked(f, source);
+		if (unpack && f.isFile()) f = unpacked(f, source, store);
 		String xml = new File(f, "_stack.xml").getPath();
 		s.path = xml;
 		s.file = new File(xml);
@@ -224,6 +266,7 @@ final class HeadlessStacks {
 				}
 			}
 			HZ.lockedScreen = false;
+			s.beginLockedVisit(s.curCard); //(a locked HyperCard stack: its first card is put back when it is left)
 			s.recordRecentCard(s.curCard);
 			TTalk.CallMessage("startUp", s.curCard);
 			TTalk.queuePreOpen(s.curCard);

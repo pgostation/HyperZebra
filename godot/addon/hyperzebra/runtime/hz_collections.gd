@@ -31,6 +31,10 @@ static func _fail(en: String, ja: String) -> Variant:
 
 ## The collection a text is, for reading only (shared: for_update gives one to change); {} when the text is none
 static func decode(v: String) -> Dictionary:
+	if v.length() >= _LARGE:
+		for e in _opened:
+			if e[0] == v:
+				return e[1]
 	var hit = _cache.get(v)
 	if hit != null:
 		return hit
@@ -209,6 +213,8 @@ static func _put_int(out: PackedByteArray, v: int) -> void:
 
 static func _to_modified_utf8(s: String) -> PackedByteArray:
 	var b := s.to_utf8_buffer()
+	if b.size() == s.length():
+		return b
 	var plain := true
 	for k in b.size():
 		if b[k] >= 0xF0:
@@ -290,6 +296,86 @@ static func put_element(c: Dictionary, key: String, value: String) -> bool:
 		c.items.append("")
 	c.items[i - 1] = value
 	return true
+
+
+## From this length of its text a collection written into stays opened (write)
+const _LARGE := 600
+const _OPENED := 6
+## The last large collections written into, the latest first: [its text, the collection, the text's bytes, a dictionary's
+## {key: its number from 0}, the number of the element written last and where it is in the bytes]
+static var _opened: Array = []
+
+
+## The text of a large collection with one element changed or added: only that element's bytes are written, so a loop that
+## fills an array of samples does not write the whole array each time; null when it is not for this (put_element, encode)
+static func write(text: String, key: String, value: String) -> Variant:
+	if text.length() < _LARGE:
+		return null
+	var bytes := _to_modified_utf8(value)
+	if bytes.size() > 65535:
+		return null
+	var e: Array = []
+	for i in _opened.size():
+		if _opened[i][0] == text:
+			e = _opened.pop_at(i)
+			break
+	if e.is_empty():
+		var read := decode(text)
+		if read.is_empty():
+			return null
+		var order := {}
+		if not read.a:
+			for k in read.entries:
+				order[k] = order.size()
+		e = [text, read, Marshalls.base64_to_raw(text.substr(PREFIX.length())), order, 0, 5]
+	var raw: PackedByteArray = e[2]
+	e[2] = null
+	if raw[0] != 65 and raw[0] != 68:
+		return null
+	var array: bool = raw[0] == 65
+	var n := size(e[1])
+	var number: int = index_of(key) - 1 if array else e[3].get(key, n)
+	if number < 0 or number >= MAX_SIZE:
+		return null
+	# (a copy: what is being read of the text before, a repeat for each, keeps its own)
+	var c := for_copy(e[1])
+	var head := PackedByteArray([bytes.size() >> 8, bytes.size() & 0xFF])
+	var at := raw.size()
+	if number >= n:
+		if array:
+			var gap := PackedByteArray()
+			gap.resize(2 * (number - n))
+			gap.fill(0)
+			raw.append_array(gap)
+			at = raw.size()
+		else:
+			var name := _to_modified_utf8(key)
+			if name.size() > 65535:
+				return null
+			raw.append(name.size() >> 8)
+			raw.append(name.size() & 0xFF)
+			raw.append_array(name)
+			e[3][key] = number
+		raw.append_array(head)
+		raw.append_array(bytes)
+		var to := number + 1
+		raw[1] = (to >> 24) & 0xFF
+		raw[2] = (to >> 16) & 0xFF
+		raw[3] = (to >> 8) & 0xFF
+		raw[4] = to & 0xFF
+	else:
+		var from: int = e[4] if e[4] <= number else 0
+		at = e[5] if e[4] <= number else 5
+		for i in (number - from) * (1 if array else 2):
+			at += 2 + (raw[at] << 8 | raw[at + 1])
+		var p := at if array else at + 2 + (raw[at] << 8 | raw[at + 1])
+		raw = raw.slice(0, p) + head + bytes + raw.slice(p + 2 + (raw[p] << 8 | raw[p + 1]))
+	put_element(c, key, value)
+	var out := PREFIX + Marshalls.raw_to_base64(raw)
+	_opened.push_front([out, c, raw, e[3], number, at])
+	if _opened.size() > _OPENED:
+		_opened.pop_back()
+	return out
 
 
 static func delete_element(c: Dictionary, key: String) -> bool:

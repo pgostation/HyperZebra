@@ -110,7 +110,7 @@ public class GMsg extends JDialog {
 		installKeepBehind();
 
 		//ブラインドタイピング: カードウインドウのどこにフォーカスがあっても、フィールド以外への文字入力を拾う
-		KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(new KeyEventDispatcher() {
+		OwnWindows.keys(new KeyEventDispatcher() {
 			@Override public boolean dispatchKeyEvent(KeyEvent e) {
 				if(e.getID()!=KeyEvent.KEY_TYPED || e.isConsumed() || GIde.active) return false; //the IDE has its own message line
 				if((e.getModifiersEx() & (KeyEvent.META_DOWN_MASK|KeyEvent.CTRL_DOWN_MASK))!=0) return false;

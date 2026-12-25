@@ -18,6 +18,8 @@ abstract class StackSource {
 	abstract byte[] read(String path) throws IOException;
 	/** The paths of the stack's files. */
 	abstract Iterable<String> paths();
+	/** Whether reading that file now waits for the web page to download it (LaterFiles); false elsewhere */
+	boolean comesLater(String path) { return false; }
 
 	/** An .hzb ZIP: its entries, read now. */
 	static StackSource zip(byte[] zip, String name) throws IOException {

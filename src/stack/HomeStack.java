@@ -221,7 +221,7 @@ final class HomeStack {
 		} catch (IOException e) { return false; }
 	}
 	/** 1 = plain data fork, 2 = MacBinary, 0 = not a stack. */
-	private static int kindOf(byte[] head){
+	static int kindOf(byte[] head){
 		if(head.length>=8 && head[4]=='S' && head[5]=='T' && head[6]=='A' && head[7]=='K') return 1;
 		if(head.length>=8 && head[0]=='H' && head[1]=='C' && head[2]=='S' && head[3]=='A') return 1;
 		if(head.length>=128 && head[65]=='S' && head[66]=='T' && head[67]=='A' && head[68]=='K') return 2;
@@ -525,7 +525,7 @@ final class HomeStack {
 		return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
 	}
 
-	private static long unsignedInt(byte[] b, int o){
+	static long unsignedInt(byte[] b, int o){
 		return ((long)(b[o]&0xFF)<<24)|((long)(b[o+1]&0xFF)<<16)|((long)(b[o+2]&0xFF)<<8)|(long)(b[o+3]&0xFF);
 	}
 

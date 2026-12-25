@@ -32,6 +32,113 @@ final class UnityAnimImport {
 		out.addAll(found);
 		return out;
 	}
+	/**
+	 * An Animator controller's states for the report (STATE-MACHINE-SPEC-ja.md §7, Unity から): "Hero.controller: Idle, Run,
+	 * Jump; it starts in Idle" (each AnimatorState's name, the first state machine's default state); null when it has none
+	 */
+	static String statesOfController(EngineAssetImport.Run run, String guid) {
+		String path = guid == null ? null : run.pkg.guids.get(guid);
+		String text = path == null ? null : run.pkg.text(path);
+		if (text == null) return null;
+		Map<Long, String> names = new java.util.LinkedHashMap<>();
+		long start = 0;
+		try {
+			for (UnityYaml.Document d : UnityYaml.documents(text)) {
+				if (d.classId == 1102 && d.body.get("m_Name") instanceof String nm && !nm.isBlank()) names.put(d.fileId, nm.strip());
+				else if (d.classId == 1107 && start == 0 && UnityYaml.get(d.body, "m_DefaultState") instanceof Map<?, ?> def && def.get("fileID") != null) {
+					try { start = Long.parseLong(String.valueOf(def.get("fileID")).trim()); } catch (NumberFormatException e) { /* none */ }
+				}
+			}
+		} catch (IllegalArgumentException e) { return null; }
+		if (names.isEmpty()) return null;
+		String file = path.substring(path.lastIndexOf('/') + 1);
+		String first = names.get(start);
+		return file + ": " + String.join(", ", new LinkedHashSet<>(names.values())) + (first == null ? "" : "; " + International.t("it starts in {0}", first));
+	}
+
+	/**
+	 * An Animator controller's state machine as it is taken in (STATE-MACHINE-SPEC-ja.md §15, stage 4): its states' names, the
+	 * one it starts in, each state's clip ({name, "loop" or ""}) and, for a state that goes on after its exit time with no
+	 * conditions, a stateTimeout ("0.8,Idle": the exit time times the clip's length over the state's speed; the soonest of
+	 * its); the transitions it does not take as text
+	 */
+	record Machine(String file, List<String> states, String start, Map<String, String[]> clips, Map<String, String> timed, List<String> left) {}
+
+	static Machine machineOf(EngineAssetImport.Run run, String guid) {
+		String path = guid == null ? null : run.pkg.guids.get(guid);
+		String text = path == null ? null : run.pkg.text(path);
+		if (text == null) return null;
+		Map<Long, UnityYaml.Document> states = new java.util.LinkedHashMap<>(), moves = new java.util.HashMap<>();
+		long start = 0;
+		try {
+			for (UnityYaml.Document d : UnityYaml.documents(text)) {
+				if (d.classId == 1102 && d.body.get("m_Name") instanceof String nm && !nm.isBlank()) states.put(d.fileId, d);
+				else if (d.classId == 1101) moves.put(d.fileId, d);
+				else if (d.classId == 1107 && start == 0) start = id(UnityYaml.get(d.body, "m_DefaultState"));
+			}
+		} catch (IllegalArgumentException e) { return null; }
+		if (states.isEmpty()) return null;
+		Map<Long, String> names = new java.util.HashMap<>();
+		List<String> list = new ArrayList<>();
+		Set<String> seen = new java.util.HashSet<>();
+		for (Map.Entry<Long, UnityYaml.Document> e : states.entrySet()) {
+			String nm = String.valueOf(e.getValue().body.get("m_Name")).strip();
+			names.put(e.getKey(), nm);
+			if (seen.add(nm.toLowerCase(java.util.Locale.ROOT))) list.add(nm);
+		}
+		Map<String, String[]> clips = new java.util.LinkedHashMap<>();
+		Map<String, String> timed = new java.util.LinkedHashMap<>();
+		List<String> left = new ArrayList<>();
+		for (Map.Entry<Long, UnityYaml.Document> e : states.entrySet()) {
+			String from = names.get(e.getKey());
+			Map<String, Object> b = e.getValue().body;
+			// its clip: the motion's AnimationClip (a blend tree: none here), its length and whether it loops
+			double length = -1;
+			String g = UnityYaml.text(b, "m_Motion", "guid");
+			String clipPath = g == null ? null : run.pkg.guids.get(g);
+			String clipText = clipPath == null ? null : run.pkg.text(clipPath);
+			if (clipText != null) {
+				try {
+					for (UnityYaml.Document d : UnityYaml.documents(clipText)) {
+						if (!d.type.equals("AnimationClip")) continue;
+						Object set = d.body.get("m_AnimationClipSettings");
+						double t0 = num(UnityYaml.get(set, "m_StartTime"), 0), t1 = num(UnityYaml.get(set, "m_StopTime"), -1);
+						length = t1 > t0 ? t1 - t0 : -1;
+						clips.put(from, new String[] {String.valueOf(d.body.getOrDefault("m_Name", TileMaps.stem(clipPath))), "1".equals(String.valueOf(UnityYaml.get(set, "m_LoopTime")).trim()) ? "loop" : ""});
+						break;
+					}
+				} catch (IllegalArgumentException ex) { /* (no clip: no time) */ }
+			}
+			double speed = num(b.get("m_Speed"), 1);
+			double best = -1;
+			String to = null;
+			if (b.get("m_Transitions") instanceof List<?> ts) for (Object t : ts) {
+				UnityYaml.Document m = moves.get(id(t));
+				if (m == null) continue;
+				String dst = names.get(id(UnityYaml.get(m.body, "m_DstState")));
+				boolean plain = !(m.body.get("m_Conditions") instanceof List<?> cl && !cl.isEmpty());
+				boolean exits = "1".equals(String.valueOf(m.body.get("m_HasExitTime")).trim());
+				double exit = num(m.body.get("m_ExitTime"), -1);
+				if (dst == null || !plain || !exits || exit < 0) { left.add(from + " → " + (dst == null ? "?" : dst)); continue; }
+				if (length <= 0 || speed <= 0) { left.add(from + " → " + dst); continue; }
+				double secs = exit * length / speed;
+				if (to != null && secs >= best) { left.add(from + " → " + dst); continue; }
+				if (to != null) left.add(from + " → " + to);
+				best = secs;
+				to = dst;
+			}
+			if (to != null) timed.put(from, Scene3DStepper.seconds(Math.round(best * 1e6) / 1e6) + "," + to);
+		}
+		return new Machine(path.substring(path.lastIndexOf('/') + 1), list, names.getOrDefault(start, ""), clips, timed, left);
+	}
+	private static long id(Object ref) {
+		Object v = UnityYaml.get(ref, "fileID");
+		try { return v == null ? 0 : Long.parseLong(String.valueOf(v).trim()); } catch (NumberFormatException e) { return 0; }
+	}
+	private static double num(Object v, double or) {
+		try { return v == null ? or : Double.parseDouble(String.valueOf(v).trim()); } catch (NumberFormatException e) { return or; }
+	}
+
 	@SuppressWarnings("unchecked")
 	private static void collectMotions(Object v, Set<String> into, EngineAssetImport.Run run, int depth) {
 		if (depth > 32) return;

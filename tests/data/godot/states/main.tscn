@@ -1,0 +1,126 @@
+[gd_scene load_steps=14 format=3]
+
+[ext_resource type="Script" path="res://addons/godot_state_charts/state_chart.gd" id="1_sc"]
+[ext_resource type="Script" path="res://addons/godot_state_charts/compound_state.gd" id="2_cs"]
+[ext_resource type="Script" path="res://addons/godot_state_charts/atomic_state.gd" id="3_as"]
+[ext_resource type="Script" path="res://addons/godot_state_charts/transition.gd" id="4_tr"]
+[ext_resource type="Script" path="res://addons/godot_state_charts/parallel_state.gd" id="5_ps"]
+[ext_resource type="Script" path="res://player.gd" id="6_pl"]
+
+[sub_resource type="AnimationNodeAnimation" id="AN_idle"]
+animation = &"idle"
+
+[sub_resource type="AnimationNodeAnimation" id="AN_run"]
+animation = &"run"
+
+[sub_resource type="AnimationNodeStateMachine" id="SM"]
+states/idle/node = SubResource("AN_idle")
+states/idle/position = Vector2(300, 100)
+states/run/node = SubResource("AN_run")
+states/run/position = Vector2(500, 100)
+transitions = ["Start", "idle", null, "idle", "run", null]
+
+[sub_resource type="RectangleShape2D" id="R"]
+size = Vector2(16, 16)
+
+[node name="Main" type="Node2D"]
+
+[node name="Player" type="CharacterBody2D" parent="."]
+position = Vector2(100, 90)
+script = ExtResource("6_pl")
+
+[node name="Body" type="ColorRect" parent="Player"]
+offset_right = 16.0
+offset_bottom = 16.0
+color = Color(0.9, 0.3, 0.2, 1)
+
+[node name="Shape" type="CollisionShape2D" parent="Player"]
+shape = SubResource("R")
+
+[node name="StateChart" type="Node" parent="Player"]
+script = ExtResource("1_sc")
+
+[node name="Root" type="Node" parent="Player/StateChart"]
+script = ExtResource("2_cs")
+initial_state = NodePath("Ground")
+
+[node name="Ground" type="Node" parent="Player/StateChart/Root"]
+script = ExtResource("2_cs")
+initial_state = NodePath("Idle")
+
+[node name="Idle" type="Node" parent="Player/StateChart/Root/Ground"]
+script = ExtResource("3_as")
+
+[node name="ToWalk" type="Node" parent="Player/StateChart/Root/Ground/Idle"]
+script = ExtResource("4_tr")
+to = NodePath("../../Walk")
+event = &"move"
+
+[node name="Doze" type="Node" parent="Player/StateChart/Root/Ground/Idle"]
+script = ExtResource("4_tr")
+to = NodePath("../../Sleep")
+delay_in_seconds = "5"
+
+[node name="DozeLater" type="Node" parent="Player/StateChart/Root/Ground/Idle"]
+script = ExtResource("4_tr")
+to = NodePath("../../Walk")
+delay_in_seconds = "9"
+
+[node name="Walk" type="Node" parent="Player/StateChart/Root/Ground"]
+script = ExtResource("3_as")
+
+[node name="ToIdle" type="Node" parent="Player/StateChart/Root/Ground/Walk"]
+script = ExtResource("4_tr")
+to = NodePath("../../Idle")
+event = &"stop"
+delay_in_seconds = "0.5"
+
+[node name="Sleep" type="Node" parent="Player/StateChart/Root/Ground"]
+script = ExtResource("3_as")
+
+[node name="ToAir" type="Node" parent="Player/StateChart/Root/Ground"]
+script = ExtResource("4_tr")
+to = NodePath("../../Air")
+event = &"jump"
+
+[node name="Air" type="Node" parent="Player/StateChart/Root"]
+script = ExtResource("3_as")
+
+[node name="Land" type="Node" parent="Player/StateChart/Root/Air"]
+script = ExtResource("4_tr")
+to = NodePath("../../Ground")
+delay_in_seconds = "0.8"
+
+[node name="Level" type="Node" parent="."]
+script = ExtResource("1_sc")
+
+[node name="Phases" type="Node" parent="Level"]
+script = ExtResource("5_ps")
+
+[node name="Music" type="Node" parent="Level/Phases"]
+script = ExtResource("2_cs")
+initial_state = NodePath("Calm")
+
+[node name="Calm" type="Node" parent="Level/Phases/Music"]
+script = ExtResource("3_as")
+
+[node name="Loud" type="Node" parent="Level/Phases/Music"]
+script = ExtResource("3_as")
+
+[node name="Clock" type="Node" parent="Level/Phases"]
+script = ExtResource("2_cs")
+
+[node name="Day" type="Node" parent="Level/Phases/Clock"]
+script = ExtResource("3_as")
+
+[node name="Night" type="Node" parent="Level/Phases/Clock"]
+script = ExtResource("3_as")
+
+[node name="Anim" type="AnimationTree" parent="."]
+tree_root = SubResource("SM")
+
+[node name="Brain" type="LimboHSM" parent="."]
+
+[node name="Patrol" type="LimboState" parent="Brain"]
+
+[node name="Chase" type="LimboState" parent="Brain"]

@@ -56,14 +56,24 @@ final class TilePane {
 	private static JSlider opacity;
 	private static JLabel tileTitle, notice;
 	private static JCheckBox solid, platform;
-	private static JTextField type, frames, rate;
+	private static JTextField type, frames, rate, walkCost;
 	private static JTextArea others;
 	private static boolean updating;
 	private static String signature = "";
 
+	/** The pane's contents: as wide as the pane (they were as wide as they liked, and cut off on the right). */
+	private static final class Body extends JPanel implements javax.swing.Scrollable {
+		private static final long serialVersionUID = 1L;
+		@Override public Dimension getPreferredScrollableViewportSize(){ return getPreferredSize(); }
+		@Override public int getScrollableUnitIncrement(java.awt.Rectangle r, int o, int d){ return 16; }
+		@Override public int getScrollableBlockIncrement(java.awt.Rectangle r, int o, int d){ return Math.max(16, r.height-32); }
+		@Override public boolean getScrollableTracksViewportWidth(){ return true; }
+		@Override public boolean getScrollableTracksViewportHeight(){ return false; }
+	}
+
 	static JComponent pane(){
 		if(pane!=null) return pane;
-		JPanel body = new JPanel();
+		JPanel body = new Body();
 		body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
 		body.setBorder(BorderFactory.createEmptyBorder(4, 6, 6, 6));
 		body.setName("ideTilePane");
@@ -133,20 +143,21 @@ final class TilePane {
 
 		// the layers
 		layerModel = new DefaultListModel<>();
-		layerList = new JList<>(layerModel);
+		layerList = new LayerRows<>(layerModel, 38){
+			private static final long serialVersionUID = 1L;
+			@Override void picturePressed(OTileLayer l, int x){
+				if(x<20) TileCardEdit.edit(() -> { l.setVisibleInternal(!l.getVisible()); l.changedAll(); });
+				else TileCardEdit.edit(() -> { l.locked = !l.locked; if(l.owner()!=null) l.owner().changed = true; });
+			}
+			@Override void chosen(OTileLayer l){ if(!updating && l!=TileCardEdit.layer) TileCardEdit.chooseLayer(l); }
+		};
 		layerList.setName("tileLayers");
-		layerList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
 		layerList.setVisibleRowCount(4);
 		layerList.setCellRenderer(new LayerRow());
 		layerList.addMouseListener(new MouseAdapter(){
 			@Override public void mousePressed(MouseEvent e){
 				int i = layerList.locationToIndex(e.getPoint());
-				if(i<0 || !layerList.getCellBounds(i, i).contains(e.getPoint())) return;
-				OTileLayer l = layerModel.get(i);
-				if(e.getX()<20){ TileCardEdit.edit(() -> { l.setVisibleInternal(!l.getVisible()); l.changedAll(); }); return; }
-				if(e.getX()<38){ TileCardEdit.edit(() -> { l.locked = !l.locked; if(l.owner()!=null) l.owner().changed = true; }); return; }
-				if(e.getClickCount()==2){ rename(l); return; }
-				if(l!=TileCardEdit.layer) TileCardEdit.chooseLayer(l);
+				if(i>=0 && layerList.getCellBounds(i, i).contains(e.getPoint()) && e.getClickCount()==2) rename(layerModel.get(i));
 			}
 		});
 		JScrollPane layerScroll = new JScrollPane(layerList);
@@ -180,17 +191,20 @@ final class TilePane {
 		body.add(tileTitle);
 		solid = check("Solid", "solid");
 		platform = check("Platform", "platform");
-		JPanel checks = new JPanel(new GridLayout(1, 2));
+		JPanel checks = new JPanel(new GridLayout(0, 1)); //(side by side the second one's words were cut off)
 		checks.add(solid); checks.add(platform);
 		checks.setAlignmentX(0);
 		body.add(checks);
 		type = field("type");
 		frames = field("frames");
 		rate = field("rate");
+		walkCost = field("walkcost");
+		walkCost.setToolTipText(International.t("For walk2D: 1 as usual, 3 as three times as far, 0 not walked on (water, a hole)"));
 		JPanel fields = new JPanel(new GridLayout(0, 1, 0, 2));
 		fields.add(labelled("Type", type));
 		fields.add(labelled("Frames", frames));
 		fields.add(labelled("Rate", rate));
+		fields.add(labelled("Walk Cost", walkCost));
 		fields.setAlignmentX(0);
 		body.add(fields);
 		others = new JTextArea(3, 20);
@@ -217,17 +231,12 @@ final class TilePane {
 
 	/** What is chosen or the stack's tilesets and layers changed: the pane shows them */
 	static void refresh(boolean force){
-		if(pane==null) return;
+		if(pane==null || updating) return;
+		if(!force && signatureNow().equals(signature)){ palette.repaint(); return; }
+		applyTyped(); //(another tile is chosen, say: what is typed belongs to the tile the fields still show)
 		OStack st = PCARD.pc==null ? null : PCARD.pc.stack;
 		List<OTileLayer> layers = TileCardEdit.layers();
-		StringBuilder sig = new StringBuilder();
-		if(st!=null) for(OTileset t : st.tilesets2d) sig.append(System.identityHashCode(t)).append(':').append(t.name).append(':').append(t.revision).append(',');
-		sig.append('|');
-		for(OTileLayer l : layers) sig.append(System.identityHashCode(l)).append(':').append(l.name).append(l.getVisible()).append(l.locked).append(l.opacity).append(',');
-		sig.append('|').append(System.identityHashCode(TileCardEdit.tileset)).append('|').append(System.identityHashCode(TileCardEdit.layer))
-			.append('|').append(System.identityHashCode(TileCardEdit.terrain)).append('|').append(TileCardEdit.chosenTile);
-		if(!force && sig.toString().equals(signature)){ palette.repaint(); return; }
-		signature = sig.toString();
+		signature = signatureNow();
 		updating = true;
 		try{
 			tilesets.removeAllItems();
@@ -250,7 +259,41 @@ final class TilePane {
 			if(st!=null && st.tilesets2d.isEmpty()) notice.setText(International.t("Make a tileset first: … ▸ New Tileset…"));
 			else if(layers.isEmpty()) notice.setText(International.t("No tile layer here yet: + under Tile Layers"));
 			else notice.setText(" ");
+			notice.setToolTipText(notice.getText().isBlank() ? null : notice.getText()); //(cut short in a narrow pane)
 		} finally { updating = false; }
+	}
+
+	/** What the pane shows: filled again only when one of these changed */
+	private static String signatureNow(){
+		OStack st = PCARD.pc==null ? null : PCARD.pc.stack;
+		List<OTileLayer> layers = TileCardEdit.layers();
+		StringBuilder sig = new StringBuilder();
+		if(st!=null) for(OTileset t : st.tilesets2d) sig.append(System.identityHashCode(t)).append(':').append(t.name).append(':').append(t.revision).append(',');
+		sig.append('|');
+		for(OTileLayer l : layers) sig.append(System.identityHashCode(l)).append(':').append(l.name).append(l.getVisible()).append(l.locked).append(l.opacity).append(',');
+		sig.append('|').append(System.identityHashCode(TileCardEdit.tileset)).append('|').append(System.identityHashCode(TileCardEdit.layer))
+			.append('|').append(System.identityHashCode(TileCardEdit.terrain)).append('|').append(TileCardEdit.chosenTile);
+		return sig.toString();
+	}
+
+	/** The tile the fields show, and what they were filled with (what differs now was typed) */
+	private static OTileset shownSet;
+	private static int shownTile;
+	private static final java.util.Map<javax.swing.text.JTextComponent, String> filled = new java.util.HashMap<>();
+	private static void fill(javax.swing.text.JTextComponent f, String v){ f.setText(v); filled.put(f, f.getText()); }
+
+	/** What is typed in the fields and not applied yet goes to the tile they show */
+	private static void applyTyped(){
+		OTileset ts = shownSet;
+		OStack st = PCARD.pc==null ? null : PCARD.pc.stack;
+		if(ts==null || st==null || !st.tilesets2d.contains(ts)) return;
+		for(JTextField f : new JTextField[]{type, frames, rate, walkCost}) if(!f.getText().equals(filled.get(f))) applyField(f);
+		if(!others.getText().equals(filled.get(others))) applyOthers();
+	}
+	private static void applyField(JTextField f){
+		String v = f.getText();
+		filled.put(f, v);
+		setTile(f.getName().substring("tile:".length()), v);
 	}
 
 	private static void showTile(){
@@ -258,13 +301,16 @@ final class TilePane {
 		int n = TileCardEdit.chosenTile;
 		boolean on = ts!=null && n>=1;
 		tileTitle.setText(on ? International.t("Tile {0}", Integer.toString(n)) : International.t("Tile"));
-		for(JComponent c : new JComponent[]{solid, platform, type, frames, rate, others}) c.setEnabled(on);
+		for(JComponent c : new JComponent[]{solid, platform, type, frames, rate, walkCost, others}) c.setEnabled(on);
+		shownSet = on ? ts : null;
+		shownTile = n;
 		if(!on) return;
 		solid.setSelected(ts.solid(n));
 		platform.setSelected(ts.platform(n));
-		type.setText(ts.type(n));
-		frames.setText(ts.tileProperty(n, "frames"));
-		rate.setText(ts.tileProperty(n, "rate"));
+		fill(type, ts.type(n));
+		fill(frames, ts.tileProperty(n, "frames"));
+		fill(rate, ts.tileProperty(n, "rate"));
+		fill(walkCost, ts.tileProperty(n, "walkcost"));
 		StringBuilder b = new StringBuilder();
 		java.util.Map<String, String> m = ts.tiles.get(n);
 		if(m!=null) for(java.util.Map.Entry<String, String> e : m.entrySet()){
@@ -272,23 +318,26 @@ final class TilePane {
 			if(b.length()>0) b.append('\n');
 			b.append(e.getKey()).append(": ").append(e.getValue());
 		}
-		others.setText(b.toString());
+		fill(others, b.toString());
 	}
-	private static final java.util.Set<String> OWN = java.util.Set.of("solid", "platform", "type", "frames", "rate");
+	private static final java.util.Set<String> OWN = java.util.Set.of("solid", "platform", "type", "frames", "rate", "walkcost");
 
+	/** The property of the tile the pane shows */
 	private static void setTile(String p, String v){
-		OTileset ts = TileCardEdit.tileset;
-		int n = TileCardEdit.chosenTile;
+		OTileset ts = shownSet;
+		int n = shownTile;
 		if(updating || ts==null || n<1) return;
 		if(ts.tileProperty(n, p).equals(v) || v.isEmpty() && ts.tileProperty(n, p).equals("false")) return;
 		if(p.equals("frames") && !v.isBlank()) for(String f : v.split(",")) if(!f.trim().matches("[0-9]+")){ java.awt.Toolkit.getDefaultToolkit().beep(); showTile(); return; }
 		if(p.equals("rate") && !v.isBlank()) try{ Double.parseDouble(v.trim()); } catch(NumberFormatException e){ java.awt.Toolkit.getDefaultToolkit().beep(); showTile(); return; }
+		if(p.equals("walkcost") && !v.isBlank()) try{ double c = Double.parseDouble(v.trim()); if(!(c>=0 && c<=1000)) throw new NumberFormatException(); } catch(NumberFormatException e){ java.awt.Toolkit.getDefaultToolkit().beep(); showTile(); return; }
 		TileCardEdit.edit(() -> ts.setTileProperty(n, p, v.trim()));
 	}
 	private static void applyOthers(){
-		OTileset ts = TileCardEdit.tileset;
-		int n = TileCardEdit.chosenTile;
+		OTileset ts = shownSet;
+		int n = shownTile;
 		if(updating || ts==null || n<1) return;
+		filled.put(others, others.getText());
 		java.util.Map<String, String> want = new java.util.LinkedHashMap<>();
 		for(String line : others.getText().split("\n")){
 			int c = line.indexOf(':');
@@ -557,12 +606,14 @@ final class TilePane {
 			g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
 			g.drawImage(p, 0, 0, p.getWidth()*z, p.getHeight()*z, null);
 			int cols = TileLayers.columns(ts), count = TileLayers.tileCount(ts);
-			// solid (red corner), platform (blue top), animated (a dot)
+			// solid (red corner), platform (blue top), animated (a dot), its walkCost (a number)
 			for(int n=1; n<=count && cols>0; n++){
 				int x = (ts.margin + ((n-1)%cols)*(ts.tileW+ts.spacing))*z, y = (ts.margin + ((n-1)/cols)*(ts.tileH+ts.spacing))*z;
 				if(ts.solid(n)){ g.setColor(new Color(220, 30, 30, 200)); g.fillPolygon(new int[]{x, x+6, x}, new int[]{y, y, y+6}, 3); }
 				if(ts.platform(n)){ g.setColor(new Color(40, 90, 255, 200)); g.fillRect(x, y, ts.tileW*z, 2); }
 				if(!ts.tileProperty(n, "frames").isEmpty()){ g.setColor(new Color(0, 150, 60)); g.fillOval(x+ts.tileW*z-6, y+ts.tileH*z-6, 4, 4); }
+				float cost = ts.walkCost(n);
+				if(cost>=0 && cost!=1 && !ts.solid(n)) TileEditView.costText(g, cost, x, y, ts.tileW*z, ts.tileH*z, 1);
 			}
 			// the stamp (or the block being dragged), the terrain's tiles
 			g.setStroke(new java.awt.BasicStroke(2));
@@ -630,8 +681,8 @@ final class TilePane {
 		JTextField f = new JTextField();
 		f.setName("tile:"+property);
 		f.setFont(f.getFont().deriveFont(11f));
-		f.addActionListener(e -> setTile(property, f.getText()));
-		f.addFocusListener(new java.awt.event.FocusAdapter(){ @Override public void focusLost(java.awt.event.FocusEvent e){ setTile(property, f.getText()); } });
+		f.addActionListener(e -> applyField(f));
+		f.addFocusListener(new java.awt.event.FocusAdapter(){ @Override public void focusLost(java.awt.event.FocusEvent e){ applyField(f); } });
 		return f;
 	}
 	private static JButton small(String glyph, String tip, Runnable action){

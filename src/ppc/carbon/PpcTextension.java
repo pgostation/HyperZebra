@@ -334,7 +334,7 @@ final class PpcTextension {
 	private static final int ACTION_KEY_MAPPER_PROC_INFO=0x3f0,TE_LINE_STARTS=96,TE_N_LINES=94;
 	private final java.util.Set<Integer> dataFilterUpps=new java.util.HashSet<Integer>();
 	/** The record's line count (at least 1: an empty object has one empty line). */
-	private int lineCount(Txn t) throws M68kCpuException {return Math.max(1,memory.readWord(memory.readLong(t.te)+TE_N_LINES));}
+	private int lineCount(Txn t) throws M68kCpuException {return rt.toolbox.textEdit.shownLines(t.te);}
 	/** The bytes [start,end) of the record's text without a line's ending carriage return. */
 	private byte[] lineBytes(Txn t,int start,int end) throws M68kCpuException {
 		int q=memory.readLong(t.te);int h=memory.readLong(q+TE_TEXT),n=memory.readWord(q+TE_LENGTH);end=Math.min(end,n);if(h==0||end<=start)return new byte[0];

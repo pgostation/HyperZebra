@@ -287,6 +287,7 @@ public class OCard extends OCardBase {
 			    break;
 	        }
 	    }
+	    if(!shapeList.isEmpty()) normalizeLayers(); //(a shape saved without a layer: over the parts read, under those made later)
 	    return reader;
 	}
 	

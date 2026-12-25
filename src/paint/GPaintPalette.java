@@ -1047,6 +1047,7 @@ class PatternEditor {
 		while(owner!=null && !(owner instanceof java.awt.Frame) && !(owner instanceof java.awt.Dialog)) owner=owner.getOwner();
 		if(owner==null) owner=PCARDFrame.pc;
 		dialog=new JDialog(owner,PCARD.pc.intl.getText("Edit Pattern"),java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+		dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
 		dialog.setLayout(new BorderLayout(10,10));
 		grid=new JPanel(){
 			private static final long serialVersionUID=1L;
